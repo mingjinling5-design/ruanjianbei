@@ -1,8 +1,11 @@
 <template>
-  <section class="page-section">
+  <section class="page-section workflow-page">
     <el-card class="clean-card" shadow="never">
       <template #header>
-        <div class="card-header"><span>标准化检修流程</span><el-tag type="warning">固定模板 + 大模型补充</el-tag></div>
+        <div class="card-header">
+          <span>标准化检修流程</span>
+          <el-tag type="warning" effect="plain">固定模板 + 大模型补充</el-tag>
+        </div>
       </template>
 
       <el-steps :active="activeStep" finish-status="success" align-center class="workflow-steps">
@@ -10,7 +13,7 @@
       </el-steps>
 
       <div class="step-detail">
-        <div class="risk-label">风险等级：{{ repairSteps[activeStep]?.risk }}</div>
+        <div class="risk-label" :class="riskClass">风险等级：{{ repairSteps[activeStep]?.risk }}</div>
         <h3>{{ repairSteps[activeStep]?.title }}</h3>
         <p>{{ repairSteps[activeStep]?.content }}</p>
         <el-alert :title="repairSteps[activeStep]?.tip" type="warning" show-icon :closable="false" />
@@ -20,50 +23,112 @@
         </div>
       </div>
     </el-card>
+
+    <aside class="data-panel standard-panel">
+      <div class="section-label">STANDARD</div>
+      <h3>作业留痕要求</h3>
+      <ul>
+        <li>停机断电、挂牌上锁必须拍照留证。</li>
+        <li>故障码、传感器读数和处理过程需完整归档。</li>
+        <li>模型建议仅作为辅助，关键结论需人工审核。</li>
+      </ul>
+    </aside>
   </section>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { repairSteps } from '@/mock/data'
 
 const activeStep = ref(0)
+const riskClass = computed(() => `risk-${repairSteps[activeStep.value]?.risk || '低'}`)
 </script>
 
 <style scoped>
+.workflow-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+}
+
 .workflow-steps {
   margin: 20px 0 30px;
 }
 
 .step-detail {
-  border: 1px solid #d9e2ec;
-  border-radius: 16px;
+  border: 1px solid var(--soe-line);
+  border-radius: 6px;
   padding: 22px;
-  background: #f8fbff;
+  background: var(--soe-surface-muted);
 }
 
 .step-detail h3 {
-  color: #102a43;
-  margin-top: 8px;
+  color: var(--soe-ink);
+  margin-top: 10px;
+  font-size: 24px;
 }
 
 .step-detail p {
   line-height: 1.8;
-  color: #486581;
+  color: var(--soe-ink-muted);
 }
 
 .risk-label {
   display: inline-flex;
   padding: 6px 10px;
   border-radius: 999px;
-  background: #fff4e5;
-  color: #ad5f00;
+  background: #fff;
+  color: var(--soe-ink-muted);
+  border: 1px solid var(--soe-line);
   font-size: 13px;
   font-weight: 700;
+}
+
+.risk-高 {
+  color: var(--soe-danger);
+  border-color: rgba(180, 35, 42, 0.28);
+}
+
+.risk-中 {
+  color: var(--soe-warning);
+  border-color: rgba(183, 121, 31, 0.32);
 }
 
 .step-actions {
   margin-top: 18px;
   justify-content: flex-end;
+}
+
+.standard-panel {
+  padding: 18px;
+  align-self: start;
+}
+
+.standard-panel h3 {
+  margin: 8px 0 12px;
+}
+
+.standard-panel ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--soe-ink-muted);
+  line-height: 1.9;
+}
+
+@media (max-width: 980px) {
+  .workflow-page {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .workflow-steps {
+    overflow-x: auto;
+    padding-bottom: 8px;
+  }
+
+  .workflow-steps :deep(.el-step__title) {
+    font-size: 12px;
+  }
 }
 </style>

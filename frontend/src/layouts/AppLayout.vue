@@ -2,10 +2,10 @@
   <div class="app-shell">
     <aside class="sidebar" :class="{ open: mobileMenuOpen }">
       <div class="brand-block">
-        <div class="brand-mark">智</div>
-        <div>
-          <div class="brand-title">国企检修智库</div>
-          <div class="brand-subtitle">Maintenance AI System</div>
+        <div class="brand-mark">国</div>
+        <div class="brand-copy">
+          <div class="brand-title">国企检修智能中台</div>
+          <div class="brand-subtitle">Maintenance AI Console</div>
         </div>
       </div>
 
@@ -23,7 +23,10 @@
       </nav>
 
       <div class="sidebar-footer">
-        <div class="env-badge">LoongArch / 银河麒麟适配预留</div>
+        <div class="system-card">
+          <span>国产化适配</span>
+          <strong>银河麒麟 / LoongArch</strong>
+        </div>
         <div class="role-switch">
           <span>当前角色</span>
           <el-select v-model="role" size="small" class="role-select" @change="handleRoleChange">
@@ -42,15 +45,40 @@
         <button class="mobile-menu-btn" aria-label="打开菜单" @click="mobileMenuOpen = true">
           <el-icon><Menu /></el-icon>
         </button>
-        <div>
+        <div class="title-area">
           <div class="page-kicker">{{ route.meta.kicker || 'System' }}</div>
           <h1 class="page-title">{{ route.meta.title || '设备检修系统' }}</h1>
         </div>
         <div class="top-actions">
-          <el-tag type="success" effect="plain">云端大模型在线</el-tag>
-          <el-avatar :size="36">{{ auth.roleLabel.slice(0, 1) }}</el-avatar>
+          <div class="status-pill"><span class="status-dot" /> 大模型服务在线</div>
+          <el-button :icon="Bell" text class="icon-action" aria-label="消息通知" />
+          <el-dropdown trigger="click">
+            <button class="user-chip" aria-label="用户菜单">
+              <el-avatar :size="30">{{ auth.roleLabel.slice(0, 1) }}</el-avatar>
+              <span>{{ auth.roleLabel }}</span>
+              <el-icon><ArrowDown /></el-icon>
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item disabled>{{ auth.username }}</el-dropdown-item>
+                <el-dropdown-item @click="logout">退出登录</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
         </div>
       </header>
+
+      <div class="mobile-tabs" aria-label="移动端快捷导航">
+        <router-link
+          v-for="item in mobileMenus"
+          :key="item.path"
+          :to="item.path"
+          class="mobile-tab"
+        >
+          <el-icon><component :is="item.icon" /></el-icon>
+          <span>{{ item.shortLabel }}</span>
+        </router-link>
+      </div>
 
       <router-view />
     </main>
@@ -60,7 +88,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Menu } from '@element-plus/icons-vue'
+import { ArrowDown, Bell, Menu } from '@element-plus/icons-vue'
 import { menus } from '@/mock/data'
 import { useAuthStore } from '@/stores/auth'
 import type { Role } from '@/types'
@@ -72,6 +100,12 @@ const mobileMenuOpen = ref(false)
 const role = ref<Role>(auth.role)
 
 const visibleMenus = computed(() => menus.filter((item) => item.roles.includes(auth.role)))
+const mobileMenus = computed(() =>
+  visibleMenus.value.slice(0, 5).map((item) => ({
+    ...item,
+    shortLabel: item.label.replace('智能', '').replace('管理', '')
+  }))
+)
 
 function handleRoleChange(nextRole: Role) {
   auth.setRole(nextRole)
@@ -80,115 +114,129 @@ function handleRoleChange(nextRole: Role) {
     router.push('/app/dashboard')
   }
 }
+
+function logout() {
+  auth.logout()
+  router.push('/login')
+}
 </script>
 
 <style scoped>
 .app-shell {
   min-height: 100vh;
   display: flex;
-  background:
-    radial-gradient(circle at 10% 0%, rgba(21, 71, 135, 0.08), transparent 30%),
-    linear-gradient(180deg, #f8fbff 0%, #eef3f8 100%);
+  background: var(--soe-canvas);
 }
 
 .sidebar {
   position: fixed;
   inset: 0 auto 0 0;
-  width: 272px;
-  background: #0f2b4c;
+  width: 260px;
+  background: #17202a;
   color: #fff;
   z-index: 30;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid rgba(255, 255, 255, 0.12);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .brand-block {
-  min-height: 88px;
-  padding: 20px;
+  min-height: 76px;
+  padding: 16px;
   display: flex;
   gap: 12px;
   align-items: center;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .brand-mark {
-  width: 42px;
-  height: 42px;
+  width: 40px;
+  height: 40px;
   display: grid;
   place-items: center;
-  background: #c8102e;
+  background: var(--soe-accent);
   color: #fff;
   font-weight: 800;
-  border-radius: 12px;
+  border-radius: 4px;
+}
+
+.brand-copy {
+  min-width: 0;
 }
 
 .brand-title {
   font-weight: 800;
-  letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .brand-subtitle {
   color: rgba(255, 255, 255, 0.56);
   font-size: 12px;
-  margin-top: 4px;
+  margin-top: 3px;
 }
 
 .nav-list {
-  padding: 14px;
+  padding: 12px;
   display: grid;
-  gap: 6px;
+  gap: 4px;
   overflow-y: auto;
 }
 
 .nav-item {
-  min-height: 44px;
+  min-height: 42px;
   width: 100%;
-  border-radius: 12px;
-  color: rgba(255, 255, 255, 0.76);
+  border-radius: 4px;
+  color: rgba(255, 255, 255, 0.72);
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 12px;
-  cursor: pointer;
+  gap: 10px;
+  padding: 0 10px;
   font-size: 14px;
   text-decoration: none;
-  transition: 0.18s ease;
+  transition: background-color 0.16s ease, color 0.16s ease;
 }
 
 .nav-item:hover,
 .nav-item.router-link-active {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.1);
   color: #fff;
 }
 
 .nav-item.router-link-active {
-  box-shadow: inset 3px 0 0 #c8102e;
+  box-shadow: inset 3px 0 0 var(--soe-accent);
 }
 
 .nav-icon {
   width: 28px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: 4px;
   display: grid;
   place-items: center;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .sidebar-footer {
   margin-top: auto;
-  padding: 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 14px;
+  display: grid;
+  gap: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.env-badge {
-  color: rgba(255, 255, 255, 0.72);
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 10px;
+.system-card {
+  display: grid;
+  gap: 6px;
+  color: rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
   padding: 10px;
   font-size: 12px;
-  margin-bottom: 12px;
+}
+
+.system-card strong {
+  color: #fff;
+  font-size: 13px;
 }
 
 .role-switch {
@@ -203,8 +251,8 @@ function handleRoleChange(nextRole: Role) {
 }
 
 .main-shell {
-  margin-left: 272px;
-  width: calc(100% - 272px);
+  margin-left: 260px;
+  width: calc(100% - 260px);
   min-height: 100vh;
 }
 
@@ -212,40 +260,89 @@ function handleRoleChange(nextRole: Role) {
   position: sticky;
   top: 0;
   z-index: 20;
-  min-height: 88px;
-  padding: 18px 28px;
+  min-height: 72px;
+  padding: 12px 24px;
   display: flex;
   justify-content: space-between;
   gap: 16px;
   align-items: center;
-  background: rgba(248, 251, 255, 0.88);
-  backdrop-filter: blur(14px);
-  border-bottom: 1px solid #d9e2ec;
+  background: rgba(245, 247, 250, 0.94);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--soe-line);
+}
+
+.title-area {
+  min-width: 0;
 }
 
 .page-title {
-  margin: 4px 0 0;
-  font-size: clamp(22px, 2.4vw, 32px);
-  color: #102a43;
+  margin: 3px 0 0;
+  font-size: 24px;
+  line-height: 1.25;
+  color: var(--soe-ink);
 }
 
 .top-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+}
+
+.status-pill {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 1px solid var(--soe-line);
+  border-radius: 999px;
+  color: var(--soe-ink-muted);
+  background: #fff;
+  font-size: 13px;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--soe-success);
+}
+
+.icon-action {
+  width: 34px;
+  height: 34px;
+}
+
+.user-chip,
+.mobile-menu-btn {
+  border: 1px solid var(--soe-line);
+  background: #fff;
+  color: var(--soe-ink);
+}
+
+.user-chip {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  padding: 3px 10px 3px 3px;
+  cursor: pointer;
 }
 
 .mobile-menu-btn {
   display: none;
-  width: 44px;
-  height: 44px;
-  border: 1px solid #ccd6e0;
-  border-radius: 12px;
-  background: #fff;
+  width: 40px;
+  height: 40px;
+  border-radius: 4px;
   font-size: 20px;
 }
 
-@media (max-width: 760px) {
+.mobile-tabs {
+  display: none;
+}
+
+@media (max-width: 860px) {
   .sidebar {
     transform: translateX(-100%);
     transition: transform 0.2s ease;
@@ -259,7 +356,7 @@ function handleRoleChange(nextRole: Role) {
     position: fixed;
     inset: 0;
     z-index: 25;
-    background: rgba(15, 43, 76, 0.42);
+    background: rgba(23, 32, 42, 0.48);
   }
 
   .main-shell {
@@ -268,16 +365,53 @@ function handleRoleChange(nextRole: Role) {
   }
 
   .topbar {
-    padding: 14px 16px;
+    min-height: 64px;
+    padding: 10px 12px;
   }
 
   .mobile-menu-btn {
     display: inline-grid;
     place-items: center;
+    flex: 0 0 auto;
   }
 
-  .top-actions .el-tag {
+  .page-title {
+    font-size: 19px;
+  }
+
+  .status-pill,
+  .icon-action,
+  .user-chip span,
+  .user-chip .el-icon {
     display: none;
+  }
+
+  .mobile-tabs {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 22;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    min-height: 62px;
+    background: rgba(255, 255, 255, 0.98);
+    border-top: 1px solid var(--soe-line);
+  }
+
+  .mobile-tab {
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 3px;
+    color: var(--soe-ink-muted);
+    font-size: 11px;
+    text-decoration: none;
+  }
+
+  .mobile-tab.router-link-active {
+    color: var(--soe-primary);
+    font-weight: 700;
   }
 }
 </style>

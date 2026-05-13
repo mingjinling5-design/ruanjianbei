@@ -1,40 +1,57 @@
 <template>
   <section class="page-section chat-layout">
-    <div class="chat-panel">
-      <div class="chat-message system">
-        <strong>智能检修助手</strong>
-        <p>请描述设备型号、故障现象、报警码或上传图片，我将结合知识库给出检修建议。</p>
+    <aside class="chat-side data-panel">
+      <div class="section-label">ASSISTANT</div>
+      <h2>检修问答</h2>
+      <p>结合设备型号、报警码、历史案例和标准作业流程生成建议，并保留人工复核入口。</p>
+      <div class="quick-prompts">
+        <button v-for="prompt in prompts" :key="prompt" @click="chatInput = prompt">{{ prompt }}</button>
+      </div>
+    </aside>
+
+    <main class="chat-main data-panel">
+      <div class="chat-panel">
+        <div class="chat-message system">
+          <strong>智能检修助手</strong>
+          <p>请描述设备型号、故障现象、报警码或上传图片，我将结合知识库给出检修建议。</p>
+        </div>
+
+        <div v-for="msg in chatMessages" :key="msg.id" class="chat-message" :class="msg.role">
+          <strong>{{ msg.role === 'user' ? '维修人员' : '智能助手' }}</strong>
+          <p>{{ msg.content }}</p>
+        </div>
       </div>
 
-      <div v-for="msg in chatMessages" :key="msg.id" class="chat-message" :class="msg.role">
-        <strong>{{ msg.role === 'user' ? '维修人员' : '智能助手' }}</strong>
-        <p>{{ msg.content }}</p>
+      <div class="chat-input-card">
+        <el-input
+          v-model="chatInput"
+          type="textarea"
+          :rows="3"
+          maxlength="1000"
+          show-word-limit
+          placeholder="例如：DX-2025 电机控制柜运行时异响，温度升高，报警 E03"
+        />
+        <div class="input-actions chat-actions">
+          <el-button :icon="Upload">上传图片</el-button>
+          <el-button type="primary" :icon="Promotion" :loading="generating" @click="sendChat">发送并生成</el-button>
+        </div>
       </div>
-    </div>
-
-    <div class="chat-input-card">
-      <el-input
-        v-model="chatInput"
-        type="textarea"
-        :rows="3"
-        maxlength="1000"
-        show-word-limit
-        placeholder="例如：DX-2025 电机控制柜运行时异响，温度升高，报警 E03"
-      />
-      <div class="input-actions chat-actions">
-        <el-button>上传图片</el-button>
-        <el-button type="primary" :loading="generating" @click="sendChat">发送并生成</el-button>
-      </div>
-    </div>
+    </main>
   </section>
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { Promotion, Upload } from '@element-plus/icons-vue'
 
 let messageId = 1
 const generating = ref(false)
 const chatInput = ref('DX-2025 电机控制柜运行时异响，温度升高，报警 E03')
+const prompts = [
+  'E03 报警且温升异常，如何排查？',
+  '控制柜散热风扇异响，需要停机吗？',
+  '检修完成后归档需要哪些信息？'
+]
 const chatMessages = ref([
   { id: messageId++, role: 'user', content: 'DX-2025 电机控制柜运行时异响，温度升高，报警 E03' },
   { id: messageId++, role: 'assistant', content: '根据知识库，建议先停机断电，检查轴承润滑状态、温度传感器与控制柜散热通道，并按标准流程记录检修结果。' }
@@ -46,7 +63,7 @@ function sendChat() {
   const reply = { id: messageId++, role: 'assistant', content: '' }
   chatMessages.value.push(reply)
   generating.value = true
-  const text = '已识别设备型号 DX-2025。疑似故障为轴承润滑不足或温度传感器异常。请执行停机断电、故障码复核、散热通道检查、轴承状态检查、试运行记录五步流程。'
+  const text = '已识别设备型号 DX-2025。疑似故障为轴承润滑不足或温度传感器异常。请执行停机断电、故障码复核、散热通道检查、轴承状态检查、试运行记录五步流程，结论需提交审核后入库。'
   let i = 0
   const timer = window.setInterval(() => {
     reply.content += text[i] || ''
@@ -55,7 +72,7 @@ function sendChat() {
       window.clearInterval(timer)
       generating.value = false
     }
-  }, 28)
+  }, 22)
   chatInput.value = ''
 }
 </script>
@@ -63,17 +80,53 @@ function sendChat() {
 <style scoped>
 .chat-layout {
   display: grid;
-  grid-template-rows: 1fr auto;
+  grid-template-columns: 300px minmax(0, 1fr);
   gap: 16px;
-  height: calc(100vh - 88px);
+  height: calc(100vh - 72px);
 }
 
-.chat-panel,
-.chat-input-card {
-  background: rgba(255, 255, 255, 0.94);
-  border: 1px solid #d9e2ec;
-  border-radius: 18px;
-  box-shadow: 0 12px 32px rgba(15, 43, 76, 0.06);
+.chat-side,
+.chat-main {
+  min-height: 0;
+}
+
+.chat-side {
+  padding: 18px;
+  align-self: start;
+}
+
+.chat-side h2 {
+  margin: 8px 0;
+  font-size: 22px;
+}
+
+.chat-side p {
+  margin: 0;
+  color: var(--soe-ink-muted);
+  line-height: 1.7;
+}
+
+.quick-prompts {
+  margin-top: 18px;
+  display: grid;
+  gap: 8px;
+}
+
+.quick-prompts button {
+  min-height: 42px;
+  padding: 10px;
+  text-align: left;
+  border: 1px solid var(--soe-line);
+  border-radius: 6px;
+  background: var(--soe-surface-muted);
+  color: var(--soe-ink);
+  cursor: pointer;
+}
+
+.chat-main {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  overflow: hidden;
 }
 
 .chat-panel {
@@ -85,21 +138,23 @@ function sendChat() {
 }
 
 .chat-message {
-  max-width: 78%;
-  padding: 14px 16px;
-  border-radius: 16px;
-  border: 1px solid #d9e2ec;
+  max-width: min(760px, 82%);
+  padding: 13px 15px;
+  border-radius: 8px;
+  border: 1px solid var(--soe-line);
   background: #fff;
 }
 
 .chat-message p {
   margin: 6px 0 0;
   line-height: 1.7;
+  color: var(--soe-ink-muted);
 }
 
 .chat-message.user {
   justify-self: end;
-  background: #eaf3ff;
+  background: var(--soe-primary-soft);
+  border-color: #c8d9e8;
 }
 
 .chat-message.assistant,
@@ -108,21 +163,34 @@ function sendChat() {
 }
 
 .chat-input-card {
-  padding: 16px;
+  padding: 14px;
+  border-top: 1px solid var(--soe-line);
+  background: #fff;
 }
 
 .chat-actions {
   margin-top: 12px;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 920px) {
   .chat-layout {
+    grid-template-columns: 1fr;
     height: auto;
-    min-height: calc(100vh - 80px);
+    min-height: calc(100vh - 64px);
   }
 
-  .chat-panel {
-    min-height: 420px;
+  .chat-side {
+    order: 2;
+  }
+
+  .chat-main {
+    min-height: 620px;
+  }
+}
+
+@media (max-width: 760px) {
+  .chat-main {
+    min-height: 540px;
   }
 
   .chat-message {

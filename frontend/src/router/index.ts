@@ -21,7 +21,7 @@ const router = createRouter({
       component: AppLayout,
       children: [
         { path: '', redirect: '/app/dashboard' },
-        { path: 'dashboard', name: 'Dashboard', component: DashboardView, meta: { title: '首页仪表盘', kicker: 'Overview' } },
+        { path: 'dashboard', name: 'Dashboard', component: DashboardView, meta: { title: '运行总览', kicker: 'Operations' } },
         { path: 'chat', name: 'Chat', component: ChatView, meta: { title: '智能检修助手', kicker: 'AI Assistant' } },
         { path: 'multimodal', name: 'Multimodal', component: MultimodalSearchView, meta: { title: '多模态检索', kicker: 'Search' } },
         { path: 'workflow', name: 'Workflow', component: WorkflowView, meta: { title: '标准化作业指引', kicker: 'Workflow' } },
