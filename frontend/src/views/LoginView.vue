@@ -1,66 +1,53 @@
 <template>
   <section class="login-page">
-    <div class="login-shell">
-      <div class="login-brand">
-        <div class="brand-mark">国</div>
-        <span>国企检修智能中台</span>
+    <main class="login-center">
+      <div class="brand-symbol" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+        <span />
       </div>
 
-      <div class="login-card">
-        <div class="section-label">SECURE ACCESS</div>
-        <h1>登录系统</h1>
-        <p>面向设备运维、知识沉淀、审核流转和智能辅助检修的统一工作台。</p>
+      <h1>欢迎回来</h1>
 
-        <el-form label-position="top" class="login-form" @submit.prevent>
-          <el-form-item label="账号">
-            <el-input v-model="form.username" placeholder="请输入账号" size="large" autocomplete="username" />
-          </el-form-item>
-          <el-form-item label="密码">
-            <el-input
-              v-model="form.password"
-              placeholder="请输入密码"
-              size="large"
-              show-password
-              autocomplete="current-password"
-            />
-          </el-form-item>
-          <el-button type="primary" size="large" class="full-btn" @click="handleLogin">
-            进入工作台
-          </el-button>
-        </el-form>
+      <el-form label-position="top" class="login-form" @submit.prevent>
+        <el-form-item label="账号">
+          <el-input v-model="form.username" placeholder="请输入账号" size="large" autocomplete="username" />
+        </el-form-item>
+        <el-form-item label="密码">
+          <el-input
+            v-model="form.password"
+            placeholder="请输入密码"
+            size="large"
+            show-password
+            autocomplete="current-password"
+          />
+        </el-form-item>
+        <el-button type="primary" size="large" class="full-btn" @click="handleLogin">
+          继续
+        </el-button>
+      </el-form>
 
-        <div class="login-footer">
-          <span>演示账号：admin</span>
-          <span>国产化环境可部署</span>
-        </div>
+      <div class="helper-row">
+        <span>没有账号？</span>
+        <button type="button">联系管理员</button>
       </div>
-    </div>
 
-    <aside class="login-info-panel">
-      <div class="panel-header">
-        <span class="panel-kicker">TODAY</span>
-        <strong>设备检修态势</strong>
+      <div class="divider"><span>或</span></div>
+
+      <div class="sso-list">
+        <button v-for="item in ssoOptions" :key="item.label" type="button" class="sso-button">
+          <span class="sso-dot">{{ item.short }}</span>
+          <span>{{ item.label }}</span>
+        </button>
       </div>
-      <div class="insight-grid">
-        <div class="insight-item">
-          <span>待处理工单</span>
-          <strong>24</strong>
-          <em>较昨日 -8%</em>
-        </div>
-        <div class="insight-item">
-          <span>知识命中率</span>
-          <strong>91.6%</strong>
-          <em>已审核语料</em>
-        </div>
-      </div>
-      <div class="timeline">
-        <div v-for="item in timeline" :key="item.title" class="timeline-item">
-          <span>{{ item.time }}</span>
-          <strong>{{ item.title }}</strong>
-          <p>{{ item.desc }}</p>
-        </div>
-      </div>
-    </aside>
+    </main>
+
+    <footer class="login-footer">
+      <a href="#">使用条款</a>
+      <span>|</span>
+      <a href="#">隐私政策</a>
+    </footer>
   </section>
 </template>
 
@@ -73,10 +60,9 @@ const router = useRouter()
 const auth = useAuthStore()
 const form = reactive({ username: 'admin', password: '123456' })
 
-const timeline = [
-  { time: '09:20', title: 'DX-2025 控制柜预警', desc: '温升异常，已匹配二级检修流程。' },
-  { time: '10:05', title: '案例审核通过', desc: 'E03 报警处理案例已入库。' },
-  { time: '11:30', title: '模型回答复核', desc: '2 条反馈进入审核队列。' }
+const ssoOptions = [
+  { label: '继续使用统一身份认证', short: '统' },
+  { label: '继续使用短信验证码', short: '短' }
 ]
 
 function handleLogin() {
@@ -89,195 +75,190 @@ function handleLogin() {
 .login-page {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: minmax(420px, 0.95fr) minmax(360px, 0.7fr);
-  background: #fff;
+  grid-template-rows: 1fr auto;
+  background:
+    radial-gradient(circle at 50% 8%, rgba(204, 120, 92, 0.08), transparent 32%),
+    #faf9f5;
+  color: #141413;
 }
 
-.login-shell {
-  min-height: 100vh;
-  display: grid;
-  grid-template-rows: auto 1fr;
-  padding: 28px;
-}
-
-.login-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-weight: 800;
-  color: var(--soe-ink);
-}
-
-.brand-mark {
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  border-radius: 4px;
-  background: var(--soe-accent);
-  color: #fff;
-}
-
-.login-card {
-  width: min(100%, 420px);
+.login-center {
+  width: min(100% - 32px, 360px);
   align-self: center;
   justify-self: center;
+  display: grid;
+  justify-items: center;
 }
 
-.login-card h1 {
-  margin: 12px 0 8px;
-  font-size: 34px;
-  line-height: 1.18;
-  color: var(--soe-ink);
+.brand-symbol {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 30px;
 }
 
-.login-card p {
-  margin: 0;
-  color: var(--soe-ink-muted);
-  line-height: 1.7;
+.brand-symbol span {
+  position: absolute;
+  inset: 18px 3px;
+  border-radius: 999px;
+  background: #141413;
+  transform-origin: center;
+}
+
+.brand-symbol span:nth-child(2) {
+  transform: rotate(45deg);
+}
+
+.brand-symbol span:nth-child(3) {
+  transform: rotate(90deg);
+}
+
+.brand-symbol span:nth-child(4) {
+  transform: rotate(135deg);
+}
+
+h1 {
+  margin: 0 0 28px;
+  font-family: Georgia, "Times New Roman", "Microsoft YaHei", serif;
+  font-size: 32px;
+  font-weight: 400;
+  line-height: 1.15;
+  color: #141413;
 }
 
 .login-form {
-  margin-top: 28px;
+  width: 100%;
+}
+
+.login-form :deep(.el-form-item__label) {
+  color: #3d3d3a;
+  font-weight: 500;
+}
+
+.login-form :deep(.el-input__wrapper) {
+  min-height: 48px;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #e6dfd8 inset;
+}
+
+.login-form :deep(.el-input__wrapper.is-focus) {
+  box-shadow: 0 0 0 1px #cc785c inset;
 }
 
 .full-btn {
   width: 100%;
+  min-height: 48px;
+  margin-top: 4px;
+  border-radius: 8px;
+  background: #cc785c;
+  border-color: #cc785c;
+  font-weight: 600;
 }
 
-.login-footer {
+.full-btn:hover,
+.full-btn:focus {
+  background: #a9583e;
+  border-color: #a9583e;
+}
+
+.helper-row {
   margin-top: 18px;
-  display: flex;
-  justify-content: space-between;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #6c6a64;
+  font-size: 14px;
+}
+
+.helper-row button,
+.login-footer a {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #cc785c;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.divider {
+  width: 100%;
+  margin: 26px 0 18px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
   gap: 12px;
-  color: var(--soe-ink-soft);
-  font-size: 12px;
-}
-
-.login-info-panel {
-  min-height: 100vh;
-  padding: 32px;
-  display: grid;
-  align-content: center;
-  gap: 18px;
-  background:
-    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    #17202a;
-  background-size: 28px 28px;
-  color: #fff;
-}
-
-.panel-header {
-  display: grid;
-  gap: 8px;
-}
-
-.panel-kicker {
-  color: rgba(255, 255, 255, 0.52);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-
-.panel-header strong {
-  font-size: 26px;
-}
-
-.insight-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.insight-item,
-.timeline {
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.06);
-  border-radius: 6px;
-}
-
-.insight-item {
-  padding: 16px;
-  display: grid;
-  gap: 8px;
-}
-
-.insight-item span,
-.insight-item em {
-  color: rgba(255, 255, 255, 0.62);
-  font-style: normal;
+  color: #8e8b82;
   font-size: 13px;
 }
 
-.insight-item strong {
-  font-size: 30px;
+.divider::before,
+.divider::after {
+  content: "";
+  height: 1px;
+  background: #e6dfd8;
 }
 
-.timeline {
+.sso-list {
+  width: 100%;
   display: grid;
-  padding: 8px 0;
+  gap: 10px;
 }
 
-.timeline-item {
-  padding: 14px 18px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+.sso-button {
+  min-height: 48px;
+  width: 100%;
+  padding: 0 14px;
+  display: grid;
+  grid-template-columns: 28px 1fr 28px;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid #e6dfd8;
+  border-radius: 8px;
+  background: #fff;
+  color: #252523;
+  font-size: 14px;
+  cursor: pointer;
 }
 
-.timeline-item:last-child {
-  border-bottom: 0;
+.sso-button:hover {
+  background: #f5f0e8;
 }
 
-.timeline-item span {
-  color: rgba(255, 255, 255, 0.54);
-  font-size: 12px;
+.sso-dot {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: #efe9de;
+  color: #3d3d3a;
+  font-size: 13px;
+  font-weight: 700;
 }
 
-.timeline-item strong {
-  display: block;
-  margin-top: 6px;
-}
-
-.timeline-item p {
-  margin: 6px 0 0;
-  color: rgba(255, 255, 255, 0.66);
-  line-height: 1.6;
-}
-
-@media (max-width: 880px) {
-  .login-page {
-    grid-template-columns: 1fr;
-    background: #f8fafc;
-  }
-
-  .login-shell {
-    min-height: auto;
-    padding: 20px;
-  }
-
-  .login-card {
-    margin: 56px 0 24px;
-    padding: 20px;
-    background: #fff;
-    border: 1px solid var(--soe-line);
-    border-radius: 8px;
-  }
-
-  .login-info-panel {
-    min-height: auto;
-    padding: 20px;
-  }
+.login-footer {
+  min-height: 56px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  color: #8e8b82;
+  font-size: 13px;
 }
 
 @media (max-width: 520px) {
-  .login-card {
-    width: 100%;
+  .login-center {
+    width: min(100% - 28px, 360px);
   }
 
-  .login-footer,
-  .insight-grid {
-    grid-template-columns: 1fr;
-    display: grid;
+  .brand-symbol {
+    margin-bottom: 24px;
+  }
+
+  h1 {
+    font-size: 30px;
   }
 }
 </style>
