@@ -11,9 +11,14 @@
 
       <div class="product-copy">
         <div class="product-kicker">MAINTENANCE OPERATIONS</div>
-        <h2>让检修经验、知识台账和现场处置形成闭环。</h2>
-        <p>面向国企设备运维场景，统一承载检修咨询、资料检索、维修手册解析、案例沉淀和审核流转。</p>
+        <h2>让现场检修、知识沉淀和审核流转跑在一张工作台上。</h2>
+        <p>智维中枢面向国企设备运维场景，辅助一线人员快速查询手册、提交案例，并让审核与管理过程清晰留痕。</p>
       </div>
+
+      <AnimatedCharactersLoginPanel
+        :is-typing="typingField !== ''"
+        :is-password-active="typingField === 'password' && Boolean(form.password)"
+      />
 
       <div class="capability-grid">
         <div v-for="item in capabilities" :key="item.label" class="capability-item">
@@ -48,12 +53,25 @@
 
         <el-form label-position="top" class="login-form" @submit.prevent>
           <div class="role-presets" aria-label="演示账号">
-            <button v-for="item in rolePresets" :key="item.username" type="button" @click="applyPreset(item.username)">
+            <button
+              v-for="item in rolePresets"
+              :key="item.username"
+              type="button"
+              :class="{ active: form.username === item.username }"
+              @click="applyPreset(item.username)"
+            >
               {{ item.label }}
             </button>
           </div>
           <el-form-item label="账号">
-            <el-input v-model="form.username" placeholder="请输入账号" size="large" autocomplete="username" />
+            <el-input
+              v-model="form.username"
+              placeholder="请输入账号"
+              size="large"
+              autocomplete="username"
+              @focus="typingField = 'account'"
+              @blur="typingField = ''"
+            />
           </el-form-item>
           <el-form-item label="密码">
             <el-input
@@ -62,6 +80,8 @@
               size="large"
               show-password
               autocomplete="current-password"
+              @focus="typingField = 'password'"
+              @blur="typingField = ''"
             />
           </el-form-item>
           <el-button type="primary" size="large" class="full-btn" :loading="loading" @click="handleLogin">
@@ -96,12 +116,14 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import AnimatedCharactersLoginPanel from '@/components/ui/AnimatedCharactersLoginPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
 const auth = useAuthStore()
 const form = reactive({ username: 'admin', password: '123456' })
 const loading = ref(false)
+const typingField = ref<'account' | 'password' | ''>('')
 
 const ssoOptions = [
   { label: '继续使用统一身份认证', short: '统' },
@@ -146,13 +168,11 @@ async function handleLogin() {
   gap: 24px;
   padding: 28px;
   background:
-    linear-gradient(rgba(28, 31, 29, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(28, 31, 29, 0.03) 1px, transparent 1px),
-    radial-gradient(circle at 50% 6%, rgba(95, 104, 98, 0.14), transparent 31%),
-    radial-gradient(circle at 12% 82%, rgba(28, 31, 29, 0.08), transparent 28%),
-    #f3f4f2;
+    radial-gradient(circle at 8% 4%, rgba(232, 215, 84, 0.18), transparent 24%),
+    radial-gradient(circle at 92% 12%, rgba(108, 63, 245, 0.13), transparent 30%),
+    linear-gradient(180deg, #fffaf1, #f7f1ff 48%, #fff7f2);
   background-size: 32px 32px, 32px 32px, auto, auto, auto;
-  color: #141413;
+  color: #2d2d2d;
 }
 
 .product-panel {
@@ -160,23 +180,24 @@ async function handleLogin() {
   align-self: stretch;
   min-height: calc(100vh - 56px);
   padding: clamp(28px, 4vw, 56px);
-  display: grid;
-  align-content: space-between;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(14px, 2.1vh, 22px);
   overflow: hidden;
   border: 1px solid rgba(188, 193, 188, 0.72);
   border-radius: 32px;
   background:
-    radial-gradient(circle at 76% 18%, rgba(95, 104, 98, 0.2), transparent 32%),
-    radial-gradient(circle at 10% 88%, rgba(20, 20, 19, 0.14), transparent 30%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.72), rgba(231, 233, 230, 0.76));
-  box-shadow: 0 38px 100px rgba(39, 43, 40, 0.12);
+    radial-gradient(circle at 78% 18%, rgba(255, 155, 107, 0.28), transparent 31%),
+    radial-gradient(circle at 12% 82%, rgba(232, 215, 84, 0.18), transparent 26%),
+    linear-gradient(135deg, #7b50ff, #6238e8 46%, #4f2ac7);
+  box-shadow: 0 38px 100px rgba(63, 43, 150, 0.24);
 }
 
 .product-panel::before {
   content: "";
   position: absolute;
   inset: 18px;
-  border: 1px solid rgba(20, 20, 19, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 24px;
   pointer-events: none;
 }
@@ -194,8 +215,8 @@ async function handleLogin() {
   display: grid;
   place-items: center;
   border-radius: 14px;
-  background: #141413;
-  color: #f3f4f2;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fffaf1;
   font-weight: 800;
   box-shadow: 0 18px 42px rgba(20, 20, 19, 0.18);
 }
@@ -203,12 +224,12 @@ async function handleLogin() {
 .product-name {
   font-size: 20px;
   font-weight: 800;
-  color: #141413;
+  color: #fffaf1;
 }
 
 .product-subtitle {
   margin-top: 3px;
-  color: #746d65;
+  color: rgba(255, 250, 241, 0.68);
   font-size: 12px;
   font-weight: 650;
 }
@@ -216,12 +237,12 @@ async function handleLogin() {
 .product-copy {
   position: relative;
   max-width: 620px;
-  padding: 9vh 0;
+  padding: clamp(18px, 3vh, 34px) 0 0;
 }
 
 .product-kicker {
   margin-bottom: 18px;
-  color: #68716a;
+  color: rgba(255, 250, 241, 0.72);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.14em;
@@ -231,16 +252,16 @@ async function handleLogin() {
   max-width: 580px;
   margin: 0;
   font-family: Georgia, "Times New Roman", "Microsoft YaHei", serif;
-  font-size: clamp(38px, 5vw, 68px);
+  font-size: clamp(34px, 4.4vw, 60px);
   font-weight: 400;
   line-height: 1.04;
-  color: #141413;
+  color: #fffaf1;
 }
 
 .product-copy p {
   max-width: 520px;
   margin: 22px 0 0;
-  color: #514c46;
+  color: rgba(255, 250, 241, 0.78);
   font-size: 16px;
   line-height: 1.8;
 }
@@ -257,31 +278,31 @@ async function handleLogin() {
   padding: 16px;
   display: grid;
   align-content: space-between;
-  border: 1px solid rgba(188, 193, 188, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 18px;
-  background: rgba(255, 255, 255, 0.48);
+  background: rgba(255, 255, 255, 0.14);
   backdrop-filter: blur(12px);
 }
 
 .capability-item span {
-  color: #5f6862;
+  color: #e8d754;
   font-size: 22px;
   font-weight: 800;
 }
 
 .capability-item strong {
-  color: #3d3d3a;
+  color: rgba(255, 250, 241, 0.86);
   font-size: 13px;
 }
 
 .status-card {
   position: relative;
-  margin-top: 14px;
+  margin-top: auto;
   padding: 16px;
-  border: 1px solid rgba(216, 206, 194, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 18px;
-  background: rgba(20, 20, 19, 0.88);
-  color: #f3f4f2;
+  background: rgba(45, 35, 96, 0.64);
+  color: #fffaf1;
 }
 
 .status-card div {
@@ -300,13 +321,13 @@ async function handleLogin() {
 
 .status-card p {
   margin: 8px 0 0;
-  color: #c9c4bb;
+  color: rgba(255, 250, 241, 0.72);
   font-size: 13px;
   line-height: 1.7;
 }
 
 .login-center {
-  width: min(100% - 32px, 360px);
+  width: min(100% - 32px, 390px);
   align-self: center;
   justify-self: center;
   display: grid;
@@ -319,12 +340,12 @@ async function handleLogin() {
   padding: 34px 30px 30px;
   display: grid;
   justify-items: center;
-  border: 1px solid rgba(230, 223, 216, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.84);
   border-radius: 24px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.82), rgba(245, 240, 232, 0.78));
+    linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(255, 249, 241, 0.84));
   box-shadow:
-    0 32px 90px rgba(61, 61, 58, 0.12),
+    0 32px 90px rgba(84, 57, 178, 0.16),
     0 1px 0 rgba(255, 255, 255, 0.9) inset;
   backdrop-filter: blur(18px);
 }
@@ -343,17 +364,17 @@ async function handleLogin() {
   height: 46px;
   margin-bottom: 22px;
   border-radius: 16px;
-  background: #141413;
+  background: linear-gradient(135deg, #6c3ff5, #ff9b6b);
   box-shadow:
-    0 16px 40px rgba(20, 20, 19, 0.18),
-    0 0 0 1px rgba(20, 20, 19, 0.08);
+    0 16px 40px rgba(108, 63, 245, 0.24),
+    0 0 0 1px rgba(255, 255, 255, 0.58);
 }
 
 .brand-symbol span {
   position: absolute;
   inset: 21px 8px;
   border-radius: 999px;
-  background: #f3f4f2;
+  background: #fffaf1;
   transform-origin: center;
 }
 
@@ -377,7 +398,7 @@ async function handleLogin() {
 
 .login-kicker {
   margin-bottom: 8px;
-  color: #68716a;
+  color: #6c3ff5;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -390,13 +411,13 @@ h1 {
   font-size: 34px;
   font-weight: 400;
   line-height: 1.15;
-  color: #141413;
+  color: #2d2d2d;
 }
 
 .login-heading p {
   max-width: 300px;
   margin: 12px 0 26px;
-  color: #5b5650;
+  color: #675f6c;
   font-size: 14px;
   line-height: 1.7;
 }
@@ -414,22 +435,29 @@ h1 {
 
 .role-presets button {
   min-height: 34px;
-  border: 1px solid rgba(188, 193, 188, 0.78);
+  border: 1px solid rgba(108, 63, 245, 0.16);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.58);
-  color: #555c57;
+  color: #5a5362;
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
 }
 
 .role-presets button:hover {
-  border-color: #5f6862;
-  color: #1c1f1d;
+  border-color: #6c3ff5;
+  color: #2d2d2d;
+}
+
+.role-presets button.active {
+  border-color: rgba(108, 63, 245, 0.78);
+  background: #6c3ff5;
+  color: #fffaf1;
+  box-shadow: 0 10px 24px rgba(108, 63, 245, 0.18);
 }
 
 .login-form :deep(.el-form-item__label) {
-  color: #252523;
+  color: #2d2d2d;
   font-weight: 700;
 }
 
@@ -438,31 +466,31 @@ h1 {
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.94);
   box-shadow:
-    0 0 0 1px #d8cec2 inset,
-    0 10px 28px rgba(20, 20, 19, 0.04);
+    0 0 0 1px rgba(108, 63, 245, 0.14) inset,
+    0 10px 28px rgba(108, 63, 245, 0.06);
 }
 
 .login-form :deep(.el-input__inner) {
-  color: #141413;
+  color: #2d2d2d;
   font-weight: 650;
 }
 
 .login-form :deep(.el-input__inner::placeholder) {
-  color: #7a736a;
+  color: #81768f;
   font-weight: 500;
 }
 
 .login-form :deep(.el-input__password),
 .login-form :deep(.el-input__suffix),
 .login-form :deep(.el-input__suffix-inner) {
-  color: #3d3d3a;
+  color: #514760;
 }
 
 .login-form :deep(.el-input__wrapper.is-focus) {
   box-shadow:
-    0 0 0 1px #5f6862 inset,
-    0 0 0 4px rgba(95, 104, 98, 0.13),
-    0 12px 30px rgba(95, 104, 98, 0.1);
+    0 0 0 1px #6c3ff5 inset,
+    0 0 0 4px rgba(108, 63, 245, 0.13),
+    0 12px 30px rgba(108, 63, 245, 0.1);
 }
 
 .full-btn {
@@ -470,16 +498,16 @@ h1 {
   min-height: 50px;
   margin-top: 6px;
   border-radius: 12px;
-  background: #5f6862;
-  border-color: #5f6862;
-  box-shadow: 0 16px 34px rgba(95, 104, 98, 0.22);
+  background: #6c3ff5;
+  border-color: #6c3ff5;
+  box-shadow: 0 16px 34px rgba(108, 63, 245, 0.24);
   font-weight: 700;
 }
 
 .full-btn:hover,
 .full-btn:focus {
-  background: #3f4742;
-  border-color: #3f4742;
+  background: #5831d6;
+  border-color: #5831d6;
 }
 
 .helper-row {
@@ -487,7 +515,7 @@ h1 {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: #5b5650;
+  color: #675f6c;
   font-size: 14px;
 }
 
@@ -496,7 +524,7 @@ h1 {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #5f6862;
+  color: #6c3ff5;
   font: inherit;
   cursor: pointer;
   text-decoration: none;
@@ -509,7 +537,7 @@ h1 {
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 12px;
-  color: #746d65;
+  color: #81768f;
   font-size: 13px;
 }
 
@@ -517,7 +545,7 @@ h1 {
 .divider::after {
   content: "";
   height: 1px;
-  background: #d6dad4;
+  background: rgba(108, 63, 245, 0.14);
 }
 
 .sso-list {
@@ -534,10 +562,10 @@ h1 {
   grid-template-columns: 28px 1fr 28px;
   align-items: center;
   gap: 10px;
-  border: 1px solid #d8cec2;
+  border: 1px solid rgba(108, 63, 245, 0.14);
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.72);
-  color: #252523;
+  color: #2d2d2d;
   font-size: 14px;
   font-weight: 650;
   cursor: pointer;
@@ -547,7 +575,7 @@ h1 {
 
 .sso-button:hover {
   transform: translateY(-1px);
-  border-color: #cbbdaf;
+  border-color: rgba(108, 63, 245, 0.34);
   background: #fff;
 }
 
@@ -557,8 +585,8 @@ h1 {
   display: grid;
   place-items: center;
   border-radius: 999px;
-  background: #e6e9e4;
-  color: #3d3d3a;
+  background: #f2edff;
+  color: #6c3ff5;
   font-size: 13px;
   font-weight: 700;
 }
@@ -569,7 +597,7 @@ h1 {
   justify-content: center;
   align-items: center;
   gap: 10px;
-  color: #6c6a64;
+  color: #756a82;
   font-size: 13px;
 }
 
@@ -600,7 +628,7 @@ h1 {
   }
 
   .product-copy {
-    padding: 24px 0 6px;
+    padding: 24px 0 0;
   }
 
   .product-copy h2 {

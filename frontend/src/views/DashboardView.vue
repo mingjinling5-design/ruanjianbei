@@ -265,6 +265,9 @@ onMounted(async () => {
   justify-content: space-between;
   align-items: center;
   gap: 20px;
+  background:
+    radial-gradient(circle at 88% 18%, rgba(255, 155, 107, 0.22), transparent 24%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.9), rgba(246, 239, 255, 0.82));
 }
 
 .role-hero h2 {
@@ -301,7 +304,7 @@ onMounted(async () => {
   align-content: space-between;
   gap: 8px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(245, 240, 232, 0.7)),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.82), rgba(246, 239, 255, 0.72)),
     var(--soe-surface);
   border: 1px solid var(--soe-line);
   border-left: 3px solid var(--soe-primary);
@@ -312,7 +315,7 @@ onMounted(async () => {
 
 .stat-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(95, 104, 98, 0.38);
+  border-color: rgba(108, 63, 245, 0.32);
 }
 
 .stat-card span,
@@ -392,9 +395,9 @@ onMounted(async () => {
 .bar {
   width: 100%;
   min-height: 18px;
-  background: linear-gradient(180deg, #7f8982, var(--soe-primary));
+  background: linear-gradient(180deg, #ff9b6b, var(--soe-primary));
   border-radius: 9px 9px 0 0;
-  box-shadow: 0 -10px 24px rgba(95, 104, 98, 0.2);
+  box-shadow: 0 -10px 24px rgba(108, 63, 245, 0.2);
 }
 
 .summary-row {
@@ -515,7 +518,7 @@ onMounted(async () => {
   place-items: center;
   border: 1px solid var(--soe-line);
   background:
-    radial-gradient(circle at 50% 0%, rgba(95, 104, 98, 0.2), transparent 58%),
+    radial-gradient(circle at 50% 0%, rgba(108, 63, 245, 0.2), transparent 58%),
     var(--soe-primary-soft);
   border-radius: 16px;
 }

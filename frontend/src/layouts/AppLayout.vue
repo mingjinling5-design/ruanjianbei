@@ -133,8 +133,8 @@ function logout() {
   inset: 0 auto 0 0;
   width: 260px;
   background:
-    radial-gradient(circle at 50% 0%, rgba(95, 104, 98, 0.16), transparent 36%),
-    rgba(250, 249, 245, 0.86);
+    radial-gradient(circle at 50% 0%, rgba(108, 63, 245, 0.18), transparent 36%),
+    linear-gradient(180deg, rgba(255, 250, 245, 0.92), rgba(246, 239, 255, 0.86));
   color: var(--soe-ink);
   z-index: 30;
   display: flex;
@@ -158,11 +158,11 @@ function logout() {
   display: grid;
   place-items: center;
   background:
-    linear-gradient(135deg, #141413, #4d4740);
+    linear-gradient(135deg, #6c3ff5, #ff9b6b);
   color: #faf9f5;
   font-weight: 800;
   border-radius: 12px;
-  box-shadow: 0 16px 38px rgba(20, 20, 19, 0.16);
+  box-shadow: 0 16px 38px rgba(108, 63, 245, 0.22);
 }
 
 .brand-copy {
@@ -203,7 +203,7 @@ function logout() {
 
 .nav-item:hover,
 .nav-item.router-link-active {
-  background: rgba(95, 104, 98, 0.12);
+  background: rgba(108, 63, 245, 0.11);
   color: var(--soe-ink);
 }
 
@@ -275,7 +275,7 @@ function logout() {
   justify-content: space-between;
   gap: 16px;
   align-items: center;
-  background: rgba(250, 249, 245, 0.78);
+  background: rgba(255, 250, 245, 0.78);
   backdrop-filter: blur(18px);
   border-bottom: 1px solid var(--soe-line);
 }
@@ -406,7 +406,7 @@ function logout() {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     min-height: 62px;
-    background: rgba(250, 249, 245, 0.94);
+    background: rgba(255, 250, 245, 0.94);
     backdrop-filter: blur(16px);
     border-top: 1px solid var(--soe-line);
   }
