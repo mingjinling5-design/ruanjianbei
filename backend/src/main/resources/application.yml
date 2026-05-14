@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: Aifix
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: ${MYSQL_URL:jdbc:mysql://localhost:3306/aifix?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+    username: ${MYSQL_USERNAME:root}
+    password: ${MYSQL_PASSWORD:root}
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 100MB
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+
+aifix:
+  jwt:
+    secret: ${AIFIX_JWT_SECRET:please-change-this-secret-before-production}
+    expire-hours: ${AIFIX_JWT_EXPIRE_HOURS:24}
+  storage:
+    upload-dir: ${AIFIX_UPLOAD_DIR:storage/uploads}
+    public-prefix: ${AIFIX_FILE_PUBLIC_PREFIX:/files}
+  qwen:
+    api-key: ${DASHSCOPE_API_KEY:}
+    base-url: ${QWEN_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+    chat-model: ${QWEN_CHAT_MODEL:qwen-plus}
+    vision-model: ${QWEN_VISION_MODEL:qwen-vl-plus}
+    embedding-model: ${QWEN_EMBEDDING_MODEL:text-embedding-v4}
+    timeout-seconds: ${QWEN_TIMEOUT_SECONDS:60}
+    max-retries: ${QWEN_MAX_RETRIES:2}
+  milvus:
+    uri: ${MILVUS_URI:}
+    host: ${MILVUS_HOST:localhost}
+    port: ${MILVUS_PORT:19530}
+    token: ${MILVUS_TOKEN:}
+    database: ${MILVUS_DATABASE:default}
+    collection: ${MILVUS_COLLECTION:aifix_knowledge_chunks}

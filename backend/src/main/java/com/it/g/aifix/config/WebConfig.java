@@ -1,0 +1,53 @@
+package com.it.g.aifix.config;
+
+import com.it.g.aifix.security.JwtAuthInterceptor;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.config.annotation.CorsRegistry;
+import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+import java.nio.file.Path;
+
+@Configuration
+public class WebConfig implements WebMvcConfigurer {
+
+    private final JwtAuthInterceptor jwtAuthInterceptor;
+    private final StorageProperties storageProperties;
+
+    public WebConfig(JwtAuthInterceptor jwtAuthInterceptor, StorageProperties storageProperties) {
+        this.jwtAuthInterceptor = jwtAuthInterceptor;
+        this.storageProperties = storageProperties;
+    }
+
+    @Override
+    public void addCorsMappings(CorsRegistry registry) {
+        registry.addMapping("/api/**")
+                .allowedOriginPatterns("*")
+                .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+                .allowedHeaders("*")
+                .exposedHeaders("Authorization")
+                .allowCredentials(false)
+                .maxAge(3600);
+    }
+
+    @Override
+    public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(jwtAuthInterceptor)
+                .addPathPatterns("/api/**")
+                .excludePathPatterns(
+                        "/api/auth/login",
+                        "/api/auth/register",
+                        "/api/health",
+                        "/error"
+                );
+    }
+
+    @Override
+    public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        String publicPrefix = storageProperties.publicPrefix();
+        String pattern = publicPrefix.endsWith("/") ? publicPrefix + "**" : publicPrefix + "/**";
+        String location = Path.of(storageProperties.uploadDir()).toAbsolutePath().normalize().toUri().toString();
+        registry.addResourceHandler(pattern).addResourceLocations(location);
+    }
+}
