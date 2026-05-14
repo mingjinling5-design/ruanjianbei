@@ -1,8 +1,8 @@
 <template>
   <section class="page-section chat-layout">
     <aside class="chat-side data-panel">
-      <div class="section-label">ASSISTANT</div>
-      <h2>检修问答</h2>
+      <div class="section-label">CONSULTATION</div>
+      <h2>检修咨询</h2>
       <p>结合设备型号、报警码、历史案例和标准作业流程生成建议，并保留人工复核入口。</p>
       <div class="quick-prompts">
         <button v-for="prompt in prompts" :key="prompt" @click="chatInput = prompt">{{ prompt }}</button>
@@ -12,12 +12,12 @@
     <main class="chat-main data-panel">
       <div class="chat-panel">
         <div class="chat-message system">
-          <strong>智能检修助手</strong>
+          <strong>检修咨询助手</strong>
           <p>请描述设备型号、故障现象、报警码或上传图片，我将结合知识库给出检修建议。</p>
         </div>
 
         <div v-for="msg in chatMessages" :key="msg.id" class="chat-message" :class="msg.role">
-          <strong>{{ msg.role === 'user' ? '维修人员' : '智能助手' }}</strong>
+          <strong>{{ msg.role === 'user' ? '维修人员' : '咨询助手' }}</strong>
           <p>{{ msg.content }}</p>
         </div>
       </div>
@@ -33,7 +33,7 @@
         />
         <div class="input-actions chat-actions">
           <el-button :icon="Upload">上传图片</el-button>
-          <el-button type="primary" :icon="Promotion" :loading="generating" @click="sendChat">发送并生成</el-button>
+          <el-button type="primary" :icon="Promotion" :loading="generating" @click="sendChat">发送</el-button>
         </div>
       </div>
     </main>
@@ -121,7 +121,7 @@ async function sendChat() {
   text-align: left;
   border: 1px solid var(--soe-line);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.52);
   color: var(--soe-ink);
   cursor: pointer;
   transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
@@ -129,8 +129,8 @@ async function sendChat() {
 
 .quick-prompts button:hover {
   transform: translateY(-1px);
-  border-color: rgba(124, 135, 248, 0.34);
-  background: rgba(124, 135, 248, 0.11);
+  border-color: rgba(204, 120, 92, 0.34);
+  background: rgba(204, 120, 92, 0.1);
 }
 
 .chat-main {
@@ -152,7 +152,7 @@ async function sendChat() {
   padding: 13px 15px;
   border-radius: 14px;
   border: 1px solid var(--soe-line);
-  background: rgba(255, 255, 255, 0.045);
+  background: rgba(255, 255, 255, 0.56);
   color: var(--soe-ink);
 }
 
@@ -164,8 +164,8 @@ async function sendChat() {
 
 .chat-message.user {
   justify-self: end;
-  background: linear-gradient(180deg, rgba(124, 135, 248, 0.2), rgba(124, 135, 248, 0.1));
-  border-color: rgba(124, 135, 248, 0.32);
+  background: linear-gradient(180deg, rgba(204, 120, 92, 0.18), rgba(204, 120, 92, 0.09));
+  border-color: rgba(204, 120, 92, 0.32);
 }
 
 .chat-message.assistant,
@@ -176,7 +176,7 @@ async function sendChat() {
 .chat-input-card {
   padding: 14px;
   border-top: 1px solid var(--soe-line);
-  background: rgba(0, 0, 0, 0.18);
+  background: rgba(255, 255, 255, 0.42);
 }
 
 .chat-actions {

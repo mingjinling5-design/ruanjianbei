@@ -1,24 +1,24 @@
 :root {
-  --soe-canvas: #08090c;
-  --soe-canvas-soft: #0d0f14;
-  --soe-surface: #11141a;
-  --soe-surface-elevated: #171b23;
-  --soe-surface-muted: #1e232d;
-  --soe-line: rgba(222, 228, 238, 0.11);
-  --soe-line-strong: rgba(222, 228, 238, 0.2);
-  --soe-ink: #f5f7fb;
-  --soe-ink-muted: #a4adbc;
-  --soe-ink-soft: #697384;
-  --soe-primary: #7c87f8;
-  --soe-primary-strong: #9aa3ff;
-  --soe-primary-soft: rgba(124, 135, 248, 0.14);
-  --soe-accent: #cc785c;
-  --soe-accent-soft: rgba(204, 120, 92, 0.16);
-  --soe-success: #5ac17a;
-  --soe-warning: #e3ad58;
-  --soe-danger: #e16c6c;
-  --soe-shadow: 0 20px 60px rgba(0, 0, 0, 0.34);
-  --soe-ring: 0 0 0 1px var(--soe-line), 0 20px 60px rgba(0, 0, 0, 0.28);
+  --soe-canvas: #faf9f5;
+  --soe-canvas-soft: #f5f0e8;
+  --soe-surface: rgba(255, 255, 255, 0.72);
+  --soe-surface-elevated: rgba(255, 255, 255, 0.86);
+  --soe-surface-muted: #f2ece2;
+  --soe-line: rgba(216, 206, 194, 0.78);
+  --soe-line-strong: rgba(182, 168, 153, 0.7);
+  --soe-ink: #141413;
+  --soe-ink-muted: #5b5650;
+  --soe-ink-soft: #8a8178;
+  --soe-primary: #cc785c;
+  --soe-primary-strong: #a9583e;
+  --soe-primary-soft: rgba(204, 120, 92, 0.14);
+  --soe-accent: #141413;
+  --soe-accent-soft: rgba(20, 20, 19, 0.08);
+  --soe-success: #4f9461;
+  --soe-warning: #b8792b;
+  --soe-danger: #b94d48;
+  --soe-shadow: 0 24px 70px rgba(61, 61, 58, 0.12);
+  --soe-ring: 0 0 0 1px var(--soe-line), 0 24px 70px rgba(61, 61, 58, 0.1);
 }
 
 * {
@@ -35,11 +35,12 @@ body,
 body {
   margin: 0;
   background:
-    linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px),
-    radial-gradient(circle at 50% -12%, rgba(124, 135, 248, 0.16), transparent 34%),
+    linear-gradient(rgba(20, 20, 19, 0.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(20, 20, 19, 0.025) 1px, transparent 1px),
+    radial-gradient(circle at 50% -8%, rgba(204, 120, 92, 0.14), transparent 34%),
+    radial-gradient(circle at 8% 82%, rgba(20, 20, 19, 0.07), transparent 28%),
     var(--soe-canvas);
-  background-size: 36px 36px, 36px 36px, auto, auto;
+  background-size: 34px 34px, 34px 34px, auto, auto, auto;
   color: var(--soe-ink);
   font-family: Inter, "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
   letter-spacing: 0;
@@ -58,17 +59,18 @@ select {
 
 .el-card {
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: 18px;
   border-color: var(--soe-line);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.015));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.82), rgba(245, 240, 232, 0.72));
   color: var(--soe-ink);
   box-shadow: var(--soe-ring);
+  backdrop-filter: blur(16px);
 }
 
 .el-card__header {
   padding: 15px 16px;
   border-bottom-color: var(--soe-line);
-  font-weight: 700;
+  font-weight: 750;
   color: var(--soe-ink);
 }
 
@@ -78,8 +80,8 @@ select {
 
 .el-button {
   min-height: 36px;
-  border-radius: 9px;
-  font-weight: 650;
+  border-radius: 11px;
+  font-weight: 700;
 }
 
 .el-button--primary {
@@ -88,73 +90,76 @@ select {
   --el-button-text-color: #ffffff;
   --el-button-hover-bg-color: var(--soe-primary-strong);
   --el-button-hover-border-color: var(--soe-primary-strong);
-  --el-button-active-bg-color: #6570df;
-  --el-button-active-border-color: #6570df;
+  --el-button-active-bg-color: #8d472f;
+  --el-button-active-border-color: #8d472f;
 }
 
 .el-button.is-link {
-  --el-button-text-color: var(--soe-primary-strong);
-  --el-button-hover-link-text-color: #ffffff;
+  --el-button-text-color: var(--soe-primary);
+  --el-button-hover-link-text-color: var(--soe-primary-strong);
 }
 
 .el-input__wrapper,
 .el-textarea__inner,
 .el-select__wrapper {
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.045);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.84);
   color: var(--soe-ink);
-  box-shadow: 0 0 0 1px var(--soe-line) inset;
+  box-shadow: 0 0 0 1px var(--soe-line) inset, 0 8px 24px rgba(20, 20, 19, 0.035);
 }
 
 .el-input__wrapper.is-focus,
 .el-select__wrapper.is-focused,
 .el-textarea__inner:focus {
-  box-shadow: 0 0 0 1px rgba(124, 135, 248, 0.66) inset, 0 0 0 4px rgba(124, 135, 248, 0.1);
+  box-shadow: 0 0 0 1px rgba(204, 120, 92, 0.7) inset, 0 0 0 4px rgba(204, 120, 92, 0.13);
 }
 
 .el-input__inner,
 .el-textarea__inner {
   color: var(--soe-ink);
+  font-weight: 600;
 }
 
 .el-input__inner::placeholder,
 .el-textarea__inner::placeholder {
-  color: var(--soe-ink-soft);
+  color: #7a736a;
 }
 
 .el-form-item__label {
   color: var(--soe-ink-muted);
+  font-weight: 700;
 }
 
 .el-tag {
   border-radius: 999px;
-  border-color: var(--soe-line-strong);
-  background: rgba(255, 255, 255, 0.045);
+  border-color: var(--soe-line);
+  background: rgba(255, 255, 255, 0.58);
+  color: var(--soe-ink-muted);
 }
 
 .el-table {
   --el-table-bg-color: transparent;
   --el-table-tr-bg-color: transparent;
-  --el-table-header-bg-color: rgba(255, 255, 255, 0.055);
+  --el-table-header-bg-color: rgba(20, 20, 19, 0.045);
   --el-table-header-text-color: var(--soe-ink);
   --el-table-text-color: var(--soe-ink-muted);
-  --el-table-row-hover-bg-color: rgba(124, 135, 248, 0.1);
+  --el-table-row-hover-bg-color: rgba(204, 120, 92, 0.1);
   --el-table-border-color: var(--soe-line);
   font-size: 13px;
 }
 
 .el-table th.el-table__cell {
-  font-weight: 700;
+  font-weight: 750;
 }
 
 .el-upload-dragger {
-  border-radius: 14px;
-  border-color: var(--soe-line-strong);
-  background: rgba(255, 255, 255, 0.035);
+  border-radius: 16px;
+  border-color: var(--soe-line);
+  background: rgba(255, 255, 255, 0.58);
 }
 
 .el-upload-dragger:hover {
-  border-color: rgba(124, 135, 248, 0.62);
+  border-color: rgba(204, 120, 92, 0.62);
 }
 
 .el-alert {
@@ -165,7 +170,7 @@ select {
 .el-select-dropdown,
 .el-dropdown-menu {
   border-color: var(--soe-line);
-  background: #131720;
+  background: #fffaf4;
   color: var(--soe-ink);
   box-shadow: var(--soe-ring);
 }
@@ -178,7 +183,7 @@ select {
 .el-select-dropdown__item.is-hovering,
 .el-select-dropdown__item:hover,
 .el-dropdown-menu__item:hover {
-  background: rgba(124, 135, 248, 0.12);
+  background: rgba(204, 120, 92, 0.12);
   color: var(--soe-ink);
 }
 
@@ -194,7 +199,7 @@ select {
 }
 
 .el-progress-bar__outer {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(20, 20, 19, 0.08);
 }
 
 .el-progress-bar__inner {
@@ -219,12 +224,11 @@ select {
 .data-panel {
   position: relative;
   overflow: hidden;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.025)),
-    var(--soe-surface);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.82), rgba(245, 240, 232, 0.7));
   border: 1px solid var(--soe-line);
-  border-radius: 16px;
+  border-radius: 20px;
   box-shadow: var(--soe-ring);
+  backdrop-filter: blur(16px);
 }
 
 .clean-card::before,
@@ -233,7 +237,7 @@ select {
   position: absolute;
   inset: 0 0 auto;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.92), transparent);
   pointer-events: none;
 }
 
@@ -254,7 +258,7 @@ select {
 .section-label,
 .page-kicker {
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--soe-ink-soft);

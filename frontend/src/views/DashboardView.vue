@@ -146,7 +146,7 @@ onMounted(async () => {
   align-content: space-between;
   gap: 8px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.025)),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(245, 240, 232, 0.7)),
     var(--soe-surface);
   border: 1px solid var(--soe-line);
   border-left: 3px solid var(--soe-primary);
@@ -157,7 +157,7 @@ onMounted(async () => {
 
 .stat-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(124, 135, 248, 0.36);
+  border-color: rgba(204, 120, 92, 0.38);
 }
 
 .stat-card span,
@@ -203,8 +203,8 @@ onMounted(async () => {
   min-height: 260px;
   padding: 14px;
   background:
-    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+    linear-gradient(rgba(20, 20, 19, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(20, 20, 19, 0.028) 1px, transparent 1px),
     var(--soe-surface-muted);
   background-size: 28px 28px;
   border: 1px solid var(--soe-line);
@@ -229,7 +229,7 @@ onMounted(async () => {
   height: 220px;
   display: flex;
   align-items: end;
-  background: rgba(255, 255, 255, 0.045);
+  background: rgba(20, 20, 19, 0.06);
   border-radius: 9px;
   overflow: hidden;
 }
@@ -237,9 +237,9 @@ onMounted(async () => {
 .bar {
   width: 100%;
   min-height: 18px;
-  background: linear-gradient(180deg, var(--soe-primary-strong), var(--soe-primary));
+  background: linear-gradient(180deg, #d99278, var(--soe-primary));
   border-radius: 9px 9px 0 0;
-  box-shadow: 0 -10px 24px rgba(124, 135, 248, 0.24);
+  box-shadow: 0 -10px 24px rgba(204, 120, 92, 0.2);
 }
 
 .summary-row {
@@ -248,7 +248,7 @@ onMounted(async () => {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border: 1px solid var(--soe-line);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(255, 255, 255, 0.48);
 }
 
 .summary-row div {
@@ -286,7 +286,7 @@ onMounted(async () => {
   padding: 12px;
   border: 1px solid var(--soe-line);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.035);
+  background: rgba(255, 255, 255, 0.5);
 }
 
 .todo-item div {
@@ -324,7 +324,7 @@ onMounted(async () => {
   border: 1px solid var(--soe-line);
   border-left-width: 3px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.032);
+  background: rgba(255, 255, 255, 0.48);
 }
 
 .risk-row.high {
@@ -342,7 +342,7 @@ onMounted(async () => {
   height: 22px;
   margin-right: 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(20, 20, 19, 0.06);
   font-size: 12px;
   font-weight: 800;
 }
@@ -360,7 +360,7 @@ onMounted(async () => {
   place-items: center;
   border: 1px solid var(--soe-line);
   background:
-    radial-gradient(circle at 50% 0%, rgba(124, 135, 248, 0.22), transparent 58%),
+    radial-gradient(circle at 50% 0%, rgba(204, 120, 92, 0.2), transparent 58%),
     var(--soe-primary-soft);
   border-radius: 16px;
 }

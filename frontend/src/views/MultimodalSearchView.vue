@@ -33,7 +33,7 @@
         </el-form-item>
         <div class="input-actions">
           <el-button>重置</el-button>
-          <el-button type="primary" :loading="loading" @click="handleSearch">开始智能检索</el-button>
+          <el-button type="primary" :loading="loading" @click="handleSearch">开始检索</el-button>
         </div>
       </el-form>
     </el-card>
@@ -122,7 +122,7 @@ onMounted(async () => {
 
 .result-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(124, 135, 248, 0.38);
+  border-color: rgba(204, 120, 92, 0.38);
 }
 
 .result-card p {

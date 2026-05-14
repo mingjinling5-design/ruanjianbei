@@ -4,8 +4,8 @@
       <div class="brand-block">
         <div class="brand-mark">国</div>
         <div class="brand-copy">
-          <div class="brand-title">国企检修智能中台</div>
-          <div class="brand-subtitle">Maintenance AI Console</div>
+          <div class="brand-title">智维中枢</div>
+          <div class="brand-subtitle">Maintenance Operations Hub</div>
         </div>
       </div>
 
@@ -50,7 +50,7 @@
           <h1 class="page-title">{{ route.meta.title || '设备检修系统' }}</h1>
         </div>
         <div class="top-actions">
-          <div class="status-pill"><span class="status-dot" /> 大模型服务在线</div>
+          <div class="status-pill"><span class="status-dot" /> 业务服务在线</div>
           <el-button :icon="Bell" text class="icon-action" aria-label="消息通知" />
           <el-dropdown trigger="click">
             <button class="user-chip" aria-label="用户菜单">
@@ -133,8 +133,8 @@ function logout() {
   inset: 0 auto 0 0;
   width: 260px;
   background:
-    linear-gradient(180deg, rgba(124, 135, 248, 0.08), transparent 32%),
-    rgba(8, 9, 12, 0.94);
+    radial-gradient(circle at 50% 0%, rgba(204, 120, 92, 0.16), transparent 36%),
+    rgba(250, 249, 245, 0.86);
   color: var(--soe-ink);
   z-index: 30;
   display: flex;
@@ -158,11 +158,11 @@ function logout() {
   display: grid;
   place-items: center;
   background:
-    linear-gradient(135deg, var(--soe-primary), var(--soe-accent));
-  color: #fff;
+    linear-gradient(135deg, #141413, #4d4740);
+  color: #faf9f5;
   font-weight: 800;
   border-radius: 12px;
-  box-shadow: 0 12px 34px rgba(124, 135, 248, 0.24);
+  box-shadow: 0 16px 38px rgba(20, 20, 19, 0.16);
 }
 
 .brand-copy {
@@ -203,7 +203,7 @@ function logout() {
 
 .nav-item:hover,
 .nav-item.router-link-active {
-  background: rgba(124, 135, 248, 0.12);
+  background: rgba(204, 120, 92, 0.12);
   color: var(--soe-ink);
 }
 
@@ -221,7 +221,7 @@ function logout() {
   border-radius: 8px;
   display: grid;
   place-items: center;
-  background: rgba(255, 255, 255, 0.055);
+  background: rgba(255, 255, 255, 0.58);
 }
 
 .sidebar-footer {
@@ -236,7 +236,7 @@ function logout() {
   display: grid;
   gap: 6px;
   color: var(--soe-ink-muted);
-  background: rgba(255, 255, 255, 0.045);
+  background: rgba(255, 255, 255, 0.54);
   border: 1px solid var(--soe-line);
   border-radius: 12px;
   padding: 10px;
@@ -275,7 +275,7 @@ function logout() {
   justify-content: space-between;
   gap: 16px;
   align-items: center;
-  background: rgba(8, 9, 12, 0.76);
+  background: rgba(250, 249, 245, 0.78);
   backdrop-filter: blur(18px);
   border-bottom: 1px solid var(--soe-line);
 }
@@ -307,7 +307,7 @@ function logout() {
   border: 1px solid var(--soe-line);
   border-radius: 999px;
   color: var(--soe-ink-muted);
-  background: rgba(255, 255, 255, 0.045);
+  background: rgba(255, 255, 255, 0.62);
   font-size: 13px;
 }
 
@@ -327,7 +327,7 @@ function logout() {
 .user-chip,
 .mobile-menu-btn {
   border: 1px solid var(--soe-line);
-  background: rgba(255, 255, 255, 0.055);
+  background: rgba(255, 255, 255, 0.72);
   color: var(--soe-ink);
 }
 
@@ -367,7 +367,7 @@ function logout() {
     position: fixed;
     inset: 0;
     z-index: 25;
-    background: rgba(0, 0, 0, 0.58);
+    background: rgba(20, 20, 19, 0.32);
   }
 
   .main-shell {
@@ -406,7 +406,7 @@ function logout() {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     min-height: 62px;
-    background: rgba(8, 9, 12, 0.96);
+    background: rgba(250, 249, 245, 0.94);
     backdrop-filter: blur(16px);
     border-top: 1px solid var(--soe-line);
   }
