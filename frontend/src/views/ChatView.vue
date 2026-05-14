@@ -117,13 +117,20 @@ async function sendChat() {
 
 .quick-prompts button {
   min-height: 42px;
-  padding: 10px;
+  padding: 10px 12px;
   text-align: left;
   border: 1px solid var(--soe-line);
-  border-radius: 6px;
-  background: var(--soe-surface-muted);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
   color: var(--soe-ink);
   cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.quick-prompts button:hover {
+  transform: translateY(-1px);
+  border-color: rgba(124, 135, 248, 0.34);
+  background: rgba(124, 135, 248, 0.11);
 }
 
 .chat-main {
@@ -143,9 +150,10 @@ async function sendChat() {
 .chat-message {
   max-width: min(760px, 82%);
   padding: 13px 15px;
-  border-radius: 8px;
+  border-radius: 14px;
   border: 1px solid var(--soe-line);
-  background: #fff;
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--soe-ink);
 }
 
 .chat-message p {
@@ -156,8 +164,8 @@ async function sendChat() {
 
 .chat-message.user {
   justify-self: end;
-  background: var(--soe-primary-soft);
-  border-color: #c8d9e8;
+  background: linear-gradient(180deg, rgba(124, 135, 248, 0.2), rgba(124, 135, 248, 0.1));
+  border-color: rgba(124, 135, 248, 0.32);
 }
 
 .chat-message.assistant,
@@ -168,7 +176,7 @@ async function sendChat() {
 .chat-input-card {
   padding: 14px;
   border-top: 1px solid var(--soe-line);
-  background: #fff;
+  background: rgba(0, 0, 0, 0.18);
 }
 
 .chat-actions {

@@ -63,12 +63,12 @@ async function submitCase() {
 .upload-title {
   font-weight: 700;
   padding-top: 20px;
-  color: #102a43;
+  color: var(--soe-ink);
 }
 
 .upload-tip {
   padding-bottom: 20px;
-  color: #627d98;
+  color: var(--soe-ink-muted);
   font-size: 13px;
 }
 </style>

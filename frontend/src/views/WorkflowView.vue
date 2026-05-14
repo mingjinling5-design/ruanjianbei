@@ -63,9 +63,11 @@ onMounted(async () => {
 
 .step-detail {
   border: 1px solid var(--soe-line);
-  border-radius: 6px;
+  border-radius: 16px;
   padding: 22px;
-  background: var(--soe-surface-muted);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.02)),
+    var(--soe-surface-muted);
 }
 
 .step-detail h3 {
@@ -83,7 +85,7 @@ onMounted(async () => {
   display: inline-flex;
   padding: 6px 10px;
   border-radius: 999px;
-  background: #fff;
+  background: rgba(255, 255, 255, 0.045);
   color: var(--soe-ink-muted);
   border: 1px solid var(--soe-line);
   font-size: 13px;
@@ -92,12 +94,14 @@ onMounted(async () => {
 
 .risk-高 {
   color: var(--soe-danger);
-  border-color: rgba(180, 35, 42, 0.28);
+  border-color: rgba(225, 108, 108, 0.32);
+  background: rgba(225, 108, 108, 0.08);
 }
 
 .risk-中 {
   color: var(--soe-warning);
-  border-color: rgba(183, 121, 31, 0.32);
+  border-color: rgba(227, 173, 88, 0.32);
+  background: rgba(227, 173, 88, 0.08);
 }
 
 .step-actions {

@@ -125,19 +125,22 @@ function logout() {
 .app-shell {
   min-height: 100vh;
   display: flex;
-  background: var(--soe-canvas);
+  background: transparent;
 }
 
 .sidebar {
   position: fixed;
   inset: 0 auto 0 0;
   width: 260px;
-  background: #17202a;
-  color: #fff;
+  background:
+    linear-gradient(180deg, rgba(124, 135, 248, 0.08), transparent 32%),
+    rgba(8, 9, 12, 0.94);
+  color: var(--soe-ink);
   z-index: 30;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  border-right: 1px solid var(--soe-line);
+  backdrop-filter: blur(18px);
 }
 
 .brand-block {
@@ -146,7 +149,7 @@ function logout() {
   display: flex;
   gap: 12px;
   align-items: center;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--soe-line);
 }
 
 .brand-mark {
@@ -154,10 +157,12 @@ function logout() {
   height: 40px;
   display: grid;
   place-items: center;
-  background: var(--soe-accent);
+  background:
+    linear-gradient(135deg, var(--soe-primary), var(--soe-accent));
   color: #fff;
   font-weight: 800;
-  border-radius: 4px;
+  border-radius: 12px;
+  box-shadow: 0 12px 34px rgba(124, 135, 248, 0.24);
 }
 
 .brand-copy {
@@ -170,7 +175,7 @@ function logout() {
 }
 
 .brand-subtitle {
-  color: rgba(255, 255, 255, 0.56);
+  color: var(--soe-ink-soft);
   font-size: 12px;
   margin-top: 3px;
 }
@@ -185,34 +190,38 @@ function logout() {
 .nav-item {
   min-height: 42px;
   width: 100%;
-  border-radius: 4px;
-  color: rgba(255, 255, 255, 0.72);
+  border-radius: 10px;
+  color: var(--soe-ink-muted);
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 0 10px;
   font-size: 14px;
   text-decoration: none;
-  transition: background-color 0.16s ease, color 0.16s ease;
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
 }
 
 .nav-item:hover,
 .nav-item.router-link-active {
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
+  background: rgba(124, 135, 248, 0.12);
+  color: var(--soe-ink);
 }
 
 .nav-item.router-link-active {
-  box-shadow: inset 3px 0 0 var(--soe-accent);
+  box-shadow: inset 3px 0 0 var(--soe-primary);
+}
+
+.nav-item:hover {
+  transform: translateX(2px);
 }
 
 .nav-icon {
   width: 28px;
   height: 28px;
-  border-radius: 4px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.055);
 }
 
 .sidebar-footer {
@@ -220,22 +229,22 @@ function logout() {
   padding: 14px;
   display: grid;
   gap: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid var(--soe-line);
 }
 
 .system-card {
   display: grid;
   gap: 6px;
-  color: rgba(255, 255, 255, 0.7);
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 6px;
+  color: var(--soe-ink-muted);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--soe-line);
+  border-radius: 12px;
   padding: 10px;
   font-size: 12px;
 }
 
 .system-card strong {
-  color: #fff;
+  color: var(--soe-ink);
   font-size: 13px;
 }
 
@@ -243,7 +252,7 @@ function logout() {
   display: grid;
   gap: 8px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.72);
+  color: var(--soe-ink-muted);
 }
 
 .role-select {
@@ -266,8 +275,8 @@ function logout() {
   justify-content: space-between;
   gap: 16px;
   align-items: center;
-  background: rgba(245, 247, 250, 0.94);
-  backdrop-filter: blur(12px);
+  background: rgba(8, 9, 12, 0.76);
+  backdrop-filter: blur(18px);
   border-bottom: 1px solid var(--soe-line);
 }
 
@@ -280,6 +289,7 @@ function logout() {
   font-size: 24px;
   line-height: 1.25;
   color: var(--soe-ink);
+  font-weight: 720;
 }
 
 .top-actions {
@@ -297,7 +307,7 @@ function logout() {
   border: 1px solid var(--soe-line);
   border-radius: 999px;
   color: var(--soe-ink-muted);
-  background: #fff;
+  background: rgba(255, 255, 255, 0.045);
   font-size: 13px;
 }
 
@@ -306,6 +316,7 @@ function logout() {
   height: 7px;
   border-radius: 999px;
   background: var(--soe-success);
+  box-shadow: 0 0 16px rgba(90, 193, 122, 0.48);
 }
 
 .icon-action {
@@ -316,7 +327,7 @@ function logout() {
 .user-chip,
 .mobile-menu-btn {
   border: 1px solid var(--soe-line);
-  background: #fff;
+  background: rgba(255, 255, 255, 0.055);
   color: var(--soe-ink);
 }
 
@@ -334,7 +345,7 @@ function logout() {
   display: none;
   width: 40px;
   height: 40px;
-  border-radius: 4px;
+  border-radius: 10px;
   font-size: 20px;
 }
 
@@ -356,7 +367,7 @@ function logout() {
     position: fixed;
     inset: 0;
     z-index: 25;
-    background: rgba(23, 32, 42, 0.48);
+    background: rgba(0, 0, 0, 0.58);
   }
 
   .main-shell {
@@ -395,7 +406,8 @@ function logout() {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     min-height: 62px;
-    background: rgba(255, 255, 255, 0.98);
+    background: rgba(8, 9, 12, 0.96);
+    backdrop-filter: blur(16px);
     border-top: 1px solid var(--soe-line);
   }
 
@@ -410,7 +422,7 @@ function logout() {
   }
 
   .mobile-tab.router-link-active {
-    color: var(--soe-primary);
+    color: var(--soe-primary-strong);
     font-weight: 700;
   }
 }

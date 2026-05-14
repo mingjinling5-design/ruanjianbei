@@ -117,6 +117,12 @@ onMounted(async () => {
 
 .result-card {
   border-left: 3px solid var(--soe-primary);
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+
+.result-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(124, 135, 248, 0.38);
 }
 
 .result-card p {

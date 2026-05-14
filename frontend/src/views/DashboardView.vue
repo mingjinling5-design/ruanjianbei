@@ -145,11 +145,19 @@ onMounted(async () => {
   display: grid;
   align-content: space-between;
   gap: 8px;
-  background: var(--soe-surface);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.025)),
+    var(--soe-surface);
   border: 1px solid var(--soe-line);
   border-left: 3px solid var(--soe-primary);
-  border-radius: 6px;
-  box-shadow: var(--soe-shadow);
+  border-radius: 16px;
+  box-shadow: var(--soe-ring);
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+
+.stat-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(124, 135, 248, 0.36);
 }
 
 .stat-card span,
@@ -194,9 +202,13 @@ onMounted(async () => {
   gap: 12px;
   min-height: 260px;
   padding: 14px;
-  background: var(--soe-surface-muted);
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+    var(--soe-surface-muted);
+  background-size: 28px 28px;
   border: 1px solid var(--soe-line);
-  border-radius: 6px;
+  border-radius: 14px;
 }
 
 .trend-axis {
@@ -217,15 +229,17 @@ onMounted(async () => {
   height: 220px;
   display: flex;
   align-items: end;
-  background: rgba(15, 76, 129, 0.06);
-  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.045);
+  border-radius: 9px;
+  overflow: hidden;
 }
 
 .bar {
   width: 100%;
   min-height: 18px;
-  background: linear-gradient(180deg, #2b6f9f, var(--soe-primary));
-  border-radius: 4px 4px 0 0;
+  background: linear-gradient(180deg, var(--soe-primary-strong), var(--soe-primary));
+  border-radius: 9px 9px 0 0;
+  box-shadow: 0 -10px 24px rgba(124, 135, 248, 0.24);
 }
 
 .summary-row {
@@ -233,7 +247,8 @@ onMounted(async () => {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border: 1px solid var(--soe-line);
-  border-radius: 6px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .summary-row div {
@@ -270,7 +285,8 @@ onMounted(async () => {
   align-items: start;
   padding: 12px;
   border: 1px solid var(--soe-line);
-  border-radius: 6px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
 }
 
 .todo-item div {
@@ -307,7 +323,8 @@ onMounted(async () => {
   padding: 12px;
   border: 1px solid var(--soe-line);
   border-left-width: 3px;
-  border-radius: 6px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.032);
 }
 
 .risk-row.high {
@@ -325,7 +342,7 @@ onMounted(async () => {
   height: 22px;
   margin-right: 8px;
   border-radius: 999px;
-  background: var(--soe-surface-muted);
+  background: rgba(255, 255, 255, 0.06);
   font-size: 12px;
   font-weight: 800;
 }
@@ -342,8 +359,10 @@ onMounted(async () => {
   display: grid;
   place-items: center;
   border: 1px solid var(--soe-line);
-  background: var(--soe-primary-soft);
-  border-radius: 6px;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(124, 135, 248, 0.22), transparent 58%),
+    var(--soe-primary-soft);
+  border-radius: 16px;
 }
 
 .compliance-meter strong {
