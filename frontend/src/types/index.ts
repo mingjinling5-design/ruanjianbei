@@ -105,3 +105,7 @@ export interface ChatResult {
   reply: string
   references: string[]
 }
+
+export interface UploadResult {
+  message: string
+}

@@ -21,6 +21,7 @@ import type {
   RepairStep,
   SearchResultItem,
   TodoItem,
+  UploadResult,
   UserRow
 } from '@/types'
 
@@ -157,6 +158,20 @@ export const mockApi = {
       status: '待审核'
     })
     return wait(row)
+  },
+
+  uploadDocument(file: File) {
+    const row: KnowledgeRow = {
+      id: `kb-${Date.now()}`,
+      title: file.name || '维修手册.pdf',
+      device: '待识别',
+      type: 'PDF',
+      status: '解析中'
+    }
+    mockKnowledgeRows.unshift(row)
+    return wait<UploadResult>({
+      message: '文件上传成功！正在后台解析并写入向量数据库...'
+    })
   },
 
   uploadCase(data: FormData | Record<string, unknown>) {

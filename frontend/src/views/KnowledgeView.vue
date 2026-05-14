@@ -6,7 +6,8 @@
           <span>知识库管理</span>
           <div class="header-actions">
             <el-input v-model="keyword" placeholder="搜索手册 / 案例 / 设备型号" clearable class="search-input" @change="loadRows" />
-            <el-button type="primary" :loading="uploading" @click="uploadDemo">上传手册</el-button>
+            <input ref="fileInput" class="file-input" type="file" accept="application/pdf,.pdf" @change="handleFileChange" />
+            <el-button type="primary" :loading="uploading" @click="openFilePicker">上传手册</el-button>
           </div>
         </div>
       </template>
@@ -41,6 +42,7 @@ import type { KnowledgeRow } from '@/types'
 const keyword = ref('')
 const loading = ref(false)
 const uploading = ref(false)
+const fileInput = ref<HTMLInputElement>()
 const knowledgeRows = ref<KnowledgeRow[]>([])
 
 async function loadRows() {
@@ -52,14 +54,27 @@ async function loadRows() {
   }
 }
 
-async function uploadDemo() {
+function openFilePicker() {
+  fileInput.value?.click()
+}
+
+async function handleFileChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+    ElMessage.warning('请上传 PDF 格式的维修手册')
+    input.value = ''
+    return
+  }
   uploading.value = true
   try {
-    const row = await api.uploadKnowledge({ title: '新增设备维护手册', device: 'DX-2025' })
-    ElMessage.success(`${row.title} 已提交审核`)
+    const result = await api.uploadDocument(file)
+    ElMessage.success(result.message)
     await loadRows()
   } finally {
     uploading.value = false
+    input.value = ''
   }
 }
 
@@ -76,6 +91,10 @@ onMounted(loadRows)
 
 .search-input {
   width: 260px;
+}
+
+.file-input {
+  display: none;
 }
 
 @media (max-width: 760px) {

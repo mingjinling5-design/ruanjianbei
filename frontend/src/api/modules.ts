@@ -11,6 +11,7 @@ import type {
   LoginResult,
   RepairStep,
   SearchResultItem,
+  UploadResult,
   UserRow
 } from '@/types'
 
@@ -34,7 +35,14 @@ export const api = {
     request<SearchResultItem[]>(() => mockApi.multimodalSearch(data), () => http.post('/search/multimodal', data)),
 
   chat: (data: { message: string }) =>
-    request<ChatResult>(() => mockApi.chat(data), () => http.post('/chat', data)),
+    request<ChatResult>(
+      () => mockApi.chat(data),
+      () =>
+        http.post('/chat', { question: data.message }).then((reply) => ({
+          reply: String(reply),
+          references: []
+        }))
+    ),
 
   getRepairSteps: () =>
     request<RepairStep[]>(() => mockApi.getRepairSteps(), () => http.get('/workflow/repair-steps')),
@@ -44,6 +52,18 @@ export const api = {
 
   uploadKnowledge: (data: FormData | Record<string, unknown>) =>
     request<KnowledgeRow>(() => mockApi.uploadKnowledge(data), () => http.post('/knowledge', data)),
+
+  uploadDocument: (file: File) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return request<UploadResult>(
+      () => mockApi.uploadDocument(file),
+      () =>
+        http.post('/upload', formData).then((message) => ({
+          message: String(message)
+        }))
+    )
+  },
 
   uploadCase: (data: FormData | Record<string, unknown>) =>
     request<AuditRow>(() => mockApi.uploadCase(data), () => http.post('/cases', data)),
