@@ -5,13 +5,13 @@
         <div class="card-header">
           <span>知识库管理</span>
           <div class="header-actions">
-            <el-input v-model="keyword" placeholder="搜索手册 / 案例 / 设备型号" clearable class="search-input" />
-            <el-button type="primary">上传手册</el-button>
+            <el-input v-model="keyword" placeholder="搜索手册 / 案例 / 设备型号" clearable class="search-input" @change="loadRows" />
+            <el-button type="primary" :loading="uploading" @click="uploadDemo">上传手册</el-button>
           </div>
         </div>
       </template>
 
-      <el-table :data="knowledgeRows" stripe>
+      <el-table v-loading="loading" :data="knowledgeRows" stripe>
         <el-table-column prop="title" label="资料名称" min-width="180" />
         <el-table-column prop="device" label="关联设备" min-width="150" />
         <el-table-column prop="type" label="类型" width="120" />
@@ -33,10 +33,37 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { knowledgeRows } from '@/mock/data'
+import { onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { api } from '@/api/modules'
+import type { KnowledgeRow } from '@/types'
 
 const keyword = ref('')
+const loading = ref(false)
+const uploading = ref(false)
+const knowledgeRows = ref<KnowledgeRow[]>([])
+
+async function loadRows() {
+  loading.value = true
+  try {
+    knowledgeRows.value = await api.getKnowledgeList({ keyword: keyword.value })
+  } finally {
+    loading.value = false
+  }
+}
+
+async function uploadDemo() {
+  uploading.value = true
+  try {
+    const row = await api.uploadKnowledge({ title: '新增设备维护手册', device: 'DX-2025' })
+    ElMessage.success(`${row.title} 已提交审核`)
+    await loadRows()
+  } finally {
+    uploading.value = false
+  }
+}
+
+onMounted(loadRows)
 </script>
 
 <style scoped>

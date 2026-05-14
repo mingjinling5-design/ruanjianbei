@@ -11,9 +11,7 @@
         <div class="form-grid">
           <el-form-item label="设备型号">
             <el-select v-model="searchForm.model" filterable placeholder="请选择或搜索设备型号">
-              <el-option label="DX-2025 电机控制柜" value="DX-2025" />
-              <el-option label="LS-800 传感器模块" value="LS-800" />
-              <el-option label="GX-420 高压泵站" value="GX-420" />
+              <el-option v-for="item in equipmentModels" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
           </el-form-item>
           <el-form-item label="检修等级">
@@ -35,13 +33,13 @@
         </el-form-item>
         <div class="input-actions">
           <el-button>重置</el-button>
-          <el-button type="primary" @click="searched = true">开始智能检索</el-button>
+          <el-button type="primary" :loading="loading" @click="handleSearch">开始智能检索</el-button>
         </div>
       </el-form>
     </el-card>
 
     <div v-if="searched" class="result-grid result-spacing">
-      <el-card v-for="block in searchResults" :key="block.title" class="clean-card result-card" shadow="never">
+      <el-card v-for="block in results" :key="block.title" class="clean-card result-card" shadow="never">
         <template #header><span>{{ block.title }}</span></template>
         <p>{{ block.desc }}</p>
         <div>
@@ -53,11 +51,31 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
-import { searchResults } from '@/mock/data'
+import { onMounted, reactive, ref } from 'vue'
+import { api } from '@/api/modules'
+import type { EquipmentModel, SearchResultItem } from '@/types'
 
 const searched = ref(true)
+const loading = ref(false)
+const equipmentModels = ref<EquipmentModel[]>([])
+const results = ref<SearchResultItem[]>([])
 const searchForm = reactive({ model: 'DX-2025', level: '二级', text: '运行时异响，设备温度升高，疑似轴承故障' })
+
+async function handleSearch() {
+  if (loading.value) return
+  loading.value = true
+  try {
+    searched.value = true
+    results.value = await api.multimodalSearch({ ...searchForm })
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(async () => {
+  equipmentModels.value = await api.getEquipmentModels()
+  await handleSearch()
+})
 </script>
 
 <style scoped>

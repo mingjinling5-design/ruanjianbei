@@ -29,5 +29,16 @@
 </template>
 
 <script setup lang="ts">
-import { deviceRows, userRows } from '@/mock/data'
+import { onMounted, ref } from 'vue'
+import { api } from '@/api/modules'
+import type { DeviceRow, UserRow } from '@/types'
+
+const userRows = ref<UserRow[]>([])
+const deviceRows = ref<DeviceRow[]>([])
+
+onMounted(async () => {
+  const [users, devices] = await Promise.all([api.getUsers(), api.getDevices()])
+  userRows.value = users
+  deviceRows.value = devices
+})
 </script>

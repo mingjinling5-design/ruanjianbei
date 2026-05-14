@@ -23,7 +23,7 @@
             autocomplete="current-password"
           />
         </el-form-item>
-        <el-button type="primary" size="large" class="full-btn" @click="handleLogin">
+        <el-button type="primary" size="large" class="full-btn" :loading="loading" @click="handleLogin">
           继续
         </el-button>
       </el-form>
@@ -52,22 +52,29 @@
 </template>
 
 <script setup lang="ts">
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
 const auth = useAuthStore()
 const form = reactive({ username: 'admin', password: '123456' })
+const loading = ref(false)
 
 const ssoOptions = [
   { label: '继续使用统一身份认证', short: '统' },
   { label: '继续使用短信验证码', short: '短' }
 ]
 
-function handleLogin() {
-  auth.login(form.username)
-  router.push('/app/dashboard')
+async function handleLogin() {
+  if (loading.value) return
+  loading.value = true
+  try {
+    await auth.login(form.username, form.password)
+    router.push('/app/dashboard')
+  } finally {
+    loading.value = false
+  }
 }
 </script>
 

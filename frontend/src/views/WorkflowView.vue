@@ -37,11 +37,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { repairSteps } from '@/mock/data'
+import { computed, onMounted, ref } from 'vue'
+import { api } from '@/api/modules'
+import type { RepairStep } from '@/types'
 
 const activeStep = ref(0)
-const riskClass = computed(() => `risk-${repairSteps[activeStep.value]?.risk || '低'}`)
+const repairSteps = ref<RepairStep[]>([])
+const riskClass = computed(() => `risk-${repairSteps.value[activeStep.value]?.risk || '低'}`)
+
+onMounted(async () => {
+  repairSteps.value = await api.getRepairSteps()
+})
 </script>
 
 <style scoped>

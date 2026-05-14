@@ -15,7 +15,7 @@ http.interceptors.request.use((config) => {
 })
 
 http.interceptors.response.use(
-  (response) => response.data,
+  (response) => response.data?.data ?? response.data,
   (error) => {
     ElMessage.error(error?.response?.data?.message || '接口请求失败，请稍后重试')
     return Promise.reject(error)

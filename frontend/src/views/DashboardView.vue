@@ -105,19 +105,26 @@
 </template>
 
 <script setup lang="ts">
-import { dashboardStats, todos } from '@/mock/data'
+import { onMounted, ref } from 'vue'
+import { api } from '@/api/modules'
+import type { DashboardData } from '@/types'
 
-const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
-const bars = [42, 58, 36, 72, 66, 84, 61]
-const assets = [
-  { name: 'DX-2025 控制柜', site: '一车间 / 3 号线', health: 86 },
-  { name: 'GX-420 高压泵站', site: '动力站 / 北区', health: 73 },
-  { name: 'LS-800 传感模块', site: '仓储区 / 冷链', health: 92 }
-]
-const risks = [
-  { level: 'high', levelText: '高', title: '温升异常连续出现', desc: 'DX-2025 近 24 小时出现 3 次 E03 报警。' },
-  { level: 'mid', levelText: '中', title: '手册版本待确认', desc: '2 份维护手册需审核后才能进入知识库。' }
-]
+const dashboardStats = ref<DashboardData['stats']>([])
+const todos = ref<DashboardData['todos']>([])
+const days = ref<string[]>([])
+const bars = ref<number[]>([])
+const assets = ref<DashboardData['assets']>([])
+const risks = ref<DashboardData['risks']>([])
+
+onMounted(async () => {
+  const data = await api.getDashboard()
+  dashboardStats.value = data.stats
+  todos.value = data.todos
+  days.value = data.days
+  bars.value = data.bars
+  assets.value = data.assets
+  risks.value = data.risks
+})
 </script>
 
 <style scoped>

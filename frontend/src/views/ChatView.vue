@@ -43,6 +43,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { Promotion, Upload } from '@element-plus/icons-vue'
+import { api } from '@/api/modules'
 
 let messageId = 1
 const generating = ref(false)
@@ -57,13 +58,16 @@ const chatMessages = ref([
   { id: messageId++, role: 'assistant', content: '根据知识库，建议先停机断电，检查轴承润滑状态、温度传感器与控制柜散热通道，并按标准流程记录检修结果。' }
 ])
 
-function sendChat() {
+async function sendChat() {
   if (!chatInput.value.trim() || generating.value) return
-  chatMessages.value.push({ id: messageId++, role: 'user', content: chatInput.value })
+  const message = chatInput.value
+  chatMessages.value.push({ id: messageId++, role: 'user', content: message })
   const reply = { id: messageId++, role: 'assistant', content: '' }
   chatMessages.value.push(reply)
   generating.value = true
-  const text = '已识别设备型号 DX-2025。疑似故障为轴承润滑不足或温度传感器异常。请执行停机断电、故障码复核、散热通道检查、轴承状态检查、试运行记录五步流程，结论需提交审核后入库。'
+  chatInput.value = ''
+  const result = await api.chat({ message })
+  const text = result.reply
   let i = 0
   const timer = window.setInterval(() => {
     reply.content += text[i] || ''
@@ -73,7 +77,6 @@ function sendChat() {
       generating.value = false
     }
   }, 22)
-  chatInput.value = ''
 }
 </script>
 
