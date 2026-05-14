@@ -1,14 +1,14 @@
 import type { MenuItem, RepairStep } from '@/types'
 
 export const menus: MenuItem[] = [
-  { path: '/app/dashboard', name: 'Dashboard', label: '首页仪表盘', kicker: 'Overview', icon: 'DataAnalysis', roles: ['worker', 'auditor', 'admin'] },
-  { path: '/app/chat', name: 'Chat', label: '智能检修助手', kicker: 'AI Assistant', icon: 'ChatDotRound', roles: ['worker', 'auditor', 'admin'] },
-  { path: '/app/multimodal', name: 'Multimodal', label: '多模态检索', kicker: 'Search', icon: 'Search', roles: ['worker', 'auditor', 'admin'] },
+  { path: '/app/dashboard', name: 'Dashboard', label: '工作台', kicker: 'Overview', icon: 'DataAnalysis', roles: ['worker', 'auditor', 'admin'] },
+  { path: '/app/chat', name: 'Chat', label: '检修咨询', kicker: 'Consultation', icon: 'ChatDotRound', roles: ['worker', 'auditor'] },
+  { path: '/app/multimodal', name: 'Multimodal', label: '资料检索', kicker: 'Search', icon: 'Search', roles: ['worker', 'auditor', 'admin'] },
   { path: '/app/workflow', name: 'Workflow', label: '标准化作业指引', kicker: 'Workflow', icon: 'Finished', roles: ['worker', 'auditor', 'admin'] },
   { path: '/app/knowledge', name: 'Knowledge', label: '知识库管理', kicker: 'Knowledge', icon: 'Files', roles: ['auditor', 'admin'] },
   { path: '/app/case-upload', name: 'CaseUpload', label: '检修案例上传', kicker: 'Case Upload', icon: 'UploadFilled', roles: ['worker', 'admin'] },
   { path: '/app/audit', name: 'Audit', label: '审核管理', kicker: 'Audit', icon: 'Stamp', roles: ['auditor', 'admin'] },
-  { path: '/app/feedback', name: 'Feedback', label: '模型反馈修正', kicker: 'Feedback', icon: 'EditPen', roles: ['worker', 'auditor', 'admin'] },
+  { path: '/app/feedback', name: 'Feedback', label: '回答修正', kicker: 'Feedback', icon: 'EditPen', roles: ['worker', 'auditor'] },
   { path: '/app/management', name: 'Management', label: '用户与设备管理', kicker: 'Management', icon: 'Setting', roles: ['admin'] }
 ]
 

@@ -1,7 +1,25 @@
 <template>
   <section class="page-section dashboard-page">
+    <section class="data-panel role-hero">
+      <div>
+        <div class="section-label">{{ roleProfile.kicker }}</div>
+        <h2>{{ roleProfile.title }}</h2>
+        <p>{{ roleProfile.desc }}</p>
+      </div>
+      <div class="role-actions">
+        <el-button
+          v-for="action in roleProfile.actions"
+          :key="action.path"
+          :type="action.primary ? 'primary' : 'default'"
+          @click="router.push(action.path)"
+        >
+          {{ action.label }}
+        </el-button>
+      </div>
+    </section>
+
     <div class="overview-strip">
-      <article v-for="stat in dashboardStats" :key="stat.label" class="stat-card">
+      <article v-for="stat in roleProfile.stats" :key="stat.label" class="stat-card">
         <span>{{ stat.label }}</span>
         <strong>{{ stat.value }}</strong>
         <em>{{ stat.trend }}</em>
@@ -12,8 +30,8 @@
       <section class="data-panel command-panel">
         <div class="panel-title">
           <div>
-            <div class="section-label">COMMAND CENTER</div>
-            <h2>检修运行态势</h2>
+            <div class="section-label">{{ roleProfile.trendKicker }}</div>
+            <h2>{{ roleProfile.trendTitle }}</h2>
           </div>
           <el-tag type="success" effect="plain">实时同步</el-tag>
         </div>
@@ -47,12 +65,12 @@
         <div class="panel-title">
           <div>
             <div class="section-label">QUEUE</div>
-            <h2>待处理事项</h2>
+            <h2>{{ roleProfile.queueTitle }}</h2>
           </div>
           <el-button link type="primary">查看全部</el-button>
         </div>
         <div class="todo-list">
-          <div v-for="todo in todos" :key="todo.title" class="todo-item">
+          <div v-for="todo in roleProfile.todos" :key="todo.title" class="todo-item">
             <el-tag :type="todo.type" size="small" effect="plain">{{ todo.status }}</el-tag>
             <div>
               <strong>{{ todo.title }}</strong>
@@ -65,8 +83,8 @@
 
     <div class="three-column">
       <section class="data-panel asset-panel">
-        <div class="section-label">ASSETS</div>
-        <h3>关键设备健康度</h3>
+        <div class="section-label">{{ roleProfile.bottomPanels[0].kicker }}</div>
+        <h3>{{ roleProfile.bottomPanels[0].title }}</h3>
         <div v-for="asset in assets" :key="asset.name" class="asset-row">
           <div>
             <strong>{{ asset.name }}</strong>
@@ -78,8 +96,8 @@
       </section>
 
       <section class="data-panel risk-panel">
-        <div class="section-label">RISKS</div>
-        <h3>风险提示</h3>
+        <div class="section-label">{{ roleProfile.bottomPanels[1].kicker }}</div>
+        <h3>{{ roleProfile.bottomPanels[1].title }}</h3>
         <div v-for="risk in risks" :key="risk.title" class="risk-row" :class="risk.level">
           <span>{{ risk.levelText }}</span>
           <strong>{{ risk.title }}</strong>
@@ -88,8 +106,8 @@
       </section>
 
       <section class="data-panel compliance-panel">
-        <div class="section-label">COMPLIANCE</div>
-        <h3>合规闭环</h3>
+        <div class="section-label">{{ roleProfile.bottomPanels[2].kicker }}</div>
+        <h3>{{ roleProfile.bottomPanels[2].title }}</h3>
         <div class="compliance-meter">
           <strong>96</strong>
           <span>流程留痕评分</span>
@@ -105,16 +123,124 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { api } from '@/api/modules'
+import { useAuthStore } from '@/stores/auth'
 import type { DashboardData } from '@/types'
+import type { Role } from '@/types'
 
+const router = useRouter()
+const auth = useAuthStore()
 const dashboardStats = ref<DashboardData['stats']>([])
 const todos = ref<DashboardData['todos']>([])
 const days = ref<string[]>([])
 const bars = ref<number[]>([])
 const assets = ref<DashboardData['assets']>([])
 const risks = ref<DashboardData['risks']>([])
+
+const roleProfiles = {
+  worker: {
+    kicker: 'FIELD WORK',
+    title: '维修人员工作台',
+    desc: '聚焦现场检修处置、资料查询、流程执行和案例提交，减少与审核、系统配置无关的信息干扰。',
+    actions: [
+      { label: '发起检修咨询', path: '/app/chat', primary: true },
+      { label: '查看作业流程', path: '/app/workflow' },
+      { label: '提交案例', path: '/app/case-upload' }
+    ],
+    stats: [
+      { label: '今日待处理', value: '7', trend: '2 项高优先级' },
+      { label: '已完成工单', value: '18', trend: '本周累计' },
+      { label: '我的案例', value: '12', trend: '3 条待审核' },
+      { label: '资料命中', value: '91%', trend: '近 30 天' }
+    ],
+    todos: [
+      { title: 'DX-2025 控制柜温升异常待复核', status: '待处理', type: 'warning', time: '09:20' },
+      { title: 'GX-420 泵站巡检记录待归档', status: '待归档', type: 'info', time: '10:10' },
+      { title: 'E03 处理案例需补充现场照片', status: '需补充', type: 'danger', time: '昨天' }
+    ],
+    trendKicker: 'MY WORKLOAD',
+    trendTitle: '个人检修处置趋势',
+    queueTitle: '我的待办',
+    bottomPanels: [
+      { kicker: 'EQUIPMENT', title: '负责设备健康度' },
+      { kicker: 'RISKS', title: '现场风险提示' },
+      { kicker: 'TRACE', title: '作业留痕' }
+    ]
+  },
+  auditor: {
+    kicker: 'REVIEW CENTER',
+    title: '审核员工作台',
+    desc: '聚焦资料入库、案例复核、回答修正和流程合规，突出待审队列与审核质量。',
+    actions: [
+      { label: '进入审核队列', path: '/app/audit', primary: true },
+      { label: '维护知识库', path: '/app/knowledge' },
+      { label: '复核回答修正', path: '/app/feedback' }
+    ],
+    stats: [
+      { label: '待审核', value: '24', trend: '文档 8 / 案例 13 / 修正 3' },
+      { label: '今日通过', value: '16', trend: '平均处理 18 分钟' },
+      { label: '驳回率', value: '7%', trend: '资料缺项为主' },
+      { label: '知识库覆盖', value: '86%', trend: '核心设备型号' }
+    ],
+    todos: [
+      { title: 'DX-2025 控制柜手册待审核', status: '文档', type: 'warning', time: '09:20' },
+      { title: 'E03 报警修正答案待复核', status: '修正', type: 'danger', time: '10:40' },
+      { title: 'GX-420 高压泵站渗漏案例待入库', status: '案例', type: 'info', time: '昨天' }
+    ],
+    trendKicker: 'REVIEW TREND',
+    trendTitle: '审核处理趋势',
+    queueTitle: '审核队列',
+    bottomPanels: [
+      { kicker: 'COVERAGE', title: '资料覆盖情况' },
+      { kicker: 'QUALITY', title: '审核风险提示' },
+      { kicker: 'COMPLIANCE', title: '合规闭环' }
+    ]
+  },
+  admin: {
+    kicker: 'ADMINISTRATION',
+    title: '管理员工作台',
+    desc: '聚焦人员权限、设备台账、知识库容量和系统运行状态，提供面向平台管理的总览。',
+    actions: [
+      { label: '用户设备管理', path: '/app/management', primary: true },
+      { label: '知识库管理', path: '/app/knowledge' },
+      { label: '审核管理', path: '/app/audit' }
+    ],
+    stats: [
+      { label: '系统用户', value: '126', trend: '3 类角色' },
+      { label: '设备台账', value: '482', trend: '本月新增 19' },
+      { label: '知识文档', value: '1,286', trend: '向量化完成 94%' },
+      { label: '待配置项', value: '5', trend: '含接口与权限' }
+    ],
+    todos: [
+      { title: '新增审核员账号待启用', status: '权限', type: 'warning', time: '09:00' },
+      { title: 'LS-800 设备型号信息待补齐', status: '台账', type: 'info', time: '昨天' },
+      { title: '知识库解析任务需确认容量', status: '配置', type: 'danger', time: '周一' }
+    ],
+    trendKicker: 'SYSTEM TREND',
+    trendTitle: '平台运行趋势',
+    queueTitle: '管理事项',
+    bottomPanels: [
+      { kicker: 'ASSETS', title: '设备台账健康度' },
+      { kicker: 'RISKS', title: '平台风险提示' },
+      { kicker: 'GOVERNANCE', title: '治理闭环' }
+    ]
+  }
+} satisfies Record<Role, {
+  kicker: string
+  title: string
+  desc: string
+  actions: Array<{ label: string; path: string; primary?: boolean }>
+  stats: DashboardData['stats']
+  todos: DashboardData['todos']
+  trendKicker: string
+  trendTitle: string
+  queueTitle: string
+  bottomPanels: Array<{ kicker: string; title: string }>
+}>
+
+const roleProfile = computed(() => roleProfiles[auth.role])
 
 onMounted(async () => {
   const data = await api.getDashboard()
@@ -131,6 +257,35 @@ onMounted(async () => {
 .dashboard-page {
   display: grid;
   gap: 16px;
+}
+
+.role-hero {
+  padding: 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+}
+
+.role-hero h2 {
+  margin: 6px 0 8px;
+  font-size: 26px;
+  color: var(--soe-ink);
+}
+
+.role-hero p {
+  max-width: 760px;
+  margin: 0;
+  color: var(--soe-ink-muted);
+  line-height: 1.7;
+}
+
+.role-actions {
+  min-width: 280px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .overview-strip {
@@ -157,7 +312,7 @@ onMounted(async () => {
 
 .stat-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(204, 120, 92, 0.38);
+  border-color: rgba(95, 104, 98, 0.38);
 }
 
 .stat-card span,
@@ -237,9 +392,9 @@ onMounted(async () => {
 .bar {
   width: 100%;
   min-height: 18px;
-  background: linear-gradient(180deg, #d99278, var(--soe-primary));
+  background: linear-gradient(180deg, #7f8982, var(--soe-primary));
   border-radius: 9px 9px 0 0;
-  box-shadow: 0 -10px 24px rgba(204, 120, 92, 0.2);
+  box-shadow: 0 -10px 24px rgba(95, 104, 98, 0.2);
 }
 
 .summary-row {
@@ -360,7 +515,7 @@ onMounted(async () => {
   place-items: center;
   border: 1px solid var(--soe-line);
   background:
-    radial-gradient(circle at 50% 0%, rgba(204, 120, 92, 0.2), transparent 58%),
+    radial-gradient(circle at 50% 0%, rgba(95, 104, 98, 0.2), transparent 58%),
     var(--soe-primary-soft);
   border-radius: 16px;
 }
@@ -402,6 +557,16 @@ onMounted(async () => {
 }
 
 @media (max-width: 760px) {
+  .role-hero {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .role-actions {
+    min-width: 0;
+    justify-content: flex-start;
+  }
+
   .dashboard-grid,
   .overview-strip,
   .summary-row {

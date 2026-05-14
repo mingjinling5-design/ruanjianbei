@@ -122,7 +122,7 @@ onMounted(async () => {
 
 .result-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(204, 120, 92, 0.38);
+  border-color: rgba(95, 104, 98, 0.38);
 }
 
 .result-card p {

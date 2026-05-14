@@ -129,8 +129,8 @@ async function sendChat() {
 
 .quick-prompts button:hover {
   transform: translateY(-1px);
-  border-color: rgba(204, 120, 92, 0.34);
-  background: rgba(204, 120, 92, 0.1);
+  border-color: rgba(95, 104, 98, 0.34);
+  background: rgba(95, 104, 98, 0.1);
 }
 
 .chat-main {
@@ -164,8 +164,8 @@ async function sendChat() {
 
 .chat-message.user {
   justify-self: end;
-  background: linear-gradient(180deg, rgba(204, 120, 92, 0.18), rgba(204, 120, 92, 0.09));
-  border-color: rgba(204, 120, 92, 0.32);
+  background: linear-gradient(180deg, rgba(95, 104, 98, 0.18), rgba(95, 104, 98, 0.09));
+  border-color: rgba(95, 104, 98, 0.32);
 }
 
 .chat-message.assistant,

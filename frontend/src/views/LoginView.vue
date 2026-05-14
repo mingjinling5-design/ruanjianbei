@@ -47,6 +47,11 @@
         </div>
 
         <el-form label-position="top" class="login-form" @submit.prevent>
+          <div class="role-presets" aria-label="演示账号">
+            <button v-for="item in rolePresets" :key="item.username" type="button" @click="applyPreset(item.username)">
+              {{ item.label }}
+            </button>
+          </div>
           <el-form-item label="账号">
             <el-input v-model="form.username" placeholder="请输入账号" size="large" autocomplete="username" />
           </el-form-item>
@@ -109,6 +114,17 @@ const capabilities = [
   { value: '闭环', label: '审核留痕' }
 ]
 
+const rolePresets = [
+  { label: '维修人员', username: 'worker' },
+  { label: '审核员', username: 'auditor' },
+  { label: '管理员', username: 'admin' }
+]
+
+function applyPreset(username: string) {
+  form.username = username
+  form.password = '123456'
+}
+
 async function handleLogin() {
   if (loading.value) return
   loading.value = true
@@ -130,11 +146,11 @@ async function handleLogin() {
   gap: 24px;
   padding: 28px;
   background:
-    linear-gradient(rgba(20, 20, 19, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(20, 20, 19, 0.03) 1px, transparent 1px),
-    radial-gradient(circle at 50% 6%, rgba(204, 120, 92, 0.16), transparent 31%),
-    radial-gradient(circle at 12% 82%, rgba(20, 20, 19, 0.08), transparent 28%),
-    #faf9f5;
+    linear-gradient(rgba(28, 31, 29, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(28, 31, 29, 0.03) 1px, transparent 1px),
+    radial-gradient(circle at 50% 6%, rgba(95, 104, 98, 0.14), transparent 31%),
+    radial-gradient(circle at 12% 82%, rgba(28, 31, 29, 0.08), transparent 28%),
+    #f3f4f2;
   background-size: 32px 32px, 32px 32px, auto, auto, auto;
   color: #141413;
 }
@@ -147,13 +163,13 @@ async function handleLogin() {
   display: grid;
   align-content: space-between;
   overflow: hidden;
-  border: 1px solid rgba(230, 223, 216, 0.72);
+  border: 1px solid rgba(188, 193, 188, 0.72);
   border-radius: 32px;
   background:
-    radial-gradient(circle at 76% 18%, rgba(204, 120, 92, 0.22), transparent 32%),
+    radial-gradient(circle at 76% 18%, rgba(95, 104, 98, 0.2), transparent 32%),
     radial-gradient(circle at 10% 88%, rgba(20, 20, 19, 0.14), transparent 30%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.72), rgba(239, 233, 222, 0.76));
-  box-shadow: 0 38px 100px rgba(61, 61, 58, 0.12);
+    linear-gradient(135deg, rgba(255, 255, 255, 0.72), rgba(231, 233, 230, 0.76));
+  box-shadow: 0 38px 100px rgba(39, 43, 40, 0.12);
 }
 
 .product-panel::before {
@@ -179,7 +195,7 @@ async function handleLogin() {
   place-items: center;
   border-radius: 14px;
   background: #141413;
-  color: #faf9f5;
+  color: #f3f4f2;
   font-weight: 800;
   box-shadow: 0 18px 42px rgba(20, 20, 19, 0.18);
 }
@@ -205,7 +221,7 @@ async function handleLogin() {
 
 .product-kicker {
   margin-bottom: 18px;
-  color: #8e6f62;
+  color: #68716a;
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.14em;
@@ -241,14 +257,14 @@ async function handleLogin() {
   padding: 16px;
   display: grid;
   align-content: space-between;
-  border: 1px solid rgba(216, 206, 194, 0.78);
+  border: 1px solid rgba(188, 193, 188, 0.78);
   border-radius: 18px;
   background: rgba(255, 255, 255, 0.48);
   backdrop-filter: blur(12px);
 }
 
 .capability-item span {
-  color: #cc785c;
+  color: #5f6862;
   font-size: 22px;
   font-weight: 800;
 }
@@ -265,7 +281,7 @@ async function handleLogin() {
   border: 1px solid rgba(216, 206, 194, 0.78);
   border-radius: 18px;
   background: rgba(20, 20, 19, 0.88);
-  color: #faf9f5;
+  color: #f3f4f2;
 }
 
 .status-card div {
@@ -337,7 +353,7 @@ async function handleLogin() {
   position: absolute;
   inset: 21px 8px;
   border-radius: 999px;
-  background: #faf9f5;
+  background: #f3f4f2;
   transform-origin: center;
 }
 
@@ -361,7 +377,7 @@ async function handleLogin() {
 
 .login-kicker {
   margin-bottom: 8px;
-  color: #8e6f62;
+  color: #68716a;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -387,6 +403,29 @@ h1 {
 
 .login-form {
   width: 100%;
+}
+
+.role-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.role-presets button {
+  min-height: 34px;
+  border: 1px solid rgba(188, 193, 188, 0.78);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.58);
+  color: #555c57;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.role-presets button:hover {
+  border-color: #5f6862;
+  color: #1c1f1d;
 }
 
 .login-form :deep(.el-form-item__label) {
@@ -421,9 +460,9 @@ h1 {
 
 .login-form :deep(.el-input__wrapper.is-focus) {
   box-shadow:
-    0 0 0 1px #cc785c inset,
-    0 0 0 4px rgba(204, 120, 92, 0.13),
-    0 12px 30px rgba(204, 120, 92, 0.1);
+    0 0 0 1px #5f6862 inset,
+    0 0 0 4px rgba(95, 104, 98, 0.13),
+    0 12px 30px rgba(95, 104, 98, 0.1);
 }
 
 .full-btn {
@@ -431,16 +470,16 @@ h1 {
   min-height: 50px;
   margin-top: 6px;
   border-radius: 12px;
-  background: #cc785c;
-  border-color: #cc785c;
-  box-shadow: 0 16px 34px rgba(204, 120, 92, 0.24);
+  background: #5f6862;
+  border-color: #5f6862;
+  box-shadow: 0 16px 34px rgba(95, 104, 98, 0.22);
   font-weight: 700;
 }
 
 .full-btn:hover,
 .full-btn:focus {
-  background: #a9583e;
-  border-color: #a9583e;
+  background: #3f4742;
+  border-color: #3f4742;
 }
 
 .helper-row {
@@ -457,7 +496,7 @@ h1 {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #cc785c;
+  color: #5f6862;
   font: inherit;
   cursor: pointer;
   text-decoration: none;
@@ -478,7 +517,7 @@ h1 {
 .divider::after {
   content: "";
   height: 1px;
-  background: #e6dfd8;
+  background: #d6dad4;
 }
 
 .sso-list {
@@ -518,7 +557,7 @@ h1 {
   display: grid;
   place-items: center;
   border-radius: 999px;
-  background: #efe9de;
+  background: #e6e9e4;
   color: #3d3d3a;
   font-size: 13px;
   font-weight: 700;

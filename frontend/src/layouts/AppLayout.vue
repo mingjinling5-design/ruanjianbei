@@ -133,7 +133,7 @@ function logout() {
   inset: 0 auto 0 0;
   width: 260px;
   background:
-    radial-gradient(circle at 50% 0%, rgba(204, 120, 92, 0.16), transparent 36%),
+    radial-gradient(circle at 50% 0%, rgba(95, 104, 98, 0.16), transparent 36%),
     rgba(250, 249, 245, 0.86);
   color: var(--soe-ink);
   z-index: 30;
@@ -203,7 +203,7 @@ function logout() {
 
 .nav-item:hover,
 .nav-item.router-link-active {
-  background: rgba(204, 120, 92, 0.12);
+  background: rgba(95, 104, 98, 0.12);
   color: var(--soe-ink);
 }
 
