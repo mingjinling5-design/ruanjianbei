@@ -1,17 +1,22 @@
-import { deviceRows, knowledgeRows, repairSteps, userRows, workOrderRows } from '@/mock/data'
+import { deviceRows, experienceRows, knowledgeRows, repairSteps, userRows, workOrderRows } from '@/mock/data'
 import type {
   ChatResult,
   CreateWorkOrderRequest,
   DashboardData,
   DeviceRow,
   EquipmentModel,
+  ExperienceSubmission,
+  GuideStep,
   KnowledgeRow,
   LoginResult,
   RegisterRequest,
   RepairStep,
   SearchResultItem,
+  SmartWorkOrderRequest,
+  SubmitExperienceRequest,
   UploadResult,
   UserRow,
+  WorkOrderSummary,
   WorkOrderDetail,
   WorkOrderRow
 } from '@/types'
@@ -19,6 +24,7 @@ import type {
 const MOCK_DELAY = 220
 const mockWorkOrders: WorkOrderDetail[] = workOrderRows.map((item) => ({ ...item }))
 const mockKnowledge: KnowledgeRow[] = knowledgeRows.map((item) => ({ ...item }))
+const mockExperiences: ExperienceSubmission[] = experienceRows.map((item) => ({ ...item }))
 
 function clone<T>(data: T): T {
   return JSON.parse(JSON.stringify(data)) as T
@@ -76,6 +82,10 @@ export const mockApi = {
     return wait<WorkOrderRow[]>(rows)
   },
 
+  listMyWorkOrders(params?: Record<string, unknown>) {
+    return this.getWorkOrders(params)
+  },
+
   getWorkOrderDetail(id: string) {
     return wait<WorkOrderDetail>(mockWorkOrders.find((item) => item.id === id) || mockWorkOrders[0])
   },
@@ -111,15 +121,28 @@ export const mockApi = {
 
   chat(data: { message: string }) {
     return wait<ChatResult>({
-      reply: `根据你描述的“${data.message || '设备故障'}”，建议先确认设备名称、报警码、故障路径和现场照片。系统可直接生成工单，并把 AI 判断、知识库来源和后续人工修正写入详情。`,
-      references: ['DX-2025 控制柜维护手册', 'E03 报警处理经验汇总', '同类历史工单']
+      reply: `初步判断：${data.message || '该故障'}可能与散热通道堵塞、风扇异常或轴承润滑不足有关。\n可能原因：散热风扇积尘、滤网堵塞、温度传感器漂移。\n风险等级：高。\n建议检查项：先停机断电，再复核 E03 报警记录，检查风扇、滤网、轴承和温度传感器。\n是否生成作业指引：建议立即生成二级检修指引。\n下一步：请按右侧步骤逐项确认，完成后可生成总结并智能提交工单。`,
+      references: ['DX-2025 控制柜维护手册 4.2', 'E03 报警处理经验汇总', '同类历史工单 WO-20260516-001'],
+      judgement: '疑似散热异常叠加轴承润滑不足。',
+      possibleCauses: ['散热风扇积尘', '滤网堵塞', '轴承润滑不足', '温度传感器漂移'],
+      riskLevel: '高',
+      checkItems: ['停机断电', '故障码复核', '散热部件检查', '试运行归档'],
+      nextAction: '生成作业指引并按步骤确认。'
     })
+  },
+
+  sendChatMessage(data: { message: string }) {
+    return this.chat(data)
   },
 
   getKnowledgeList(params?: Record<string, unknown>) {
     const keyword = String(params?.keyword || '').trim()
     const rows = keyword ? mockKnowledge.filter((item) => `${item.title}${item.device}${item.type}`.includes(keyword)) : mockKnowledge
     return wait<KnowledgeRow[]>(rows)
+  },
+
+  searchKnowledge(data: FormData | Record<string, unknown>) {
+    return this.multimodalSearch(data)
   },
 
   uploadDocument(file: File) {
@@ -131,6 +154,56 @@ export const mockApi = {
       status: '解析中'
     })
     return wait<UploadResult>({ message: '文件已上传，正在解析并写入知识库。' })
+  },
+
+  submitExperience(data: SubmitExperienceRequest) {
+    const row: ExperienceSubmission = {
+      id: `exp-${Date.now()}`,
+      title: data.title,
+      deviceName: data.deviceName,
+      faultPhenomenon: data.faultPhenomenon,
+      process: data.process,
+      summary: data.summary,
+      aiOriginal: data.aiOriginal,
+      manualCorrection: data.manualCorrection,
+      submitter: '当前用户',
+      submitTime: new Date().toLocaleString('zh-CN', { hour12: false }),
+      status: '待审核'
+    }
+    mockExperiences.unshift(row)
+    return wait<ExperienceSubmission>(row)
+  },
+
+  getExperienceSubmissions(params?: Record<string, unknown>) {
+    const status = String(params?.status || '全部')
+    const keyword = String(params?.keyword || '').trim()
+    const rows = mockExperiences.filter((item) => {
+      const hitStatus = status === '全部' || item.status === status
+      const hitKeyword = !keyword || `${item.title}${item.deviceName}${item.faultPhenomenon}${item.submitter}`.includes(keyword)
+      return hitStatus && hitKeyword
+    })
+    return wait<ExperienceSubmission[]>(rows)
+  },
+
+  approveExperience(id: string) {
+    const row = mockExperiences.find((item) => item.id === id)
+    if (row) {
+      row.status = '已通过'
+      mockKnowledge.unshift({
+        id: `kb-${Date.now()}`,
+        title: row.title,
+        device: row.deviceName,
+        type: '经验案例',
+        status: '已入库'
+      })
+    }
+    return wait({ id, status: '已通过' })
+  },
+
+  rejectExperience(id: string) {
+    const row = mockExperiences.find((item) => item.id === id)
+    if (row) row.status = '已驳回'
+    return wait({ id, status: '已驳回' })
   },
 
   getUsers() {
@@ -154,11 +227,79 @@ export const mockApi = {
     return wait<RepairStep[]>(repairSteps)
   },
 
+  generateGuideFromSearch(data?: Record<string, unknown>) {
+    const steps: GuideStep[] = repairSteps.map((step, index) => ({
+      id: `guide-${index + 1}`,
+      index: index + 1,
+      title: step.title,
+      risk: step.risk,
+      content: data?.basis ? `${step.content}（依据：${String(data.basis).slice(0, 36)}）` : step.content,
+      tip: step.tip,
+      status: index === 0 ? 'current' : 'locked'
+    }))
+    return wait<GuideStep[]>(steps)
+  },
+
+  generateWorkOrderSummary(data: SmartWorkOrderRequest) {
+    const summary: WorkOrderSummary = {
+      deviceName: data.deviceName,
+      deviceModel: data.deviceModel,
+      faultPhenomenon: data.faultPhenomenon,
+      aiJudgement: data.aiJudgement,
+      knowledgeSources: data.knowledgeSources,
+      completedSteps: data.completedSteps,
+      finalResult: data.finalResult || '已按标准流程完成排查，等待现场复核确认。',
+      riskReminder: data.riskReminder || '高温与带电环境存在风险，必须确认停机断电和挂牌上锁。',
+      maintenanceAdvice: data.maintenanceAdvice || '建议后续巡检重点关注风扇、滤网、轴承润滑与温度传感器。',
+      handler: data.handler,
+      contactPhone: data.contactPhone,
+      submitTime: new Date().toLocaleString('zh-CN', { hour12: false }),
+      status: '待确认'
+    }
+    return wait<WorkOrderSummary>(summary)
+  },
+
+  submitSmartWorkOrder(data: WorkOrderSummary) {
+    const created: WorkOrderDetail = {
+      id: `wo-${Date.now()}`,
+      code: `WO-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(mockWorkOrders.length + 1).padStart(3, '0')}`,
+      title: `${data.deviceModel || data.deviceName} 智能处理工单`,
+      deviceName: data.deviceName,
+      problemDesc: data.faultPhenomenon,
+      submitTime: data.submitTime,
+      status: data.status,
+      priority: data.riskReminder.includes('高') ? '高' : '中',
+      source: 'AI 生成',
+      contact: data.handler,
+      contactPhone: data.contactPhone,
+      contactEmail: '',
+      record: data.finalResult,
+      finishTime: '',
+      faultPath: data.deviceModel,
+      faultPhenomenon: data.faultPhenomenon,
+      aiFaultCause: data.aiJudgement,
+      manualFaultCause: data.finalResult,
+      diagnosisSource: '大模型知识库查询',
+      replaceMaterials: data.maintenanceAdvice,
+      resultImages: data.knowledgeSources,
+      timeline: data.completedSteps.map((step) => ({
+        time: '已完成',
+        title: `步骤 ${step.index} ${step.title}`,
+        desc: step.content
+      }))
+    }
+    mockWorkOrders.unshift(created)
+    return wait<WorkOrderDetail>(created)
+  },
+
   multimodalSearch(data: FormData | Record<string, unknown>) {
     const text = data instanceof FormData ? String(data.get('text') || '') : String(data.text || '')
+    const model = data instanceof FormData ? String(data.get('model') || '') : String(data.model || '')
+    const hasImage = data instanceof FormData ? Boolean(data.get('image')) : Boolean(data.imageName)
     return wait<SearchResultItem[]>([
-      { title: 'AI 初步判断', desc: `已结合故障描述“${text || '设备异常'}”匹配同类工单。`, tags: ['大模型知识库查询', '相似度 0.91'] },
-      { title: '推荐处理', desc: '建议先完成安全隔离，再检查报警码、散热、轴承和传感器读数。', tags: ['SOP', '二级检修'] }
+      { title: '精准语义匹配', desc: `已结合${model || '设备型号'}、${text || '故障描述'}${hasImage ? '和故障图片' : ''}匹配检修资料。`, tags: ['文本语义', '设备型号', hasImage ? '图片特征' : '无图片'], source: '检修手册', score: 0.93, category: '精准语义匹配' },
+      { title: '跨模态相似案例', desc: '历史案例显示，温升异常常与散热通道堵塞、风扇老化或轴承润滑不足相关。', tags: ['历史工单', '经验案例'], source: '知识图谱', score: 0.89, category: '跨模态相似案例' },
+      { title: '推荐作业流程', desc: '建议推送二级检修流程：停机断电、故障码复核、部件检查、试运行归档。', tags: ['SOP', '合规提醒'], source: '标准作业库', score: 0.86, category: '推荐作业流程' }
     ])
   }
 }

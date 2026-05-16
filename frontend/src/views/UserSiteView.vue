@@ -1,6 +1,6 @@
 <template>
   <section class="site-shell user-site">
-    <aside class="site-sidebar">
+    <aside class="site-sidebar" :class="{ open: mobileMenuOpen }">
       <div class="site-brand">
         <span>维</span>
         <div>
@@ -8,116 +8,277 @@
           <small>维修人员工作站</small>
         </div>
       </div>
-      <nav>
-        <button v-for="item in userMenus" :key="item.id" :class="{ active: active === item.id }" @click="active = item.id">
-          <el-icon><component :is="item.icon" /></el-icon>
-          {{ item.label }}
+
+      <nav class="side-nav">
+        <button :class="{ active: active === 'create' }" @click="setActive('create')">
+          <el-icon><Plus /></el-icon>新建工单
+        </button>
+        <button :class="{ active: active === 'chat' }" @click="setActive('chat')">
+          <el-icon><ChatDotRound /></el-icon>智能对话
+        </button>
+        <button class="nav-parent" :class="{ active: active.startsWith('knowledge') }" @click="knowledgeOpen = !knowledgeOpen">
+          <span><el-icon><Files /></el-icon>AI 知识库</span>
+          <el-icon><ArrowDown :class="{ rotate: knowledgeOpen }" /></el-icon>
+        </button>
+        <div v-if="knowledgeOpen" class="sub-nav">
+          <button :class="{ active: active === 'knowledgeOverview' }" @click="setActive('knowledgeOverview')">知识库总览</button>
+          <button :class="{ active: active === 'knowledgeSearch' }" @click="setActive('knowledgeSearch')">多模态检索</button>
+        </div>
+        <button :class="{ active: active === 'orders' }" @click="setActive('orders')">
+          <el-icon><Tickets /></el-icon>我的工单
+        </button>
+        <button :class="{ active: active === 'experience' }" @click="setActive('experience')">
+          <el-icon><EditPen /></el-icon>提交个人经验
         </button>
       </nav>
     </aside>
 
     <main class="site-main">
       <header class="site-topbar">
+        <button class="mobile-menu" @click="mobileMenuOpen = !mobileMenuOpen">
+          <el-icon><Menu /></el-icon>
+        </button>
         <div>
           <div class="section-label">USER PORTAL</div>
           <h1>{{ pageTitle }}</h1>
         </div>
         <div class="top-actions">
-          <el-button :icon="Plus" type="primary" @click="openCreate('人工创建')">新建工单</el-button>
+          <el-button :icon="ChatDotRound" @click="setActive('chat')">智能处理</el-button>
+          <el-button :icon="Plus" type="primary" @click="setActive('create')">手动开单</el-button>
           <el-button @click="logout">退出</el-button>
         </div>
       </header>
 
-      <section v-if="active === 'home'" class="home-grid">
-        <article class="hero-panel">
-          <div class="section-label">HOME</div>
-          <h2>设备维修 AI 工单系统</h2>
-          <p>普通用户只保留工作台和工单管理。登录、注册、找回密码独立于管理员网页。</p>
-          <el-button type="primary" @click="active = 'workspace'">进入工作台</el-button>
-        </article>
-        <article v-for="stat in stats" :key="stat.label" class="stat-card">
-          <span>{{ stat.label }}</span>
-          <strong>{{ stat.value }}</strong>
-          <em>{{ stat.trend }}</em>
-        </article>
-      </section>
-
-      <section v-if="active === 'workspace'" class="workspace-grid">
-        <div class="tool-panel">
-          <div class="tool-list">
-            <button :class="{ active: workspaceTab === 'chat' }" @click="workspaceTab = 'chat'">智能对话</button>
-            <button :class="{ active: workspaceTab === 'create' }" @click="workspaceTab = 'create'">新建工单</button>
-            <button :class="{ active: workspaceTab === 'knowledge' }" @click="workspaceTab = 'knowledge'">AI 知识库</button>
-            <button :class="{ active: workspaceTab === 'text' }" @click="workspaceTab = 'text'">初始文字</button>
-            <button :class="{ active: workspaceTab === 'upload' }" @click="workspaceTab = 'upload'">上传资料</button>
+      <section v-if="active === 'create'" class="page-grid single">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="section-label">MANUAL ORDER</div>
+              <h2>新建工单</h2>
+            </div>
+            <el-button plain type="primary" @click="setActive('chat')">需要 AI 帮忙？去智能对话</el-button>
+          </div>
+          <div class="newbie-steps">
+            <article><strong>1. 写设备</strong><span>不知道完整名称也可以先写型号</span></article>
+            <article><strong>2. 写问题</strong><span>看到什么、听到什么、报警什么</span></article>
+            <article><strong>3. 点提交</strong><span>提交后去“我的工单”查看</span></article>
+          </div>
+          <div class="form-grid">
+            <label>设备名称<input v-model="manualOrder.deviceName" /></label>
+            <label>设备型号<input v-model="manualOrder.deviceModel" /></label>
+            <label>优先级
+              <select v-model="manualOrder.priority">
+                <option value="高">高</option>
+                <option value="中">中</option>
+                <option value="低">低</option>
+              </select>
+            </label>
+            <label>联系人<input v-model="manualOrder.contact" /></label>
+            <label>联系电话<input v-model="manualOrder.contactPhone" /></label>
+            <label class="span-2">问题描述<textarea v-model="manualOrder.problemDesc" rows="5" /></label>
+          </div>
+          <div class="form-actions">
+            <el-button type="primary" :loading="creating" @click="createManualOrder">提交工单</el-button>
           </div>
         </div>
+      </section>
 
-        <div class="workspace-panel">
-          <template v-if="workspaceTab === 'chat'">
-            <div class="chat-history">
-              <div v-for="msg in chatMessages" :key="msg.id" class="chat-bubble" :class="msg.role">
-                <strong>{{ msg.role === 'user' ? '我' : 'AI 助手' }}</strong>
+      <section v-if="active === 'chat'" class="chat-workbench">
+        <section class="panel chat-panel">
+          <div class="panel-head">
+            <div>
+              <div class="section-label">AI ASSISTANT</div>
+              <h2>智能检修对话</h2>
+            </div>
+            <el-tag type="warning" effect="plain">检修建议需人工确认</el-tag>
+          </div>
+          <div class="chat-list">
+            <div v-for="msg in chatMessages" :key="msg.id" class="chat-bubble" :class="msg.role">
+              <template v-if="msg.role === 'assistant'">
+                <div class="assistant-title">
+                  <strong>AI 检修助手</strong>
+                  <el-tag :type="assistantValue(msg.content, '风险等级') === '高' ? 'danger' : 'warning'" effect="plain">
+                    风险 {{ assistantValue(msg.content, '风险等级') || '待确认' }}
+                  </el-tag>
+                </div>
+                <p>{{ assistantMain(msg.content) }}</p>
+                <div class="assistant-fields">
+                  <div v-for="row in assistantRows(msg.content)" :key="row.label">
+                    <span>{{ row.label }}</span>
+                    <strong>{{ row.value }}</strong>
+                  </div>
+                </div>
+                <div class="ai-feedback-actions">
+                  <el-tooltip content="复制" placement="top">
+                    <el-button size="small" circle :icon="CopyDocument" @click="copyAiReply(msg)" />
+                  </el-tooltip>
+                  <el-tooltip content="重新生成" placement="top">
+                    <el-button size="small" circle :icon="RefreshRight" :loading="regeneratingId === msg.id" @click="regenerateAiReply(msg)" />
+                  </el-tooltip>
+                  <el-tooltip content="有帮助" placement="top">
+                    <el-button size="small" circle :icon="CircleCheck" :class="{ selected: feedbackFor(msg.id)?.type === 'helpful' }" @click="markHelpful(msg)" />
+                  </el-tooltip>
+                  <el-tooltip content="不点赞" placement="top">
+                    <el-button size="small" circle :icon="Warning" :class="{ selected: feedbackFor(msg.id)?.type === 'not_helpful' }" @click="openNegativeFeedback(msg)" />
+                  </el-tooltip>
+                </div>
+              </template>
+              <template v-else>
+                <strong>{{ roleText[msg.role] }}</strong>
                 <p>{{ msg.content }}</p>
-              </div>
+              </template>
+              <span>{{ msg.time }}</span>
             </div>
-            <div class="chat-input">
-              <el-input v-model="chatInput" type="textarea" :rows="3" placeholder="描述设备名称、故障现象、报警码，可直接生成工单" />
-              <div class="input-actions">
-                <el-button :icon="Upload">上传图片</el-button>
-                <el-button type="primary" :loading="chatting" @click="sendChat">发送</el-button>
-                <el-button type="primary" plain @click="openCreate('AI 生成')">智能生成工单</el-button>
-              </div>
+          </div>
+          <div class="chat-composer">
+            <div class="device-selector-row">
+              <el-select v-model="faultInfo.deviceName" clearable placeholder="请选择设备名称" @change="handleDeviceNameChange">
+                <el-option v-for="item in deviceOptions" :key="item.id" :label="item.name" :value="item.name" />
+              </el-select>
+              <el-select v-model="faultInfo.deviceModel" clearable placeholder="请选择设备型号" :disabled="!faultInfo.deviceName">
+                <el-option v-for="model in currentDeviceModels" :key="model" :label="model" :value="model" />
+              </el-select>
             </div>
-          </template>
-
-          <template v-if="workspaceTab === 'create'">
-            <OrderForm :loading="creating" @submit="createOrder" />
-          </template>
-
-          <template v-if="workspaceTab === 'knowledge'">
-            <div class="panel-head">
+            <el-input
+              v-model="chatInput"
+              class="main-chat-input"
+              type="textarea"
+              :rows="5"
+              placeholder="请输入故障现象，例如：运行后温升异常，面板报警 E03，风扇有异响。"
+            />
+            <div class="composer-actions">
               <div>
-                <div class="section-label">AI KNOWLEDGE</div>
-                <h2>AI 知识库</h2>
+                <el-button plain :icon="Upload">附件上传</el-button>
+                <el-button plain :icon="Files" @click="setActive('knowledgeSearch')">引用知识库</el-button>
               </div>
-              <el-input v-model="knowledgeKeyword" placeholder="搜索知识库" class="mini-input" @change="loadKnowledge" />
+              <div>
+                <el-button :loading="chatting" @click="sendChat">发送</el-button>
+                <el-button type="primary" @click="generateGuide('chat')">生成作业指引</el-button>
+              </div>
             </div>
-            <div class="knowledge-list">
-              <article v-for="item in knowledge" :key="item.id">
-                <strong>{{ item.title }}</strong>
-                <span>{{ item.device }} / {{ item.type }} / {{ item.status }}</span>
+          </div>
+        </section>
+
+        <section class="panel guide-panel">
+          <div class="panel-head">
+            <div>
+              <div class="section-label">STANDARD GUIDE</div>
+              <h2>作业指引</h2>
+            </div>
+            <el-button link type="primary" @click="generateGuide('manual')">重新生成</el-button>
+          </div>
+          <div class="guide-list">
+            <article v-for="(step, index) in guideSteps" :key="step.id" :class="['guide-step', step.status]">
+              <div class="step-index">{{ step.index }}</div>
+              <div>
+                <div class="step-title">
+                  <strong>{{ step.title }}</strong>
+                  <el-tag :type="riskType(step.risk)" effect="plain">风险 {{ step.risk }}</el-tag>
+                </div>
+                <p>{{ step.content }}</p>
+                <em>合规提醒：{{ step.tip }}</em>
+                <div class="step-actions">
+                  <el-tag v-if="step.status === 'locked'" effect="plain">待解锁</el-tag>
+                  <el-tag v-if="step.status === 'done'" type="success">已完成</el-tag>
+                  <el-button v-if="step.status === 'current'" type="primary" size="small" @click="confirmGuideStep(index)">确认完成</el-button>
+                </div>
+              </div>
+            </article>
+          </div>
+          <div v-if="guideComplete" class="completion-box">
+            <strong>本次故障处理流程已完成，是否生成处理总结并智能提交工单？</strong>
+            <div>
+              <el-button @click="generateSummary">生成处理总结</el-button>
+              <el-button type="primary" :disabled="!summaryPreview" @click="summaryDialogOpen = true">智能提交工单</el-button>
+              <el-button plain type="primary" @click="saveChatAsExperience">保存为个人经验</el-button>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <section v-if="active === 'knowledgeOverview'" class="page-grid single">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="section-label">KNOWLEDGE OVERVIEW</div>
+              <h2>AI 知识库 / 知识库总览</h2>
+            </div>
+            <el-button type="primary" @click="setActive('knowledgeSearch')">进入多模态检索</el-button>
+          </div>
+          <div class="metric-grid">
+            <article><span>检修手册数量</span><strong>42</strong></article>
+            <article><span>历史案例数量</span><strong>368</strong></article>
+            <article><span>标准流程数量</span><strong>18</strong></article>
+            <article><span>经验沉淀数量</span><strong>{{ knowledge.length }}</strong></article>
+          </div>
+          <div class="overview-grid">
+            <section>
+              <h3>最近入库资料</h3>
+              <div class="knowledge-list">
+                <article v-for="item in knowledge" :key="item.id">
+                  <strong>{{ item.title }}</strong>
+                  <span>{{ item.device }} / {{ item.type }} / {{ item.status }}</span>
+                </article>
+              </div>
+            </section>
+            <section>
+              <h3>常见设备类型</h3>
+              <div class="tag-list">
+                <el-tag v-for="item in deviceTypes" :key="item" effect="plain">{{ item }}</el-tag>
+              </div>
+              <h3>高风险故障类型</h3>
+              <div class="tag-list danger">
+                <el-tag type="danger" effect="plain">温升异常</el-tag>
+                <el-tag type="danger" effect="plain">高压渗漏</el-tag>
+                <el-tag type="danger" effect="plain">异常振动</el-tag>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <section v-if="active === 'knowledgeSearch'" class="page-grid single">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="section-label">AI KNOWLEDGE / MULTIMODAL SEARCH</div>
+              <h2>AI 知识库 / 多模态检索</h2>
+            </div>
+            <el-button type="primary" :loading="searchLoading" @click="runKnowledgeSearch">开始检索</el-button>
+          </div>
+          <p class="intro">输入设备型号、故障描述，或上传故障图片，系统将从检修手册、历史案例和标准流程中匹配相关资料，并可生成智能作业指引。</p>
+          <div class="form-grid">
+            <label>设备型号<input v-model="searchForm.model" placeholder="例如 DX-2025" /></label>
+            <label class="span-2">故障描述<textarea v-model="searchForm.text" rows="4" placeholder="例如：报警 E03、温度升高、风扇异响" /></label>
+            <label>故障图片<input type="file" accept="image/*" @change="handleSearchImage" /></label>
+          </div>
+          <div class="result-groups">
+            <section v-for="category in searchCategories" :key="category">
+              <h3>{{ category }}</h3>
+              <article v-for="item in resultsByCategory(category)" :key="item.title" class="search-result">
+                <div>
+                  <strong>{{ item.title }}</strong>
+                  <span>{{ item.source }} · 匹配度 {{ Math.round((item.score || 0) * 100) }}%</span>
+                </div>
+                <p>{{ item.desc }}</p>
+                <em>{{ item.tags.join(' / ') }}</em>
+                <div class="result-actions">
+                  <el-button size="small" @click="viewSearchDetail(item)">查看详情</el-button>
+                  <el-button size="small" type="primary" plain @click="citeResultToChat(item)">引用到智能对话</el-button>
+                  <el-button size="small" type="primary" @click="generateGuideFromResult(item)">生成作业指引</el-button>
+                  <el-button size="small" @click="linkResultToOrder(item)">关联到工单</el-button>
+                </div>
               </article>
-            </div>
-          </template>
-
-          <template v-if="workspaceTab === 'text'">
-            <div class="plain-card">
-              <div class="section-label">INITIAL TEXT</div>
-              <h2>初始文字</h2>
-              <p>这里可填写设备故障的原始描述，例如设备名称、问题概述、报警码、现场环境、联系人等，然后交给 AI 生成工单。</p>
-              <el-input v-model="draftText" type="textarea" :rows="8" />
-            </div>
-          </template>
-
-          <template v-if="workspaceTab === 'upload'">
-            <div class="plain-card">
-              <div class="section-label">UPLOAD</div>
-              <h2>上传图片或资料</h2>
-              <el-upload drag action="#" :auto-upload="false">
-                <div class="upload-title">上传图片 / 维修资料 / 结果附件</div>
-                <div class="upload-tip">用于故障识别、结果记录或知识库补充</div>
-              </el-upload>
-            </div>
-          </template>
+            </section>
+          </div>
         </div>
       </section>
 
       <section v-if="active === 'orders'" class="orders-grid">
-        <div class="orders-table">
+        <div class="panel orders-table">
           <div class="panel-head">
             <div>
-              <div class="section-label">ORDERS</div>
+              <div class="section-label">MY ORDERS</div>
               <h2>我的工单</h2>
             </div>
             <div class="filters">
@@ -132,39 +293,137 @@
             <el-table-column prop="status" label="状态" width="110">
               <template #default="scope"><el-tag :type="statusType(scope.row.status)">{{ scope.row.status }}</el-tag></template>
             </el-table-column>
-            <el-table-column label="操作" width="130">
+            <el-table-column label="操作" width="100">
               <template #default="scope">
-                <el-button link type="primary" @click.stop="selectOrder(scope.row)">查看</el-button>
-                <el-button link :disabled="scope.row.status === '已关闭'">撤单</el-button>
+                <el-button link type="primary" @click.stop="selectOrder(scope.row)">详情</el-button>
               </template>
             </el-table-column>
           </el-table>
         </div>
+        <aside v-if="detail" class="panel order-detail">
+          <div class="panel-head">
+            <div>
+              <div class="section-label">ORDER DETAIL</div>
+              <h2>{{ detail.title }}</h2>
+            </div>
+            <el-tag :type="statusType(detail.status)">{{ detail.status }}</el-tag>
+          </div>
+          <div class="info-grid">
+            <div><span>设备名称</span><strong>{{ detail.deviceName }}</strong></div>
+            <div><span>提交时间</span><strong>{{ detail.submitTime }}</strong></div>
+            <div><span>联系电话</span><strong>{{ detail.contactPhone }}</strong></div>
+            <div><span>诊断来源</span><strong>{{ detail.diagnosisSource }}</strong></div>
+          </div>
+          <div class="detail-section">
+            <h3>故障与处理</h3>
+            <p>{{ detail.problemDesc }}</p>
+            <p>AI 判断：{{ detail.aiFaultCause }}</p>
+            <p>处理记录：{{ detail.record }}</p>
+            <p>后续建议：{{ detail.replaceMaterials }}</p>
+          </div>
+        </aside>
+      </section>
 
-        <OrderDetail v-if="detail" :detail="detail" />
+      <section v-if="active === 'experience'" class="page-grid single">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="section-label">EXPERIENCE SUBMIT</div>
+              <h2>提交个人经验</h2>
+            </div>
+            <el-button type="primary" :loading="experienceSubmitting" @click="submitExperience">提交</el-button>
+          </div>
+          <p class="intro">把你的现场处理经验留下来，管理员审核通过后会进入 AI 知识库。</p>
+          <div class="form-grid">
+            <label>经验标题<input v-model="experienceForm.title" /></label>
+            <label>设备名称<input v-model="experienceForm.deviceName" /></label>
+            <label>设备型号<input v-model="experienceForm.deviceModel" /></label>
+            <label class="span-2">故障现象<textarea v-model="experienceForm.faultPhenomenon" rows="3" /></label>
+            <label class="span-2">处理过程<textarea v-model="experienceForm.process" rows="4" /></label>
+            <label class="span-2">经验总结<textarea v-model="experienceForm.summary" rows="3" /></label>
+            <label class="span-2">AI 辅助判断<textarea v-model="experienceForm.aiOriginal" rows="3" /></label>
+            <label class="span-2">人工修正内容<textarea v-model="experienceForm.manualCorrection" rows="3" /></label>
+            <label>相关工单<input v-model="experienceForm.relatedOrder" placeholder="可选，填写工单编号" /></label>
+          </div>
+        </div>
       </section>
     </main>
 
-    <el-dialog v-model="createOpen" title="新建工单" width="620px">
-      <OrderForm :loading="creating" :source="createSource" @submit="createOrder" />
+    <el-dialog v-model="feedbackDialogOpen" title="这条回复哪里出了问题？" width="520px">
+      <el-checkbox-group v-model="negativeReasons" class="feedback-options">
+        <el-checkbox v-for="item in negativeReasonOptions" :key="item" :label="item">{{ item }}</el-checkbox>
+      </el-checkbox-group>
+      <el-input
+        v-if="negativeReasons.includes('其他问题')"
+        v-model="negativeOtherReason"
+        type="textarea"
+        :rows="3"
+        placeholder="请补充具体问题，便于后续优化回答。"
+      />
+      <template #footer>
+        <el-button @click="feedbackDialogOpen = false">取消</el-button>
+        <el-button type="primary" @click="submitNegativeFeedback">提交反馈</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="summaryDialogOpen" title="智能提交工单预览" width="720px">
+      <div v-if="summaryPreview" class="summary-preview">
+        <label>设备名称<input v-model="summaryPreview.deviceName" /></label>
+        <label>设备型号<input v-model="summaryPreview.deviceModel" /></label>
+        <label>故障现象<textarea v-model="summaryPreview.faultPhenomenon" rows="3" /></label>
+        <label>AI 初步判断<textarea v-model="summaryPreview.aiJudgement" rows="3" /></label>
+        <label>最终处理结果<textarea v-model="summaryPreview.finalResult" rows="3" /></label>
+        <label>建议后续维护措施<textarea v-model="summaryPreview.maintenanceAdvice" rows="3" /></label>
+        <label>处理人<input v-model="summaryPreview.handler" /></label>
+        <label>联系电话<input v-model="summaryPreview.contactPhone" /></label>
+      </div>
+      <template #footer>
+        <el-button @click="summaryDialogOpen = false">取消</el-button>
+        <el-button type="primary" :loading="submittingSmartOrder" @click="submitSmartOrder">确认提交</el-button>
+      </template>
     </el-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, defineComponent, h, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import { Plus, Upload } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowDown, ChatDotRound, CircleCheck, CopyDocument, EditPen, Files, Menu, Plus, RefreshRight, Tickets, Upload, Warning } from '@element-plus/icons-vue'
 import { api } from '@/api/modules'
-import { userMenus } from '@/mock/data'
 import { useAuthStore } from '@/stores/auth'
-import type { CreateWorkOrderRequest, DashboardStat, KnowledgeRow, WorkOrderDetail, WorkOrderRow, WorkOrderSource, WorkOrderStatus } from '@/types'
+import type {
+  AiMessageFeedback,
+  ChatMessage,
+  CreateWorkOrderRequest,
+  DashboardStat,
+  DeviceOption,
+  GuideStep,
+  KnowledgeRow,
+  ChatResult,
+  SearchResult,
+  SmartWorkOrderRequest,
+  SubmitExperienceRequest,
+  WorkOrderDetail,
+  WorkOrderPriority,
+  WorkOrderRow,
+  WorkOrderStatus,
+  WorkOrderSummary
+} from '@/types'
+
+type UserPage = 'create' | 'chat' | 'knowledgeOverview' | 'knowledgeSearch' | 'orders' | 'experience'
 
 const router = useRouter()
 const auth = useAuthStore()
-const active = ref('workspace')
-const workspaceTab = ref('chat')
+const active = ref<UserPage>('chat')
+const mobileMenuOpen = ref(false)
+const knowledgeOpen = ref(true)
+const creating = ref(false)
+const chatting = ref(false)
+const searchLoading = ref(false)
+const experienceSubmitting = ref(false)
+const submittingSmartOrder = ref(false)
+const summaryDialogOpen = ref(false)
 const status = ref('全部')
 const statusOptions = ['全部', '处理中', '待确认', '已关闭']
 const keyword = ref('')
@@ -172,66 +431,389 @@ const orders = ref<WorkOrderRow[]>([])
 const detail = ref<WorkOrderDetail>()
 const stats = ref<DashboardStat[]>([])
 const knowledge = ref<KnowledgeRow[]>([])
-const knowledgeKeyword = ref('')
-const chatInput = ref('DX-2025 控制柜运行 2 小时后出现 E03 报警，温度升高。')
-const draftText = ref('设备名称：DX-2025 电机控制柜\n问题描述：温升异常，报警 E03\n联系人：张工')
-const chatting = ref(false)
-const creating = ref(false)
-const createOpen = ref(false)
-const createSource = ref<WorkOrderSource>('人工创建')
+const searchResults = ref<SearchResult[]>([])
+const guideSteps = ref<GuideStep[]>([])
+const summaryPreview = ref<WorkOrderSummary>()
 let messageId = 1
-const chatMessages = ref([
-  { id: messageId++, role: 'assistant', content: '请描述设备名称、问题现象、报警码和现场图片。我可以帮你生成工单。' }
-])
 
-const pageTitle = computed(() => ({ home: '首页', workspace: '工作台', orders: '工单管理' }[active.value]))
+const roleText = { worker: '工作人员', assistant: 'AI 助手', system: '系统记录' }
+const deviceOptions: DeviceOption[] = [
+  { id: 'dx-2025', name: 'DX-2025 电机控制柜', models: ['DX-2025-A', 'DX-2025-B', 'DX-2025-Pro'] },
+  { id: 'gx-420', name: 'GX-420 高压泵站', models: ['GX-420', 'GX-420-S', 'GX-420-Plus'] },
+  { id: 'ln-880', name: 'LN-880 冷却风机', models: ['LN-880', 'LN-880-H', 'LN-880-E'] },
+  { id: 'qy-300', name: 'QY-300 液压控制单元', models: ['QY-300', 'QY-300-M', 'QY-300-Pro'] }
+]
+const negativeReasonOptions = ['答非所问', '检修步骤不够清楚', '风险提醒不足', '没有结合设备型号', '知识库引用不准确', '操作建议不符合现场情况', '内容太笼统', '其他问题']
+const pageTitle = computed(() => ({
+  create: '新建工单',
+  chat: '智能对话',
+  knowledgeOverview: 'AI 知识库',
+  knowledgeSearch: 'AI 知识库 / 多模态检索',
+  orders: '我的工单',
+  experience: '提交个人经验'
+}[active.value]))
+const guideComplete = computed(() => guideSteps.value.length > 0 && guideSteps.value.every((step) => step.status === 'done'))
+const deviceTypes = computed(() => Array.from(new Set(knowledge.value.map((item) => item.device))))
+const searchCategories: Array<NonNullable<SearchResult['category']>> = ['精准语义匹配', '跨模态相似案例', '推荐作业流程']
+
+const manualOrder = reactive({
+  deviceName: 'DX-2025 电机控制柜',
+  deviceModel: 'DX-2025',
+  problemDesc: '运行后温升异常，报警 E03。',
+  priority: '高' as WorkOrderPriority,
+  contact: '张工',
+  contactPhone: '13800001111'
+})
+
+const faultInfo = reactive({
+  deviceName: 'DX-2025 电机控制柜',
+  deviceModel: 'DX-2025-A',
+  faultPhenomenon: '控制柜运行后温升异常，面板报警 E03，风扇有异响。'
+})
+const selectedDevice = computed(() => deviceOptions.find((item) => item.name === faultInfo.deviceName))
+const currentDeviceModels = computed(() => selectedDevice.value?.models || [])
+
+const searchForm = reactive({ model: 'DX-2025', text: '报警 E03，温度升高，风扇异响', imageName: '' })
+const chatInput = ref('运行后温升异常，面板报警 E03，风扇有异响，怎么处理？')
+const chatMessages = ref<ChatMessage[]>([
+  makeMessage('system', '请选择设备名称和型号，或直接输入故障现象。AI 会结合当前上下文给出检修判断、风险提醒和作业建议。')
+])
+const feedbackDialogOpen = ref(false)
+const feedbackTarget = ref<ChatMessage>()
+const negativeReasons = ref<string[]>([])
+const negativeOtherReason = ref('')
+const regeneratingId = ref('')
+const lastUserQuestion = ref('')
+const aiFeedbackRecords = ref<AiMessageFeedback[]>(loadAiFeedbackRecords())
+const experienceForm = reactive<SubmitExperienceRequest>({
+  title: 'DX-2025 E03 温升异常处理经验',
+  deviceName: 'DX-2025 电机控制柜',
+  deviceModel: 'DX-2025',
+  faultPhenomenon: '运行后温度升高，面板报警 E03，风扇有异响。',
+  process: '停机断电，清理滤网，检查风扇与轴承润滑，复测温度。',
+  summary: '不要直接判断传感器损坏，先查散热和机械部件。',
+  aiOriginal: 'AI 判断可能是温度传感器损坏。',
+  manualCorrection: '应优先排查散热通道、风扇和轴承润滑，传感器作为复核项。',
+  relatedOrder: ''
+})
+
+function makeMessage(role: ChatMessage['role'], content: string): ChatMessage {
+  return { id: `msg-${messageId++}`, role, content, time: new Date().toLocaleTimeString('zh-CN', { hour12: false }) }
+}
+
+function loadAiFeedbackRecords(): AiMessageFeedback[] {
+  if (typeof window === 'undefined') return []
+  try {
+    return JSON.parse(window.localStorage.getItem('soe-ai-message-feedback') || '[]') as AiMessageFeedback[]
+  } catch {
+    return []
+  }
+}
+
+function persistAiFeedbackRecords() {
+  window.localStorage.setItem('soe-ai-message-feedback', JSON.stringify(aiFeedbackRecords.value))
+}
+
+function handleDeviceNameChange(value: string) {
+  const device = deviceOptions.find((item) => item.name === value)
+  faultInfo.deviceModel = device?.models[0] || ''
+}
+
+function assistantValue(content: string, label: string) {
+  return content.split('\n').find((line) => line.startsWith(`${label}：`))?.replace(`${label}：`, '').trim() || ''
+}
+
+function assistantMain(content: string) {
+  return assistantValue(content, '回复正文') || content.split('\n')[0] || '已生成检修建议。'
+}
+
+function assistantRows(content: string) {
+  return ['初步判断', '可能原因', '风险等级', '建议检查项', '推荐操作', '引用知识来源']
+    .map((label) => ({ label, value: assistantValue(content, label) }))
+    .filter((item) => item.value)
+}
+
+function buildAssistantReply(result: ChatResult) {
+  const references = result.references.length ? result.references.join('、') : '未匹配到明确知识来源'
+  return [
+    '回复正文：已结合当前设备、型号和故障描述完成检修分析，请先确认现场安全条件，再按建议逐项排查。',
+    `初步判断：${result.judgement || '疑似散热、传感器或执行部件异常，需结合现场复核。'}`,
+    `可能原因：${result.possibleCauses?.join('、') || '散热通道堵塞、部件老化、传感器漂移'}`,
+    `风险等级：${result.riskLevel || '中'}`,
+    `建议检查项：${result.checkItems?.join('、') || '停机断电、故障码复核、关键部件检查、试运行归档'}`,
+    `推荐操作：${result.nextAction || '生成作业指引，并按步骤确认完成。'}`,
+    `引用知识来源：${references}`
+  ].join('\n')
+}
+
+function feedbackFor(messageIdValue: string) {
+  return aiFeedbackRecords.value.find((item) => item.messageId === messageIdValue)
+}
+
+function saveAiFeedback(record: AiMessageFeedback) {
+  aiFeedbackRecords.value = aiFeedbackRecords.value.filter((item) => item.messageId !== record.messageId)
+  aiFeedbackRecords.value.push(record)
+  persistAiFeedbackRecords()
+}
+
+async function copyAiReply(msg: ChatMessage) {
+  await navigator.clipboard.writeText(msg.content)
+  ElMessage.success('已复制到剪贴板')
+}
+
+async function regenerateAiReply(msg: ChatMessage) {
+  const question = lastUserQuestion.value || chatInput.value || faultInfo.faultPhenomenon || '请根据当前设备生成检修建议'
+  regeneratingId.value = msg.id
+  try {
+    const result = await api.sendChatMessage({ message: buildChatContext(question) })
+    msg.content = buildAssistantReply(result)
+    ElMessage.success('已重新生成回复')
+  } finally {
+    regeneratingId.value = ''
+  }
+}
+
+function markHelpful(msg: ChatMessage) {
+  saveAiFeedback({
+    messageId: msg.id,
+    type: 'helpful',
+    createdAt: new Date().toISOString()
+  })
+  ElMessage.success('感谢反馈，已记录')
+}
+
+function openNegativeFeedback(msg: ChatMessage) {
+  feedbackTarget.value = msg
+  negativeReasons.value = feedbackFor(msg.id)?.reasons || []
+  negativeOtherReason.value = feedbackFor(msg.id)?.otherReason || ''
+  feedbackDialogOpen.value = true
+}
+
+function submitNegativeFeedback() {
+  if (!feedbackTarget.value) return
+  if (!negativeReasons.value.length) {
+    ElMessage.warning('请至少选择一个问题原因')
+    return
+  }
+  saveAiFeedback({
+    messageId: feedbackTarget.value.id,
+    type: 'not_helpful',
+    reasons: [...negativeReasons.value],
+    otherReason: negativeOtherReason.value,
+    createdAt: new Date().toISOString()
+  })
+  feedbackDialogOpen.value = false
+  ElMessage.success('反馈已提交，将用于优化后续回答')
+}
+
+function buildChatContext(question: string) {
+  const context = [
+    faultInfo.deviceName ? `设备名称：${faultInfo.deviceName}` : '',
+    faultInfo.deviceModel ? `设备型号：${faultInfo.deviceModel}` : '',
+    question ? `故障问题：${question}` : ''
+  ].filter(Boolean).join('；')
+  return context || question
+}
+
+function setActive(page: UserPage) {
+  active.value = page
+  mobileMenuOpen.value = false
+  if (page.startsWith('knowledge')) knowledgeOpen.value = true
+}
 
 function statusType(value: WorkOrderStatus) {
   return value === '已关闭' ? 'success' : value === '待确认' ? 'warning' : 'primary'
 }
 
-function openCreate(source: WorkOrderSource) {
-  createSource.value = source
-  createOpen.value = true
+function riskType(value: GuideStep['risk']) {
+  return value === '高' ? 'danger' : value === '中' ? 'warning' : 'success'
+}
+
+function resultsByCategory(category: NonNullable<SearchResult['category']>) {
+  return searchResults.value.filter((item) => item.category === category)
+}
+
+async function createManualOrder() {
+  creating.value = true
+  try {
+    const data: CreateWorkOrderRequest = {
+      deviceName: manualOrder.deviceName,
+      problemDesc: `${manualOrder.deviceModel}：${manualOrder.problemDesc}`,
+      contact: manualOrder.contact,
+      contactPhone: manualOrder.contactPhone,
+      priority: manualOrder.priority,
+      source: '人工创建'
+    }
+    const created = await api.createWorkOrder(data)
+    ElMessage.success('工单已提交，可在我的工单中查看。')
+    await loadOrders()
+    detail.value = created
+    setActive('orders')
+  } finally {
+    creating.value = false
+  }
+}
+
+async function sendChat() {
+  if (!chatInput.value.trim()) return
+  const question = chatInput.value.trim()
+  faultInfo.faultPhenomenon = question
+  lastUserQuestion.value = question
+  const message = buildChatContext(question)
+  chatMessages.value.push(makeMessage('worker', message))
+  chatting.value = true
+  try {
+    const result = await api.sendChatMessage({ message })
+    chatMessages.value.push(makeMessage('assistant', buildAssistantReply(result)))
+    if (!guideSteps.value.length) await generateGuide('chat')
+  } finally {
+    chatting.value = false
+  }
+}
+
+async function generateGuide(source: 'chat' | 'manual' | 'search') {
+  const basis = source === 'search'
+    ? searchForm.text
+    : faultInfo.faultPhenomenon || chatInput.value || [faultInfo.deviceName, faultInfo.deviceModel].filter(Boolean).join(' ')
+  guideSteps.value = await api.generateGuideFromSearch({
+    basis,
+    deviceName: faultInfo.deviceName,
+    deviceModel: faultInfo.deviceModel
+  })
+  chatMessages.value.push(makeMessage('system', '已生成步骤化作业指引。请从步骤 1 开始，完成当前步骤后才能继续下一步。'))
+}
+
+function confirmGuideStep(index: number) {
+  const step = guideSteps.value[index]
+  if (!step || step.status !== 'current') return
+  step.status = 'done'
+  const next = guideSteps.value[index + 1]
+  if (next) {
+    next.status = 'current'
+    chatMessages.value.push(makeMessage('system', `已记录：步骤 ${step.index} ${step.title}已完成。请继续执行步骤 ${next.index}：${next.title}。`))
+  } else {
+    chatMessages.value.push(makeMessage('system', '本次故障处理流程已完成，可以生成处理总结并智能提交工单。'))
+  }
+}
+
+async function generateSummary() {
+  const payload: SmartWorkOrderRequest = {
+    deviceName: faultInfo.deviceName || '未选择设备',
+    deviceModel: faultInfo.deviceModel || '未选择型号',
+    faultPhenomenon: faultInfo.faultPhenomenon || chatInput.value || '现场故障描述待补充',
+    aiJudgement: '疑似散热异常叠加风扇或轴承问题，需结合现场复核确认。',
+    knowledgeSources: ['DX-2025 控制柜维护手册 4.2', 'E03 报警处理经验汇总', '标准作业流程：二级检修'],
+    completedSteps: guideSteps.value,
+    finalResult: '已按步骤完成排查，建议等待现场复核确认后关闭。',
+    riskReminder: '高温和带电环境存在风险，必须确认停机断电和挂牌上锁。',
+    maintenanceAdvice: '后续巡检重点关注散热风扇、滤网、轴承润滑与温度传感器。',
+    handler: auth.username || '当前用户',
+    contactPhone: '待补充'
+  }
+  summaryPreview.value = await api.generateWorkOrderSummary(payload)
+  summaryDialogOpen.value = true
+}
+
+async function submitSmartOrder() {
+  if (!summaryPreview.value) return
+  submittingSmartOrder.value = true
+  try {
+    const created = await api.submitSmartWorkOrder(summaryPreview.value)
+    ElMessage.success('工单已提交，可在我的工单中查看。')
+    summaryDialogOpen.value = false
+    await loadOrders()
+    detail.value = created
+    setActive('orders')
+  } finally {
+    submittingSmartOrder.value = false
+  }
+}
+
+function saveChatAsExperience() {
+  experienceForm.title = `${faultInfo.deviceModel || faultInfo.deviceName || '现场设备'} 故障处理经验`
+  experienceForm.deviceName = faultInfo.deviceName || '未选择设备'
+  experienceForm.deviceModel = faultInfo.deviceModel || ''
+  experienceForm.faultPhenomenon = faultInfo.faultPhenomenon || chatInput.value
+  experienceForm.process = guideSteps.value.filter((step) => step.status === 'done').map((step) => `${step.index}. ${step.title}：${step.content}`).join('\n')
+  experienceForm.summary = summaryPreview.value?.finalResult || '已按作业指引完成处理，建议纳入知识库供后续参考。'
+  experienceForm.aiOriginal = chatMessages.value.filter((msg) => msg.role === 'assistant').map((msg) => msg.content).join('\n\n')
+  experienceForm.manualCorrection = '现场人员确认后补充实际原因和处理结论。'
+  setActive('experience')
+}
+
+async function runKnowledgeSearch() {
+  searchLoading.value = true
+  try {
+    searchResults.value = await api.searchKnowledge({ ...searchForm })
+  } finally {
+    searchLoading.value = false
+  }
+}
+
+function handleSearchImage(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0]
+  searchForm.imageName = file?.name || ''
+}
+
+function viewSearchDetail(item: SearchResult) {
+  ElMessageBox.alert(`${item.desc}\n\n来源：${item.source}\n匹配度：${Math.round((item.score || 0) * 100)}%`, item.title)
+}
+
+async function citeResultToChat(item: SearchResult) {
+  setActive('chat')
+  chatMessages.value.push(makeMessage('system', `已引用检索结果：${item.title}。来源：${item.source}。`))
+  chatMessages.value.push(makeMessage('assistant', [
+    `回复正文：已引用知识库结果“${item.title}”，并将其作为本轮检修分析依据。`,
+    `初步判断：${item.desc}`,
+    '可能原因：需结合设备型号、现场图片和历史案例继续复核',
+    '风险等级：中',
+    '建议检查项：故障现象核对、设备型号复核、相关手册比对、现场确认',
+    '推荐操作：生成作业指引并按步骤确认。',
+    `引用知识来源：${item.source || 'AI 知识库'}`
+  ].join('\n')))
+  faultInfo.faultPhenomenon = searchForm.text || item.desc
+  await generateGuide('search')
+}
+
+async function generateGuideFromResult(item: SearchResult) {
+  setActive('chat')
+  faultInfo.faultPhenomenon = searchForm.text || item.desc
+  faultInfo.deviceModel = searchForm.model || faultInfo.deviceModel
+  guideSteps.value = await api.generateGuideFromSearch({ basis: item.title, deviceName: faultInfo.deviceName, deviceModel: faultInfo.deviceModel })
+  chatMessages.value.push(makeMessage('system', `已根据检索结果“${item.title}”生成作业指引。请从步骤 1 开始确认。`))
+}
+
+function linkResultToOrder(item: SearchResult) {
+  manualOrder.deviceModel = searchForm.model || faultInfo.deviceModel
+  manualOrder.deviceName = searchForm.model ? `${searchForm.model} 设备` : faultInfo.deviceName
+  manualOrder.problemDesc = `${searchForm.text || item.desc}\n关联检索结果：${item.title}（${item.source}）`
+  setActive('create')
 }
 
 async function loadOrders() {
-  orders.value = await api.getWorkOrders({ status: status.value, keyword: keyword.value })
+  orders.value = await api.listMyWorkOrders({ status: status.value, keyword: keyword.value })
   if (!detail.value && orders.value[0]) detail.value = await api.getWorkOrderDetail(orders.value[0].id)
-}
-
-async function loadKnowledge() {
-  knowledge.value = await api.getKnowledgeList({ keyword: knowledgeKeyword.value })
 }
 
 async function selectOrder(row: WorkOrderRow) {
   detail.value = await api.getWorkOrderDetail(row.id)
 }
 
-async function sendChat() {
-  if (!chatInput.value.trim()) return
-  const message = chatInput.value
-  chatMessages.value.push({ id: messageId++, role: 'user', content: message })
-  chatting.value = true
-  try {
-    const result = await api.chat({ message })
-    chatMessages.value.push({ id: messageId++, role: 'assistant', content: `${result.reply}\n参考：${result.references.join('、')}` })
-  } finally {
-    chatting.value = false
-  }
+async function loadKnowledge() {
+  knowledge.value = await api.getKnowledgeList()
 }
 
-async function createOrder(data: CreateWorkOrderRequest) {
-  creating.value = true
+async function submitExperience() {
+  if (!experienceForm.title.trim() || !experienceForm.summary.trim()) {
+    ElMessage.warning('请至少填写经验标题和经验总结')
+    return
+  }
+  experienceSubmitting.value = true
   try {
-    const created = await api.createWorkOrder({ ...data, source: data.source || createSource.value })
-    ElMessage.success(`${created.code} 已创建`)
-    createOpen.value = false
-    active.value = 'orders'
-    await loadOrders()
-    detail.value = created
+    await api.submitExperience({ ...experienceForm })
+    ElMessage.success('已提交管理员审核，审核通过后将进入 AI 知识库。')
   } finally {
-    creating.value = false
+    experienceSubmitting.value = false
   }
 }
 
@@ -240,61 +822,10 @@ function logout() {
   router.push('/user/login')
 }
 
-const OrderForm = defineComponent({
-  props: { loading: Boolean, source: { type: String, default: '人工创建' } },
-  emits: ['submit'],
-  setup(props, { emit }) {
-    const form = reactive<CreateWorkOrderRequest>({
-      deviceName: 'DX-2025 电机控制柜',
-      problemDesc: '运行后温升异常，报警 E03。',
-      contact: '张工',
-      contactPhone: '13800001111',
-      contactEmail: 'zhang@example.com',
-      priority: '高',
-      source: props.source as WorkOrderSource
-    })
-    return () => h('div', { class: 'order-form' }, [
-      h('div', { class: 'form-grid' }, [
-        h('label', ['设备名称', h('input', { value: form.deviceName, onInput: (e: Event) => { form.deviceName = (e.target as HTMLInputElement).value } })]),
-        h('label', ['优先级', h('select', { value: form.priority, onChange: (e: Event) => { form.priority = (e.target as HTMLSelectElement).value as CreateWorkOrderRequest['priority'] } }, [
-          h('option', { value: '高' }, '高'),
-          h('option', { value: '中' }, '中'),
-          h('option', { value: '低' }, '低')
-        ])])
-      ]),
-      h('label', ['问题描述', h('textarea', { value: form.problemDesc, rows: 4, onInput: (e: Event) => { form.problemDesc = (e.target as HTMLTextAreaElement).value } })]),
-      h('div', { class: 'form-grid' }, [
-        h('label', ['联系电话', h('input', { value: form.contactPhone, onInput: (e: Event) => { form.contactPhone = (e.target as HTMLInputElement).value } })]),
-        h('label', ['邮箱', h('input', { value: form.contactEmail, onInput: (e: Event) => { form.contactEmail = (e.target as HTMLInputElement).value } })])
-      ]),
-      h('label', ['联系人', h('input', { value: form.contact, onInput: (e: Event) => { form.contact = (e.target as HTMLInputElement).value } })]),
-      h('button', { class: 'native-primary', disabled: props.loading, onClick: () => emit('submit', form) }, props.loading ? '提交中...' : '提交工单')
-    ])
-  }
-})
-
-const OrderDetail = defineComponent({
-  props: { detail: { type: Object, required: true } },
-  setup(props) {
-    return () => {
-      const item = props.detail as WorkOrderDetail
-      return h('aside', { class: 'order-detail' }, [
-        h('div', { class: 'panel-head' }, [h('div', [h('div', { class: 'section-label' }, 'DETAIL'), h('h2', item.title)]), h('span', { class: 'detail-status' }, item.status)]),
-        h('div', { class: 'info-grid' }, [
-          ['设备名称', item.deviceName], ['问题描述', item.problemDesc], ['创建时间', item.submitTime], ['工单状态', item.status],
-          ['记录', item.record], ['联系电话/邮箱', `${item.contactPhone} / ${item.contactEmail}`], ['完成时间', item.finishTime || '未完成']
-        ].map(([label, value]) => h('div', [h('span', label), h('strong', value)]))),
-        h('div', { class: 'detail-section' }, [h('h3', '基本信息下面'), h('p', `故障路径：${item.faultPath}`), h('p', `故障现象：${item.faultPhenomenon}`), h('p', `AI 生成故障原因：${item.aiFaultCause}`), h('p', `人工编辑原因：${item.manualFaultCause}`), h('p', `诊断来源：${item.diagnosisSource}`)]),
-        h('div', { class: 'detail-section' }, [h('h3', '再往下画面'), h('p', `追加信息：${item.replaceMaterials}`), h('p', `结果图片 / 附件：${item.resultImages.join('、') || '可上传'}`)])
-      ])
-    }
-  }
-})
-
 onMounted(async () => {
   const dashboard = await api.getDashboard()
   stats.value = dashboard.stats
-  await Promise.all([loadOrders(), loadKnowledge()])
+  await Promise.all([loadOrders(), loadKnowledge(), runKnowledgeSearch(), generateGuide('manual')])
 })
 </script>
 
@@ -302,7 +833,7 @@ onMounted(async () => {
 .site-shell {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 248px 1fr;
+  grid-template-columns: 260px 1fr;
   background: #0d1117;
   color: var(--soe-ink);
 }
@@ -337,13 +868,12 @@ onMounted(async () => {
   color: var(--soe-ink-muted);
 }
 
-nav {
+.side-nav {
   display: grid;
   gap: 8px;
 }
 
-nav button,
-.tool-list button {
+.side-nav button {
   min-height: 42px;
   border: 1px solid var(--soe-line);
   border-radius: 8px;
@@ -356,11 +886,36 @@ nav button,
   padding: 0 12px;
 }
 
-nav button.active,
-.tool-list button.active {
+.side-nav button.active,
+.side-nav button:hover {
   color: var(--soe-ink);
   background: rgba(69, 220, 180, 0.1);
   border-color: rgba(69, 220, 180, 0.4);
+}
+
+.nav-parent {
+  justify-content: space-between;
+}
+
+.nav-parent span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rotate {
+  transform: rotate(180deg);
+}
+
+.sub-nav {
+  display: grid;
+  gap: 6px;
+  padding-left: 18px;
+}
+
+.sub-nav button {
+  min-height: 36px;
+  font-size: 13px;
 }
 
 .site-main {
@@ -385,201 +940,106 @@ nav button.active,
   font-size: 24px;
 }
 
+.mobile-menu {
+  display: none;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--soe-line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--soe-ink);
+}
+
 .top-actions,
-.input-actions,
+.composer-actions,
+.composer-actions > div,
 .filters,
-.panel-head {
+.panel-head,
+.form-actions,
+.result-actions,
+.step-actions,
+.completion-box div {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
 
-.home-grid,
-.workspace-grid,
+.page-grid,
+.chat-workbench,
 .orders-grid {
   padding: 22px;
 }
 
-.home-grid {
+.single {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: 1fr;
+}
+
+.chat-workbench {
+  display: grid;
+  grid-template-columns: minmax(420px, 1.35fr) minmax(320px, 0.95fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.orders-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(360px, 0.8fr);
   gap: 14px;
 }
 
-.hero-panel,
-.stat-card,
-.tool-panel,
-.workspace-panel,
-.orders-table,
-.order-detail {
+.panel {
+  padding: 16px;
   border: 1px solid var(--soe-line);
   border-radius: 8px;
   background: linear-gradient(180deg, rgba(23, 34, 45, 0.96), rgba(16, 24, 33, 0.94));
   box-shadow: var(--soe-ring);
 }
 
-.hero-panel {
-  grid-column: span 2;
-  padding: 22px;
-}
-
-.hero-panel h2 {
-  margin: 8px 0;
-  font-size: 32px;
-}
-
-.hero-panel p {
-  color: var(--soe-ink-muted);
-  line-height: 1.7;
-}
-
-.stat-card {
-  min-height: 150px;
-  padding: 16px;
-  display: grid;
-  align-content: space-between;
-}
-
-.stat-card span,
-.stat-card em {
-  color: var(--soe-ink-muted);
-  font-style: normal;
-}
-
-.stat-card strong {
-  font-size: 34px;
-}
-
-.workspace-grid {
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 14px;
-}
-
-.tool-panel,
-.workspace-panel,
-.orders-table,
-.order-detail {
-  padding: 16px;
-}
-
-.tool-list {
-  display: grid;
-  gap: 8px;
-}
-
-.chat-history {
-  min-height: 340px;
-  display: grid;
-  align-content: start;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-
-.chat-bubble {
-  max-width: 760px;
-  padding: 12px;
-  border: 1px solid var(--soe-line);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.045);
-}
-
-.chat-bubble.user {
-  justify-self: end;
-  background: rgba(69, 220, 180, 0.08);
-}
-
-.chat-bubble p,
-.plain-card p,
-.detail-section p {
-  color: var(--soe-ink-muted);
-  line-height: 1.7;
-  white-space: pre-line;
-}
-
-.mini-input {
-  width: 260px;
-}
-
-.knowledge-list {
-  display: grid;
-  gap: 10px;
-}
-
-.knowledge-list article {
-  padding: 12px;
-  border: 1px solid var(--soe-line);
-  border-radius: 8px;
-}
-
-.knowledge-list span {
-  display: block;
-  margin-top: 6px;
-  color: var(--soe-ink-muted);
-}
-
-.orders-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(360px, 0.75fr);
-  gap: 14px;
-}
-
-.orders-table .panel-head {
+.panel-head {
   justify-content: space-between;
   margin-bottom: 14px;
 }
 
-.info-grid {
+.panel h2,
+.panel h3 {
+  margin: 4px 0 0;
+}
+
+.chat-panel {
+  min-height: calc(100vh - 120px);
+  display: flex;
+  flex-direction: column;
+}
+
+.intro {
+  color: var(--soe-ink-muted);
+  line-height: 1.7;
+}
+
+.form-grid,
+.summary-preview {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.info-grid div {
-  padding: 10px;
-  border: 1px solid var(--soe-line);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
-}
-
-.info-grid span {
-  display: block;
-  color: var(--soe-ink-soft);
-  font-size: 12px;
-}
-
-.info-grid strong {
-  display: block;
-  margin-top: 6px;
-}
-
-.detail-status {
-  color: var(--soe-accent);
-  font-weight: 900;
-}
-
-.detail-section {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--soe-line);
-}
-
-.order-form {
-  display: grid;
   gap: 12px;
 }
 
-.order-form label {
+.form-stack {
+  display: grid;
+  gap: 10px;
+}
+
+label {
   display: grid;
   gap: 6px;
   color: var(--soe-ink-muted);
   font-weight: 800;
 }
 
-.order-form input,
-.order-form textarea,
-.order-form select {
+input,
+textarea,
+select {
   width: 100%;
   border: 1px solid var(--soe-line);
   border-radius: 8px;
@@ -588,36 +1048,375 @@ nav button.active,
   padding: 10px;
 }
 
-.native-primary {
-  min-height: 42px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--soe-primary);
-  color: #071018;
-  font-weight: 900;
-  cursor: pointer;
+.span-2 {
+  grid-column: 1 / -1;
 }
 
-@media (max-width: 1120px) {
+.newbie-steps,
+.metric-grid,
+.overview-grid,
+.info-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.newbie-steps,
+.metric-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 14px;
+}
+
+.metric-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.overview-grid,
+.info-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.newbie-steps article,
+.metric-grid article,
+.knowledge-list article,
+.search-result,
+.guide-step,
+.info-grid div,
+.completion-box {
+  padding: 12px;
+  border: 1px solid var(--soe-line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.newbie-steps span,
+.metric-grid span,
+.knowledge-list span,
+.info-grid span,
+.search-result span,
+.search-result em,
+.guide-step em,
+.detail-section p {
+  color: var(--soe-ink-muted);
+  line-height: 1.7;
+  font-style: normal;
+}
+
+.metric-grid strong {
+  display: block;
+  margin-top: 8px;
+  font-size: 28px;
+}
+
+.chat-list {
+  flex: 1;
+  min-height: 380px;
+  max-height: none;
+  padding: 8px 4px 18px;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+.chat-bubble {
+  max-width: 86%;
+  padding: 12px;
+  border: 1px solid var(--soe-line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.chat-bubble.worker {
+  justify-self: end;
+  background: rgba(69, 220, 180, 0.08);
+}
+
+.chat-bubble.assistant {
+  justify-self: start;
+  border-color: rgba(69, 220, 180, 0.28);
+}
+
+.chat-bubble.system {
+  justify-self: center;
+  max-width: 96%;
+  background: rgba(91, 140, 255, 0.08);
+}
+
+.chat-bubble p {
+  white-space: pre-line;
+  color: var(--soe-ink-muted);
+  line-height: 1.7;
+  margin: 10px 0;
+}
+
+.chat-bubble span {
+  color: var(--soe-ink-soft);
+  font-size: 12px;
+}
+
+.assistant-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.assistant-fields {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--soe-line);
+}
+
+.assistant-fields div {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.assistant-fields span {
+  color: var(--soe-ink-soft);
+  font-size: 12px;
+}
+
+.assistant-fields strong {
+  color: var(--soe-ink-muted);
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.ai-feedback-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.ai-feedback-actions :deep(.el-button) {
+  border-color: rgba(148, 163, 184, 0.26);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--soe-ink-muted);
+}
+
+.ai-feedback-actions :deep(.el-button:hover),
+.ai-feedback-actions :deep(.el-button.selected) {
+  border-color: rgba(69, 220, 180, 0.54);
+  color: var(--soe-accent);
+  background: rgba(69, 220, 180, 0.1);
+}
+
+.chat-composer {
+  position: sticky;
+  bottom: 0;
+  width: min(900px, 100%);
+  margin: auto auto 0;
+  padding: 12px;
+  border: 1px solid rgba(69, 220, 180, 0.26);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(16, 24, 33, 0.98), rgba(7, 12, 18, 0.96));
+  box-shadow: 0 -16px 30px rgba(7, 12, 18, 0.34), inset 0 0 0 1px rgba(69, 220, 180, 0.04);
+  z-index: 2;
+}
+
+.device-selector-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.device-selector-row :deep(.el-input__wrapper),
+.device-selector-row :deep(.el-select__wrapper) {
+  min-height: 34px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.2);
+}
+
+.device-selector-row :deep(.el-select__wrapper.is-focused),
+.device-selector-row :deep(.el-input__wrapper.is-focus) {
+  box-shadow: 0 0 0 1px rgba(69, 220, 180, 0.68);
+}
+
+.device-selector-row :deep(.el-select) {
+  max-width: 250px;
+  flex: 0 1 250px;
+}
+
+.main-chat-input :deep(.el-textarea__inner) {
+  min-height: 118px !important;
+  border-color: rgba(148, 163, 184, 0.2);
+  border-radius: 12px;
+  background: rgba(13, 17, 23, 0.84);
+  color: var(--soe-ink);
+  font-size: 15px;
+  line-height: 1.7;
+  box-shadow: none;
+}
+
+.main-chat-input :deep(.el-textarea__inner:focus) {
+  border-color: rgba(69, 220, 180, 0.72);
+  box-shadow: 0 0 0 2px rgba(69, 220, 180, 0.12);
+}
+
+.composer-actions {
+  justify-content: space-between;
+  margin-top: 10px;
+}
+
+.composer-actions :deep(.el-button) {
+  border-radius: 999px;
+}
+
+.composer-actions :deep(.el-button--primary) {
+  background: var(--soe-accent);
+  border-color: var(--soe-accent);
+  color: #071018;
+  font-weight: 900;
+}
+
+.feedback-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+  margin-bottom: 14px;
+}
+
+.guide-list {
+  display: grid;
+  gap: 10px;
+}
+
+.guide-step {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  gap: 12px;
+  transition: opacity 0.16s ease, border-color 0.16s ease;
+}
+
+.guide-step.locked {
+  opacity: 0.42;
+}
+
+.guide-step.current {
+  border-color: rgba(69, 220, 180, 0.56);
+  background: rgba(69, 220, 180, 0.08);
+}
+
+.guide-step.done {
+  border-color: rgba(80, 211, 138, 0.38);
+}
+
+.step-index {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--soe-accent);
+  color: #071018;
+  font-weight: 900;
+}
+
+.step-title,
+.search-result > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.completion-box {
+  margin-top: 12px;
+  display: grid;
+  gap: 12px;
+  border-color: rgba(69, 220, 180, 0.42);
+}
+
+.result-groups {
+  margin-top: 16px;
+  display: grid;
+  gap: 16px;
+}
+
+.search-result {
+  margin-top: 8px;
+}
+
+.search-result p {
+  color: var(--soe-ink-muted);
+  line-height: 1.7;
+}
+
+.tag-list {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0 18px;
+}
+
+.detail-section {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--soe-line);
+}
+
+@media (max-width: 1180px) {
   .site-shell,
-  .workspace-grid,
+  .chat-workbench,
   .orders-grid {
     grid-template-columns: 1fr;
   }
 
   .site-sidebar {
-    position: static;
+    display: none;
+  }
+
+  .site-sidebar.open {
+    display: block;
+  }
+
+  .mobile-menu {
+    display: grid;
+    place-items: center;
   }
 }
 
 @media (max-width: 760px) {
-  .home-grid,
-  .info-grid {
+  .site-topbar {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .top-actions {
+    width: 100%;
+  }
+
+  .form-grid,
+  .summary-preview,
+  .newbie-steps,
+  .metric-grid,
+  .overview-grid,
+  .info-grid,
+  .feedback-options {
     grid-template-columns: 1fr;
   }
 
-  .hero-panel {
-    grid-column: auto;
+  .device-selector-row,
+  .composer-actions,
+  .composer-actions > div {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .device-selector-row :deep(.el-select) {
+    max-width: none;
+  }
+
+  .chat-bubble {
+    max-width: 100%;
   }
 }
 </style>

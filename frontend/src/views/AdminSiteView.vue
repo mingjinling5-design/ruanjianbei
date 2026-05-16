@@ -78,6 +78,42 @@
         </section>
       </section>
 
+      <section v-if="active === 'experienceAudit'" class="admin-content">
+        <section class="admin-panel">
+          <div class="panel-head">
+            <div><div class="section-label">EXPERIENCE AUDIT</div><h2>经验审核</h2></div>
+            <div class="filters">
+              <el-segmented v-model="experienceStatus" :options="experienceStatusOptions" @change="loadExperiences" />
+              <el-input v-model="experienceKeyword" placeholder="搜索标题 / 设备 / 提交人" clearable @change="loadExperiences" />
+            </div>
+          </div>
+          <el-table :data="experiences" stripe>
+            <el-table-column prop="title" label="经验标题" min-width="220" />
+            <el-table-column prop="deviceName" label="设备" min-width="160" />
+            <el-table-column prop="submitter" label="提交人" width="110" />
+            <el-table-column prop="submitTime" label="提交时间" min-width="150" />
+            <el-table-column prop="status" label="状态" width="110" />
+            <el-table-column type="expand">
+              <template #default="scope">
+                <div class="audit-detail">
+                  <p><strong>故障现象：</strong>{{ scope.row.faultPhenomenon }}</p>
+                  <p><strong>处理过程：</strong>{{ scope.row.process }}</p>
+                  <p><strong>经验总结：</strong>{{ scope.row.summary }}</p>
+                  <p><strong>大模型原输出：</strong>{{ scope.row.aiOriginal }}</p>
+                  <p><strong>人工修正：</strong>{{ scope.row.manualCorrection }}</p>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="160">
+              <template #default="scope">
+                <el-button link type="success" :disabled="scope.row.status !== '待审核'" @click="approveExperience(scope.row.id)">通过</el-button>
+                <el-button link type="danger" :disabled="scope.row.status !== '待审核'" @click="rejectExperience(scope.row.id)">驳回</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </section>
+      </section>
+
       <section v-if="active === 'users'" class="admin-content">
         <section class="admin-panel">
           <div class="panel-head"><div><div class="section-label">USERS</div><h2>普通用户管理</h2></div><el-button type="primary">新增用户</el-button></div>
@@ -130,7 +166,7 @@ import { ElMessage } from 'element-plus'
 import { api } from '@/api/modules'
 import { adminMenus } from '@/mock/data'
 import { useAuthStore } from '@/stores/auth'
-import type { DashboardStat, DeviceRow, KnowledgeRow, UserRow, WorkOrderRow } from '@/types'
+import type { DashboardStat, DeviceRow, ExperienceSubmission, KnowledgeRow, UserRow, WorkOrderRow } from '@/types'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -140,14 +176,19 @@ const statusOptions = ['全部', '处理中', '待确认', '已关闭']
 const keyword = ref('')
 const stats = ref<DashboardStat[]>([])
 const orders = ref<WorkOrderRow[]>([])
+const experiences = ref<ExperienceSubmission[]>([])
 const users = ref<UserRow[]>([])
 const devices = ref<DeviceRow[]>([])
 const knowledge = ref<KnowledgeRow[]>([])
 const fileInput = ref<HTMLInputElement>()
+const experienceStatus = ref('全部')
+const experienceStatusOptions = ['全部', '待审核', '已通过', '已驳回']
+const experienceKeyword = ref('')
 
 const pageTitle = computed(() => ({
   overview: '管理总览',
   orders: '工单监管',
+  experienceAudit: '经验审核',
   users: '用户管理',
   devices: '设备管理',
   knowledge: '知识库'
@@ -155,6 +196,22 @@ const pageTitle = computed(() => ({
 
 async function loadOrders() {
   orders.value = await api.getWorkOrders({ status: status.value, keyword: keyword.value })
+}
+
+async function loadExperiences() {
+  experiences.value = await api.getExperienceSubmissions({ status: experienceStatus.value, keyword: experienceKeyword.value })
+}
+
+async function approveExperience(id: string) {
+  await api.approveExperience(id)
+  ElMessage.success('审核通过，已纳入知识库')
+  await Promise.all([loadExperiences(), api.getKnowledgeList().then((data) => { knowledge.value = data })])
+}
+
+async function rejectExperience(id: string) {
+  await api.rejectExperience(id)
+  ElMessage.warning('已驳回该经验')
+  await loadExperiences()
 }
 
 async function uploadKnowledge(event: Event) {
@@ -175,6 +232,7 @@ onMounted(async () => {
   stats.value = dashboard.stats
   await Promise.all([
     loadOrders(),
+    loadExperiences(),
     api.getUsers().then((data) => { users.value = data }),
     api.getDevices().then((data) => { devices.value = data }),
     api.getKnowledgeList().then((data) => { knowledge.value = data })
@@ -321,6 +379,22 @@ nav button.active {
 
 .hidden-file {
   display: none;
+}
+
+.audit-detail {
+  padding: 12px 18px;
+  display: grid;
+  gap: 8px;
+  color: var(--soe-ink-muted);
+  line-height: 1.7;
+}
+
+.audit-detail p {
+  margin: 0;
+}
+
+.audit-detail strong {
+  color: var(--soe-ink);
 }
 
 @media (max-width: 1080px) {

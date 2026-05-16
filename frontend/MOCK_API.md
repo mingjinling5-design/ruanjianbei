@@ -17,12 +17,6 @@ VITE_API_BASE_URL=http://localhost:8080/api
 }
 ```
 
-鉴权：
-
-```http
-Authorization: Bearer <token>
-```
-
 ## 角色
 
 ```ts
@@ -45,80 +39,118 @@ type Role = "user" | "admin"
 | 前端方法 | 请求路径 | 方法 | 说明 |
 | --- | --- | --- | --- |
 | `api.login` | `/auth/login` | POST | 登录，按 `portal` 返回普通用户或管理员 |
-| `api.register` | `/auth/register` | POST | 仅普通用户注册 |
+| `api.register` | `/auth/register` | POST | 普通用户注册 |
 | `api.resetPassword` | `/auth/reset-password` | POST | 普通用户找回密码 |
-| `api.getDashboard` | `/dashboard` | GET | 首页统计、工单和知识库概览 |
-| `api.getWorkOrders` | `/work-orders` | GET | 工单列表，支持 `status` 和 `keyword` |
+| `api.getDashboard` | `/dashboard` | GET | 统计、工单、知识库概览 |
+| `api.createWorkOrder` | `/work-orders` | POST | 手动创建工单 |
+| `api.listMyWorkOrders` | `/work-orders/my` | GET | 我的工单列表 |
+| `api.getWorkOrders` | `/work-orders` | GET | 工单列表 |
 | `api.getWorkOrderDetail` | `/work-orders/{id}` | GET | 工单详情 |
-| `api.createWorkOrder` | `/work-orders` | POST | 新建工单，支持人工创建和 AI 生成 |
-| `api.chat` | `/chat` | POST | 智能对话 |
-| `api.getKnowledgeList` | `/knowledge` | GET | AI 知识库列表 |
+| `api.searchKnowledge` | `/knowledge/search` | POST | AI 知识库多模态检索 |
+| `api.multimodalSearch` | `/search/multimodal` | POST | 多模态检索兼容接口 |
+| `api.sendChatMessage` | `/chat` | POST | 智能对话 |
+| `api.generateGuideFromSearch` | `/workflow/generate-guide` | POST | 根据检索或对话生成作业指引 |
+| `api.generateWorkOrderSummary` | `/work-orders/summary` | POST | 根据对话与步骤生成工单总结 |
+| `api.submitSmartWorkOrder` | `/work-orders/smart-submit` | POST | 智能提交工单 |
+| `api.getKnowledgeList` | `/knowledge` | GET | 知识库列表 |
 | `api.uploadDocument` | `/upload` | POST | 上传资料或维修手册 |
+| `api.submitExperience` | `/experiences` | POST | 普通用户提交个人经验 |
+| `api.getExperienceSubmissions` | `/experiences` | GET | 管理员查询经验提交列表 |
+| `api.approveExperience` | `/experiences/{id}/approve` | POST | 管理员审核通过，经验进入知识库 |
+| `api.rejectExperience` | `/experiences/{id}/reject` | POST | 管理员驳回经验 |
 | `api.getUsers` | `/users` | GET | 管理员获取普通用户列表 |
 | `api.getDevices` | `/devices` | GET | 管理员获取设备列表 |
 | `api.getEquipmentModels` | `/equipment/models` | GET | 设备型号下拉 |
-| `api.getRepairSteps` | `/workflow/repair-steps` | GET | 标准作业步骤 |
-| `api.multimodalSearch` | `/search/multimodal` | POST | 文本/图片检索 |
 
-## 登录请求
+## 智能对话请求
 
 ```json
 {
-  "username": "user",
-  "password": "123456",
-  "portal": "user"
+  "message": "DX-2025 控制柜运行后温升异常，面板报警 E03，风扇有异响，怎么处理？"
 }
 ```
 
-管理员登录：
+返回内容必须体现检修助手能力：
 
 ```json
 {
-  "username": "admin",
-  "password": "123456",
-  "portal": "admin"
+  "reply": "初步判断：可能与散热通道堵塞、风扇异常或轴承润滑不足有关...",
+  "references": ["DX-2025 控制柜维护手册 4.2", "E03 报警处理经验汇总"],
+  "riskLevel": "高",
+  "checkItems": ["停机断电", "故障码复核", "散热部件检查"]
 }
 ```
 
-## 新建工单请求
+## 多模态检索请求
+
+```json
+{
+  "model": "DX-2025",
+  "text": "报警 E03，温度升高，风扇异响",
+  "imageName": "fault-photo.jpg"
+}
+```
+
+返回结果分为精准语义匹配、跨模态相似案例、推荐作业流程：
+
+```json
+[
+  {
+    "category": "精准语义匹配",
+    "title": "精准语义匹配",
+    "source": "检修手册",
+    "score": 0.93,
+    "desc": "已结合设备型号、故障描述和故障图片匹配检修资料。",
+    "tags": ["文本语义", "设备型号", "图片特征"]
+  }
+]
+```
+
+## 作业指引结构
+
+```json
+{
+  "id": "guide-1",
+  "index": 1,
+  "title": "停机断电",
+  "risk": "高",
+  "content": "切断主电源，确认隔离开关状态并挂牌上锁。",
+  "tip": "禁止带电开盖。",
+  "status": "current"
+}
+```
+
+## 智能提交工单请求
 
 ```json
 {
   "deviceName": "DX-2025 电机控制柜",
-  "problemDesc": "运行后温升异常，报警 E03。",
-  "contact": "张工",
-  "contactPhone": "13800001111",
-  "contactEmail": "zhang@example.com",
-  "priority": "高",
-  "source": "AI 生成"
+  "deviceModel": "DX-2025",
+  "faultPhenomenon": "报警 E03，温度升高，风扇异响",
+  "aiJudgement": "疑似散热异常叠加风扇或轴承问题。",
+  "knowledgeSources": ["DX-2025 控制柜维护手册 4.2"],
+  "completedSteps": [],
+  "finalResult": "已按步骤完成排查。",
+  "riskReminder": "高温和带电环境存在风险。",
+  "maintenanceAdvice": "后续关注散热风扇和温度传感器。",
+  "handler": "张工",
+  "contactPhone": "13800001111"
 }
 ```
 
-## 工单详情响应
+## 提交个人经验请求
 
 ```json
 {
-  "id": "wo-001",
-  "code": "WO-20260516-001",
-  "title": "DX-2025 控制柜 E03 温升异常",
+  "title": "DX-2025 E03 温升异常处理经验",
   "deviceName": "DX-2025 电机控制柜",
-  "problemDesc": "运行 2 小时后柜内温度升高，面板出现 E03 报警。",
-  "submitTime": "2026-05-16 09:20",
-  "status": "处理中",
-  "priority": "高",
-  "source": "AI 生成",
-  "contact": "张工",
-  "contactPhone": "13800001111",
-  "contactEmail": "zhang@example.com",
-  "record": "现场已完成停机断电。",
-  "finishTime": "",
-  "faultPath": "动力车间 / 3 号线 / 控制柜",
-  "faultPhenomenon": "E03 报警、温度 67 摄氏度、风扇异响。",
-  "aiFaultCause": "AI 判断散热风扇积尘、轴承润滑不足或温度传感器漂移均可能触发该故障。",
-  "manualFaultCause": "待维修人员复核后填写。",
-  "diagnosisSource": "大模型知识库查询",
-  "replaceMaterials": "待确认是否更换散热风扇、轴承润滑脂。",
-  "resultImages": ["现场照片-控制柜.jpg", "报警日志.csv"]
+  "deviceModel": "DX-2025",
+  "faultPhenomenon": "运行后温度升高，面板报警 E03。",
+  "process": "停机断电，清理滤网，检查风扇与轴承润滑。",
+  "summary": "不要直接判断传感器损坏，先查散热和机械部件。",
+  "aiOriginal": "AI 判断可能是温度传感器损坏。",
+  "manualCorrection": "应优先排查散热通道、风扇和轴承润滑。",
+  "relatedOrder": "WO-20260516-001"
 }
 ```
 

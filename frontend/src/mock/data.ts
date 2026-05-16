@@ -1,14 +1,17 @@
-import type { DeviceRow, KnowledgeRow, MenuItem, RepairStep, UserRow, WorkOrderDetail } from '@/types'
+import type { DeviceRow, ExperienceSubmission, KnowledgeRow, MenuItem, RepairStep, UserRow, WorkOrderDetail } from '@/types'
 
 export const userMenus: MenuItem[] = [
-  { id: 'home', label: '首页', icon: 'House' },
-  { id: 'workspace', label: '工作台', icon: 'Monitor' },
-  { id: 'orders', label: '工单管理', icon: 'Tickets' }
+  { id: 'create', label: '新建工单', icon: 'Plus' },
+  { id: 'chat', label: '智能对话', icon: 'ChatDotRound' },
+  { id: 'knowledge', label: 'AI 知识库', icon: 'Files' },
+  { id: 'orders', label: '我的工单', icon: 'Tickets' },
+  { id: 'experience', label: '提交个人经验', icon: 'EditPen' }
 ]
 
 export const adminMenus: MenuItem[] = [
   { id: 'overview', label: '管理总览', icon: 'DataAnalysis' },
   { id: 'orders', label: '工单监管', icon: 'Tickets' },
+  { id: 'experienceAudit', label: '经验审核', icon: 'Stamp' },
   { id: 'users', label: '用户管理', icon: 'User' },
   { id: 'devices', label: '设备管理', icon: 'Cpu' },
   { id: 'knowledge', label: '知识库', icon: 'Files' }
@@ -123,4 +126,20 @@ export const repairSteps: RepairStep[] = [
   { title: '故障码复核', risk: '中', content: '读取控制面板报警码，核对触发时间和传感器记录。', tip: '保留原始日志。' },
   { title: '部件检查', risk: '中', content: '检查风扇、滤网、轴承和接头状态。', tip: '佩戴防护手套和护目镜。' },
   { title: '试运行归档', risk: '低', content: '复装后短时试运行，记录温度、噪声和报警恢复情况。', tip: '结果必须写入工单。' }
+]
+
+export const experienceRows: ExperienceSubmission[] = [
+  {
+    id: 'exp-001',
+    title: 'DX-2025 E03 温升异常处理经验',
+    deviceName: 'DX-2025 电机控制柜',
+    faultPhenomenon: '运行 2 小时后温升异常，面板报警 E03，散热风扇异响。',
+    process: '停机断电后清理滤网，拆检散热风扇，补充轴承润滑脂，复测温度恢复正常。',
+    summary: 'E03 不一定是温度传感器损坏，应先检查散热通道、风扇和轴承润滑。',
+    aiOriginal: 'AI 初步判断温度传感器可能损坏。',
+    manualCorrection: '应优先排查散热和机械部件，传感器作为后续复核项。',
+    submitter: '张工',
+    submitTime: '2026-05-16 10:30',
+    status: '待审核'
+  }
 ]

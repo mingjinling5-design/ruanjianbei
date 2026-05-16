@@ -6,13 +6,18 @@ import type {
   DashboardData,
   DeviceRow,
   EquipmentModel,
+  ExperienceSubmission,
+  GuideStep,
   KnowledgeRow,
   LoginResult,
   RegisterRequest,
   RepairStep,
   SearchResultItem,
+  SmartWorkOrderRequest,
+  SubmitExperienceRequest,
   UploadResult,
   UserRow,
+  WorkOrderSummary,
   WorkOrderDetail,
   WorkOrderRow
 } from '@/types'
@@ -39,6 +44,9 @@ export const api = {
   getWorkOrders: (params?: Record<string, unknown>) =>
     request<WorkOrderRow[]>(() => mockApi.getWorkOrders(params), () => http.get('/work-orders', { params })),
 
+  listMyWorkOrders: (params?: Record<string, unknown>) =>
+    request<WorkOrderRow[]>(() => mockApi.listMyWorkOrders(params), () => http.get('/work-orders/my', { params })),
+
   getWorkOrderDetail: (id: string) =>
     request<WorkOrderDetail>(() => mockApi.getWorkOrderDetail(id), () => http.get(`/work-orders/${id}`)),
 
@@ -48,14 +56,32 @@ export const api = {
   chat: (data: { message: string }) =>
     request<ChatResult>(() => mockApi.chat(data), () => http.post('/chat', { question: data.message })),
 
+  sendChatMessage: (data: { message: string }) =>
+    request<ChatResult>(() => mockApi.sendChatMessage(data), () => http.post('/chat', { question: data.message })),
+
   getKnowledgeList: (params?: Record<string, unknown>) =>
     request<KnowledgeRow[]>(() => mockApi.getKnowledgeList(params), () => http.get('/knowledge', { params })),
+
+  searchKnowledge: (data: FormData | Record<string, unknown>) =>
+    request<SearchResultItem[]>(() => mockApi.searchKnowledge(data), () => http.post('/knowledge/search', data)),
 
   uploadDocument: (file: File) => {
     const formData = new FormData()
     formData.append('file', file)
     return request<UploadResult>(() => mockApi.uploadDocument(file), () => http.post('/upload', formData))
   },
+
+  submitExperience: (data: SubmitExperienceRequest) =>
+    request<ExperienceSubmission>(() => mockApi.submitExperience(data), () => http.post('/experiences', data)),
+
+  getExperienceSubmissions: (params?: Record<string, unknown>) =>
+    request<ExperienceSubmission[]>(() => mockApi.getExperienceSubmissions(params), () => http.get('/experiences', { params })),
+
+  approveExperience: (id: string) =>
+    request(() => mockApi.approveExperience(id), () => http.post(`/experiences/${id}/approve`)),
+
+  rejectExperience: (id: string) =>
+    request(() => mockApi.rejectExperience(id), () => http.post(`/experiences/${id}/reject`)),
 
   getUsers: () =>
     request<UserRow[]>(() => mockApi.getUsers(), () => http.get('/users')),
@@ -68,6 +94,15 @@ export const api = {
 
   getRepairSteps: () =>
     request<RepairStep[]>(() => mockApi.getRepairSteps(), () => http.get('/workflow/repair-steps')),
+
+  generateGuideFromSearch: (data?: Record<string, unknown>) =>
+    request<GuideStep[]>(() => mockApi.generateGuideFromSearch(data), () => http.post('/workflow/generate-guide', data)),
+
+  generateWorkOrderSummary: (data: SmartWorkOrderRequest) =>
+    request<WorkOrderSummary>(() => mockApi.generateWorkOrderSummary(data), () => http.post('/work-orders/summary', data)),
+
+  submitSmartWorkOrder: (data: WorkOrderSummary) =>
+    request<WorkOrderDetail>(() => mockApi.submitSmartWorkOrder(data), () => http.post('/work-orders/smart-submit', data)),
 
   multimodalSearch: (data: FormData | Record<string, unknown>) =>
     request<SearchResultItem[]>(() => mockApi.multimodalSearch(data), () => http.post('/search/multimodal', data))
