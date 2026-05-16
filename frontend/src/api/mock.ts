@@ -7,11 +7,13 @@ import {
   repairSteps,
   searchResults,
   todos,
-  userRows
+  userRows,
+  workOrderRows
 } from '@/mock/data'
 import type {
   AuditRow,
   ChatResult,
+  CreateWorkOrderRequest,
   DashboardData,
   DeviceRow,
   EquipmentModel,
@@ -22,7 +24,9 @@ import type {
   SearchResultItem,
   TodoItem,
   UploadResult,
-  UserRow
+  UserRow,
+  WorkOrderDetail,
+  WorkOrderRow
 } from '@/types'
 
 const MOCK_DELAY = 360
@@ -52,6 +56,8 @@ const mockDeviceRows: DeviceRow[] = deviceRows.map((item, index) => ({
   id: `device-${index + 1}`,
   ...item
 }))
+
+const mockWorkOrderRows: WorkOrderDetail[] = workOrderRows.map((item) => ({ ...item }))
 
 function clone<T>(data: T): T {
   return JSON.parse(JSON.stringify(data)) as T
@@ -124,6 +130,50 @@ export const mockApi = {
       reply: `已收到：${message || '设备故障描述'}。建议先核对设备型号、报警码与最近一次检修记录，再执行停机断电、故障码复核、散热通道检查、轴承状态检查和试运行归档。关键结论请提交审核后入库。`,
       references: ['DX-2025 控制柜维护手册 4.2', '电机轴承巡检规范 2.1', 'E03 报警处理经验汇总']
     })
+  },
+
+  getWorkOrders(params?: Record<string, unknown>) {
+    const status = String(params?.status || '全部')
+    const keyword = String(params?.keyword || '').trim()
+    const rows = mockWorkOrderRows.filter((item) => {
+      const hitStatus = status === '全部' || item.status === status
+      const hitKeyword = !keyword || `${item.code}${item.title}${item.device}${item.requester}${item.assignee}`.includes(keyword)
+      return hitStatus && hitKeyword
+    })
+    return wait<WorkOrderRow[]>(rows)
+  },
+
+  getWorkOrderDetail(id: string) {
+    const row = mockWorkOrderRows.find((item) => item.id === id) || mockWorkOrderRows[0]
+    return wait<WorkOrderDetail>(row)
+  },
+
+  createWorkOrder(data: CreateWorkOrderRequest) {
+    const created: WorkOrderDetail = {
+      id: `wo-${Date.now()}`,
+      code: `WO-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(mockWorkOrderRows.length + 1).padStart(3, '0')}`,
+      title: `${data.device || '未知设备'} 故障处理`,
+      device: data.device || '未知设备',
+      faultDesc: data.faultDesc || '待补充故障描述',
+      requester: data.contact || '当前用户',
+      assignee: '待派工',
+      submitTime: new Date().toLocaleString('zh-CN', { hour12: false }),
+      status: '处理中',
+      priority: data.priority || '中',
+      source: data.source || '人工创建',
+      contact: data.contact || '当前用户',
+      phone: data.phone || '',
+      diagnosisSource: ['基于 AI 大模型查询到的同类工单', '设备维护手册索引'],
+      faultCause: '待现场复核后确认。',
+      faultPhenomenon: data.faultDesc || '待补充故障现象。',
+      aiConclusion: '建议先完成安全隔离、故障码复核和关键部件检查，再提交处理记录。',
+      attachments: [],
+      timeline: [
+        { time: '刚刚', title: '工单创建', desc: `${data.source || '人工创建'}，等待派工。` }
+      ]
+    }
+    mockWorkOrderRows.unshift(created)
+    return wait<WorkOrderDetail>(created)
   },
 
   getRepairSteps() {

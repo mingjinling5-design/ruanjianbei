@@ -4,8 +4,8 @@
       <div class="brand-block">
         <div class="brand-mark">国</div>
         <div class="brand-copy">
-          <div class="brand-title">智维中枢</div>
-          <div class="brand-subtitle">Maintenance Operations Hub</div>
+          <div class="brand-title">{{ portalTitle }}</div>
+          <div class="brand-subtitle">{{ portalSubtitle }}</div>
         </div>
       </div>
 
@@ -24,8 +24,8 @@
 
       <div class="sidebar-footer">
         <div class="system-card">
-          <span>国产化适配</span>
-          <strong>银河麒麟 / LoongArch</strong>
+          <span>{{ portal === 'admin' ? '平台治理' : '现场作业' }}</span>
+          <strong>{{ portal === 'admin' ? '权限 / 台账 / 审核' : '工单 / 对话 / SOP' }}</strong>
         </div>
         <div class="role-switch">
           <span>当前角色</span>
@@ -89,9 +89,9 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowDown, Bell, Menu } from '@element-plus/icons-vue'
-import { menus } from '@/mock/data'
+import { adminMenus, userMenus } from '@/mock/data'
 import { useAuthStore } from '@/stores/auth'
-import type { Role } from '@/types'
+import type { Portal, Role } from '@/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -99,7 +99,11 @@ const auth = useAuthStore()
 const mobileMenuOpen = ref(false)
 const role = ref<Role>(auth.role)
 
-const visibleMenus = computed(() => menus.filter((item) => item.roles.includes(auth.role)))
+const portal = computed<Portal>(() => (route.path.startsWith('/admin') ? 'admin' : 'user'))
+const portalTitle = computed(() => (portal.value === 'admin' ? '智维管理台' : '智维工作站'))
+const portalSubtitle = computed(() => (portal.value === 'admin' ? 'Administration Console' : 'Field Maintenance Desk'))
+const portalMenus = computed(() => (portal.value === 'admin' ? adminMenus : userMenus))
+const visibleMenus = computed(() => portalMenus.value.filter((item) => item.roles.includes(auth.role)))
 const mobileMenus = computed(() =>
   visibleMenus.value.slice(0, 5).map((item) => ({
     ...item,
@@ -109,9 +113,11 @@ const mobileMenus = computed(() =>
 
 function handleRoleChange(nextRole: Role) {
   auth.setRole(nextRole)
-  const stillAllowed = visibleMenus.value.some((item) => item.path === route.path)
+  const nextPortal = nextRole === 'admin' ? 'admin' : 'user'
+  const nextMenus = nextPortal === 'admin' ? adminMenus : userMenus
+  const stillAllowed = nextMenus.some((item) => item.roles.includes(nextRole) && item.path === route.path)
   if (!stillAllowed) {
-    router.push('/app/dashboard')
+    router.push(nextRole === 'admin' ? '/admin/dashboard' : '/user/dashboard')
   }
 }
 
@@ -133,8 +139,9 @@ function logout() {
   inset: 0 auto 0 0;
   width: 260px;
   background:
-    radial-gradient(circle at 50% 0%, rgba(108, 63, 245, 0.18), transparent 36%),
-    linear-gradient(180deg, rgba(255, 250, 245, 0.92), rgba(246, 239, 255, 0.86));
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(13, 17, 23, 0.98), rgba(16, 24, 33, 0.96));
+  background-size: 28px 28px, auto;
   color: var(--soe-ink);
   z-index: 30;
   display: flex;
@@ -157,12 +164,11 @@ function logout() {
   height: 40px;
   display: grid;
   place-items: center;
-  background:
-    linear-gradient(135deg, #6c3ff5, #ff9b6b);
-  color: #faf9f5;
+  background: linear-gradient(135deg, var(--soe-primary), var(--soe-accent));
+  color: #071018;
   font-weight: 800;
-  border-radius: 12px;
-  box-shadow: 0 16px 38px rgba(108, 63, 245, 0.22);
+  border-radius: 8px;
+  box-shadow: 0 16px 38px rgba(69, 220, 180, 0.14);
 }
 
 .brand-copy {
@@ -190,7 +196,7 @@ function logout() {
 .nav-item {
   min-height: 42px;
   width: 100%;
-  border-radius: 10px;
+  border-radius: 8px;
   color: var(--soe-ink-muted);
   display: flex;
   align-items: center;
@@ -203,12 +209,12 @@ function logout() {
 
 .nav-item:hover,
 .nav-item.router-link-active {
-  background: rgba(108, 63, 245, 0.11);
+  background: rgba(69, 220, 180, 0.1);
   color: var(--soe-ink);
 }
 
 .nav-item.router-link-active {
-  box-shadow: inset 3px 0 0 var(--soe-primary);
+  box-shadow: inset 3px 0 0 var(--soe-accent);
 }
 
 .nav-item:hover {
@@ -218,10 +224,10 @@ function logout() {
 .nav-icon {
   width: 28px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: 7px;
   display: grid;
   place-items: center;
-  background: rgba(255, 255, 255, 0.58);
+  background: rgba(255, 255, 255, 0.07);
 }
 
 .sidebar-footer {
@@ -236,9 +242,9 @@ function logout() {
   display: grid;
   gap: 6px;
   color: var(--soe-ink-muted);
-  background: rgba(255, 255, 255, 0.54);
+  background: rgba(255, 255, 255, 0.055);
   border: 1px solid var(--soe-line);
-  border-radius: 12px;
+  border-radius: 8px;
   padding: 10px;
   font-size: 12px;
 }
@@ -275,7 +281,7 @@ function logout() {
   justify-content: space-between;
   gap: 16px;
   align-items: center;
-  background: rgba(255, 250, 245, 0.78);
+  background: rgba(13, 17, 23, 0.78);
   backdrop-filter: blur(18px);
   border-bottom: 1px solid var(--soe-line);
 }
@@ -307,7 +313,7 @@ function logout() {
   border: 1px solid var(--soe-line);
   border-radius: 999px;
   color: var(--soe-ink-muted);
-  background: rgba(255, 255, 255, 0.62);
+  background: rgba(255, 255, 255, 0.055);
   font-size: 13px;
 }
 
@@ -316,7 +322,7 @@ function logout() {
   height: 7px;
   border-radius: 999px;
   background: var(--soe-success);
-  box-shadow: 0 0 16px rgba(90, 193, 122, 0.48);
+  box-shadow: 0 0 16px rgba(80, 211, 138, 0.48);
 }
 
 .icon-action {
@@ -327,7 +333,7 @@ function logout() {
 .user-chip,
 .mobile-menu-btn {
   border: 1px solid var(--soe-line);
-  background: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.07);
   color: var(--soe-ink);
 }
 
@@ -345,7 +351,7 @@ function logout() {
   display: none;
   width: 40px;
   height: 40px;
-  border-radius: 10px;
+  border-radius: 8px;
   font-size: 20px;
 }
 
@@ -367,7 +373,7 @@ function logout() {
     position: fixed;
     inset: 0;
     z-index: 25;
-    background: rgba(20, 20, 19, 0.32);
+    background: rgba(7, 12, 18, 0.68);
   }
 
   .main-shell {
@@ -406,7 +412,7 @@ function logout() {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     min-height: 62px;
-    background: rgba(255, 250, 245, 0.94);
+    background: rgba(13, 17, 23, 0.94);
     backdrop-filter: blur(16px);
     border-top: 1px solid var(--soe-line);
   }
@@ -422,7 +428,7 @@ function logout() {
   }
 
   .mobile-tab.router-link-active {
-    color: var(--soe-primary-strong);
+    color: var(--soe-accent);
     font-weight: 700;
   }
 }

@@ -145,9 +145,9 @@ const roleProfiles = {
     title: '维修人员工作台',
     desc: '聚焦现场检修处置、资料查询、流程执行和案例提交，减少与审核、系统配置无关的信息干扰。',
     actions: [
-      { label: '发起检修咨询', path: '/app/chat', primary: true },
-      { label: '查看作业流程', path: '/app/workflow' },
-      { label: '提交案例', path: '/app/case-upload' }
+      { label: '发起维修对话', path: '/user/chat', primary: true },
+      { label: '查看我的工单', path: '/user/orders' },
+      { label: '提交案例', path: '/user/case-upload' }
     ],
     stats: [
       { label: '今日待处理', value: '7', trend: '2 项高优先级' },
@@ -174,9 +174,9 @@ const roleProfiles = {
     title: '审核员工作台',
     desc: '聚焦资料入库、案例复核、回答修正和流程合规，突出待审队列与审核质量。',
     actions: [
-      { label: '进入审核队列', path: '/app/audit', primary: true },
-      { label: '维护知识库', path: '/app/knowledge' },
-      { label: '复核回答修正', path: '/app/feedback' }
+      { label: '查看工单队列', path: '/user/orders', primary: true },
+      { label: '复核回答修正', path: '/user/feedback' },
+      { label: '检索知识资料', path: '/user/multimodal' }
     ],
     stats: [
       { label: '待审核', value: '24', trend: '文档 8 / 案例 13 / 修正 3' },
@@ -203,9 +203,9 @@ const roleProfiles = {
     title: '管理员工作台',
     desc: '聚焦人员权限、设备台账、知识库容量和系统运行状态，提供面向平台管理的总览。',
     actions: [
-      { label: '用户设备管理', path: '/app/management', primary: true },
-      { label: '知识库管理', path: '/app/knowledge' },
-      { label: '审核管理', path: '/app/audit' }
+      { label: '用户设备管理', path: '/admin/management', primary: true },
+      { label: '工单监管', path: '/admin/orders' },
+      { label: '审核管理', path: '/admin/audit' }
     ],
     stats: [
       { label: '系统用户', value: '126', trend: '3 类角色' },
@@ -266,8 +266,9 @@ onMounted(async () => {
   align-items: center;
   gap: 20px;
   background:
-    radial-gradient(circle at 88% 18%, rgba(255, 155, 107, 0.22), transparent 24%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.9), rgba(246, 239, 255, 0.82));
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(135deg, rgba(24, 39, 52, 0.98), rgba(16, 24, 33, 0.94));
+  background-size: 32px 32px, auto;
 }
 
 .role-hero h2 {
@@ -304,18 +305,18 @@ onMounted(async () => {
   align-content: space-between;
   gap: 8px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.82), rgba(246, 239, 255, 0.72)),
+    linear-gradient(180deg, rgba(23, 34, 45, 0.94), rgba(16, 24, 33, 0.9)),
     var(--soe-surface);
   border: 1px solid var(--soe-line);
-  border-left: 3px solid var(--soe-primary);
-  border-radius: 16px;
+  border-left: 3px solid var(--soe-accent);
+  border-radius: 8px;
   box-shadow: var(--soe-ring);
   transition: transform 0.18s ease, border-color 0.18s ease;
 }
 
 .stat-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(108, 63, 245, 0.32);
+  border-color: rgba(69, 220, 180, 0.32);
 }
 
 .stat-card span,
@@ -361,12 +362,12 @@ onMounted(async () => {
   min-height: 260px;
   padding: 14px;
   background:
-    linear-gradient(rgba(20, 20, 19, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(20, 20, 19, 0.028) 1px, transparent 1px),
+    linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
     var(--soe-surface-muted);
   background-size: 28px 28px;
   border: 1px solid var(--soe-line);
-  border-radius: 14px;
+  border-radius: 8px;
 }
 
 .trend-axis {
@@ -387,17 +388,17 @@ onMounted(async () => {
   height: 220px;
   display: flex;
   align-items: end;
-  background: rgba(20, 20, 19, 0.06);
-  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
   overflow: hidden;
 }
 
 .bar {
   width: 100%;
   min-height: 18px;
-  background: linear-gradient(180deg, #ff9b6b, var(--soe-primary));
-  border-radius: 9px 9px 0 0;
-  box-shadow: 0 -10px 24px rgba(108, 63, 245, 0.2);
+  background: linear-gradient(180deg, var(--soe-accent), var(--soe-primary));
+  border-radius: 6px 6px 0 0;
+  box-shadow: 0 -10px 24px rgba(69, 220, 180, 0.16);
 }
 
 .summary-row {
@@ -405,8 +406,8 @@ onMounted(async () => {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border: 1px solid var(--soe-line);
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.48);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
 }
 
 .summary-row div {
@@ -443,8 +444,8 @@ onMounted(async () => {
   align-items: start;
   padding: 12px;
   border: 1px solid var(--soe-line);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.5);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
 }
 
 .todo-item div {
@@ -481,8 +482,8 @@ onMounted(async () => {
   padding: 12px;
   border: 1px solid var(--soe-line);
   border-left-width: 3px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.48);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
 }
 
 .risk-row.high {
@@ -500,7 +501,7 @@ onMounted(async () => {
   height: 22px;
   margin-right: 8px;
   border-radius: 999px;
-  background: rgba(20, 20, 19, 0.06);
+  background: rgba(255, 255, 255, 0.08);
   font-size: 12px;
   font-weight: 800;
 }
@@ -518,9 +519,9 @@ onMounted(async () => {
   place-items: center;
   border: 1px solid var(--soe-line);
   background:
-    radial-gradient(circle at 50% 0%, rgba(108, 63, 245, 0.2), transparent 58%),
+    radial-gradient(circle at 50% 0%, rgba(69, 220, 180, 0.18), transparent 58%),
     var(--soe-primary-soft);
-  border-radius: 16px;
+  border-radius: 8px;
 }
 
 .compliance-meter strong {

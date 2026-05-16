@@ -3,6 +3,7 @@ import { mockApi } from './mock'
 import type {
   AuditRow,
   ChatResult,
+  CreateWorkOrderRequest,
   DashboardData,
   DeviceRow,
   EquipmentModel,
@@ -12,7 +13,9 @@ import type {
   RepairStep,
   SearchResultItem,
   UploadResult,
-  UserRow
+  UserRow,
+  WorkOrderDetail,
+  WorkOrderRow
 } from '@/types'
 
 const useMock = import.meta.env.VITE_USE_MOCK !== 'false'
@@ -43,6 +46,15 @@ export const api = {
           references: []
         }))
     ),
+
+  getWorkOrders: (params?: Record<string, unknown>) =>
+    request<WorkOrderRow[]>(() => mockApi.getWorkOrders(params), () => http.get('/work-orders', { params })),
+
+  getWorkOrderDetail: (id: string) =>
+    request<WorkOrderDetail>(() => mockApi.getWorkOrderDetail(id), () => http.get(`/work-orders/${id}`)),
+
+  createWorkOrder: (data: CreateWorkOrderRequest) =>
+    request<WorkOrderDetail>(() => mockApi.createWorkOrder(data), () => http.post('/work-orders', data)),
 
   getRepairSteps: () =>
     request<RepairStep[]>(() => mockApi.getRepairSteps(), () => http.get('/workflow/repair-steps')),

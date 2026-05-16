@@ -152,7 +152,7 @@ async function handleLogin() {
   loading.value = true
   try {
     await auth.login(form.username, form.password)
-    router.push('/app/dashboard')
+    router.push(auth.role === 'admin' ? '/admin/dashboard' : '/user/dashboard')
   } finally {
     loading.value = false
   }
@@ -168,11 +168,13 @@ async function handleLogin() {
   gap: 24px;
   padding: 28px;
   background:
-    radial-gradient(circle at 8% 4%, rgba(232, 215, 84, 0.18), transparent 24%),
-    radial-gradient(circle at 92% 12%, rgba(108, 63, 245, 0.13), transparent 30%),
-    linear-gradient(180deg, #fffaf1, #f7f1ff 48%, #fff7f2);
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    radial-gradient(circle at 78% 0%, rgba(69, 220, 180, 0.12), transparent 34%),
+    radial-gradient(circle at 12% 20%, rgba(91, 140, 255, 0.16), transparent 32%),
+    var(--soe-canvas);
   background-size: 32px 32px, 32px 32px, auto, auto, auto;
-  color: #2d2d2d;
+  color: var(--soe-ink);
 }
 
 .product-panel {
@@ -184,13 +186,13 @@ async function handleLogin() {
   flex-direction: column;
   gap: clamp(14px, 2.1vh, 22px);
   overflow: hidden;
-  border: 1px solid rgba(188, 193, 188, 0.72);
-  border-radius: 32px;
+  border: 1px solid var(--soe-line);
+  border-radius: 8px;
   background:
-    radial-gradient(circle at 78% 18%, rgba(255, 155, 107, 0.28), transparent 31%),
-    radial-gradient(circle at 12% 82%, rgba(232, 215, 84, 0.18), transparent 26%),
-    linear-gradient(135deg, #7b50ff, #6238e8 46%, #4f2ac7);
-  box-shadow: 0 38px 100px rgba(63, 43, 150, 0.24);
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(135deg, rgba(18, 30, 42, 0.96), rgba(13, 17, 23, 0.98));
+  background-size: 32px 32px, auto;
+  box-shadow: var(--soe-shadow);
 }
 
 .product-panel::before {
@@ -198,7 +200,7 @@ async function handleLogin() {
   position: absolute;
   inset: 18px;
   border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 24px;
+  border-radius: 8px;
   pointer-events: none;
 }
 
@@ -214,9 +216,9 @@ async function handleLogin() {
   height: 44px;
   display: grid;
   place-items: center;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.16);
-  color: #fffaf1;
+  border-radius: 8px;
+  background: linear-gradient(135deg, var(--soe-primary), var(--soe-accent));
+  color: #071018;
   font-weight: 800;
   box-shadow: 0 18px 42px rgba(20, 20, 19, 0.18);
 }
@@ -224,12 +226,12 @@ async function handleLogin() {
 .product-name {
   font-size: 20px;
   font-weight: 800;
-  color: #fffaf1;
+  color: var(--soe-ink);
 }
 
 .product-subtitle {
   margin-top: 3px;
-  color: rgba(255, 250, 241, 0.68);
+  color: var(--soe-ink-muted);
   font-size: 12px;
   font-weight: 650;
 }
@@ -242,7 +244,7 @@ async function handleLogin() {
 
 .product-kicker {
   margin-bottom: 18px;
-  color: rgba(255, 250, 241, 0.72);
+  color: var(--soe-accent);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.14em;
@@ -255,13 +257,13 @@ async function handleLogin() {
   font-size: clamp(34px, 4.4vw, 60px);
   font-weight: 400;
   line-height: 1.04;
-  color: #fffaf1;
+  color: var(--soe-ink);
 }
 
 .product-copy p {
   max-width: 520px;
   margin: 22px 0 0;
-  color: rgba(255, 250, 241, 0.78);
+  color: var(--soe-ink-muted);
   font-size: 16px;
   line-height: 1.8;
 }
@@ -279,19 +281,19 @@ async function handleLogin() {
   display: grid;
   align-content: space-between;
   border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.055);
   backdrop-filter: blur(12px);
 }
 
 .capability-item span {
-  color: #e8d754;
+  color: var(--soe-accent);
   font-size: 22px;
   font-weight: 800;
 }
 
 .capability-item strong {
-  color: rgba(255, 250, 241, 0.86);
+  color: var(--soe-ink-muted);
   font-size: 13px;
 }
 
@@ -300,9 +302,9 @@ async function handleLogin() {
   margin-top: auto;
   padding: 16px;
   border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 18px;
-  background: rgba(45, 35, 96, 0.64);
-  color: #fffaf1;
+  border-radius: 8px;
+  background: rgba(7, 12, 18, 0.54);
+  color: var(--soe-ink);
 }
 
 .status-card div {
@@ -321,7 +323,7 @@ async function handleLogin() {
 
 .status-card p {
   margin: 8px 0 0;
-  color: rgba(255, 250, 241, 0.72);
+  color: var(--soe-ink-muted);
   font-size: 13px;
   line-height: 1.7;
 }
@@ -340,13 +342,11 @@ async function handleLogin() {
   padding: 34px 30px 30px;
   display: grid;
   justify-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.84);
-  border-radius: 24px;
+  border: 1px solid var(--soe-line);
+  border-radius: 8px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(255, 249, 241, 0.84));
-  box-shadow:
-    0 32px 90px rgba(84, 57, 178, 0.16),
-    0 1px 0 rgba(255, 255, 255, 0.9) inset;
+    linear-gradient(180deg, rgba(23, 34, 45, 0.96), rgba(16, 24, 33, 0.94));
+  box-shadow: var(--soe-ring);
   backdrop-filter: blur(18px);
 }
 
@@ -363,10 +363,10 @@ async function handleLogin() {
   width: 46px;
   height: 46px;
   margin-bottom: 22px;
-  border-radius: 16px;
-  background: linear-gradient(135deg, #6c3ff5, #ff9b6b);
+  border-radius: 8px;
+  background: linear-gradient(135deg, var(--soe-primary), var(--soe-accent));
   box-shadow:
-    0 16px 40px rgba(108, 63, 245, 0.24),
+    0 16px 40px rgba(69, 220, 180, 0.18),
     0 0 0 1px rgba(255, 255, 255, 0.58);
 }
 
@@ -374,7 +374,7 @@ async function handleLogin() {
   position: absolute;
   inset: 21px 8px;
   border-radius: 999px;
-  background: #fffaf1;
+  background: #071018;
   transform-origin: center;
 }
 
@@ -398,7 +398,7 @@ async function handleLogin() {
 
 .login-kicker {
   margin-bottom: 8px;
-  color: #6c3ff5;
+  color: var(--soe-accent);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -411,13 +411,13 @@ h1 {
   font-size: 34px;
   font-weight: 400;
   line-height: 1.15;
-  color: #2d2d2d;
+  color: var(--soe-ink);
 }
 
 .login-heading p {
   max-width: 300px;
   margin: 12px 0 26px;
-  color: #675f6c;
+  color: var(--soe-ink-muted);
   font-size: 14px;
   line-height: 1.7;
 }
@@ -435,79 +435,77 @@ h1 {
 
 .role-presets button {
   min-height: 34px;
-  border: 1px solid rgba(108, 63, 245, 0.16);
+  border: 1px solid var(--soe-line);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.58);
-  color: #5a5362;
+  background: rgba(255, 255, 255, 0.055);
+  color: var(--soe-ink-muted);
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
 }
 
 .role-presets button:hover {
-  border-color: #6c3ff5;
-  color: #2d2d2d;
+  border-color: var(--soe-accent);
+  color: var(--soe-ink);
 }
 
 .role-presets button.active {
-  border-color: rgba(108, 63, 245, 0.78);
-  background: #6c3ff5;
-  color: #fffaf1;
-  box-shadow: 0 10px 24px rgba(108, 63, 245, 0.18);
+  border-color: var(--soe-accent);
+  background: var(--soe-accent);
+  color: #071018;
+  box-shadow: 0 10px 24px rgba(69, 220, 180, 0.16);
 }
 
 .login-form :deep(.el-form-item__label) {
-  color: #2d2d2d;
+  color: var(--soe-ink);
   font-weight: 700;
 }
 
 .login-form :deep(.el-input__wrapper) {
   min-height: 50px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.94);
+  border-radius: 8px;
+  background: rgba(7, 12, 18, 0.72);
   box-shadow:
-    0 0 0 1px rgba(108, 63, 245, 0.14) inset,
-    0 10px 28px rgba(108, 63, 245, 0.06);
+    0 0 0 1px var(--soe-line) inset;
 }
 
 .login-form :deep(.el-input__inner) {
-  color: #2d2d2d;
+  color: var(--soe-ink);
   font-weight: 650;
 }
 
 .login-form :deep(.el-input__inner::placeholder) {
-  color: #81768f;
+  color: var(--soe-ink-soft);
   font-weight: 500;
 }
 
 .login-form :deep(.el-input__password),
 .login-form :deep(.el-input__suffix),
 .login-form :deep(.el-input__suffix-inner) {
-  color: #514760;
+  color: var(--soe-ink-muted);
 }
 
 .login-form :deep(.el-input__wrapper.is-focus) {
   box-shadow:
-    0 0 0 1px #6c3ff5 inset,
-    0 0 0 4px rgba(108, 63, 245, 0.13),
-    0 12px 30px rgba(108, 63, 245, 0.1);
+    0 0 0 1px var(--soe-accent) inset,
+    0 0 0 4px rgba(69, 220, 180, 0.12);
 }
 
 .full-btn {
   width: 100%;
   min-height: 50px;
   margin-top: 6px;
-  border-radius: 12px;
-  background: #6c3ff5;
-  border-color: #6c3ff5;
-  box-shadow: 0 16px 34px rgba(108, 63, 245, 0.24);
+  border-radius: 8px;
+  background: var(--soe-primary);
+  border-color: var(--soe-primary);
+  box-shadow: 0 16px 34px rgba(91, 140, 255, 0.18);
   font-weight: 700;
 }
 
 .full-btn:hover,
 .full-btn:focus {
-  background: #5831d6;
-  border-color: #5831d6;
+  background: var(--soe-primary-strong);
+  border-color: var(--soe-primary-strong);
 }
 
 .helper-row {
@@ -515,7 +513,7 @@ h1 {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: #675f6c;
+  color: var(--soe-ink-muted);
   font-size: 14px;
 }
 
@@ -524,7 +522,7 @@ h1 {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #6c3ff5;
+  color: var(--soe-accent);
   font: inherit;
   cursor: pointer;
   text-decoration: none;
@@ -537,7 +535,7 @@ h1 {
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 12px;
-  color: #81768f;
+  color: var(--soe-ink-soft);
   font-size: 13px;
 }
 
@@ -545,7 +543,7 @@ h1 {
 .divider::after {
   content: "";
   height: 1px;
-  background: rgba(108, 63, 245, 0.14);
+  background: var(--soe-line);
 }
 
 .sso-list {
@@ -562,10 +560,10 @@ h1 {
   grid-template-columns: 28px 1fr 28px;
   align-items: center;
   gap: 10px;
-  border: 1px solid rgba(108, 63, 245, 0.14);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.72);
-  color: #2d2d2d;
+  border: 1px solid var(--soe-line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.055);
+  color: var(--soe-ink);
   font-size: 14px;
   font-weight: 650;
   cursor: pointer;
@@ -575,8 +573,8 @@ h1 {
 
 .sso-button:hover {
   transform: translateY(-1px);
-  border-color: rgba(108, 63, 245, 0.34);
-  background: #fff;
+  border-color: rgba(69, 220, 180, 0.44);
+  background: rgba(69, 220, 180, 0.08);
 }
 
 .sso-dot {
@@ -585,8 +583,8 @@ h1 {
   display: grid;
   place-items: center;
   border-radius: 999px;
-  background: #f2edff;
-  color: #6c3ff5;
+  background: rgba(69, 220, 180, 0.12);
+  color: var(--soe-accent);
   font-size: 13px;
   font-weight: 700;
 }
@@ -597,7 +595,7 @@ h1 {
   justify-content: center;
   align-items: center;
   gap: 10px;
-  color: #756a82;
+  color: var(--soe-ink-soft);
   font-size: 13px;
 }
 

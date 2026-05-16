@@ -1,4 +1,7 @@
 export type Role = 'worker' | 'auditor' | 'admin'
+export type Portal = 'user' | 'admin'
+export type WorkOrderStatus = '处理中' | '待确认' | '已关闭'
+export type WorkOrderPriority = '高' | '中' | '低'
 
 export interface MenuItem {
   path: string
@@ -7,6 +10,7 @@ export interface MenuItem {
   icon: string
   kicker: string
   roles: Role[]
+  portal?: Portal
 }
 
 export interface ApiResponse<T> {
@@ -83,6 +87,41 @@ export interface DeviceRow {
   model: string
   type: string
   level: string
+}
+
+export interface WorkOrderRow {
+  id: string
+  code: string
+  title: string
+  device: string
+  faultDesc: string
+  requester: string
+  assignee: string
+  submitTime: string
+  status: WorkOrderStatus
+  priority: WorkOrderPriority
+  source: '人工创建' | 'AI 生成'
+}
+
+export interface WorkOrderDetail extends WorkOrderRow {
+  contact: string
+  phone: string
+  finishTime?: string
+  diagnosisSource: string[]
+  faultCause: string
+  faultPhenomenon: string
+  aiConclusion: string
+  attachments: string[]
+  timeline: Array<{ time: string; title: string; desc: string }>
+}
+
+export interface CreateWorkOrderRequest {
+  device: string
+  faultDesc: string
+  contact: string
+  phone: string
+  priority: WorkOrderPriority
+  source?: '人工创建' | 'AI 生成'
 }
 
 export interface EquipmentModel {
