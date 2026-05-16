@@ -1,15 +1,14 @@
 import http from './http'
 import { mockApi } from './mock'
 import type {
-  AuditRow,
   ChatResult,
   CreateWorkOrderRequest,
   DashboardData,
   DeviceRow,
   EquipmentModel,
-  FeedbackRow,
   KnowledgeRow,
   LoginResult,
+  RegisterRequest,
   RepairStep,
   SearchResultItem,
   UploadResult,
@@ -25,27 +24,17 @@ function request<T>(mockRequest: () => Promise<T>, realRequest: () => Promise<T>
 }
 
 export const api = {
-  login: (data: { username: string; password: string }) =>
+  login: (data: { username: string; password: string; portal?: 'user' | 'admin' }) =>
     request<LoginResult>(() => mockApi.login(data), () => http.post('/auth/login', data)),
+
+  register: (data: RegisterRequest) =>
+    request<LoginResult>(() => mockApi.register(data), () => http.post('/auth/register', data)),
+
+  resetPassword: (data: { phone: string }) =>
+    request(() => mockApi.resetPassword(data), () => http.post('/auth/reset-password', data)),
 
   getDashboard: () =>
     request<DashboardData>(() => mockApi.getDashboard(), () => http.get('/dashboard')),
-
-  getEquipmentModels: () =>
-    request<EquipmentModel[]>(() => mockApi.getEquipmentModels(), () => http.get('/equipment/models')),
-
-  multimodalSearch: (data: FormData | Record<string, unknown>) =>
-    request<SearchResultItem[]>(() => mockApi.multimodalSearch(data), () => http.post('/search/multimodal', data)),
-
-  chat: (data: { message: string }) =>
-    request<ChatResult>(
-      () => mockApi.chat(data),
-      () =>
-        http.post('/chat', { question: data.message }).then((reply) => ({
-          reply: String(reply),
-          references: []
-        }))
-    ),
 
   getWorkOrders: (params?: Record<string, unknown>) =>
     request<WorkOrderRow[]>(() => mockApi.getWorkOrders(params), () => http.get('/work-orders', { params })),
@@ -56,48 +45,30 @@ export const api = {
   createWorkOrder: (data: CreateWorkOrderRequest) =>
     request<WorkOrderDetail>(() => mockApi.createWorkOrder(data), () => http.post('/work-orders', data)),
 
-  getRepairSteps: () =>
-    request<RepairStep[]>(() => mockApi.getRepairSteps(), () => http.get('/workflow/repair-steps')),
+  chat: (data: { message: string }) =>
+    request<ChatResult>(() => mockApi.chat(data), () => http.post('/chat', { question: data.message })),
 
   getKnowledgeList: (params?: Record<string, unknown>) =>
     request<KnowledgeRow[]>(() => mockApi.getKnowledgeList(params), () => http.get('/knowledge', { params })),
 
-  uploadKnowledge: (data: FormData | Record<string, unknown>) =>
-    request<KnowledgeRow>(() => mockApi.uploadKnowledge(data), () => http.post('/knowledge', data)),
-
   uploadDocument: (file: File) => {
     const formData = new FormData()
     formData.append('file', file)
-    return request<UploadResult>(
-      () => mockApi.uploadDocument(file),
-      () =>
-        http.post('/upload', formData).then((message) => ({
-          message: String(message)
-        }))
-    )
+    return request<UploadResult>(() => mockApi.uploadDocument(file), () => http.post('/upload', formData))
   },
-
-  uploadCase: (data: FormData | Record<string, unknown>) =>
-    request<AuditRow>(() => mockApi.uploadCase(data), () => http.post('/cases', data)),
-
-  getAuditList: (params?: Record<string, unknown>) =>
-    request<AuditRow[]>(() => mockApi.getAuditList(params), () => http.get('/audit/list', { params })),
-
-  approveAudit: (id: string) =>
-    request(() => mockApi.approveAudit(id), () => http.post(`/audit/${id}/approve`)),
-
-  rejectAudit: (id: string, reason: string) =>
-    request(() => mockApi.rejectAudit(id, reason), () => http.post(`/audit/${id}/reject`, { reason })),
-
-  getFeedbackList: () =>
-    request<FeedbackRow[]>(() => mockApi.getFeedbackList(), () => http.get('/feedback')),
-
-  submitFeedback: (id: string, fixed: string) =>
-    request(() => mockApi.submitFeedback(id, fixed), () => http.post(`/feedback/${id}`, { fixed })),
 
   getUsers: () =>
     request<UserRow[]>(() => mockApi.getUsers(), () => http.get('/users')),
 
   getDevices: () =>
-    request<DeviceRow[]>(() => mockApi.getDevices(), () => http.get('/devices'))
+    request<DeviceRow[]>(() => mockApi.getDevices(), () => http.get('/devices')),
+
+  getEquipmentModels: () =>
+    request<EquipmentModel[]>(() => mockApi.getEquipmentModels(), () => http.get('/equipment/models')),
+
+  getRepairSteps: () =>
+    request<RepairStep[]>(() => mockApi.getRepairSteps(), () => http.get('/workflow/repair-steps')),
+
+  multimodalSearch: (data: FormData | Record<string, unknown>) =>
+    request<SearchResultItem[]>(() => mockApi.multimodalSearch(data), () => http.post('/search/multimodal', data))
 }

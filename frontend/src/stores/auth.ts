@@ -5,17 +5,17 @@ import type { Role } from '@/types'
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     token: localStorage.getItem('token') || '',
-    role: (localStorage.getItem('role') as Role) || 'admin',
-    username: localStorage.getItem('username') || '管理员'
+    role: (localStorage.getItem('role') as Role) || 'user',
+    username: localStorage.getItem('username') || '普通用户'
   }),
   getters: {
-    roleLabel: (state) => ({ worker: '维修人员', auditor: '审核员', admin: '管理员' }[state.role])
+    roleLabel: (state) => ({ user: '普通用户', admin: '管理员' }[state.role])
   },
   actions: {
-    async login(username: string, password = '') {
-      const result = await api.login({ username, password })
+    async login(username: string, password = '', portal: Role = 'user') {
+      const result = await api.login({ username, password, portal })
       this.token = result.token
-      this.username = result.username || '管理员'
+      this.username = result.username || (result.role === 'admin' ? '管理员' : '普通用户')
       this.role = result.role || this.role
       localStorage.setItem('token', this.token)
       localStorage.setItem('username', this.username)
@@ -28,6 +28,8 @@ export const useAuthStore = defineStore('auth', {
     logout() {
       this.token = ''
       localStorage.removeItem('token')
+      localStorage.removeItem('username')
+      localStorage.removeItem('role')
     }
   }
 })
