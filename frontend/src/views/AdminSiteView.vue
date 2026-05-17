@@ -22,7 +22,10 @@
           <div class="section-label">ADMIN SITE</div>
           <h1>{{ pageTitle }}</h1>
         </div>
-        <el-button @click="logout">退出</el-button>
+        <div class="top-actions">
+          <ThemeSwitch />
+          <el-button @click="logout">退出</el-button>
+        </div>
       </header>
 
       <section v-if="active === 'overview'" class="admin-content">
@@ -164,6 +167,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/modules'
+import ThemeSwitch from '@/components/ui/ThemeSwitch.vue'
 import { adminMenus } from '@/mock/data'
 import { useAuthStore } from '@/stores/auth'
 import type { DashboardStat, DeviceRow, ExperienceSubmission, KnowledgeRow, UserRow, WorkOrderRow } from '@/types'
@@ -245,14 +249,14 @@ onMounted(async () => {
   min-height: 100vh;
   display: grid;
   grid-template-columns: 248px 1fr;
-  background: #08111f;
+  background: var(--soe-canvas);
   color: var(--soe-ink);
 }
 
 .admin-sidebar {
   padding: 18px;
   border-right: 1px solid rgba(91, 140, 255, 0.22);
-  background: #0b1524;
+  background: var(--soe-sidebar-admin);
 }
 
 .site-brand {
@@ -269,7 +273,7 @@ onMounted(async () => {
   place-items: center;
   border-radius: 8px;
   background: var(--soe-primary);
-  color: #071018;
+  color: var(--soe-primary-text);
   font-weight: 900;
 }
 
@@ -310,7 +314,8 @@ nav button.active {
   justify-content: space-between;
   align-items: center;
   border-bottom: 1px solid var(--soe-line);
-  background: rgba(8, 17, 31, 0.86);
+  background: var(--soe-topbar-admin);
+  backdrop-filter: blur(14px);
 }
 
 .admin-topbar h1 {
@@ -334,7 +339,7 @@ nav button.active {
 .admin-panel {
   border: 1px solid var(--soe-line);
   border-radius: 8px;
-  background: linear-gradient(180deg, rgba(18, 31, 49, 0.98), rgba(11, 21, 36, 0.94));
+  background: var(--soe-panel-admin);
   box-shadow: var(--soe-ring);
 }
 
@@ -368,7 +373,8 @@ nav button.active {
 }
 
 .panel-head,
-.filters {
+.filters,
+.top-actions {
   display: flex;
   justify-content: space-between;
   align-items: center;

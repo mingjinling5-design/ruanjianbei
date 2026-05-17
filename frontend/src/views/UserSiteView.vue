@@ -10,26 +10,12 @@
       </div>
 
       <nav class="side-nav">
-        <button :class="{ active: active === 'create' }" @click="setActive('create')">
-          <el-icon><Plus /></el-icon>新建工单
-        </button>
-        <button :class="{ active: active === 'chat' }" @click="setActive('chat')">
-          <el-icon><ChatDotRound /></el-icon>智能对话
-        </button>
-        <button class="nav-parent" :class="{ active: active.startsWith('knowledge') }" @click="knowledgeOpen = !knowledgeOpen">
-          <span><el-icon><Files /></el-icon>AI 知识库</span>
-          <el-icon><ArrowDown :class="{ rotate: knowledgeOpen }" /></el-icon>
-        </button>
+        <GooeyNav :items="topPrimaryNavItems" :active-id="primaryActiveId" @select="handlePrimaryNavSelect" />
         <div v-if="knowledgeOpen" class="sub-nav">
           <button :class="{ active: active === 'knowledgeOverview' }" @click="setActive('knowledgeOverview')">知识库总览</button>
           <button :class="{ active: active === 'knowledgeSearch' }" @click="setActive('knowledgeSearch')">多模态检索</button>
         </div>
-        <button :class="{ active: active === 'orders' }" @click="setActive('orders')">
-          <el-icon><Tickets /></el-icon>我的工单
-        </button>
-        <button :class="{ active: active === 'experience' }" @click="setActive('experience')">
-          <el-icon><EditPen /></el-icon>提交个人经验
-        </button>
+        <GooeyNav :items="bottomPrimaryNavItems" :active-id="primaryActiveId" @select="handlePrimaryNavSelect" />
       </nav>
     </aside>
 
@@ -43,6 +29,7 @@
           <h1>{{ pageTitle }}</h1>
         </div>
         <div class="top-actions">
+          <ThemeSwitch />
           <el-button :icon="ChatDotRound" @click="setActive('chat')">智能处理</el-button>
           <el-button :icon="Plus" type="primary" @click="setActive('create')">手动开单</el-button>
           <el-button @click="logout">退出</el-button>
@@ -139,6 +126,13 @@
                 <el-option v-for="model in currentDeviceModels" :key="model" :label="model" :value="model" />
               </el-select>
             </div>
+            <div v-if="chatFiles.length" class="chat-file-list">
+              <span v-for="(file, index) in chatFiles" :key="`${file.name}-${index}`" class="chat-file-chip">
+                <el-icon><Upload /></el-icon>
+                <em>{{ file.name }}</em>
+                <button type="button" @click="removeChatFile(index)">×</button>
+              </span>
+            </div>
             <el-input
               v-model="chatInput"
               class="main-chat-input"
@@ -148,7 +142,8 @@
             />
             <div class="composer-actions">
               <div>
-                <el-button plain :icon="Upload">附件上传</el-button>
+                <input ref="chatFileInput" class="hidden-file-input" type="file" multiple accept="image/*,.pdf,.doc,.docx,.txt" @change="handleChatFileChange" />
+                <el-button plain :icon="Upload" @click="chatFileInput?.click()">附件上传</el-button>
                 <el-button plain :icon="Files" @click="setActive('knowledgeSearch')">引用知识库</el-button>
               </div>
               <div>
@@ -389,8 +384,10 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, ChatDotRound, CircleCheck, CopyDocument, EditPen, Files, Menu, Plus, RefreshRight, Tickets, Upload, Warning } from '@element-plus/icons-vue'
+import { ChatDotRound, CircleCheck, CopyDocument, EditPen, Files, Menu, Plus, RefreshRight, Tickets, Upload, Warning } from '@element-plus/icons-vue'
 import { api } from '@/api/modules'
+import GooeyNav, { type GooeyNavItem } from '@/components/ui/GooeyNav.vue'
+import ThemeSwitch from '@/components/ui/ThemeSwitch.vue'
 import { useAuthStore } from '@/stores/auth'
 import type {
   AiMessageFeedback,
@@ -434,9 +431,20 @@ const knowledge = ref<KnowledgeRow[]>([])
 const searchResults = ref<SearchResult[]>([])
 const guideSteps = ref<GuideStep[]>([])
 const summaryPreview = ref<WorkOrderSummary>()
+const chatFileInput = ref<HTMLInputElement>()
+const chatFiles = ref<File[]>([])
 let messageId = 1
 
 const roleText = { worker: '工作人员', assistant: 'AI 助手', system: '系统记录' }
+const topPrimaryNavItems: GooeyNavItem[] = [
+  { id: 'create', label: '新建工单', icon: Plus },
+  { id: 'chat', label: '智能对话', icon: ChatDotRound },
+  { id: 'knowledge', label: 'AI 知识库', icon: Files }
+]
+const bottomPrimaryNavItems: GooeyNavItem[] = [
+  { id: 'orders', label: '我的工单', icon: Tickets },
+  { id: 'experience', label: '提交个人经验', icon: EditPen }
+]
 const deviceOptions: DeviceOption[] = [
   { id: 'dx-2025', name: 'DX-2025 电机控制柜', models: ['DX-2025-A', 'DX-2025-B', 'DX-2025-Pro'] },
   { id: 'gx-420', name: 'GX-420 高压泵站', models: ['GX-420', 'GX-420-S', 'GX-420-Plus'] },
@@ -453,6 +461,7 @@ const pageTitle = computed(() => ({
   experience: '提交个人经验'
 }[active.value]))
 const guideComplete = computed(() => guideSteps.value.length > 0 && guideSteps.value.every((step) => step.status === 'done'))
+const primaryActiveId = computed(() => (active.value.startsWith('knowledge') ? 'knowledge' : active.value))
 const deviceTypes = computed(() => Array.from(new Set(knowledge.value.map((item) => item.device))))
 const searchCategories: Array<NonNullable<SearchResult['category']>> = ['精准语义匹配', '跨模态相似案例', '推荐作业流程']
 
@@ -610,15 +619,35 @@ function buildChatContext(question: string) {
   const context = [
     faultInfo.deviceName ? `设备名称：${faultInfo.deviceName}` : '',
     faultInfo.deviceModel ? `设备型号：${faultInfo.deviceModel}` : '',
+    chatFiles.value.length ? `附件：${chatFiles.value.map((file) => file.name).join('、')}` : '',
     question ? `故障问题：${question}` : ''
   ].filter(Boolean).join('；')
   return context || question
+}
+
+function handleChatFileChange(event: Event) {
+  const files = Array.from((event.target as HTMLInputElement).files || [])
+  chatFiles.value = [...chatFiles.value, ...files]
+}
+
+function removeChatFile(index: number) {
+  chatFiles.value = chatFiles.value.filter((_, fileIndex) => fileIndex !== index)
+  if (chatFileInput.value) chatFileInput.value.value = ''
 }
 
 function setActive(page: UserPage) {
   active.value = page
   mobileMenuOpen.value = false
   if (page.startsWith('knowledge')) knowledgeOpen.value = true
+}
+
+function handlePrimaryNavSelect(item: GooeyNavItem) {
+  if (item.id === 'knowledge') {
+    knowledgeOpen.value = true
+    if (!active.value.startsWith('knowledge')) setActive('knowledgeOverview')
+    return
+  }
+  setActive(item.id as UserPage)
 }
 
 function statusType(value: WorkOrderStatus) {
@@ -655,11 +684,12 @@ async function createManualOrder() {
 }
 
 async function sendChat() {
-  if (!chatInput.value.trim()) return
+  if (!chatInput.value.trim() && !chatFiles.value.length) return
   const question = chatInput.value.trim()
-  faultInfo.faultPhenomenon = question
-  lastUserQuestion.value = question
-  const message = buildChatContext(question)
+  const fileText = chatFiles.value.length ? `已上传附件：${chatFiles.value.map((file) => file.name).join('、')}` : ''
+  faultInfo.faultPhenomenon = question || fileText
+  lastUserQuestion.value = question || fileText
+  const message = buildChatContext(question || fileText)
   chatMessages.value.push(makeMessage('worker', message))
   chatting.value = true
   try {
@@ -674,7 +704,10 @@ async function sendChat() {
 async function generateGuide(source: 'chat' | 'manual' | 'search') {
   const basis = source === 'search'
     ? searchForm.text
-    : faultInfo.faultPhenomenon || chatInput.value || [faultInfo.deviceName, faultInfo.deviceModel].filter(Boolean).join(' ')
+    : [
+      faultInfo.faultPhenomenon || chatInput.value,
+      chatFiles.value.length ? `附件：${chatFiles.value.map((file) => file.name).join('、')}` : ''
+    ].filter(Boolean).join('；') || [faultInfo.deviceName, faultInfo.deviceModel].filter(Boolean).join(' ')
   guideSteps.value = await api.generateGuideFromSearch({
     basis,
     deviceName: faultInfo.deviceName,
@@ -834,14 +867,14 @@ onMounted(async () => {
   min-height: 100vh;
   display: grid;
   grid-template-columns: 260px 1fr;
-  background: #0d1117;
+  background: var(--soe-canvas);
   color: var(--soe-ink);
 }
 
 .site-sidebar {
   padding: 18px;
   border-right: 1px solid var(--soe-line);
-  background: #101820;
+  background: var(--soe-sidebar);
 }
 
 .site-brand {
@@ -858,7 +891,7 @@ onMounted(async () => {
   place-items: center;
   border-radius: 8px;
   background: var(--soe-accent);
-  color: #071018;
+  color: var(--soe-accent-text);
   font-weight: 900;
 }
 
@@ -873,7 +906,7 @@ onMounted(async () => {
   gap: 8px;
 }
 
-.side-nav button {
+.sub-nav button {
   min-height: 42px;
   border: 1px solid var(--soe-line);
   border-radius: 8px;
@@ -886,31 +919,17 @@ onMounted(async () => {
   padding: 0 12px;
 }
 
-.side-nav button.active,
-.side-nav button:hover {
+.sub-nav button.active,
+.sub-nav button:hover {
   color: var(--soe-ink);
   background: rgba(69, 220, 180, 0.1);
   border-color: rgba(69, 220, 180, 0.4);
 }
 
-.nav-parent {
-  justify-content: space-between;
-}
-
-.nav-parent span {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.rotate {
-  transform: rotate(180deg);
-}
-
 .sub-nav {
   display: grid;
   gap: 6px;
-  padding-left: 18px;
+  padding: 6px 0 6px 18px;
 }
 
 .sub-nav button {
@@ -929,7 +948,8 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   border-bottom: 1px solid var(--soe-line);
-  background: rgba(13, 17, 23, 0.82);
+  background: var(--soe-topbar);
+  backdrop-filter: blur(14px);
   position: sticky;
   top: 0;
   z-index: 5;
@@ -946,7 +966,7 @@ onMounted(async () => {
   height: 40px;
   border: 1px solid var(--soe-line);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--soe-muted-fill);
   color: var(--soe-ink);
 }
 
@@ -993,7 +1013,7 @@ onMounted(async () => {
   padding: 16px;
   border: 1px solid var(--soe-line);
   border-radius: 8px;
-  background: linear-gradient(180deg, rgba(23, 34, 45, 0.96), rgba(16, 24, 33, 0.94));
+  background: var(--soe-panel);
   box-shadow: var(--soe-ring);
 }
 
@@ -1043,7 +1063,7 @@ select {
   width: 100%;
   border: 1px solid var(--soe-line);
   border-radius: 8px;
-  background: rgba(7, 12, 18, 0.7);
+  background: var(--soe-field);
   color: var(--soe-ink);
   padding: 10px;
 }
@@ -1085,7 +1105,7 @@ select {
   padding: 12px;
   border: 1px solid var(--soe-line);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.045);
+  background: var(--soe-muted-fill);
 }
 
 .newbie-steps span,
@@ -1123,7 +1143,7 @@ select {
   padding: 12px;
   border: 1px solid var(--soe-line);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.045);
+  background: var(--soe-muted-fill);
 }
 
 .chat-bubble.worker {
@@ -1196,7 +1216,7 @@ select {
 
 .ai-feedback-actions :deep(.el-button) {
   border-color: rgba(148, 163, 184, 0.26);
-  background: rgba(255, 255, 255, 0.035);
+  background: var(--soe-muted-fill);
   color: var(--soe-ink-muted);
 }
 
@@ -1215,8 +1235,8 @@ select {
   padding: 12px;
   border: 1px solid rgba(69, 220, 180, 0.26);
   border-radius: 14px;
-  background: linear-gradient(180deg, rgba(16, 24, 33, 0.98), rgba(7, 12, 18, 0.96));
-  box-shadow: 0 -16px 30px rgba(7, 12, 18, 0.34), inset 0 0 0 1px rgba(69, 220, 180, 0.04);
+  background: var(--soe-panel);
+  box-shadow: var(--soe-shadow), inset 0 0 0 1px rgba(69, 220, 180, 0.04);
   z-index: 2;
 }
 
@@ -1231,7 +1251,7 @@ select {
 .device-selector-row :deep(.el-select__wrapper) {
   min-height: 34px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.045);
+  background: var(--soe-field);
   box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.2);
 }
 
@@ -1245,11 +1265,57 @@ select {
   flex: 0 1 250px;
 }
 
+.chat-file-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.chat-file-chip {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 260px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--soe-line);
+  border-radius: 999px;
+  background: var(--soe-muted-fill);
+  color: var(--soe-ink-muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.chat-file-chip em {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-style: normal;
+}
+
+.chat-file-chip button {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--soe-ink-soft);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.chat-file-chip button:hover {
+  color: var(--soe-danger);
+  background: var(--soe-hover-fill);
+}
+
 .main-chat-input :deep(.el-textarea__inner) {
   min-height: 118px !important;
   border-color: rgba(148, 163, 184, 0.2);
   border-radius: 12px;
-  background: rgba(13, 17, 23, 0.84);
+  background: var(--soe-field-strong);
   color: var(--soe-ink);
   font-size: 15px;
   line-height: 1.7;
@@ -1266,6 +1332,10 @@ select {
   margin-top: 10px;
 }
 
+.hidden-file-input {
+  display: none;
+}
+
 .composer-actions :deep(.el-button) {
   border-radius: 999px;
 }
@@ -1273,7 +1343,7 @@ select {
 .composer-actions :deep(.el-button--primary) {
   background: var(--soe-accent);
   border-color: var(--soe-accent);
-  color: #071018;
+  color: var(--soe-accent-text);
   font-weight: 900;
 }
 
@@ -1316,7 +1386,7 @@ select {
   place-items: center;
   border-radius: 999px;
   background: var(--soe-accent);
-  color: #071018;
+  color: var(--soe-accent-text);
   font-weight: 900;
 }
 

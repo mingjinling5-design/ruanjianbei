@@ -19,6 +19,9 @@
     </aside>
 
     <main class="auth-card">
+      <div class="auth-theme">
+        <ThemeSwitch />
+      </div>
       <div>
         <div class="section-label">{{ modeLabel }}</div>
         <h2>{{ title }}</h2>
@@ -71,6 +74,7 @@ import { computed, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/modules'
+import ThemeSwitch from '@/components/ui/ThemeSwitch.vue'
 import { useAuthStore } from '@/stores/auth'
 import type { Role } from '@/types'
 
@@ -126,9 +130,9 @@ async function submit() {
   gap: 18px;
   padding: 22px;
   background:
-    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    #0d1117;
+    linear-gradient(var(--soe-grid-line-a) 1px, transparent 1px),
+    linear-gradient(90deg, var(--soe-grid-line-b) 1px, transparent 1px),
+    var(--soe-canvas);
   background-size: 40px 40px;
 }
 
@@ -136,7 +140,7 @@ async function submit() {
 .auth-card {
   border: 1px solid var(--soe-line);
   border-radius: 8px;
-  background: linear-gradient(180deg, rgba(23, 34, 45, 0.96), rgba(16, 24, 33, 0.94));
+  background: var(--soe-panel);
   box-shadow: var(--soe-ring);
 }
 
@@ -151,13 +155,13 @@ async function submit() {
 .auth-site.user .auth-visual {
   background:
     radial-gradient(circle at 75% 22%, rgba(69, 220, 180, 0.16), transparent 34%),
-    linear-gradient(135deg, rgba(17, 29, 40, 0.98), rgba(7, 12, 18, 0.98));
+    var(--soe-panel);
 }
 
 .auth-site.admin .auth-visual {
   background:
     radial-gradient(circle at 75% 22%, rgba(91, 140, 255, 0.18), transparent 34%),
-    linear-gradient(135deg, rgba(13, 24, 42, 0.98), rgba(7, 12, 18, 0.98));
+    var(--soe-panel-admin);
 }
 
 .brand {
@@ -173,7 +177,7 @@ async function submit() {
   place-items: center;
   border-radius: 8px;
   background: linear-gradient(135deg, var(--soe-primary), var(--soe-accent));
-  color: #071018;
+  color: var(--soe-primary-text);
   font-weight: 900;
 }
 
@@ -221,6 +225,12 @@ async function submit() {
 .auth-card {
   align-self: center;
   padding: 28px;
+}
+
+.auth-theme {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 18px;
 }
 
 .auth-card h2 {

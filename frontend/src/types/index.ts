@@ -1,5 +1,6 @@
 export type Role = 'user' | 'admin'
 export type Portal = 'user' | 'admin'
+export type ThemeMode = 'system' | 'dark' | 'light'
 export type WorkOrderStatus = '处理中' | '待确认' | '已关闭'
 export type WorkOrderPriority = '高' | '中' | '低'
 export type WorkOrderSource = '人工创建' | 'AI 生成'
