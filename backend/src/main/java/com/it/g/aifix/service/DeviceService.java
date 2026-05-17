@@ -3,6 +3,7 @@ package com.it.g.aifix.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.dto.CreateDeviceRequest;
+import com.it.g.aifix.dto.response.DeviceListItemResponse;
 import com.it.g.aifix.entity.Device;
 import com.it.g.aifix.mapper.DeviceMapper;
 import org.springframework.stereotype.Service;
@@ -38,7 +39,7 @@ public class DeviceService {
         return device;
     }
 
-    public List<Device> list(String keyword) {
+    public List<DeviceListItemResponse> list(String keyword) {
         LambdaQueryWrapper<Device> wrapper = new LambdaQueryWrapper<Device>()
                 .eq(Device::getDeleted, 0)
                 .orderByDesc(Device::getId);
@@ -50,7 +51,18 @@ public class DeviceService {
                     .or()
                     .like(Device::getDeviceCode, keyword));
         }
-        return deviceMapper.selectList(wrapper);
+        return deviceMapper.selectList(wrapper).stream()
+                .map(device -> new DeviceListItemResponse(
+                        device.getId(),
+                        device.getDeviceCode(),
+                        device.getDeviceName(),
+                        device.getDeviceModel(),
+                        device.getCategory() == null || device.getCategory().isBlank() ? "设备" : device.getCategory(),
+                        device.getManufacturer(),
+                        Integer.valueOf(1).equals(device.getStatus()) ? "A" : "B",
+                        device.getStatus()
+                ))
+                .toList();
     }
 
     public Device getById(Long id) {

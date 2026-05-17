@@ -1,6 +1,7 @@
 package com.it.g.aifix.controller;
 
 import com.it.g.aifix.common.ApiResponse;
+import com.it.g.aifix.dto.response.AuditListItemResponse;
 import com.it.g.aifix.service.MvpFacadeService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -56,11 +57,6 @@ public class MvpFacadeController {
         return ApiResponse.success(mvpFacadeService.repairSteps());
     }
 
-    @GetMapping("/knowledge")
-    public ApiResponse<List<Map<String, String>>> knowledgeList(@RequestParam(required = false) String keyword) {
-        return ApiResponse.success(mvpFacadeService.knowledgeList(keyword));
-    }
-
     @PostMapping("/knowledge")
     public ApiResponse<Map<String, String>> uploadKnowledge() {
         return ApiResponse.success(mvpFacadeService.uploadKnowledge());
@@ -72,7 +68,7 @@ public class MvpFacadeController {
     }
 
     @GetMapping("/audit/list")
-    public ApiResponse<List<Map<String, String>>> auditList(@RequestParam(required = false) String type) {
+    public ApiResponse<List<AuditListItemResponse>> auditList(@RequestParam(required = false) String type) {
         return ApiResponse.success(mvpFacadeService.auditList(type));
     }
 

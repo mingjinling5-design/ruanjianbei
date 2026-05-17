@@ -18,6 +18,17 @@ mybatis-plus:
     db-config:
       id-type: auto
 
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    path: /swagger-ui.html
+
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn
+
 aifix:
   jwt:
     secret: ${AIFIX_JWT_SECRET:please-change-this-secret-before-production}

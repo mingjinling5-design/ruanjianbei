@@ -1,5 +1,6 @@
 package com.it.g.aifix.service;
 
+import com.it.g.aifix.dto.response.AuditListItemResponse;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -7,6 +8,12 @@ import java.util.Map;
 
 @Service
 public class MvpFacadeService {
+
+    private final KnowledgeDocumentService knowledgeDocumentService;
+
+    public MvpFacadeService(KnowledgeDocumentService knowledgeDocumentService) {
+        this.knowledgeDocumentService = knowledgeDocumentService;
+    }
 
     public Map<String, Object> dashboard() {
         return Map.ofEntries(
@@ -69,13 +76,6 @@ public class MvpFacadeService {
         );
     }
 
-    public List<Map<String, String>> knowledgeList(String keyword) {
-        return List.of(
-                Map.of("id", "K-001", "title", "DX-2025 控制柜维护手册", "device", "DX-2025", "type", "PDF", "status", "已入库"),
-                Map.of("id", "K-002", "title", "VF-800 变频器故障案例", "device", "VF-800", "type", "案例", "status", "待审核")
-        );
-    }
-
     public Map<String, String> uploadKnowledge() {
         return Map.of("id", "K-NEW", "title", "新知识文档", "device", "通用设备", "type", "PDF", "status", "待审核");
     }
@@ -84,11 +84,8 @@ public class MvpFacadeService {
         return Map.of("id", "A-NEW", "title", "现场检修案例", "type", "案例", "submitter", "维修人员", "time", "刚刚", "status", "待审核");
     }
 
-    public List<Map<String, String>> auditList(String type) {
-        return List.of(
-                Map.of("id", "A-001", "title", "VF-800 变频器过载案例", "type", "案例", "submitter", "张工", "time", "09:30", "status", "待审核"),
-                Map.of("id", "A-002", "title", "DX-2025 控制柜手册", "type", "文档", "submitter", "李工", "time", "昨天", "status", "待审核")
-        );
+    public List<AuditListItemResponse> auditList(String type) {
+        return knowledgeDocumentService.listPendingForAudit(type);
     }
 
     public List<Map<String, String>> feedbackList() {
