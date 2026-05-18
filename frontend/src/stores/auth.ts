@@ -14,9 +14,23 @@ export const useAuthStore = defineStore('auth', {
   actions: {
     async login(username: string, password = '', portal: Role = 'user') {
       const result = await api.login({ username, password, portal })
-      this.token = result.token
-      this.username = result.username || (result.role === 'admin' ? '管理员' : '普通用户')
-      this.role = result.role || this.role
+      const payload = (result as { data?: Record<string, unknown> } | null)?.data
+      const authData = (payload && typeof payload === 'object' ? payload : result) as Record<string, unknown>
+      const token = String(authData.token ?? '')
+      if (!token) {
+        throw new Error('登录成功但未获取到有效 Token')
+      }
+
+      const roleList = Array.isArray(authData.roles) ? authData.roles : []
+      const primaryRole = roleList.length > 0 ? String(roleList[0]) : ''
+      const roleValue = String(authData.role ?? primaryRole ?? portal).toLowerCase()
+      const normalizedRole: Role = roleValue === 'admin' ? 'admin' : 'user'
+      const resolvedUsername = String(authData.username ?? '')
+
+      this.token = token
+      this.username = resolvedUsername || (normalizedRole === 'admin' ? '管理员' : '普通用户')
+      this.role = normalizedRole
+
       localStorage.setItem('token', this.token)
       localStorage.setItem('username', this.username)
       localStorage.setItem('role', this.role)

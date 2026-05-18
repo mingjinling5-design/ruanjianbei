@@ -30,6 +30,7 @@
         <java.version>17</java.version>
         <mybatis-plus.version>3.5.16</mybatis-plus.version>
         <knife4j.version>4.4.0</knife4j.version>
+        <dashscope.version>2.20.7</dashscope.version>
     </properties>
     <dependencies>
         <dependency>
@@ -71,6 +72,11 @@
         <dependency>
             <groupId>org.springframework.security</groupId>
             <artifactId>spring-security-crypto</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.alibaba</groupId>
+            <artifactId>dashscope-sdk-java</artifactId>
+            <version>${dashscope.version}</version>
         </dependency>
 
         <dependency>

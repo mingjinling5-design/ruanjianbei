@@ -30,7 +30,7 @@ function request<T>(mockRequest: () => Promise<T>, realRequest: () => Promise<T>
 
 export const api = {
   login: (data: { username: string; password: string; portal?: 'user' | 'admin' }) =>
-    request<LoginResult>(() => mockApi.login(data), () => http.post('/auth/login', data)),
+    request<LoginResult>(() => mockApi.login(data), () => http.post('/auth/login', { username: data.username, password: data.password })),
 
   register: (data: RegisterRequest) =>
     request<LoginResult>(() => mockApi.register(data), () => http.post('/auth/register', data)),
@@ -54,10 +54,28 @@ export const api = {
     request<WorkOrderDetail>(() => mockApi.createWorkOrder(data), () => http.post('/work-orders', data)),
 
   chat: (data: { message: string }) =>
-    request<ChatResult>(() => mockApi.chat(data), () => http.post('/chat', { question: data.message })),
+    request<ChatResult>(
+      () => mockApi.chat(data),
+      async () => {
+        const reply = await http.post('/chat', { question: data.message })
+        return {
+          reply: typeof reply === 'string' ? reply : String(reply ?? ''),
+          references: []
+        }
+      }
+    ),
 
   sendChatMessage: (data: { message: string }) =>
-    request<ChatResult>(() => mockApi.sendChatMessage(data), () => http.post('/chat', { question: data.message })),
+    request<ChatResult>(
+      () => mockApi.sendChatMessage(data),
+      async () => {
+        const reply = await http.post('/chat', { question: data.message })
+        return {
+          reply: typeof reply === 'string' ? reply : String(reply ?? ''),
+          references: []
+        }
+      }
+    ),
 
   getKnowledgeList: (params?: Record<string, unknown>) =>
     request<KnowledgeRow[]>(() => mockApi.getKnowledgeList(params), () => http.get('/knowledge', { params })),
@@ -87,7 +105,17 @@ export const api = {
     request<UserRow[]>(() => mockApi.getUsers(), () => http.get('/users')),
 
   getDevices: () =>
-    request<DeviceRow[]>(() => mockApi.getDevices(), () => http.get('/devices')),
+    request<DeviceRow[]>(() => mockApi.getDevices(), async () => {
+      const rows = await http.get('/devices')
+      return Array.isArray(rows)
+        ? rows.map((item: Record<string, unknown>) => ({
+            id: String(item.id ?? ''),
+            model: String(item.deviceModel ?? item.model ?? ''),
+            type: String(item.deviceType ?? item.type ?? ''),
+            level: String(item.riskLevel ?? item.level ?? '')
+          }))
+        : []
+    }),
 
   getEquipmentModels: () =>
     request<EquipmentModel[]>(() => mockApi.getEquipmentModels(), () => http.get('/equipment/models')),

@@ -543,6 +543,17 @@ function assistantRows(content: string) {
 }
 
 function buildAssistantReply(result: ChatResult) {
+  const hasStructuredFields = Boolean(
+    result.judgement ||
+    result.possibleCauses?.length ||
+    result.riskLevel ||
+    result.checkItems?.length ||
+    result.nextAction ||
+    result.references?.length
+  )
+  if (!hasStructuredFields) {
+    return result.reply || '已生成检修建议。'
+  }
   const references = result.references.length ? result.references.join('、') : '未匹配到明确知识来源'
   return [
     '回复正文：已结合当前设备、型号和故障描述完成检修分析，请先确认现场安全条件，再按建议逐项排查。',
@@ -856,9 +867,13 @@ function logout() {
 }
 
 onMounted(async () => {
-  const dashboard = await api.getDashboard()
-  stats.value = dashboard.stats
-  await Promise.all([loadOrders(), loadKnowledge(), runKnowledgeSearch(), generateGuide('manual')])
+  try {
+    const dashboard = await api.getDashboard()
+    stats.value = dashboard.stats
+  } catch (error) {
+    ElMessage.warning('首页概览加载失败，已进入系统，可继续使用其他功能')
+  }
+  await Promise.allSettled([loadOrders(), loadKnowledge(), runKnowledgeSearch(), generateGuide('manual')])
 })
 </script>
 

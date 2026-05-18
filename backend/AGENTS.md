@@ -3,13 +3,14 @@
 > **AI 须知**：这是你在这个项目中的动态记忆库。每次你犯了错被人类开发者纠正，或者人类开发者确立了新的微观契约（如某个特殊的字段命名规则），你**必须自动**更新这个文档。在编写新代码前，请务必先查阅此文档。
 
 ## 🔴 核心避坑指南 (Lessons Learned)
-- [2026-xx-xx] 暂无。等待记录第一条被纠正的错误。
+- [2026-05-18] DashScope 官方 `dashscope-sdk-java` 的 `Generation`/`MultiModalConversation` 调用不要混用 OpenAI 兼容模式 `base-url`；当聊天模型切到 `qwen3.6`/`qwen3.5` 系列时，纯文本对话需要改走多模态接口，否则会稳定触发 `url error`。
 *(示例：时间处理必须统一使用 java.time.LocalDateTime，绝对禁止使用 java.util.Date。)*
 *(示例：工单实体类中，AI生成步骤的字段名已统一命名为 `ai_steps_json`，不可擅自改成其他名字。)*
 
 ## 🟡 当前上下文与微观契约 (Current Context)
 - **前后端联调状态**：目前处于 API 文档定义阶段，等待输出接口文档。
 - **特殊业务设定**：系统采用“现场自主建单”模式，不存在上级派单状态流转。
+- **前端改动纪律**：联调阶段修改前端时，只允许调整请求库（axios/fetch）、环境变量和 API 挂载逻辑，严禁修改任何 Vue/React 组件的 UI、样式（CSS/Tailwind/布局）和 DOM 结构。
 
 ## 🟢 待办与进度记忆 (Task State)
 - [ ] 任务 1：输出 Markdown 格式的后端 4 大核心 API 接口文档。
@@ -17,3 +18,6 @@
 - [x] 任务 3：已接入 Knife4j 在线接口文档，并配置全局 `Authorization` JWT 调试请求头。
 - [x] 任务 4：已将 `/api/devices` 与 `/api/knowledge` 列表接口切换为 MyBatis-Plus 真实数据库查询。
 - [x] 任务 5：已将 `/api/audit/list` 列表接口切换为真实数据库查询，返回待审核知识文档队列。
+- [x] 任务 6：已将 `/api/audit/{id}/approve` 与 `/api/audit/{id}/reject` 从 Mock 切换为真实审核落库逻辑。
+- [x] 任务 7：已兼容前端 `user/admin` 角色契约，并将 `/api/chat` 切换为真实模型问答主路径。
+- [x] 任务 8：已将默认聊天模型切换为 `qwen3.6-flash`，并移除配置文件中的明文 API Key。

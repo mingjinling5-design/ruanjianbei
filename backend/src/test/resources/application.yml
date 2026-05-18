@@ -16,6 +16,7 @@ aifix:
     public-prefix: /files
   qwen:
     api-key:
+    # 兼容模式 HTTP 接口预留配置；当前后端使用 dashscope-sdk-java 官方 SDK，不消费该地址。
     base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
     chat-model: qwen-plus
     vision-model: qwen-vl-plus

@@ -111,9 +111,9 @@ public class AuthService {
             return "admin";
         }
         if (roles.contains(RoleCodes.REVIEWER)) {
-            return "auditor";
+            return "admin";
         }
-        return "worker";
+        return "user";
     }
 
     private List<String> findRoleCodesByUserId(Long userId) {
