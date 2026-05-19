@@ -1,8 +1,9 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
-import AuthSiteView from '@/views/AuthSiteView.vue'
-import UserSiteView from '@/views/UserSiteView.vue'
-import AdminSiteView from '@/views/AdminSiteView.vue'
 import type { Role } from '@/types'
+
+const AuthSiteView = () => import('@/views/AuthSiteView.vue')
+const UserSiteView = () => import('@/views/UserSiteView.vue')
+const AdminSiteView = () => import('@/views/AdminSiteView.vue')
 
 const router = createRouter({
   history: createWebHashHistory(),

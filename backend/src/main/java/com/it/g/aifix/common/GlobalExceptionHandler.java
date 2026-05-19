@@ -35,6 +35,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     @ResponseStatus(HttpStatus.OK)
     public ApiResponse<Void> handleException(Exception exception) {
+        exception.printStackTrace();
         return ApiResponse.error(500, "系统繁忙，请稍后重试");
     }
 }

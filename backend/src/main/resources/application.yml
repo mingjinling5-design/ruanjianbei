@@ -1,6 +1,12 @@
+server:
+  port: ${SERVER_PORT:8080}
+
 spring:
   application:
     name: Aifix
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
     url: ${MYSQL_URL:jdbc:mysql://localhost:3306/aifix?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
@@ -30,6 +36,8 @@ knife4j:
     language: zh_cn
 
 aifix:
+  demo-data:
+    enabled: ${AIFIX_DEMO_DATA_ENABLED:true}
   jwt:
     secret: ${AIFIX_JWT_SECRET:please-change-this-secret-before-production}
     expire-hours: ${AIFIX_JWT_EXPIRE_HOURS:24}
@@ -40,7 +48,7 @@ aifix:
     api-key: ${DASHSCOPE_API_KEY:}
     # 兼容模式 HTTP 接口预留配置；当前后端使用 dashscope-sdk-java 官方 SDK，不消费该地址。
     base-url: ${QWEN_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
-    chat-model: ${QWEN_CHAT_MODEL:qwen3.6-plus}
+    chat-model: ${QWEN_CHAT_MODEL:qwen3.6-flash}
     vision-model: ${QWEN_VISION_MODEL:qwen-vl-plus}
     embedding-model: ${QWEN_EMBEDDING_MODEL:text-embedding-v4}
     timeout-seconds: ${QWEN_TIMEOUT_SECONDS:60}

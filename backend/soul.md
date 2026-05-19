@@ -21,7 +21,7 @@
 - **统一响应格式**：所有 RESTful API (除 SSE 流式接口外) 必须统一封装为以下 JSON：
   `{"code": 200/400/500, "message": "成功/错误提示", "data": {...}}`
 - **全局异常处理**：配置 GlobalExceptionHandler。绝不向前端暴露底层堆栈 (如 SQL 异常)，转换为标准 JSON 错误。
-- **文档规范**：每个接口必须有标准的 Javadoc 注释。完成核心功能后，必须将接口结构同步至 `D:\Java\Javaproject\Aifix\doc` 目录下的 Markdown 文档中。
+- **文档规范**：每个接口必须有标准的 Javadoc 注释。完成核心功能后，必须写一份文档至 `D:\Java\Javaproject\Aifix\doc` 目录下的 Markdown 文档中
 
 ## 5. AI 与大模型交互规范
 - 大模型问答接口 (`/api/chat`) 必须采用 Server-Sent Events (SSE) 或 WebSocket 技术实现流式输出 (Streaming)。

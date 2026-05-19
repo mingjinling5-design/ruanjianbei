@@ -1,224 +1,231 @@
-# 设备检修知识检索与作业系统
+# ruanjianbei 最小系统启动说明
+
+## 项目概览
 
 本仓库采用前后端分离结构：
 
-- `frontend/`：Vue 3 + Vite + Element Plus 前端
-- `backend/`：Spring Boot 后端
+- `frontend/`：Vue 3 + Vite 前端
+- `backend/`：Spring Boot 3 + MyBatis-Plus 后端
 
-当前目标是先跑通 MVP 联调基线，保证前端真实接口模式可以连通后端最小系统。
+当前交付目标是让用户从仓库根目录直接启动最小可运行系统，并完成前后端联调验证。
 
-## 仓库结构
+## 最小系统组成
+
+最小系统启动后会包含以下服务：
+
+- `frontend`：前端静态站点，由 Nginx 提供访问入口
+- `backend`：Spring Boot 后端服务
+- `mysql`：业务数据库
+- `redis`：预留缓存依赖
+
+默认不启动 `Milvus / MinIO / Etcd`。这些服务仍保留在 `backend/docker-compose.yml` 中，但仅在需要向量基础设施时再启用。
+
+## 目录说明
 
 ```text
 ruanjianbei/
-├─ frontend/   # 前端项目
-└─ backend/    # 后端项目
+├─ frontend/
+├─ backend/
+├─ start-minimal.ps1
+└─ verify-minimal.ps1
 ```
 
-## 环境要求
+## 环境准备
 
-### 前端
+### 必需软件
 
-- Node.js 20+
-- npm 10+
-
-### 后端
-
-- Java 17+
-- Maven Wrapper
+- Windows PowerShell 5.1 或 PowerShell 7+
 - Docker Desktop
+- Docker Compose V2
 
-### 基础服务
+### 建议软件
 
-- MySQL 8.x
+- Git
+- Java 17
+- Node.js 20+
 
-当前本仓库默认通过 `backend/docker-compose.yml` 启动 MySQL。
+说明：
 
-## 本地运行
+- 最小系统正常启动不依赖宿主机本地安装 Maven、MySQL、Redis。
+- Java 和 Node.js 主要用于本地二次开发或脱离 Docker 调试，不是本次一键启动的前置条件。
 
-### 1. 启动 MySQL
+## 关键环境变量
 
-如果本机 `3306` 已被占用，建议像下面这样映射到 `3307`：
+启动脚本会优先读取 `backend/.env.local`，如果不存在，再回退到 `backend/.env`。
+
+至少必须配置：
+
+- `DASHSCOPE_API_KEY`
+
+强烈建议检查：
+
+- `AIFIX_JWT_SECRET`
+- `BACKEND_PORT`
+- `FRONTEND_PORT`
+- `MYSQL_PORT`
+- `REDIS_PORT`
+- `MYSQL_DATABASE`
+- `MYSQL_USER`
+- `MYSQL_PASSWORD`
+- `QWEN_CHAT_MODEL`
+
+建议新建 `backend/.env.local`，示例：
+
+```env
+DASHSCOPE_API_KEY=sk-your-dashscope-key
+AIFIX_JWT_SECRET=replace-with-your-jwt-secret
+BACKEND_PORT=8080
+FRONTEND_PORT=5173
+MYSQL_PORT=3306
+REDIS_PORT=6379
+MYSQL_ROOT_PASSWORD=root
+MYSQL_DATABASE=aifix
+MYSQL_USER=aifix
+MYSQL_PASSWORD=aifix123
+QWEN_CHAT_MODEL=qwen3.6-flash
+QWEN_VISION_MODEL=qwen-vl-plus
+QWEN_EMBEDDING_MODEL=text-embedding-v4
+QWEN_TIMEOUT_SECONDS=60
+QWEN_MAX_RETRIES=2
+AIFIX_UPLOAD_DIR=/app/storage/uploads
+AIFIX_FILE_PUBLIC_PREFIX=/files
+AIFIX_DEMO_DATA_ENABLED=true
+```
+
+## 启动方式
+
+在仓库根目录执行：
 
 ```powershell
-cd backend
-$env:MYSQL_PORT='3307'
-docker compose up -d mysql
+.\start-minimal.ps1
 ```
 
-### 2. 启动后端
+脚本会按以下顺序执行：
+
+1. 读取 `backend/.env.local` 或 `backend/.env`
+2. 展示关键环境变量状态
+3. 要求用户确认后继续
+4. 使用 Docker Compose 构建并启动最小系统
+5. 自动执行联调验证
+
+只有当你在提示中输入 `YES`，脚本才会继续启动。
+
+## 联调验证内容
+
+启动后会自动验证：
+
+- 后端健康检查 `/api/health`
+- 前端 `/api` 反向代理
+- 默认账号登录
+- `/api/devices` 真实数据返回
+- `/api/chat` 的 Qwen 模型调用
+
+如果只需要重复执行验证，可在根目录运行：
 
 ```powershell
-cd backend
-$env:MYSQL_URL='jdbc:mysql://localhost:3307/aifix?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai'
-$env:MYSQL_USERNAME='root'
-$env:MYSQL_PASSWORD='root'
-.\mvnw.cmd spring-boot:run
+.\verify-minimal.ps1
 ```
 
-默认地址：
+## 默认访问地址
 
-```text
-http://localhost:8080
-```
+- 前端：`http://localhost:5173`
+- 后端：`http://localhost:8080`
+- 后端健康检查：`http://localhost:8080/api/health`
+- 前端反代健康检查：`http://localhost:5173/api/health`
+- Knife4j：`http://localhost:8080/doc.html`
 
-健康检查：
+## 默认测试账号
 
-```text
-GET http://localhost:8080/api/health
-```
+- `admin / 123456`
+- `auditor / 123456`
+- `worker / 123456`
 
-### 3. 启动前端
+## 常见问题
 
-#### Mock 模式
+### 1. 启动时报 `Missing DASHSCOPE_API_KEY`
 
-前端默认是 mock 模式：
+原因：
+
+- 没有在 `backend/.env.local` 配置 DashScope API Key
+- 或当前 PowerShell 进程没有注入该环境变量
+
+处理：
 
 ```powershell
-cd frontend
-npm install
-npm run dev
+notepad .\backend\.env.local
 ```
 
-访问地址：
+补上：
 
-```text
-http://localhost:5173
+```env
+DASHSCOPE_API_KEY=sk-your-dashscope-key
 ```
 
-#### 真实后端联调模式
+### 2. 启动时报 Docker API 连接失败
 
-如需连接本地后端，运行前先覆盖环境变量：
+原因：
+
+- Docker Desktop 未启动
+- Docker Engine 未就绪
+
+处理：
+
+1. 启动 Docker Desktop
+2. 等待状态变为 Running
+3. 重新执行 `.\start-minimal.ps1`
+
+### 3. 端口被占用
+
+可在 `backend/.env.local` 中修改：
+
+- `BACKEND_PORT`
+- `FRONTEND_PORT`
+- `MYSQL_PORT`
+- `REDIS_PORT`
+
+修改后重新启动。
+
+### 4. 前端页面能打开，但接口请求异常
+
+先检查：
+
+- `http://localhost:8080/api/health`
+- `http://localhost:5173/api/health`
+
+如果前者正常、后者异常，通常是前端容器或 Nginx 反代未正常启动。
+
+### 5. `/api/chat` 验证失败
+
+常见原因：
+
+- `DASHSCOPE_API_KEY` 无效
+- 账户额度不足
+- DashScope 网络不可达
+- 模型名配置错误
+
+建议优先检查：
+
+- `DASHSCOPE_API_KEY`
+- `QWEN_CHAT_MODEL`
+
+## 停止系统
+
+在仓库根目录执行：
 
 ```powershell
-cd frontend
-$env:VITE_USE_MOCK='false'
-$env:VITE_API_BASE_URL='http://localhost:8080/api'
-npm run dev -- --port 5173
+cd .\backend
+docker compose down
 ```
 
-## 演示账号
-
-后端启动后会自动初始化三个账号，密码统一为 `123456`：
-
-- `admin`
-- `auditor`
-- `worker`
-
-## 构建
-
-### 前端构建
+如果还需要清理数据卷：
 
 ```powershell
-cd frontend
-npm run build
+cd .\backend
+docker compose down -v
 ```
 
-产物目录：
+## 补充说明
 
-```text
-frontend/dist/
-```
-
-### 后端构建
-
-```powershell
-cd backend
-.\mvnw.cmd test
-.\mvnw.cmd package
-```
-
-产物目录：
-
-```text
-backend/target/
-```
-
-## 部署说明
-
-### 前端部署
-
-前端构建后将 `frontend/dist/` 部署到 Nginx 静态目录。
-
-Nginx 至少需要完成两件事：
-
-1. 直接托管前端静态资源
-2. 将 `/api` 反向代理到 Spring Boot 服务
-
-示例：
-
-```nginx
-server {
-    listen 80;
-    server_name your-domain-or-ip;
-
-    root /opt/ruanjianbei/frontend/dist;
-    index index.html;
-
-    location / {
-        try_files $uri $uri/ /index.html;
-    }
-
-    location /api/ {
-        proxy_pass http://127.0.0.1:8080/api/;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
-```
-
-### 后端部署
-
-建议在 Linux 服务器上使用以下方式部署后端：
-
-1. 安装 Java 17
-2. 准备 MySQL
-3. 设置环境变量
-4. 运行打包后的 jar
-
-示例：
-
-```bash
-export MYSQL_URL='jdbc:mysql://127.0.0.1:3306/aifix?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai'
-export MYSQL_USERNAME='root'
-export MYSQL_PASSWORD='root'
-export AIFIX_JWT_SECRET='please-change-this-secret-before-production'
-java -jar backend/target/Aifix-0.0.1-SNAPSHOT.jar
-```
-
-### 上传文件目录
-
-后端默认将上传文件保存到：
-
-```text
-backend/storage/uploads/
-```
-
-生产环境建议改成独立挂载目录，并做好备份、权限控制和清理策略。
-
-## 当前状态
-
-当前已经跑通：
-
-- 前后端分离目录结构
-- 本地前后端启动
-- 登录联调
-- Dashboard 最小接口
-- 聊天最小接口
-- 文件上传最小接口
-
-当前尚未完全完成：
-
-- Swagger / Knife4j 在线接口文档
-- 完整 Redis 接入
-- 完整 Milvus 向量检索闭环
-- PDF 解析、分块、向量化完整流程
-- 生产级 CI/CD
-
-## 参考文档
-
-- [frontend/README.md](./frontend/README.md)
-- [backend/doc/mvp_frontend_integration.md](./backend/doc/mvp_frontend_integration.md)
-- [backend/doc/mvp_status_and_next_plan.md](./backend/doc/mvp_status_and_next_plan.md)
+- 后端容器化启动方案位于 `backend/docker-compose.yml`
+- 后端子模块说明位于 `backend/README.md`
+- 本次改动优先保证可运行移植适配，不包含无关重构

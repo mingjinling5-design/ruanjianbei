@@ -107,6 +107,44 @@ CREATE TABLE IF NOT EXISTS audit_records (
     CONSTRAINT fk_audit_reviewer FOREIGN KEY (reviewer_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='审核记录表';
 
+CREATE TABLE IF NOT EXISTS chat_sessions (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '会话ID',
+    conversation_id VARCHAR(128) NOT NULL COMMENT '会话ID',
+    user_id BIGINT NOT NULL COMMENT '会话所有者ID',
+    title VARCHAR(255) NOT NULL COMMENT '会话标题',
+    mode VARCHAR(30) NOT NULL DEFAULT 'CHAT' COMMENT '会话模式',
+    status VARCHAR(30) NOT NULL DEFAULT 'ACTIVE' COMMENT '会话状态',
+    source VARCHAR(30) NOT NULL DEFAULT 'API' COMMENT '来源',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0未删除，1已删除',
+    UNIQUE KEY uk_chat_sessions_conversation_id (conversation_id),
+    KEY idx_chat_sessions_user_id (user_id),
+    KEY idx_chat_sessions_status (status),
+    CONSTRAINT fk_chat_sessions_user FOREIGN KEY (user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='聊天会话表';
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '消息ID',
+    message_id VARCHAR(128) NOT NULL COMMENT '消息编号',
+    conversation_id VARCHAR(128) NOT NULL COMMENT '会话ID',
+    user_id BIGINT NOT NULL COMMENT '消息所属用户ID',
+    role VARCHAR(30) NOT NULL COMMENT '消息角色',
+    content MEDIUMTEXT NOT NULL COMMENT '消息内容',
+    content_type VARCHAR(30) NOT NULL DEFAULT 'TEXT' COMMENT '内容类型',
+    model_name VARCHAR(100) NULL COMMENT '模型名称',
+    parent_message_id VARCHAR(128) NULL COMMENT '父消息ID',
+    metadata_json JSON NULL COMMENT '扩展元数据',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0未删除，1已删除',
+    UNIQUE KEY uk_chat_messages_message_id (message_id),
+    KEY idx_chat_messages_conversation_id (conversation_id),
+    KEY idx_chat_messages_user_id (user_id),
+    KEY idx_chat_messages_created_at (created_at),
+    CONSTRAINT fk_chat_messages_session FOREIGN KEY (conversation_id) REFERENCES chat_sessions(conversation_id),
+    CONSTRAINT fk_chat_messages_user FOREIGN KEY (user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='聊天消息表';
+
 CREATE TABLE IF NOT EXISTS knowledge_document_chunks (
     id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '文档分块ID',
     document_id BIGINT NOT NULL COMMENT '知识库文档ID',

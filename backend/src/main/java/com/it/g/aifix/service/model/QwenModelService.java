@@ -21,6 +21,7 @@ import com.alibaba.dashscope.exception.ApiException;
 import com.alibaba.dashscope.exception.InputRequiredException;
 import com.alibaba.dashscope.exception.NoApiKeyException;
 import com.alibaba.dashscope.exception.UploadFileException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.config.QwenProperties;
 import org.springframework.stereotype.Service;
@@ -36,25 +37,27 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
 
     private final QwenProperties qwenProperties;
     private final ConversationContextService conversationContextService;
+    private final ObjectMapper objectMapper;
 
-    public QwenModelService(QwenProperties qwenProperties, ConversationContextService conversationContextService) {
+    public QwenModelService(QwenProperties qwenProperties, ConversationContextService conversationContextService, ObjectMapper objectMapper) {
         this.qwenProperties = qwenProperties;
         this.conversationContextService = conversationContextService;
+        this.objectMapper = objectMapper;
     }
 
     @Override
     public String chat(String conversationId, String prompt) {
-        String normalizedPrompt = normalizePrompt(prompt);
         ensureApiKeyConfigured("未配置 DASHSCOPE_API_KEY，无法调用通义千问对话模型。");
-        String answer = executeChat(normalizedPrompt, buildMessages(conversationId, normalizedPrompt));
-        conversationContextService.appendExchange(conversationId, normalizedPrompt, answer);
+        ConversationContextService.ChatTurnContext context = conversationContextService.startTurn(conversationId, prompt, qwenProperties.chatModel());
+        String answer = executeChat(context.prompt(), buildMessages(context.conversationId(), context.prompt()));
+        conversationContextService.completeTurn(context, answer, qwenProperties.chatModel(), false);
         return answer;
     }
 
     @Override
     public SseEmitter streamChat(String conversationId, String prompt) {
         SseEmitter emitter = new SseEmitter(qwenProperties.timeoutSeconds() * 1000L);
-        CompletableFuture.runAsync(() -> doStreamChat(emitter, conversationId, normalizePrompt(prompt)));
+        CompletableFuture.runAsync(() -> doStreamChat(emitter, conversationId, prompt));
         return emitter;
     }
 
@@ -108,9 +111,13 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
     }
 
     private void doStreamChat(SseEmitter emitter, String conversationId, String prompt) {
+        ConversationContextService.ChatTurnContext context = null;
         try {
             ensureApiKeyConfigured("未配置 DASHSCOPE_API_KEY，无法调用通义千问对话模型。");
-            List<Message> messages = buildMessages(conversationId, prompt);
+            context = conversationContextService.startTurn(conversationId, prompt, qwenProperties.chatModel());
+            ConversationContextService.ChatTurnContext currentContext = context;
+            sendEvent(emitter, "session", new SessionEvent(currentContext.conversationId(), currentContext.assistantMessageId(), currentContext.userMessageId()));
+            List<Message> messages = buildMessages(currentContext.conversationId(), currentContext.prompt());
             StringBuilder answer = new StringBuilder();
             if (shouldUseMultiModalChat()) {
                 MultiModalConversationParam param = MultiModalConversationParam.builder()
@@ -125,7 +132,7 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
                         return;
                     }
                     answer.append(chunk);
-                    send(emitter, chunk);
+                    sendEvent(emitter, "message", new DeltaEvent(currentContext.conversationId(), currentContext.assistantMessageId(), chunk));
                 });
             } else {
                 GenerationParam param = GenerationParam.builder()
@@ -141,19 +148,20 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
                         return;
                     }
                     answer.append(chunk);
-                    send(emitter, chunk);
+                    sendEvent(emitter, "message", new DeltaEvent(currentContext.conversationId(), currentContext.assistantMessageId(), chunk));
                 });
             }
 
             if (answer.isEmpty()) {
                 throw new BusinessException(500, "模型未返回有效内容");
             }
-            conversationContextService.appendExchange(conversationId, prompt, answer.toString());
+            conversationContextService.completeTurn(currentContext, answer.toString(), qwenProperties.chatModel(), true);
+            sendEvent(emitter, "done", new DoneEvent(currentContext.conversationId(), currentContext.assistantMessageId(), answer.toString()));
             emitter.complete();
         } catch (BusinessException exception) {
-            sendAndComplete(emitter, exception.getMessage());
+            sendError(emitter, context, conversationId, exception.getMessage());
         } catch (Exception exception) {
-            sendAndComplete(emitter, "模型连接中断，请稍后重试。");
+            sendError(emitter, context, conversationId, "模型连接中断，请稍后重试。");
         }
     }
 
@@ -261,22 +269,32 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         }
     }
 
-    private String normalizePrompt(String prompt) {
-        return prompt == null || prompt.isBlank() ? "请根据当前设备故障现象给出诊断建议。" : prompt.strip();
-    }
-
-    private void sendAndComplete(SseEmitter emitter, String data) {
-        send(emitter, data);
+    private void sendError(SseEmitter emitter, ConversationContextService.ChatTurnContext context, String fallbackConversationId, String message) {
+        String conversationId = context == null ? conversationContextService.resolveConversationId(fallbackConversationId) : context.conversationId();
+        String messageId = context == null ? null : context.assistantMessageId();
+        sendEvent(emitter, "error", new ErrorEvent(conversationId, messageId, message));
         emitter.complete();
     }
 
-    private boolean send(SseEmitter emitter, String data) {
+    private boolean sendEvent(SseEmitter emitter, String eventName, Object payload) {
         try {
-            emitter.send(SseEmitter.event().name("message").data(data));
+            emitter.send(SseEmitter.event().name(eventName).data(objectMapper.writeValueAsString(payload)));
             return true;
         } catch (Exception exception) {
             emitter.complete();
             return false;
         }
+    }
+
+    private record SessionEvent(String conversationId, String messageId, String userMessageId) {
+    }
+
+    private record DeltaEvent(String conversationId, String messageId, String content) {
+    }
+
+    private record DoneEvent(String conversationId, String messageId, String answer) {
+    }
+
+    private record ErrorEvent(String conversationId, String messageId, String error) {
     }
 }

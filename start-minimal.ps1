@@ -1,0 +1,117 @@
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+function Get-EnvMap {
+    param([string]$EnvFile)
+
+    $values = @{}
+    if (-not (Test-Path -LiteralPath $EnvFile)) {
+        return $values
+    }
+
+    foreach ($line in Get-Content -LiteralPath $EnvFile -Encoding UTF8) {
+        if ([string]::IsNullOrWhiteSpace($line) -or $line.TrimStart().StartsWith("#")) {
+            continue
+        }
+
+        $pair = $line.Split("=", 2)
+        if ($pair.Count -eq 2) {
+            $values[$pair[0].Trim()] = $pair[1].Trim()
+        }
+    }
+
+    return $values
+}
+
+function Get-ConfigValue {
+    param(
+        [hashtable]$EnvMap,
+        [string]$Name,
+        [string]$DefaultValue = ""
+    )
+
+    $processValue = [Environment]::GetEnvironmentVariable($Name)
+    if (-not [string]::IsNullOrWhiteSpace($processValue)) {
+        return $processValue
+    }
+
+    if ($EnvMap.ContainsKey($Name) -and -not [string]::IsNullOrWhiteSpace($EnvMap[$Name])) {
+        return $EnvMap[$Name]
+    }
+
+    return $DefaultValue
+}
+
+function Get-MaskedValue {
+    param([string]$Value)
+
+    if ([string]::IsNullOrWhiteSpace($Value)) {
+        return "MISSING"
+    }
+
+    if ($Value.Length -le 8) {
+        return "SET"
+    }
+
+    return "{0}***{1}" -f $Value.Substring(0, 4), $Value.Substring($Value.Length - 4)
+}
+
+$repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+$backendRoot = Join-Path $repoRoot "backend"
+$envFile = Join-Path $backendRoot ".env"
+$envLocalFile = Join-Path $backendRoot ".env.local"
+$effectiveEnvFile = if (Test-Path -LiteralPath $envLocalFile) { $envLocalFile } else { $envFile }
+$envMap = Get-EnvMap -EnvFile $effectiveEnvFile
+
+$dashscopeApiKey = Get-ConfigValue -EnvMap $envMap -Name "DASHSCOPE_API_KEY"
+$jwtSecret = Get-ConfigValue -EnvMap $envMap -Name "AIFIX_JWT_SECRET"
+$backendPort = Get-ConfigValue -EnvMap $envMap -Name "BACKEND_PORT" -DefaultValue "8080"
+$frontendPort = Get-ConfigValue -EnvMap $envMap -Name "FRONTEND_PORT" -DefaultValue "5173"
+$mysqlPort = Get-ConfigValue -EnvMap $envMap -Name "MYSQL_PORT" -DefaultValue "3306"
+$redisPort = Get-ConfigValue -EnvMap $envMap -Name "REDIS_PORT" -DefaultValue "6379"
+$mysqlDatabase = Get-ConfigValue -EnvMap $envMap -Name "MYSQL_DATABASE" -DefaultValue "aifix"
+$mysqlUser = Get-ConfigValue -EnvMap $envMap -Name "MYSQL_USER" -DefaultValue "aifix"
+$qwenChatModel = Get-ConfigValue -EnvMap $envMap -Name "QWEN_CHAT_MODEL" -DefaultValue "qwen3.6-flash"
+
+Write-Host ""
+Write-Host "Minimal system startup check"
+Write-Host "Repo root: $repoRoot"
+Write-Host "Backend env file: $effectiveEnvFile"
+Write-Host ""
+Write-Host "Required config summary"
+Write-Host ("- DASHSCOPE_API_KEY: {0}" -f (Get-MaskedValue -Value $dashscopeApiKey))
+Write-Host ("- AIFIX_JWT_SECRET: {0}" -f (Get-MaskedValue -Value $jwtSecret))
+Write-Host ("- BACKEND_PORT: {0}" -f $backendPort)
+Write-Host ("- FRONTEND_PORT: {0}" -f $frontendPort)
+Write-Host ("- MYSQL_PORT: {0}" -f $mysqlPort)
+Write-Host ("- REDIS_PORT: {0}" -f $redisPort)
+Write-Host ("- MYSQL_DATABASE: {0}" -f $mysqlDatabase)
+Write-Host ("- MYSQL_USER: {0}" -f $mysqlUser)
+Write-Host ("- QWEN_CHAT_MODEL: {0}" -f $qwenChatModel)
+Write-Host ""
+
+if ([string]::IsNullOrWhiteSpace($dashscopeApiKey)) {
+    throw "Missing DASHSCOPE_API_KEY. Configure backend/.env.local or set it in the current process environment before startup."
+}
+
+if ([string]::IsNullOrWhiteSpace($jwtSecret) -or $jwtSecret -eq "please-change-this-jwt-secret") {
+    Write-Warning "AIFIX_JWT_SECRET is blank or still using the default placeholder."
+}
+
+$confirmation = Read-Host "Type YES to continue startup"
+if ($confirmation -ne "YES") {
+    throw "Startup cancelled by user."
+}
+
+Write-Host ""
+Write-Host "Checking Docker availability..."
+docker version | Out-Null
+
+Push-Location $backendRoot
+try {
+    docker compose --env-file $effectiveEnvFile up -d --build --remove-orphans
+} finally {
+    Pop-Location
+}
+
+& (Join-Path $repoRoot "verify-minimal.ps1")
