@@ -1,0 +1,529 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能设备检修系统 - AI知识库</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#16428c', 
+                        secondary: '#3b82f6', 
+                        bgGray: '#f0f2f5',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #f0f2f5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        .ai-chat-bg { background: linear-gradient(180deg, #f8faff 0%, #ffffff 100%); }
+        .search-bg { background: linear-gradient(to right, #ffffff 50%, #f0f7ff 100%); }
+        
+        /* 隐藏滚动条但保留滚动功能 (用于快捷指令栏) */
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden">
+
+    <nav class="bg-primary text-white h-14 flex items-center justify-between px-6 shrink-0 z-50 shadow-md">
+        <div class="flex items-center space-x-3">
+            <i class="fa-solid fa-cube text-2xl"></i>
+            <span class="text-xl font-bold tracking-wide">智能设备检修系统</span>
+        </div>
+        <div class="flex space-x-1 text-sm font-medium">
+            <a href="1.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">首页</a>
+            <a href="工作台.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">工作台</a>
+            <a href="ai知识库.html" class="px-4 py-2 bg-white/20 rounded cursor-pointer border-b-2 border-white transition">AI知识库</a>
+            <a href="工单中心.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">工单中心</a>
+            <a href="设备台账.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">设备台账</a>
+        </div>
+        <div class="flex items-center space-x-5">
+            <div class="relative">
+                <input type="text" placeholder="搜索设备、工单、知识..." class="bg-white/10 border border-white/20 rounded-full py-1.5 pl-4 pr-8 text-sm text-white placeholder-white/60 focus:outline-none focus:bg-white/20 transition w-64">
+                <i class="fa-solid fa-search absolute right-3 top-2 text-white/70 text-sm"></i>
+            </div>
+            <div class="relative cursor-pointer hover:text-gray-200">
+                <i class="fa-regular fa-bell text-xl"></i>
+                <span class="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] w-4 h-4 flex items-center justify-center rounded-full border-2 border-primary">8</span>
+            </div>
+            <div class="flex items-center space-x-2 cursor-pointer pl-2 border-l border-white/20">
+                <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Felix" alt="avatar" class="w-8 h-8 rounded-full bg-white">
+                <div class="text-xs flex flex-col">
+                    <span class="font-bold text-sm">张工程师</span>
+                    <span class="text-white/70">设备管理部 <i class="fa-solid fa-angle-down ml-1"></i></span>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="flex-1 flex p-4 gap-4 overflow-hidden">
+        
+        <div class="flex-1 overflow-y-auto space-y-4 pr-1">
+            
+            <div class="bg-white rounded-xl shadow-sm p-4">
+                <h2 class="text-xl font-bold text-gray-800 flex items-center space-x-2 mb-4">
+                    <span class="text-secondary">AI知识库</span> <span class="text-gray-400 font-normal">/</span> <span>知识总览与多模态检索</span>
+                </h2>
+                <p class="text-gray-500 text-sm mb-4">沉淀设备检修知识，支持图文语音检索与智能问答，助力快速定位故障与方案复用。</p>
+                
+                <div class="grid grid-cols-5 gap-4">
+                    <div class="bg-blue-50/50 border border-blue-100 rounded-lg p-3 flex items-center gap-3">
+                        <div class="w-10 h-10 bg-blue-100 text-blue-500 rounded flex items-center justify-center text-xl shrink-0"><i class="fa-solid fa-file-lines"></i></div>
+                        <div>
+                            <div class="text-gray-500 text-xs">知识条目数</div>
+                            <div class="text-xl font-bold text-gray-800">8,542 <span class="text-xs font-normal text-gray-500">条</span></div>
+                            <div class="text-[10px] text-green-500 mt-0.5">较上周 <i class="fa-solid fa-arrow-up"></i> +326</div>
+                        </div>
+                    </div>
+                    <div class="bg-orange-50/50 border border-orange-100 rounded-lg p-3 flex items-center gap-3">
+                        <div class="w-10 h-10 bg-orange-100 text-orange-500 rounded flex items-center justify-center text-xl shrink-0"><i class="fa-solid fa-list-check"></i></div>
+                        <div>
+                            <div class="text-gray-500 text-xs">案例库</div>
+                            <div class="text-xl font-bold text-gray-800">1,286 <span class="text-xs font-normal text-gray-500">条</span></div>
+                            <div class="text-[10px] text-green-500 mt-0.5">较上周 <i class="fa-solid fa-arrow-up"></i> +58</div>
+                        </div>
+                    </div>
+                    <div class="bg-red-50/50 border border-red-100 rounded-lg p-3 flex items-center gap-3">
+                        <div class="w-10 h-10 bg-red-100 text-red-500 rounded flex items-center justify-center text-xl shrink-0"><i class="fa-solid fa-suitcase-medical"></i></div>
+                        <div>
+                            <div class="text-gray-500 text-xs">作业指引</div>
+                            <div class="text-xl font-bold text-gray-800">356 <span class="text-xs font-normal text-gray-500">条</span></div>
+                            <div class="text-[10px] text-green-500 mt-0.5">较上周 <i class="fa-solid fa-arrow-up"></i> +12</div>
+                        </div>
+                    </div>
+                    <div class="bg-indigo-50/50 border border-indigo-100 rounded-lg p-3 flex items-center gap-3">
+                        <div class="w-10 h-10 bg-indigo-100 text-indigo-500 rounded flex items-center justify-center text-xl shrink-0"><i class="fa-regular fa-calendar-plus"></i></div>
+                        <div>
+                            <div class="text-gray-500 text-xs">本周新增</div>
+                            <div class="text-xl font-bold text-gray-800">128 <span class="text-xs font-normal text-gray-500">条</span></div>
+                            <div class="text-[10px] text-green-500 mt-0.5">较上周 <i class="fa-solid fa-arrow-up"></i> +24</div>
+                        </div>
+                    </div>
+                    <div class="bg-teal-50/50 border border-teal-100 rounded-lg p-3 flex items-center gap-3">
+                        <div class="w-10 h-10 bg-teal-100 text-teal-500 rounded flex items-center justify-center text-xl shrink-0"><i class="fa-solid fa-bullseye"></i></div>
+                        <div>
+                            <div class="text-gray-500 text-xs">知识命中率</div>
+                            <div class="text-xl font-bold text-gray-800">92.6<span class="text-xs font-normal text-gray-800">%</span></div>
+                            <div class="text-[10px] text-green-500 mt-0.5">较上周 <i class="fa-solid fa-arrow-up"></i> 3.2%</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-12 gap-4">
+                
+                <div class="col-span-3 space-y-4">
+                    <div class="bg-white rounded-xl shadow-sm p-4 border border-gray-100">
+                        <div class="flex justify-between items-center mb-3">
+                            <h3 class="font-bold text-gray-800 text-sm">知识分类</h3>
+                            <i class="fa-solid fa-angle-right text-gray-400 text-xs cursor-pointer"></i>
+                        </div>
+                        <ul class="space-y-1 text-sm text-gray-600">
+                            <li class="flex justify-between items-center p-2 hover:bg-blue-50 hover:text-blue-600 rounded cursor-pointer transition"><span class="flex items-center gap-2"><i class="fa-regular fa-folder text-gray-400"></i> 设备结构原理</span> <span class="text-xs text-gray-400">1,256</span></li>
+                            <li class="flex justify-between items-center p-2 bg-blue-50 text-blue-600 rounded cursor-pointer transition font-medium"><span class="flex items-center gap-2"><i class="fa-solid fa-folder-open text-blue-500"></i> 故障诊断案例</span> <span class="text-xs text-blue-400">2,138</span></li>
+                            <li class="flex justify-between items-center p-2 hover:bg-blue-50 hover:text-blue-600 rounded cursor-pointer transition"><span class="flex items-center gap-2"><i class="fa-regular fa-folder text-gray-400"></i> 检修作业指引</span> <span class="text-xs text-gray-400">1,462</span></li>
+                            <li class="flex justify-between items-center p-2 hover:bg-blue-50 hover:text-blue-600 rounded cursor-pointer transition"><span class="flex items-center gap-2"><i class="fa-regular fa-folder text-gray-400"></i> 点检巡检标准</span> <span class="text-xs text-gray-400">1,124</span></li>
+                            <li class="flex justify-between items-center p-2 hover:bg-blue-50 hover:text-blue-600 rounded cursor-pointer transition"><span class="flex items-center gap-2"><i class="fa-regular fa-folder text-gray-400"></i> 备件与耗材</span> <span class="text-xs text-gray-400">865</span></li>
+                            <li class="flex justify-between items-center p-2 hover:bg-blue-50 hover:text-blue-600 rounded cursor-pointer transition"><span class="flex items-center gap-2"><i class="fa-regular fa-folder text-gray-400"></i> 安全规范</span> <span class="text-xs text-gray-400">742</span></li>
+                            <li class="flex justify-between items-center p-2 hover:bg-blue-50 hover:text-blue-600 rounded cursor-pointer transition"><span class="flex items-center gap-2"><i class="fa-regular fa-folder text-gray-400"></i> 培训资料</span> <span class="text-xs text-gray-400">955</span></li>
+                        </ul>
+                    </div>
+
+                    <div class="bg-white rounded-xl shadow-sm p-4 border border-gray-100">
+                        <div class="flex justify-between items-center mb-3">
+                            <h3 class="font-bold text-gray-800 text-sm">知识空间</h3>
+                            <button class="text-blue-500 border border-blue-500 rounded px-2 py-0.5 text-xs hover:bg-blue-50 transition"><i class="fa-solid fa-plus"></i> 新建空间</button>
+                        </div>
+                        <ul class="space-y-1 text-sm text-gray-600">
+                            <li class="flex justify-between items-center p-2 hover:bg-gray-50 rounded cursor-pointer"><span class="flex items-center gap-2"><i class="fa-solid fa-hard-drive text-blue-500"></i> 泵类设备库</span> <div class="flex items-center gap-2"><span class="text-xs text-gray-400">1,284</span><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span><span class="text-[10px] text-gray-400">公开</span></div></li>
+                            <li class="flex justify-between items-center p-2 hover:bg-gray-50 rounded cursor-pointer"><span class="flex items-center gap-2"><i class="fa-solid fa-hard-drive text-blue-500"></i> 风机设备库</span> <div class="flex items-center gap-2"><span class="text-xs text-gray-400">986</span><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span><span class="text-[10px] text-gray-400">公开</span></div></li>
+                            <li class="flex justify-between items-center p-2 hover:bg-gray-50 rounded cursor-pointer"><span class="flex items-center gap-2"><i class="fa-solid fa-hard-drive text-blue-500"></i> 电机设备库</span> <div class="flex items-center gap-2"><span class="text-xs text-gray-400">1,152</span><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span><span class="text-[10px] text-gray-400">公开</span></div></li>
+                            <li class="flex justify-between items-center p-2 hover:bg-gray-50 rounded cursor-pointer"><span class="flex items-center gap-2"><i class="fa-solid fa-hard-drive text-blue-500"></i> 锅炉系统库</span> <div class="flex items-center gap-2"><span class="text-xs text-gray-400">1,036</span><span class="w-1.5 h-1.5 rounded-full bg-red-500"></span><span class="text-[10px] text-gray-400">受限</span></div></li>
+                            <li class="flex justify-between items-center p-2 hover:bg-gray-50 rounded cursor-pointer"><span class="flex items-center gap-2"><i class="fa-solid fa-hard-drive text-blue-500"></i> 电气系统库</span> <div class="flex items-center gap-2"><span class="text-xs text-gray-400">1,245</span><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span><span class="text-[10px] text-gray-400">公开</span></div></li>
+                        </ul>
+                        <div class="mt-2 text-center"><a href="#" class="text-blue-500 text-xs hover:underline">查看全部空间 <i class="fa-solid fa-angle-right"></i></a></div>
+                    </div>
+                </div>
+
+                <div class="col-span-9 flex flex-col space-y-4">
+                    
+                    <div class="bg-white rounded-xl shadow-sm p-6 border border-gray-100 search-bg relative overflow-hidden h-[245px]">
+                        <div class="w-3/5 relative z-10">
+                            <h3 class="font-bold text-gray-800 text-lg mb-1">多模态智能检索，一站式定位知识与方案</h3>
+                            <p class="text-xs text-gray-500 mb-4">输入设备、现象、单号或直接上传图片/语音即可快速搜索</p>
+                            
+                            <div class="flex items-center bg-white border border-blue-200 rounded-lg p-1.5 shadow-sm mb-4 focus-within:ring-2 focus-within:ring-blue-100 transition">
+                                <i class="fa-solid fa-magnifying-glass text-gray-400 ml-2"></i>
+                                <input type="text" placeholder="请输入设备名称、故障现象、工单编号或知识关键词..." class="flex-1 text-sm text-gray-700 bg-transparent border-none outline-none px-3 py-2">
+                                <button class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-6 py-2 rounded-md transition">智能检索</button>
+                            </div>
+                            
+                            <div class="flex gap-2 mb-4">
+                                <button class="flex items-center gap-1.5 bg-blue-50 border border-blue-200 text-blue-600 px-4 py-1.5 rounded-md text-sm font-medium"><i class="fa-solid fa-font"></i> 文本检索</button>
+                                <button class="flex items-center gap-1.5 bg-white border border-gray-200 text-gray-600 hover:bg-gray-50 px-4 py-1.5 rounded-md text-sm transition"><i class="fa-regular fa-image"></i> 图片检索</button>
+                                <button class="flex items-center gap-1.5 bg-white border border-gray-200 text-gray-600 hover:bg-gray-50 px-4 py-1.5 rounded-md text-sm transition"><i class="fa-solid fa-file-pdf"></i> 文档检索</button>
+                            </div>
+
+                            <div class="flex gap-3">
+                                <button class="text-blue-500 text-xs flex items-center gap-1 hover:underline"><i class="fa-solid fa-wand-magic-sparkles"></i> 语义扩展 <i class="fa-solid fa-angle-right"></i></button>
+                                <button class="text-gray-500 text-xs flex items-center gap-1 hover:underline"><i class="fa-solid fa-filter"></i> 高级筛选 <i class="fa-solid fa-angle-right"></i></button>
+                            </div>
+                        </div>
+
+                        <div class="absolute right-4 top-4 bottom-4 w-64">
+                            <div class="absolute inset-0 flex items-center justify-center">
+                                <div class="w-32 h-32 bg-blue-100 rounded-full flex items-center justify-center relative shadow-inner">
+                                    <i class="fa-solid fa-magnifying-glass text-5xl text-blue-400"></i>
+                                    <div class="absolute -right-2 -bottom-2 bg-white rounded-full p-1 shadow"><i class="fa-solid fa-robot text-blue-600 text-xl"></i></div>
+                                </div>
+                            </div>
+                            <div class="absolute top-8 left-0 bg-white/80 backdrop-blur px-3 py-1.5 rounded-full text-xs text-blue-600 font-bold shadow-sm border border-blue-100">语义理解</div>
+                            <div class="absolute top-16 right-0 bg-white/80 backdrop-blur px-3 py-1.5 rounded-full text-xs text-blue-600 font-bold shadow-sm border border-blue-100">知识召回</div>
+                            <div class="absolute bottom-16 left-4 bg-white/80 backdrop-blur px-3 py-1.5 rounded-full text-xs text-blue-600 font-bold shadow-sm border border-blue-100">智能排序</div>
+                            <div class="absolute bottom-6 right-2 bg-white/80 backdrop-blur px-3 py-1.5 rounded-full text-xs text-blue-600 font-bold shadow-sm border border-blue-100">精准推荐</div>
+                            <svg class="absolute inset-0 w-full h-full pointer-events-none opacity-20" viewBox="0 0 256 200">
+                                <path d="M50 50 Q 128 100 128 100" stroke="#3b82f6" stroke-width="2" fill="none" stroke-dasharray="4"/>
+                                <path d="M200 60 Q 128 100 128 100" stroke="#3b82f6" stroke-width="2" fill="none" stroke-dasharray="4"/>
+                                <path d="M60 160 Q 128 100 128 100" stroke="#3b82f6" stroke-width="2" fill="none" stroke-dasharray="4"/>
+                                <path d="M190 170 Q 128 100 128 100" stroke="#3b82f6" stroke-width="2" fill="none" stroke-dasharray="4"/>
+                            </svg>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-xl shadow-sm p-4 border border-gray-100 flex-1">
+                        <h3 class="font-bold text-gray-800 text-sm mb-3">推荐知识</h3>
+                        <div class="space-y-3">
+                            <div class="flex items-start gap-3 p-3 rounded-lg border border-gray-100 hover:border-blue-200 hover:shadow-sm transition bg-gray-50/50 group">
+                                <div class="bg-blue-100 text-blue-600 w-10 h-10 rounded-lg flex items-center justify-center text-xl shrink-0"><i class="fa-solid fa-file-lines"></i></div>
+                                <div class="flex-1 min-w-0">
+                                    <div class="flex items-center gap-2 mb-1">
+                                        <h4 class="font-bold text-gray-800 text-sm truncate group-hover:text-blue-600 transition cursor-pointer">离心泵振动故障诊断与处理案例</h4>
+                                        <span class="bg-red-100 text-red-500 text-[10px] px-1 rounded border border-red-200">热</span>
+                                    </div>
+                                    <p class="text-xs text-gray-500 truncate mb-2">本文档基于现场典型案例，系统阐述离心泵振动升高的原因分析、诊断方法与处理措施...</p>
+                                    <div class="flex gap-2">
+                                        <span class="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded">离心泵</span>
+                                        <span class="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded">振动</span>
+                                        <span class="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded">故障诊断</span>
+                                    </div>
+                                </div>
+                                <div class="flex flex-col items-end justify-between shrink-0 h-full text-xs text-gray-400">
+                                    <div class="text-right mb-2">来源：泵类设备库<br>更新：2024-05-15 10:24</div>
+                                    <div class="flex gap-2">
+                                        <button class="text-blue-500 border border-blue-200 bg-white hover:bg-blue-50 px-3 py-1 rounded transition">查看详情</button>
+                                        <button class="text-blue-500 border border-blue-200 bg-white hover:bg-blue-50 px-3 py-1 rounded transition"><i class="fa-solid fa-link"></i> 引用</button>
+                                        <button class="text-blue-500 border border-blue-200 bg-white hover:bg-blue-50 px-3 py-1 rounded transition"><i class="fa-solid fa-plus"></i> 加入方案</button>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="flex items-start gap-3 p-3 rounded-lg border border-gray-100 hover:border-blue-200 hover:shadow-sm transition bg-gray-50/50 group">
+                                <div class="bg-indigo-100 text-indigo-600 w-10 h-10 rounded-lg flex items-center justify-center text-xl shrink-0"><i class="fa-solid fa-file-shield"></i></div>
+                                <div class="flex-1 min-w-0">
+                                    <h4 class="font-bold text-gray-800 text-sm truncate group-hover:text-blue-600 transition cursor-pointer mb-1">电机过热报警应急处理流程</h4>
+                                    <p class="text-xs text-gray-500 truncate mb-2">详细说明联轴器对中准备、测量方法、校正步骤及验收标准...</p>
+                                    <div class="flex gap-2">
+                                        <span class="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded">电机</span>
+                                        <span class="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded">过热</span>
+                                        <span class="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded">应急处理</span>
+                                    </div>
+                                </div>
+                                <div class="flex flex-col items-end justify-between shrink-0 h-full text-xs text-gray-400">
+                                    <div class="text-right mb-2">来源：电机设备库<br>更新：2024-05-14 16:30</div>
+                                    <div class="flex gap-2">
+                                        <button class="text-blue-500 border border-blue-200 bg-white hover:bg-blue-50 px-3 py-1 rounded transition">查看详情</button>
+                                        <button class="text-blue-500 border border-blue-200 bg-white hover:bg-blue-50 px-3 py-1 rounded transition"><i class="fa-solid fa-link"></i> 引用</button>
+                                        <button class="text-blue-500 border border-blue-200 bg-white hover:bg-blue-50 px-3 py-1 rounded transition"><i class="fa-solid fa-plus"></i> 加入方案</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="flex items-start gap-3 p-3 rounded-lg border border-gray-100 hover:border-blue-200 hover:shadow-sm transition bg-gray-50/50 group">
+                                <div class="bg-teal-100 text-teal-600 w-10 h-10 rounded-lg flex items-center justify-center text-xl shrink-0"><i class="fa-solid fa-clipboard-check"></i></div>
+                                <div class="flex-1 min-w-0">
+                                    <h4 class="font-bold text-gray-800 text-sm truncate group-hover:text-blue-600 transition cursor-pointer mb-1">联轴器对中标准作业指引 (SOP)</h4>
+                                    <p class="text-xs text-gray-500 truncate mb-2">适用于各类低压/高压电机过热报警场景，提供标准应急处置流程与关键检查项...</p>
+                                    <div class="flex gap-2">
+                                        <span class="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded">联轴器</span>
+                                        <span class="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded">对中</span>
+                                        <span class="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded">SOP</span>
+                                    </div>
+                                </div>
+                                <div class="flex flex-col items-end justify-between shrink-0 h-full text-xs text-gray-400">
+                                    <div class="text-right mb-2">来源：检修作业指引<br>更新：2024-05-13 09:12</div>
+                                    <div class="flex gap-2">
+                                        <button class="text-blue-500 border border-blue-200 bg-white hover:bg-blue-50 px-3 py-1 rounded transition">查看详情</button>
+                                        <button class="text-blue-500 border border-blue-200 bg-white hover:bg-blue-50 px-3 py-1 rounded transition"><i class="fa-solid fa-link"></i> 引用</button>
+                                        <button class="text-blue-500 border border-blue-200 bg-white hover:bg-blue-50 px-3 py-1 rounded transition"><i class="fa-solid fa-plus"></i> 加入方案</button>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="flex items-start gap-3 p-3 rounded-lg border border-gray-100 hover:border-blue-200 hover:shadow-sm transition bg-gray-50/50 group">
+                                <div class="bg-blue-100 text-blue-600 w-10 h-10 rounded-lg flex items-center justify-center text-xl shrink-0"><i class="fa-solid fa-chart-simple"></i></div>
+                                <div class="flex-1 min-w-0">
+                                    <h4 class="font-bold text-gray-800 text-sm truncate group-hover:text-blue-600 transition cursor-pointer mb-1">冷却塔风机振动分析方法</h4>
+                                    <p class="text-xs text-gray-500 truncate mb-2">介绍冷却塔风机振动信号采集、频谱分析与故障特征识别方法...</p>
+                                    <div class="flex gap-2">
+                                        <span class="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded">冷却塔</span>
+                                        <span class="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded">风机</span>
+                                        <span class="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded">振动分析</span>
+                                    </div>
+                                </div>
+                                <div class="flex flex-col items-end justify-between shrink-0 h-full text-xs text-gray-400">
+                                    <div class="text-right mb-2">来源：风机设备库<br>更新：2024-05-12 11:05</div>
+                                    <div class="flex gap-2">
+                                        <button class="text-blue-500 border border-blue-200 bg-white hover:bg-blue-50 px-3 py-1 rounded transition">查看详情</button>
+                                        <button class="text-blue-500 border border-blue-200 bg-white hover:bg-blue-50 px-3 py-1 rounded transition"><i class="fa-solid fa-link"></i> 引用</button>
+                                        <button class="text-blue-500 border border-blue-200 bg-white hover:bg-blue-50 px-3 py-1 rounded transition"><i class="fa-solid fa-plus"></i> 加入方案</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-12 gap-4 pb-4">
+                <div class="col-span-4 bg-white rounded-xl shadow-sm p-4 border border-gray-100 flex h-48">
+                    <div class="w-1/2 pr-2 border-r border-gray-100 flex flex-col">
+                        <div class="flex justify-between items-center mb-2">
+                            <h3 class="font-bold text-gray-800 text-sm">最近检索</h3>
+                            <span class="text-blue-500 text-[10px] cursor-pointer hover:underline">清空记录</span>
+                        </div>
+                        <ul class="text-xs text-gray-600 space-y-2 flex-1">
+                            <li class="flex justify-between"><span class="truncate text-gray-500">1 高压水泵振动升高</span> <span class="text-gray-400">08:53</span></li>
+                            <li class="flex justify-between"><span class="truncate text-gray-500">2 电机过热原因</span> <span class="text-gray-400">08:42</span></li>
+                            <li class="flex justify-between"><span class="truncate text-gray-500">3 联轴器对中标准</span> <span class="text-gray-400">08:31</span></li>
+                            <li class="flex justify-between"><span class="truncate text-gray-500">4 轴承温度底端处理</span> <span class="text-gray-400">05-16</span></li>
+                            <li class="flex justify-between"><span class="truncate text-gray-500">5 冷却塔风机异响</span> <span class="text-gray-400">05-16</span></li>
+                        </ul>
+                    </div>
+                    <div class="w-1/2 pl-4 flex flex-col">
+                        <h3 class="font-bold text-gray-800 text-sm mb-2">热门搜索词</h3>
+                        <ul class="text-xs text-gray-600 space-y-2 flex-1">
+                            <li class="flex items-center justify-between"><span class="text-gray-500 w-4">1</span> <span class="truncate flex-1">振动故障</span> <div class="w-12 bg-gray-100 h-1.5 rounded-full overflow-hidden ml-2"><div class="bg-red-500 h-full w-[90%]"></div></div> <span class="text-gray-400 ml-2 w-8 text-right">2,856 次</span></li>
+                            <li class="flex items-center justify-between"><span class="text-gray-500 w-4">2</span> <span class="truncate flex-1">轴承温度</span> <div class="w-12 bg-gray-100 h-1.5 rounded-full overflow-hidden ml-2"><div class="bg-red-400 h-full w-[70%]"></div></div> <span class="text-gray-400 ml-2 w-8 text-right">2,134 次</span></li>
+                            <li class="flex items-center justify-between"><span class="text-gray-500 w-4">3</span> <span class="truncate flex-1">电机过热</span> <div class="w-12 bg-gray-100 h-1.5 rounded-full overflow-hidden ml-2"><div class="bg-orange-400 h-full w-[50%]"></div></div> <span class="text-gray-400 ml-2 w-8 text-right">1,968 次</span></li>
+                            <li class="flex items-center justify-between"><span class="text-gray-500 w-4">4</span> <span class="truncate flex-1">联轴器对中</span> <div class="w-12 bg-gray-100 h-1.5 rounded-full overflow-hidden ml-2"><div class="bg-blue-400 h-full w-[40%]"></div></div> <span class="text-gray-400 ml-2 w-8 text-right">1,742 次</span></li>
+                            <li class="flex items-center justify-between"><span class="text-gray-500 w-4">5</span> <span class="truncate flex-1">泵漏水</span> <div class="w-12 bg-gray-100 h-1.5 rounded-full overflow-hidden ml-2"><div class="bg-blue-300 h-full w-[30%]"></div></div> <span class="text-gray-400 ml-2 w-8 text-right">1,326 次</span></li>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="col-span-8 bg-white rounded-xl shadow-sm p-4 border border-gray-100 flex flex-col h-48">
+                    <div class="flex justify-between items-center mb-1">
+                        <h3 class="font-bold text-gray-800 text-sm">知识命中趋势 (最近7天)</h3>
+                        <div class="flex items-center gap-3 text-xs text-gray-500">
+                            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-blue-500"></span> 命中率</span>
+                            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-green-500"></span> 无结果率</span>
+                            <div class="border border-gray-200 rounded px-2 py-0.5 ml-2 cursor-pointer bg-gray-50">近7天 <i class="fa-solid fa-angle-down"></i></div>
+                        </div>
+                    </div>
+                    <div id="hit-rate-chart" class="flex-1 w-full"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="w-[420px] flex flex-col gap-4 shrink-0">
+            
+            <div class="bg-white rounded-xl shadow-sm flex flex-col border border-gray-100 flex-1 overflow-hidden h-[500px]">
+                <div class="h-14 border-b border-gray-100 flex items-center justify-between px-4 bg-gray-50/50">
+                    <div class="flex items-center gap-2">
+                        <div class="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold shadow-sm"><i class="fa-solid fa-robot"></i></div>
+                        <span class="font-bold text-gray-800">智能知识助手</span>
+                        <span class="flex items-center text-[10px] text-green-600 bg-green-50 px-2 py-0.5 rounded-full border border-green-200"><span class="w-1.5 h-1.5 bg-green-500 rounded-full mr-1"></span>已连接知识库</span>
+                    </div>
+                    <a href="#" class="text-blue-500 text-xs hover:underline">历史对话 <i class="fa-solid fa-angle-right"></i></a>
+                </div>
+
+                <div class="flex-1 overflow-y-auto p-4 space-y-4 ai-chat-bg text-sm">
+                    <div class="flex flex-row-reverse items-start gap-2">
+                        <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Felix" class="w-8 h-8 rounded-full bg-white border border-gray-200">
+                        <div class="bg-blue-50 text-blue-900 border border-blue-100 px-3 py-2 rounded-2xl rounded-tr-none shadow-sm max-w-[85%] relative">
+                            高压水泵振动升高且轴承温度偏高，优先排查什么？
+                            <span class="absolute -left-10 bottom-1 text-[10px] text-gray-400">08:53</span>
+                        </div>
+                    </div>
+
+                    <div class="flex items-start gap-2">
+                        <div class="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0 mt-1 shadow-sm">AI</div>
+                        <div class="bg-white border border-gray-100 text-gray-700 px-3 py-3 rounded-2xl rounded-tl-none shadow-sm max-w-[85%] relative">
+                            <p class="font-bold mb-2 text-gray-800">可能原因及优先排查建议如下：</p>
+                            <ol class="list-decimal pl-4 space-y-1.5 mb-3 text-gray-600 text-xs">
+                                <li><strong>轴承润滑不良或油质劣化 (优先排查)：</strong>检查润滑油位、油质及注油器。</li>
+                                <li><strong>轴承磨损或损伤：</strong>听诊轴承异响，测量轴向与径向间隙。</li>
+                                <li><strong>联轴器不对中：</strong>检查对中偏差，重新校正。</li>
+                                <li><strong>叶轮不平衡或松动：</strong>检查叶轮紧固及动平衡状态。</li>
+                            </ol>
+                            <div class="flex flex-wrap gap-2 mt-2">
+                                <span class="text-[10px] text-blue-600 bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded cursor-pointer hover:bg-blue-100"><i class="fa-solid fa-link"></i> 引用知识 3</span>
+                                <span class="text-[10px] text-blue-600 bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded cursor-pointer hover:bg-blue-100"><i class="fa-solid fa-suitcase-medical"></i> 案例库 2</span>
+                                <span class="text-[10px] text-blue-600 bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded cursor-pointer hover:bg-blue-100"><i class="fa-solid fa-file-shield"></i> 作业指引 1</span>
+                                <span class="text-[10px] text-gray-400 hover:text-blue-500 cursor-pointer ml-auto mt-0.5">展开全部 <i class="fa-solid fa-angle-down"></i></span>
+                            </div>
+                            <span class="absolute -right-10 bottom-1 text-[10px] text-gray-400">08:53</span>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-row-reverse items-start gap-2">
+                        <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Felix" class="w-8 h-8 rounded-full bg-white border border-gray-200 opacity-0"> <div class="bg-blue-50 text-blue-900 border border-blue-100 px-3 py-2 rounded-2xl rounded-tr-none shadow-sm max-w-[85%] relative">
+                            如何判断电机过热的原因？
+                            <span class="absolute -left-10 bottom-1 text-[10px] text-gray-400">08:54</span>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-row-reverse items-start gap-2">
+                        <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Felix" class="w-8 h-8 rounded-full bg-white border border-gray-200 opacity-0">
+                        <div class="bg-blue-50 text-blue-900 border border-blue-100 px-3 py-2 rounded-2xl rounded-tr-none shadow-sm max-w-[85%] relative">
+                            联轴器不对中偏差如何处理？
+                            <span class="absolute -left-10 bottom-1 text-[10px] text-gray-400">08:55</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="p-3 bg-white border-t border-gray-100">
+                    <div class="flex space-x-2 mb-2 overflow-x-auto pb-1 scrollbar-hide">
+                        <button class="whitespace-nowrap text-[11px] text-blue-600 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded border border-blue-100 transition"><i class="fa-solid fa-bolt"></i> 快速提问</button>
+                        <button class="whitespace-nowrap text-[11px] text-blue-600 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded border border-blue-100 transition"><i class="fa-solid fa-pen-nib"></i> 生成知识摘要</button>
+                        <button class="whitespace-nowrap text-[11px] text-blue-600 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded border border-blue-100 transition"><i class="fa-solid fa-clipboard-check"></i> 引用到工单</button>
+                        <button class="whitespace-nowrap text-[11px] text-blue-600 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded border border-blue-100 transition"><i class="fa-solid fa-lightbulb"></i> 相关知识推荐</button>
+                    </div>
+                    
+                    <div class="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-lg p-1.5 focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500 transition">
+                        <input type="text" class="flex-1 bg-transparent text-sm text-gray-700 outline-none px-2" placeholder="请输入问题，或贴粘/拖拽图片、文档进行提问...">
+                        <button class="text-gray-400 hover:text-blue-500 px-1"><i class="fa-solid fa-paperclip"></i></button>
+                        <button class="bg-blue-600 hover:bg-blue-700 text-white w-8 h-8 rounded shrink-0 flex items-center justify-center transition shadow-sm"><i class="fa-solid fa-paper-plane"></i></button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex gap-4 h-[240px]">
+                <div class="bg-white rounded-xl shadow-sm p-3 border border-gray-100 w-1/2 flex flex-col relative overflow-hidden">
+                    <h3 class="font-bold text-gray-800 text-sm mb-1 z-10">知识图谱 <span class="text-gray-400 font-normal">/ 关联关系</span></h3>
+                    <div id="knowledge-graph" class="flex-1 w-full -mt-2"></div>
+                    <a href="#" class="absolute bottom-2 left-3 text-blue-500 text-[10px] hover:underline z-10">查看完整图谱 <i class="fa-solid fa-angle-right"></i></a>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-sm p-3 border border-gray-100 w-1/2 flex flex-col">
+                    <div class="flex justify-between items-center mb-3">
+                        <h3 class="font-bold text-gray-800 text-sm">知识贡献排行 <span class="text-gray-400 font-normal text-xs">(本月)</span></h3>
+                        <a href="#" class="text-blue-500 text-[10px] hover:underline">更多 <i class="fa-solid fa-angle-right"></i></a>
+                    </div>
+                    <ul class="space-y-3 flex-1 overflow-y-auto pr-1">
+                        <li class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <span class="text-orange-500 font-bold w-3 text-center text-sm">1</span>
+                                <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Felix" class="w-6 h-6 rounded-full bg-gray-100">
+                                <div><div class="text-xs font-bold text-gray-800">张工程师</div><div class="text-[9px] text-gray-400">设备管理部</div></div>
+                            </div>
+                            <span class="text-gray-500 text-[10px]">贡献 <span class="font-bold text-gray-700">68</span> 条</span>
+                        </li>
+                        <li class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <span class="text-yellow-500 font-bold w-3 text-center text-sm">2</span>
+                                <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Aneka" class="w-6 h-6 rounded-full bg-gray-100">
+                                <div><div class="text-xs font-bold text-gray-800">李技术员</div><div class="text-[9px] text-gray-400">机务检修班</div></div>
+                            </div>
+                            <span class="text-gray-500 text-[10px]">贡献 <span class="font-bold text-gray-700">54</span> 条</span>
+                        </li>
+                        <li class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <span class="text-blue-400 font-bold w-3 text-center text-sm">3</span>
+                                <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Jude" class="w-6 h-6 rounded-full bg-gray-100">
+                                <div><div class="text-xs font-bold text-gray-800">王工程师</div><div class="text-[9px] text-gray-400">热控检修班</div></div>
+                            </div>
+                            <span class="text-gray-500 text-[10px]">贡献 <span class="font-bold text-gray-700">42</span> 条</span>
+                        </li>
+                        <li class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <span class="text-gray-400 font-bold w-3 text-center text-sm">4</span>
+                                <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Leon" class="w-6 h-6 rounded-full bg-gray-100">
+                                <div><div class="text-xs font-bold text-gray-800">赵工程师</div><div class="text-[9px] text-gray-400">电气检修班</div></div>
+                            </div>
+                            <span class="text-gray-500 text-[10px]">贡献 <span class="font-bold text-gray-700">38</span> 条</span>
+                        </li>
+                        <li class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <span class="text-gray-400 font-bold w-3 text-center text-sm">5</span>
+                                <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Mia" class="w-6 h-6 rounded-full bg-gray-100">
+                                <div><div class="text-xs font-bold text-gray-800">孙工程师</div><div class="text-[9px] text-gray-400">工艺技术部</div></div>
+                            </div>
+                            <span class="text-gray-500 text-[10px]">贡献 <span class="font-bold text-gray-700">35</span> 条</span>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // 1. 命中率趋势折线图
+            var hitRateChart = echarts.init(document.getElementById('hit-rate-chart'));
+            hitRateChart.setOption({
+                grid: { top: 20, bottom: 20, left: 30, right: 10 },
+                xAxis: { type: 'category', data: ['05-10', '05-11', '05-12', '05-13', '05-14', '05-15', '05-16'], axisLine: { lineStyle: { color: '#e5e7eb' } }, axisLabel: { color: '#9ca3af', fontSize: 10 } },
+                yAxis: { type: 'value', min: 0, max: 100, axisLabel: { formatter: '{value}%', color: '#9ca3af', fontSize: 10 }, splitLine: { lineStyle: { type: 'dashed', color: '#f3f4f6' } } },
+                series: [
+                    { name: '命中率', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, itemStyle: { color: '#3b82f6' }, data: [65, 75, 60, 68, 70, 80, 75] },
+                    { name: '无结果率', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, itemStyle: { color: '#10b981' }, data: [35, 25, 40, 32, 30, 20, 25] }
+                ]
+            });
+
+            // 2. 右下角知识图谱 (力导向图模拟)
+            var graphChart = echarts.init(document.getElementById('knowledge-graph'));
+            graphChart.setOption({
+                tooltip: {},
+                series: [{
+                    type: 'graph',
+                    layout: 'force',
+                    force: { repulsion: 150, edgeLength: 40 },
+                    roam: false,
+                    label: { show: true, fontSize: 10, color: '#fff' },
+                    edgeSymbol: ['circle', 'arrow'], edgeSymbolSize: [2, 6],
+                    edgeLabel: { show: true, fontSize: 8, formatter: "{c}", color: '#9ca3af' },
+                    data: [
+                        { name: '设备', symbolSize: 35, itemStyle: { color: '#3b82f6' } },
+                        { name: '故障', symbolSize: 30, itemStyle: { color: '#f59e0b' } },
+                        { name: '原因', symbolSize: 25, itemStyle: { color: '#ef4444' } },
+                        { name: '方案', symbolSize: 25, itemStyle: { color: '#10b981' } },
+                        { name: '备件', symbolSize: 20, itemStyle: { color: '#8b5cf6' } }
+                    ],
+                    links: [
+                        { source: '设备', target: '故障', value: '产生', lineStyle: { color: '#d1d5db', curveness: 0.1 } },
+                        { source: '故障', target: '原因', value: '排查', lineStyle: { color: '#d1d5db', curveness: 0.1 } },
+                        { source: '故障', target: '方案', value: '导致', lineStyle: { color: '#d1d5db', curveness: 0.1 } },
+                        { source: '方案', target: '设备', value: '处理', lineStyle: { color: '#d1d5db', curveness: 0.1 } },
+                        { source: '方案', target: '备件', value: '关联', lineStyle: { color: '#d1d5db', curveness: 0.1 } },
+                        { source: '设备', target: '备件', value: '包含', lineStyle: { color: '#d1d5db', curveness: 0.1 } }
+                    ]
+                }]
+            });
+
+            // 窗口自适应
+            window.addEventListener('resize', function() {
+                hitRateChart.resize();
+                graphChart.resize();
+            });
+        });
+    </script>
+    <script src="./api-interface.js"></script>
+    <script src="./interactive.js"></script>
+</body>
+</html>
+
+
+

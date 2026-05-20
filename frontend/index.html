@@ -1,13 +1,94 @@
-<!doctype html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0f2b4c" />
-    <title>国企设备检修知识检索与作业系统</title>
-  </head>
-  <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.ts"></script>
-  </body>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>智能设备检修系统</title>
+  <style>
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #f0f2f5;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    #pageFrame {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: #f0f2f5;
+    }
+  </style>
+</head>
+<body>
+  <iframe id="pageFrame" title="智能设备检修系统"></iframe>
+
+  <script>
+    const pageFiles = ["1.html", "工作台.html", "ai知识库.html", "工单中心.html", "设备台账.html"];
+    const detailRoutes = [
+      { pattern: /^workorders\/([^/]+)$/i, page: "workorder-detail.html", param: "id" },
+      { pattern: /^devices\/([^/]+)$/i, page: "device-detail.html", param: "id" },
+      { pattern: /^knowledge\/([^/]+)$/i, page: "knowledge-detail.html", param: "id" },
+      { pattern: /^attachments\/([^/]+)$/i, page: "attachment-detail.html", param: "id" }
+    ];
+    const frame = document.getElementById("pageFrame");
+
+    function fileNameFromHref(href) {
+      if (!href || href === "#") return "";
+      const cleanHref = href.split("#")[0].split("?")[0];
+      const parts = cleanHref.replace(/\\/g, "/").split("/");
+      return decodeURIComponent(parts[parts.length - 1] || "");
+    }
+
+    function currentTargetFromHash() {
+      const route = decodeURIComponent(location.hash.replace(/^#\//, ""));
+      if (pageFiles.includes(route)) return { page: route };
+      for (const item of detailRoutes) {
+        const match = route.match(item.pattern);
+        if (match) return { page: item.page, query: `${item.param}=${encodeURIComponent(match[1])}` };
+      }
+      return { page: "工作台.html" };
+    }
+
+    function bindFrameNavigation() {
+      const doc = frame.contentDocument;
+      if (!doc || doc.__singleFileNavigationBound) return;
+      doc.__singleFileNavigationBound = true;
+
+      doc.addEventListener("click", event => {
+        const link = event.target.closest("a[href]");
+        if (!link) return;
+
+        const targetPage = fileNameFromHref(link.getAttribute("href"));
+        if (!pageFiles.includes(targetPage)) return;
+
+        event.preventDefault();
+        showPage(targetPage);
+      });
+    }
+
+    function showTarget(target, updateHash = true) {
+      const page = target.page;
+      const knownPages = pageFiles.concat(detailRoutes.map(item => item.page));
+      if (!knownPages.includes(page)) return;
+      frame.src = target.query ? `${page}?${target.query}` : page;
+      if (updateHash) {
+        const nextHash = `#/${encodeURIComponent(page)}`;
+        if (location.hash !== nextHash) history.pushState(null, "", nextHash);
+      }
+    }
+
+    function showPage(page, updateHash = true) {
+      showTarget({ page }, updateHash);
+    }
+
+    frame.addEventListener("load", bindFrameNavigation);
+    window.addEventListener("hashchange", () => showTarget(currentTargetFromHash(), false));
+    showTarget(currentTargetFromHash(), false);
+  </script>
+</body>
 </html>

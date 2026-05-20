@@ -1,0 +1,548 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能设备检修系统 - 工单中心</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#16428c', 
+                        secondary: '#3b82f6', 
+                        bgGray: '#f0f2f5',
+                        brandBlue: '#2563eb',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #f0f2f5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        
+        /* 表格样式 */
+        .custom-table th { background-color: #f8fafc; color: #64748b; font-weight: 600; text-align: left; padding: 12px 16px; font-size: 13px; border-bottom: 1px solid #e2e8f0; }
+        .custom-table td { padding: 12px 16px; font-size: 13px; color: #334155; border-bottom: 1px solid #f1f5f9; }
+        .custom-table tr:hover td { background-color: #f8fafc; }
+        
+        /* 右侧处理记录时间轴连线 */
+        .timeline-line::before {
+            content: ''; position: absolute; left: 11px; top: 24px; bottom: -8px; width: 2px; background-color: #e2e8f0; z-index: 0;
+        }
+        .timeline-item:last-child .timeline-line::before { display: none; }
+        
+        /* 右侧顶部进度条连线 */
+        .step-line { position: absolute; top: 12px; left: 50%; width: 100%; height: 2px; background-color: #e2e8f0; z-index: 0; }
+        .step-line.active { background-color: #3b82f6; border-top: 2px dashed #3b82f6; background: transparent; }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden">
+
+    <nav class="bg-primary text-white h-14 flex items-center justify-between px-6 shrink-0 z-50 shadow-md">
+        <div class="flex items-center space-x-3">
+            <i class="fa-solid fa-cube text-2xl"></i>
+            <span class="text-xl font-bold tracking-wide">智能设备检修系统</span>
+        </div>
+        
+        <div class="flex space-x-1 text-sm font-medium">
+            <a href="1.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">首页</a>
+            <a href="工作台.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">工作台</a>
+            <a href="ai知识库.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">AI知识库</a>
+            <a href="工单中心.html" class="px-4 py-2 bg-white/20 rounded cursor-pointer border-b-2 border-white transition">工单中心</a>
+            <a href="设备台账.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">设备台账</a>
+        </div>
+
+        <div class="flex items-center space-x-5">
+            <div class="relative">
+                <input type="text" placeholder="搜索设备、工单、知识..." class="bg-white/10 border border-white/20 rounded-full py-1.5 pl-4 pr-8 text-sm text-white placeholder-white/60 focus:outline-none focus:bg-white/20 transition w-64">
+                <i class="fa-solid fa-search absolute right-3 top-2 text-white/70 text-sm"></i>
+            </div>
+            <div class="relative cursor-pointer hover:text-gray-200">
+                <i class="fa-regular fa-bell text-xl"></i>
+                <span class="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] w-4 h-4 flex items-center justify-center rounded-full border-2 border-primary">8</span>
+            </div>
+            <div class="flex items-center space-x-2 cursor-pointer pl-2 border-l border-white/20">
+                <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Felix" alt="avatar" class="w-8 h-8 rounded-full bg-white">
+                <div class="text-xs flex flex-col">
+                    <span class="font-bold text-sm">张工程师</span>
+                    <span class="text-white/70">设备管理部 <i class="fa-solid fa-angle-down ml-1"></i></span>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="flex-1 flex p-4 gap-4 overflow-hidden">
+        
+        <div class="flex-1 flex flex-col overflow-y-auto pr-1 gap-4">
+            
+            <div class="bg-white rounded-xl shadow-sm p-5 shrink-0 border border-gray-100">
+                <h2 class="text-2xl font-bold text-gray-800 flex items-center space-x-2 mb-2">
+                    <span class="text-brandBlue">工单中心</span> <span class="text-gray-400 font-normal">/</span> <span>工单总览与闭环管理</span>
+                </h2>
+                <p class="text-gray-500 text-sm mb-5">统一管理报修、派工、处理、验收与归档流程，提升检修协同效率。</p>
+                
+                <div class="grid grid-cols-5 gap-4">
+                    <div class="bg-white border border-blue-50 shadow-sm rounded-xl p-4 flex items-center gap-4 relative overflow-hidden">
+                        <div class="w-14 h-14 bg-blue-50 text-blue-500 rounded-full flex items-center justify-center text-2xl shrink-0"><i class="fa-solid fa-file-lines"></i></div>
+                        <div>
+                            <div class="text-gray-500 text-xs font-bold mb-0.5">待处理工单</div>
+                            <div class="text-3xl font-bold text-brandBlue">32 <span class="text-xs font-normal text-gray-500">单</span></div>
+                            <div class="text-[10px] text-red-500 mt-1">较昨日 <i class="fa-solid fa-arrow-up"></i> 12.5%</div>
+                        </div>
+                    </div>
+                    <div class="bg-white border border-gray-100 shadow-sm rounded-xl p-4 flex items-center gap-4">
+                        <div class="w-14 h-14 bg-blue-50 text-blue-500 rounded-full flex items-center justify-center text-2xl shrink-0"><i class="fa-solid fa-wrench"></i></div>
+                        <div>
+                            <div class="text-gray-500 text-xs font-bold mb-0.5">处理中工单</div>
+                            <div class="text-3xl font-bold text-brandBlue">18 <span class="text-xs font-normal text-gray-500">单</span></div>
+                            <div class="text-[10px] text-green-500 mt-1">较昨日 <i class="fa-solid fa-arrow-down"></i> 10.0%</div>
+                        </div>
+                    </div>
+                    <div class="bg-white border border-gray-100 shadow-sm rounded-xl p-4 flex items-center gap-4">
+                        <div class="w-14 h-14 bg-green-50 text-green-500 rounded-full flex items-center justify-center text-2xl shrink-0"><i class="fa-solid fa-clipboard-check"></i></div>
+                        <div>
+                            <div class="text-gray-500 text-xs font-bold mb-0.5">待验收工单</div>
+                            <div class="text-3xl font-bold text-gray-800">9 <span class="text-xs font-normal text-gray-500">单</span></div>
+                            <div class="text-[10px] text-red-500 mt-1">较昨日 <i class="fa-solid fa-arrow-up"></i> 5.9%</div>
+                        </div>
+                    </div>
+                    <div class="bg-white border border-gray-100 shadow-sm rounded-xl p-4 flex items-center gap-4">
+                        <div class="w-14 h-14 bg-blue-50 text-blue-500 rounded-full flex items-center justify-center text-2xl shrink-0"><i class="fa-regular fa-calendar-check"></i></div>
+                        <div>
+                            <div class="text-gray-500 text-xs font-bold mb-0.5">本月已完成</div>
+                            <div class="text-3xl font-bold text-brandBlue">186 <span class="text-xs font-normal text-gray-500">单</span></div>
+                            <div class="text-[10px] text-green-500 mt-1">较上周 <i class="fa-solid fa-arrow-up"></i> 8.6%</div>
+                        </div>
+                    </div>
+                    <div class="bg-white border border-gray-100 shadow-sm rounded-xl p-4 flex items-center gap-4">
+                        <div class="w-14 h-14 bg-purple-50 text-purple-500 rounded-full flex items-center justify-center text-2xl shrink-0"><i class="fa-regular fa-clock"></i></div>
+                        <div>
+                            <div class="text-gray-500 text-xs font-bold mb-0.5">平均处理时长</div>
+                            <div class="text-3xl font-bold text-brandBlue">2.4 <span class="text-xs font-normal text-gray-500">小时</span></div>
+                            <div class="text-[10px] text-green-500 mt-1">较上周 <i class="fa-solid fa-arrow-down"></i> 12.5%</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-xl shadow-sm border border-gray-100 flex-1 flex flex-col p-5 shrink-0">
+                
+                <div class="flex space-x-6 text-sm font-bold border-b border-gray-100 pb-3 mb-4 shrink-0">
+                    <div class="text-brandBlue border-b-2 border-brandBlue pb-3 -mb-3 cursor-pointer">全部工单</div>
+                    <div class="text-gray-500 hover:text-gray-800 cursor-pointer font-normal">待处理</div>
+                    <div class="text-gray-500 hover:text-gray-800 cursor-pointer font-normal">处理中</div>
+                    <div class="text-gray-500 hover:text-gray-800 cursor-pointer font-normal">待验收</div>
+                    <div class="text-gray-500 hover:text-gray-800 cursor-pointer font-normal">已完成</div>
+                </div>
+
+                <div class="flex items-center justify-between gap-3 mb-4 shrink-0">
+                    <div class="flex gap-3 flex-1">
+                        <div class="relative w-[280px]">
+                            <i class="fa-solid fa-search absolute left-3 top-2.5 text-gray-400 text-sm"></i>
+                            <input type="text" placeholder="工单编号/设备名称/故障关键词" class="w-full border border-gray-200 rounded py-1.5 pl-8 pr-3 text-sm focus:outline-none focus:border-blue-500 text-gray-600">
+                        </div>
+                        <div class="relative w-36">
+                            <select class="w-full border border-gray-200 rounded py-1.5 px-3 text-sm appearance-none bg-white focus:outline-none focus:border-blue-500 text-gray-600">
+                                <option>优先级：全部</option>
+                            </select>
+                            <i class="fa-solid fa-angle-down absolute right-3 top-2.5 text-gray-400 text-sm pointer-events-none"></i>
+                        </div>
+                        <div class="relative w-36">
+                            <select class="w-full border border-gray-200 rounded py-1.5 px-3 text-sm appearance-none bg-white focus:outline-none focus:border-blue-500 text-gray-600">
+                                <option>所属班组：全部</option>
+                            </select>
+                            <i class="fa-solid fa-angle-down absolute right-3 top-2.5 text-gray-400 text-sm pointer-events-none"></i>
+                        </div>
+                        <div class="relative w-48">
+                            <input type="text" placeholder="时间范围" class="w-full border border-gray-200 rounded py-1.5 pl-3 pr-8 text-sm focus:outline-none focus:border-blue-500 text-gray-400">
+                            <i class="fa-regular fa-calendar absolute right-3 top-2.5 text-gray-400 text-sm"></i>
+                        </div>
+                    </div>
+                    
+                    <div class="flex gap-2">
+                        <button class="bg-brandBlue hover:bg-blue-700 text-white px-5 py-1.5 rounded text-sm font-medium transition">查询</button>
+                        <button class="bg-white border border-gray-200 text-gray-600 hover:bg-gray-50 px-5 py-1.5 rounded text-sm font-medium transition">重置</button>
+                        <button class="bg-brandBlue hover:bg-blue-700 text-white px-4 py-1.5 rounded text-sm font-medium transition flex items-center gap-1.5"><i class="fa-solid fa-plus"></i> 新建工单</button>
+                    </div>
+                </div>
+
+                <div class="flex-1 overflow-x-auto">
+                    <table class="min-w-full custom-table">
+                        <tr>
+                            <th class="w-48">工单编号</th>
+                            <th class="w-40">设备名称</th>
+                            <th class="w-48">故障摘要</th>
+                            <th class="w-20">优先级</th>
+                            <th class="w-20">状态</th>
+                            <th class="w-28">责任班组</th>
+                            <th class="w-40">提交时间</th>
+                            <th class="w-32">操作</th>
+                        </tr>
+                        <tr>
+                            <td class="text-brandBlue cursor-pointer">WO-20250518-0012</td>
+                            <td>高压水泵 P-101A</td>
+                            <td>轴承振动异常</td>
+                            <td><span class="text-red-500 border border-red-200 bg-red-50 px-2 py-0.5 rounded text-xs">紧急</span></td>
+                            <td><span class="text-red-500 border border-red-200 bg-red-50 px-2 py-0.5 rounded text-xs">待处理</span></td>
+                            <td>机修班组</td>
+                            <td class="text-gray-500 text-xs">2025-05-18 08:42</td>
+                            <td class="text-brandBlue text-xs space-x-3"><a href="#" class="hover:underline">查看</a><a href="#" class="hover:underline">派工</a><a href="#" class="hover:underline">催办</a></td>
+                        </tr>
+                        <tr>
+                            <td class="text-gray-600 cursor-pointer hover:text-brandBlue">WO-20250518-0009</td>
+                            <td>冷却塔 CT-202</td>
+                            <td>风机电流偏高</td>
+                            <td><span class="text-orange-500 border border-orange-200 bg-orange-50 px-2 py-0.5 rounded text-xs">高</span></td>
+                            <td><span class="text-blue-500 border border-blue-200 bg-blue-50 px-2 py-0.5 rounded text-xs">处理中</span></td>
+                            <td>电气班组</td>
+                            <td class="text-gray-500 text-xs">2025-05-18 07:35</td>
+                            <td class="text-brandBlue text-xs space-x-3"><a href="#" class="hover:underline">查看</a><a href="#" class="hover:underline text-blue-300 pointer-events-none">派工</a><a href="#" class="hover:underline">催办</a></td>
+                        </tr>
+                        <tr>
+                            <td class="text-gray-600 cursor-pointer hover:text-brandBlue">WO-20250517-0023</td>
+                            <td>空压机 AC-301</td>
+                            <td>排气温度过高</td>
+                            <td><span class="text-yellow-600 border border-yellow-200 bg-yellow-50 px-2 py-0.5 rounded text-xs">中</span></td>
+                            <td><span class="text-indigo-500 border border-indigo-200 bg-indigo-50 px-2 py-0.5 rounded text-xs">待验收</span></td>
+                            <td>动力班组</td>
+                            <td class="text-gray-500 text-xs">2025-05-17 16:10</td>
+                            <td class="text-brandBlue text-xs space-x-3"><a href="#" class="hover:underline">查看</a><a href="#" class="hover:underline text-blue-300 pointer-events-none">派工</a><a href="#" class="hover:underline text-blue-300 pointer-events-none">催办</a></td>
+                        </tr>
+                        <tr>
+                            <td class="text-gray-600 cursor-pointer hover:text-brandBlue">WO-20250517-0018</td>
+                            <td>1#锅炉给水泵</td>
+                            <td>密封泄漏</td>
+                            <td><span class="text-orange-500 border border-orange-200 bg-orange-50 px-2 py-0.5 rounded text-xs">高</span></td>
+                            <td><span class="text-green-500 border border-green-200 bg-green-50 px-2 py-0.5 rounded text-xs">已完成</span></td>
+                            <td>机修班组</td>
+                            <td class="text-gray-500 text-xs">2025-05-17 14:26</td>
+                            <td class="text-brandBlue text-xs space-x-3"><a href="#" class="hover:underline">查看</a><a href="#" class="hover:underline text-blue-300 pointer-events-none">派工</a><a href="#" class="hover:underline text-blue-300 pointer-events-none">催办</a></td>
+                        </tr>
+                        <tr>
+                            <td class="text-gray-600 cursor-pointer hover:text-brandBlue">WO-20250516-0031</td>
+                            <td>变压器 T-02</td>
+                            <td>温升异常</td>
+                            <td><span class="text-yellow-600 border border-yellow-200 bg-yellow-50 px-2 py-0.5 rounded text-xs">中</span></td>
+                            <td><span class="text-blue-500 border border-blue-200 bg-blue-50 px-2 py-0.5 rounded text-xs">处理中</span></td>
+                            <td>电气班组</td>
+                            <td class="text-gray-500 text-xs">2025-05-16 11:08</td>
+                            <td class="text-brandBlue text-xs space-x-3"><a href="#" class="hover:underline">查看</a><a href="#" class="hover:underline text-blue-300 pointer-events-none">派工</a><a href="#" class="hover:underline">催办</a></td>
+                        </tr>
+                        <tr>
+                            <td class="text-gray-600 cursor-pointer hover:text-brandBlue">WO-20250516-0014</td>
+                            <td>循环水泵 P-203B</td>
+                            <td>润滑不足</td>
+                            <td><span class="text-green-600 border border-green-200 bg-green-50 px-2 py-0.5 rounded text-xs">低</span></td>
+                            <td><span class="text-green-500 border border-green-200 bg-green-50 px-2 py-0.5 rounded text-xs">已完成</span></td>
+                            <td>机修班组</td>
+                            <td class="text-gray-500 text-xs">2025-05-16 09:15</td>
+                            <td class="text-brandBlue text-xs space-x-3"><a href="#" class="hover:underline">查看</a><a href="#" class="hover:underline text-blue-300 pointer-events-none">派工</a><a href="#" class="hover:underline text-blue-300 pointer-events-none">催办</a></td>
+                        </tr>
+                        <tr>
+                            <td class="text-gray-600 cursor-pointer hover:text-brandBlue">WO-20250515-0027</td>
+                            <td>引风机 F-110</td>
+                            <td>联轴器偏移</td>
+                            <td><span class="text-yellow-600 border border-yellow-200 bg-yellow-50 px-2 py-0.5 rounded text-xs">中</span></td>
+                            <td><span class="text-red-500 border border-red-200 bg-red-50 px-2 py-0.5 rounded text-xs">待处理</span></td>
+                            <td>风机班组</td>
+                            <td class="text-gray-500 text-xs">2025-05-15 18:20</td>
+                            <td class="text-brandBlue text-xs space-x-3"><a href="#" class="hover:underline">查看</a><a href="#" class="hover:underline">派工</a><a href="#" class="hover:underline">催办</a></td>
+                        </tr>
+                    </table>
+                </div>
+
+                <div class="flex justify-between items-center mt-4 shrink-0 text-sm text-gray-500">
+                    <div>共 7 条</div>
+                    <div class="flex items-center space-x-2">
+                        <button class="w-7 h-7 flex items-center justify-center border border-gray-200 rounded text-gray-400 bg-white"><i class="fa-solid fa-angle-left"></i></button>
+                        <button class="w-7 h-7 flex items-center justify-center border border-brandBlue bg-brandBlue text-white rounded">1</button>
+                        <button class="w-7 h-7 flex items-center justify-center border border-gray-200 rounded text-gray-600 bg-white hover:bg-gray-50">2</button>
+                        <button class="w-7 h-7 flex items-center justify-center border border-gray-200 rounded text-gray-400 bg-white"><i class="fa-solid fa-angle-right"></i></button>
+                        
+                        <div class="relative w-24 ml-2">
+                            <select class="w-full border border-gray-200 rounded py-1 px-3 appearance-none bg-white text-gray-600 outline-none"><option>10 条/页</option></select>
+                            <i class="fa-solid fa-angle-down absolute right-2 top-2 text-gray-400 text-xs pointer-events-none"></i>
+                        </div>
+                        
+                        <span class="ml-2">跳至</span>
+                        <input type="text" class="w-10 border border-gray-200 rounded py-1 text-center outline-none" value="1">
+                        <span>页</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-4 h-64 shrink-0">
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col relative">
+                    <h3 class="font-bold text-gray-800 text-sm">工单趋势 <span class="text-gray-400 font-normal text-xs">(近7天)</span></h3>
+                    <div id="chart-trend" class="flex-1 w-full mt-2"></div>
+                </div>
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col relative">
+                    <h3 class="font-bold text-gray-800 text-sm">状态分布</h3>
+                    <div id="chart-pie" class="flex-1 w-full mt-2"></div>
+                </div>
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col relative">
+                    <h3 class="font-bold text-gray-800 text-sm">班组处理效率 <span class="text-gray-400 font-normal text-xs">(近7天)</span></h3>
+                    <div id="chart-bar" class="flex-1 w-full mt-2"></div>
+                </div>
+            </div>
+
+        </div>
+
+        <div class="w-[450px] bg-white rounded-xl shadow-sm border border-gray-100 flex flex-col shrink-0 overflow-hidden">
+            
+            <div class="flex border-b border-gray-100 shrink-0 bg-gray-50/50">
+                <div class="w-1/2 text-center py-3.5 text-sm font-bold text-brandBlue border-b-2 border-brandBlue cursor-pointer bg-white">工单详情</div>
+                <div class="w-1/2 text-center py-3.5 text-sm text-gray-500 hover:text-gray-800 cursor-pointer">智能辅助</div>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-5 flex flex-col gap-5">
+                
+                <div class="bg-white border border-gray-100 shadow-sm rounded-lg p-4">
+                    <div class="flex justify-between items-center mb-4">
+                        <div class="flex items-center gap-2">
+                            <div class="w-6 h-6 bg-red-100 text-red-500 rounded flex items-center justify-center text-xs"><i class="fa-solid fa-bell"></i></div>
+                            <span class="font-bold text-gray-800 text-lg">WO-20250518-0012</span>
+                        </div>
+                        <div class="flex gap-2">
+                            <span class="text-red-500 border border-red-200 bg-red-50 px-2 py-0.5 rounded text-xs">紧急</span>
+                            <span class="text-red-500 border border-red-200 bg-red-50 px-2 py-0.5 rounded text-xs">待处理</span>
+                        </div>
+                    </div>
+                    
+                    <div class="grid grid-cols-2 gap-y-4 text-sm">
+                        <div>
+                            <div class="text-gray-400 text-xs mb-1">设备名称</div>
+                            <div class="font-bold text-gray-800">高压水泵 P-101A</div>
+                        </div>
+                        <div>
+                            <div class="text-gray-400 text-xs mb-1">所属位置</div>
+                            <div class="font-bold text-gray-800">循环水系统一区</div>
+                        </div>
+                        <div>
+                            <div class="text-gray-400 text-xs mb-1">优先级</div>
+                            <div class="font-bold text-gray-800">紧急</div>
+                        </div>
+                        <div>
+                            <div class="text-gray-400 text-xs mb-1">提交人</div>
+                            <div class="font-bold text-gray-800">张工程师</div>
+                        </div>
+                        <div>
+                            <div class="text-gray-400 text-xs mb-1">提交时间</div>
+                            <div class="text-gray-800">2025-05-18 08:42</div>
+                        </div>
+                        <div>
+                            <div class="text-gray-400 text-xs mb-1">责任班组</div>
+                            <div class="text-gray-800">机修班组</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex justify-between relative px-2">
+                    <div class="step-line active"></div>
+                    <div class="step-line" style="left: 0; width: 50%;"></div>
+                    <div class="step-line" style="left: 25%; width: 50%; border-top: 2px dashed #e2e8f0; background:transparent;"></div>
+                    <div class="step-line" style="left: 50%; width: 50%; border-top: 2px dashed #e2e8f0; background:transparent;"></div>
+                    <div class="step-line" style="left: 75%; width: 25%; border-top: 2px dashed #e2e8f0; background:transparent;"></div>
+                    
+                    <div class="flex flex-col items-center z-10 w-16">
+                        <div class="w-6 h-6 rounded-full bg-brandBlue text-white flex items-center justify-center text-[10px] mb-1.5 ring-4 ring-white"><i class="fa-solid fa-file-lines"></i></div>
+                        <span class="text-[11px] text-brandBlue font-bold">报修提交</span>
+                    </div>
+                    <div class="flex flex-col items-center z-10 w-16">
+                        <div class="w-6 h-6 rounded-full bg-gray-200 text-gray-500 flex items-center justify-center text-[10px] mb-1.5 ring-4 ring-white"><i class="fa-solid fa-magnifying-glass"></i></div>
+                        <span class="text-[11px] text-gray-500">故障研判</span>
+                    </div>
+                    <div class="flex flex-col items-center z-10 w-16">
+                        <div class="w-6 h-6 rounded-full bg-gray-200 text-gray-500 flex items-center justify-center text-[10px] mb-1.5 ring-4 ring-white"><i class="fa-solid fa-user-gear"></i></div>
+                        <span class="text-[11px] text-gray-500">派工处理</span>
+                    </div>
+                    <div class="flex flex-col items-center z-10 w-16">
+                        <div class="w-6 h-6 rounded-full bg-gray-200 text-gray-500 flex items-center justify-center text-[10px] mb-1.5 ring-4 ring-white"><i class="fa-solid fa-clipboard-check"></i></div>
+                        <span class="text-[11px] text-gray-500">验收确认</span>
+                    </div>
+                    <div class="flex flex-col items-center z-10 w-16">
+                        <div class="w-6 h-6 rounded-full bg-gray-200 text-gray-500 flex items-center justify-center text-[10px] mb-1.5 ring-4 ring-white"><i class="fa-solid fa-box-archive"></i></div>
+                        <span class="text-[11px] text-gray-500">归档完成</span>
+                    </div>
+                </div>
+
+                <div>
+                    <h3 class="font-bold text-gray-800 text-sm mb-2">故障描述</h3>
+                    <p class="text-xs text-gray-600 bg-gray-50 p-3 rounded-lg border border-gray-100">巡检发现设备振动值升高，轴承座温度偏高，现场伴有轻微异响。</p>
+                </div>
+
+                <div class="bg-blue-50/50 border border-blue-100 rounded-lg p-4">
+                    <div class="flex justify-between gap-4">
+                        <div class="w-3/5">
+                            <h3 class="font-bold text-brandBlue text-sm mb-3 flex items-center gap-1.5"><i class="fa-solid fa-robot"></i> AI诊断建议</h3>
+                            <ul class="text-xs text-gray-700 space-y-2 list-disc pl-4">
+                                <li>检查轴承润滑状况，补充或更换润滑脂。</li>
+                                <li>检查联轴器对中情况，必要时进行校正。</li>
+                                <li>检查基础螺栓紧固情况，确保无松动。</li>
+                                <li>安排振动检测复测，对比趋势变化。</li>
+                            </ul>
+                        </div>
+                        <div class="w-2/5 border-l border-blue-100 pl-4 flex flex-col">
+                            <h3 class="font-bold text-brandBlue text-xs mb-3 flex items-center gap-1.5"><i class="fa-solid fa-share-nodes"></i> 关联知识</h3>
+                            <div class="flex flex-col gap-2 mb-2">
+                                <span class="bg-white border border-blue-200 text-blue-600 text-[11px] px-2 py-1 rounded text-center cursor-pointer hover:bg-blue-50">振动故障案例</span>
+                                <span class="bg-white border border-blue-200 text-blue-600 text-[11px] px-2 py-1 rounded text-center cursor-pointer hover:bg-blue-50">联轴器对中SOP</span>
+                                <span class="bg-white border border-blue-200 text-blue-600 text-[11px] px-2 py-1 rounded text-center cursor-pointer hover:bg-blue-50">轴承润滑标准</span>
+                            </div>
+                            <a href="#" class="text-[10px] text-brandBlue text-right hover:underline mt-auto">查看更多 <i class="fa-solid fa-arrow-right"></i></a>
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="font-bold text-gray-800 text-sm">处理记录</h3>
+                        <a href="#" class="text-xs text-brandBlue hover:underline">查看更多 <i class="fa-solid fa-arrow-right"></i></a>
+                    </div>
+                    <div class="space-y-4 relative ml-1">
+                        <div class="timeline-item relative pl-6">
+                            <div class="timeline-line"></div>
+                            <div class="absolute left-0 top-1 w-2 h-2 rounded-full border-2 border-brandBlue bg-white z-10"></div>
+                            <div class="flex gap-3 text-xs">
+                                <span class="text-gray-500 shrink-0">2025-05-18 08:42</span>
+                                <div><span class="font-bold text-gray-800 mr-1">张工程师</span><span class="text-gray-600">提交报修，工单已创建。</span></div>
+                            </div>
+                        </div>
+                        <div class="timeline-item relative pl-6">
+                            <div class="timeline-line"></div>
+                            <div class="absolute left-0 top-1 w-2 h-2 rounded-full border-2 border-brandBlue bg-brandBlue shadow-[0_0_0_2px_rgba(59,130,246,0.2)] z-10"></div>
+                            <div class="flex gap-3 text-xs">
+                                <span class="text-gray-500 shrink-0">2025-05-18 09:05</span>
+                                <div><span class="font-bold text-gray-800 mr-1">AI助手</span><span class="text-gray-600">完成初步故障研判，已生成诊断建议。</span></div>
+                            </div>
+                        </div>
+                        <div class="timeline-item relative pl-6">
+                            <div class="timeline-line"></div>
+                            <div class="absolute left-0 top-1 w-2 h-2 rounded-full border-2 border-green-500 bg-white z-10"></div>
+                            <div class="flex gap-3 text-xs">
+                                <span class="text-gray-500 shrink-0">2025-05-18 09:12</span>
+                                <div><span class="font-bold text-gray-800 mr-1">系统自动</span><span class="text-gray-600">检测到设备历史相似故障 3 条。</span></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <div class="mt-auto border-t border-gray-100 p-4 bg-gray-50/30">
+                
+                <div class="flex gap-2 mb-4">
+                    <button class="flex-1 bg-white border border-blue-200 text-brandBlue hover:bg-blue-50 py-2 rounded text-xs font-bold transition flex justify-center items-center gap-1.5"><i class="fa-solid fa-user-gear"></i> 智能派工</button>
+                    <button class="flex-1 bg-white border border-blue-200 text-brandBlue hover:bg-blue-50 py-2 rounded text-xs font-bold transition flex justify-center items-center gap-1.5"><i class="fa-solid fa-file-pen"></i> 生成处理方案</button>
+                    <button class="flex-1 bg-white border border-blue-200 text-brandBlue hover:bg-blue-50 py-2 rounded text-xs font-bold transition flex justify-center items-center gap-1.5"><i class="fa-solid fa-bookmark"></i> 引用知识</button>
+                    <button class="flex-1 bg-brandBlue border border-brandBlue text-white hover:bg-blue-700 py-2 rounded text-xs font-bold transition flex justify-center items-center gap-1.5"><i class="fa-solid fa-check-circle"></i> 提交验收</button>
+                </div>
+
+                <div class="bg-red-50/50 border border-red-100 rounded-lg p-3">
+                    <div class="flex justify-between items-center mb-2">
+                        <h3 class="font-bold text-red-600 text-xs flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation"></i> SLA预警 / 超时提醒</h3>
+                        <a href="#" class="text-[10px] text-brandBlue hover:underline">更多预警 <i class="fa-solid fa-arrow-right"></i></a>
+                    </div>
+                    <ul class="space-y-2 text-[11px] mb-3">
+                        <li class="flex items-center justify-between">
+                            <span class="text-gray-500 w-[110px]"><i class="fa-brands fa-first-order-alt text-red-400 mr-1"></i> WO-20250518-0008</span>
+                            <span class="text-gray-700 flex-1">冷却塔 CT-201</span>
+                            <span class="text-red-500 font-bold mr-2">已超时 1.2 小时</span>
+                            <span class="text-red-500 border border-red-200 bg-white px-1.5 py-0.5 rounded text-[10px] shrink-0">紧急</span>
+                        </li>
+                        <li class="flex items-center justify-between">
+                            <span class="text-gray-500 w-[110px]"><i class="fa-brands fa-first-order-alt text-red-400 mr-1"></i> WO-20250517-0033</span>
+                            <span class="text-gray-700 flex-1">空压机 AC-302</span>
+                            <span class="text-orange-500 mr-2">剩余 30 分钟</span>
+                            <span class="text-orange-500 border border-orange-200 bg-white px-1.5 py-0.5 rounded text-[10px] shrink-0">高</span>
+                        </li>
+                        <li class="flex items-center justify-between">
+                            <span class="text-gray-500 w-[110px]"><i class="fa-brands fa-first-order-alt text-red-400 mr-1"></i> WO-20250516-0025</span>
+                            <span class="text-gray-700 flex-1">引风机 F-109</span>
+                            <span class="text-orange-500 mr-2">剩余 1.0 小时</span>
+                            <span class="text-orange-500 border border-orange-200 bg-white px-1.5 py-0.5 rounded text-[10px] shrink-0">高</span>
+                        </li>
+                    </ul>
+                    <div class="flex justify-between items-center text-[10px]">
+                        <span class="text-gray-500"><i class="fa-solid fa-circle-info text-brandBlue mr-1"></i> 及时处理超时工单，避免影响设备运行与生产安全。</span>
+                        <a href="#" class="text-brandBlue hover:underline">查看SLA配置 <i class="fa-solid fa-arrow-right"></i></a>
+                    </div>
+                </div>
+
+            </div>
+
+        </div>
+
+    </main>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // ---- 1. 工单趋势 (折线图) ----
+            var trendChart = echarts.init(document.getElementById('chart-trend'));
+            trendChart.setOption({
+                tooltip: { trigger: 'axis', textStyle: { fontSize: 10 } },
+                grid: { left: '3%', right: '4%', bottom: '5%', top: '20%', containLabel: true },
+                legend: { data: [{name:'新增工单', icon:'circle'}, {name:'完成工单', icon:'circle'}], itemWidth: 6, itemHeight: 6, textStyle: { fontSize: 10, color: '#64748b' }, top: 0, right: 0 },
+                xAxis: { type: 'category', boundaryGap: false, data: ['05-12', '05-13', '05-14', '05-15', '05-16', '05-17', '05-18'], axisLine: { lineStyle: { color: '#e2e8f0' } }, axisLabel: { color: '#64748b', fontSize: 10 }, axisTick:{show:false} },
+                yAxis: { type: 'value', min: 0, max: 60, interval: 15, splitLine: { lineStyle: { type: 'dashed', color: '#f1f5f9' } }, axisLabel: { color: '#64748b', fontSize: 10 } },
+                series: [
+                    { name: '新增工单', type: 'line', smooth: false, symbol: 'circle', symbolSize: 6, itemStyle: { color: '#2563eb' }, lineStyle: {width: 2}, data: [28, 34, 41, 36, 38, 45, 32], label: {show:true, position:'top', fontSize:9, color:'#475569'} },
+                    { name: '完成工单', type: 'line', smooth: false, symbol: 'circle', symbolSize: 6, itemStyle: { color: '#10b981' }, lineStyle: {width: 2}, data: [20, 25, 31, 29, 33, 39, 27], label: {show:true, position:'bottom', fontSize:9, color:'#475569'} }
+                ]
+            });
+
+            // ---- 2. 状态分布 (环形图) ----
+            var pieChart = echarts.init(document.getElementById('chart-pie'));
+            pieChart.setOption({
+                tooltip: { trigger: 'item', textStyle: { fontSize: 10 } },
+                legend: { top: 'center', right: '5%', orient: 'vertical', icon: 'circle', itemWidth: 8, itemHeight: 8, textStyle: { fontSize: 10, color: '#475569' } },
+                series: [{
+                    type: 'pie', radius: ['55%', '75%'], center: ['30%', '50%'], avoidLabelOverlap: false,
+                    label: { show: true, position: 'center', formatter: '总数\n{c|238单}', rich: { c: { fontSize: 14, fontWeight: 'bold', color: '#1e293b', paddingTop: 4 } }, fontSize: 10, color: '#64748b' },
+                    labelLine: { show: false },
+                    data: [
+                        { value: 32, name: '待处理   32 (13.4%)', itemStyle: { color: '#ef4444' } },
+                        { value: 18, name: '处理中   18 (7.6%)', itemStyle: { color: '#3b82f6' } },
+                        { value: 9, name: '待验收   9 (3.8%)', itemStyle: { color: '#8b5cf6' } },
+                        { value: 179, name: '已完成   179 (75.2%)', itemStyle: { color: '#10b981' } }
+                    ]
+                }]
+            });
+
+            // ---- 3. 班组处理效率 (柱状图) ----
+            var barChart = echarts.init(document.getElementById('chart-bar'));
+            barChart.setOption({
+                tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, textStyle: { fontSize: 10 } },
+                grid: { left: '3%', right: '4%', bottom: '5%', top: '20%', containLabel: true },
+                legend: { data: [{name:'平均处理时长 (小时)', icon:'rect'}], itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 10, color: '#64748b' }, top: 0, right: 0 },
+                xAxis: { type: 'category', data: ['机修班组', '电气班组', '动力班组', '风机班组', '仪表班组'], axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: '#64748b', fontSize: 10, interval: 0 } },
+                yAxis: { type: 'value', min: 0, max: 4, interval: 1, splitLine: { lineStyle: { type: 'dashed', color: '#f1f5f9' } }, axisLabel: { color: '#64748b', fontSize: 10 } },
+                series: [{
+                    name: '平均处理时长 (小时)', type: 'bar', barWidth: '35%',
+                    itemStyle: { color: '#3b82f6', borderRadius: [2, 2, 0, 0] },
+                    data: [1.8, 2.6, 2.1, 2.3, 1.7],
+                    label: { show: true, position: 'top', fontSize: 10, color: '#334155', fontWeight: 'bold' }
+                }]
+            });
+
+            // 窗口调整时重绘图表
+            window.addEventListener('resize', function() {
+                trendChart.resize(); pieChart.resize(); barChart.resize();
+            });
+        });
+    </script>
+    <script src="./api-interface.js"></script>
+    <script src="./interactive.js"></script>
+</body>
+</html>
+
+
+

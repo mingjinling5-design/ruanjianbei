@@ -71,14 +71,86 @@
       </section>
 
       <section v-if="active === 'chat'" class="chat-workbench">
+        <section class="workbench-context">
+          <div class="panel context-card">
+            <div class="panel-head">
+              <div>
+                <div class="section-label">CURRENT ORDER</div>
+                <h2>当前工单</h2>
+              </div>
+              <el-tag type="danger" effect="plain">{{ currentWorkOrder.level }}</el-tag>
+            </div>
+            <div class="order-summary">
+              <strong>{{ currentWorkOrder.title }}</strong>
+              <span>{{ currentWorkOrder.id }}</span>
+              <p>{{ currentWorkOrder.description }}</p>
+              <div class="tag-list danger">
+                <el-tag v-for="item in currentWorkOrder.symptoms" :key="item" type="warning" effect="plain">{{ item }}</el-tag>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel context-card">
+            <div class="panel-head">
+              <div>
+                <div class="section-label">BUSINESS STATUS</div>
+                <h2>现场状态</h2>
+              </div>
+            </div>
+            <div class="metric-grid compact">
+              <article v-for="item in stats" :key="item.label">
+                <span>{{ item.label }}</span>
+                <strong>{{ item.value }}</strong>
+              </article>
+            </div>
+            <div class="context-list">
+              <article v-for="item in orders.slice(0, 3)" :key="item.id" @click="selectOrder(item)">
+                <strong>{{ item.title }}</strong>
+                <span>{{ item.deviceName }} / {{ item.status }} / {{ item.submitTime }}</span>
+              </article>
+            </div>
+          </div>
+
+          <div class="panel context-card">
+            <div class="panel-head">
+              <div>
+                <div class="section-label">DEVICE SNAPSHOT</div>
+                <h2>设备快照</h2>
+              </div>
+            </div>
+            <div class="info-grid">
+              <div><span>当前设备</span><strong>{{ selectedDevice?.name || '未选择' }}</strong></div>
+              <div><span>设备型号</span><strong>{{ selectedDevice?.model || faultInfo.deviceModel || '待选择' }}</strong></div>
+              <div><span>所属区域</span><strong>{{ selectedDevice?.area || '待选择' }}</strong></div>
+              <div><span>运行状态</span><strong>{{ selectedDevice?.status || '待确认' }}</strong></div>
+            </div>
+          </div>
+        </section>
+
         <section class="panel chat-panel">
           <div class="panel-head">
             <div>
               <div class="section-label">AI ASSISTANT</div>
-              <h2>智能检修对话</h2>
+              <h2>智能对话助手</h2>
+              <p>基于设备台账、知识库与工单信息进行辅助检修</p>
             </div>
-            <el-tag type="warning" effect="plain">检修建议需人工确认</el-tag>
+            <div class="chat-head-actions">
+              <el-tag type="warning" effect="plain">检修建议需人工确认</el-tag>
+              <el-button size="small" plain @click="clearChat">清空对话</el-button>
+            </div>
           </div>
+
+          <div class="device-context-bar">
+            <el-select v-model="faultInfo.deviceName" clearable placeholder="选择设备" @change="handleDeviceNameChange">
+              <el-option v-for="item in deviceOptions" :key="item.id" :label="item.name" :value="item.name" />
+            </el-select>
+            <div class="device-meta">
+              <span>型号：{{ selectedDevice?.model || faultInfo.deviceModel || '待选择' }}</span>
+              <span>状态：{{ selectedDevice?.status || '待确认' }}</span>
+              <span>区域：{{ selectedDevice?.area || '待选择' }}</span>
+            </div>
+          </div>
+
           <div class="chat-list">
             <div v-for="msg in chatMessages" :key="msg.id" class="chat-bubble" :class="msg.role">
               <template v-if="msg.role === 'assistant'">
@@ -95,7 +167,21 @@
                     <strong>{{ row.value }}</strong>
                   </div>
                 </div>
-                <div class="ai-feedback-actions">
+                <div v-if="msg.streaming" class="typing-state">正在思考中<span class="typing-cursor">|</span></div>
+                <div v-if="!msg.streaming" class="knowledge-reference-box">
+                  <button type="button" @click="toggleReferences(msg)">
+                    <span>引用知识库</span>
+                    <em>{{ msg.referencesOpen ? '收起' : '展开' }}</em>
+                  </button>
+                  <div v-if="msg.referencesOpen" class="reference-list">
+                    <article v-for="item in msg.references || knowledgeReferences" :key="`${item.title}-${item.section}`">
+                      <strong>《{{ item.title }}》{{ item.section }}</strong>
+                      <span>{{ item.source }}</span>
+                      <p>{{ item.summary }}</p>
+                    </article>
+                  </div>
+                </div>
+                <div v-if="!msg.streaming" class="ai-feedback-actions">
                   <el-tooltip content="复制" placement="top">
                     <el-button size="small" circle :icon="CopyDocument" @click="copyAiReply(msg)" />
                   </el-tooltip>
@@ -118,14 +204,6 @@
             </div>
           </div>
           <div class="chat-composer">
-            <div class="device-selector-row">
-              <el-select v-model="faultInfo.deviceName" clearable placeholder="请选择设备名称" @change="handleDeviceNameChange">
-                <el-option v-for="item in deviceOptions" :key="item.id" :label="item.name" :value="item.name" />
-              </el-select>
-              <el-select v-model="faultInfo.deviceModel" clearable placeholder="请选择设备型号" :disabled="!faultInfo.deviceName">
-                <el-option v-for="model in currentDeviceModels" :key="model" :label="model" :value="model" />
-              </el-select>
-            </div>
             <div v-if="chatFiles.length" class="chat-file-list">
               <span v-for="(file, index) in chatFiles" :key="`${file.name}-${index}`" class="chat-file-chip">
                 <el-icon><Upload /></el-icon>
@@ -142,50 +220,13 @@
             />
             <div class="composer-actions">
               <div>
-                <input ref="chatFileInput" class="hidden-file-input" type="file" multiple accept="image/*,.pdf,.doc,.docx,.txt" @change="handleChatFileChange" />
-                <el-button plain :icon="Upload" @click="chatFileInput?.click()">附件上传</el-button>
-                <el-button plain :icon="Files" @click="setActive('knowledgeSearch')">引用知识库</el-button>
+                <input ref="chatFileInput" class="hidden-file-input" type="file" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" @change="handleChatFileChange" />
+                <el-button plain :icon="Upload" @click="chatFileInput?.click()">附件</el-button>
+                <el-button plain :icon="Files" @click="quoteCurrentOrder">引用当前工单</el-button>
               </div>
               <div>
                 <el-button :loading="chatting" @click="sendChat">发送</el-button>
-                <el-button type="primary" @click="generateGuide('chat')">生成作业指引</el-button>
               </div>
-            </div>
-          </div>
-        </section>
-
-        <section class="panel guide-panel">
-          <div class="panel-head">
-            <div>
-              <div class="section-label">STANDARD GUIDE</div>
-              <h2>作业指引</h2>
-            </div>
-            <el-button link type="primary" @click="generateGuide('manual')">重新生成</el-button>
-          </div>
-          <div class="guide-list">
-            <article v-for="(step, index) in guideSteps" :key="step.id" :class="['guide-step', step.status]">
-              <div class="step-index">{{ step.index }}</div>
-              <div>
-                <div class="step-title">
-                  <strong>{{ step.title }}</strong>
-                  <el-tag :type="riskType(step.risk)" effect="plain">风险 {{ step.risk }}</el-tag>
-                </div>
-                <p>{{ step.content }}</p>
-                <em>合规提醒：{{ step.tip }}</em>
-                <div class="step-actions">
-                  <el-tag v-if="step.status === 'locked'" effect="plain">待解锁</el-tag>
-                  <el-tag v-if="step.status === 'done'" type="success">已完成</el-tag>
-                  <el-button v-if="step.status === 'current'" type="primary" size="small" @click="confirmGuideStep(index)">确认完成</el-button>
-                </div>
-              </div>
-            </article>
-          </div>
-          <div v-if="guideComplete" class="completion-box">
-            <strong>本次故障处理流程已完成，是否生成处理总结并智能提交工单？</strong>
-            <div>
-              <el-button @click="generateSummary">生成处理总结</el-button>
-              <el-button type="primary" :disabled="!summaryPreview" @click="summaryDialogOpen = true">智能提交工单</el-button>
-              <el-button plain type="primary" @click="saveChatAsExperience">保存为个人经验</el-button>
             </div>
           </div>
         </section>
@@ -409,6 +450,18 @@ import type {
 } from '@/types'
 
 type UserPage = 'create' | 'chat' | 'knowledgeOverview' | 'knowledgeSearch' | 'orders' | 'experience'
+type KnowledgeReference = { title: string; source: string; section: string; summary: string }
+type WorkbenchDeviceOption = DeviceOption & {
+  model: string
+  status: string
+  area: string
+  risk: '高' | '中' | '低'
+}
+type ChatUiMessage = ChatMessage & {
+  streaming?: boolean
+  referencesOpen?: boolean
+  references?: KnowledgeReference[]
+}
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -434,6 +487,7 @@ const summaryPreview = ref<WorkOrderSummary>()
 const chatFileInput = ref<HTMLInputElement>()
 const chatFiles = ref<File[]>([])
 let messageId = 1
+let streamTimer: number | undefined
 
 const roleText = { worker: '工作人员', assistant: 'AI 助手', system: '系统记录' }
 const topPrimaryNavItems: GooeyNavItem[] = [
@@ -445,13 +499,44 @@ const bottomPrimaryNavItems: GooeyNavItem[] = [
   { id: 'orders', label: '我的工单', icon: Tickets },
   { id: 'experience', label: '提交个人经验', icon: EditPen }
 ]
-const deviceOptions: DeviceOption[] = [
-  { id: 'dx-2025', name: 'DX-2025 电机控制柜', models: ['DX-2025-A', 'DX-2025-B', 'DX-2025-Pro'] },
-  { id: 'gx-420', name: 'GX-420 高压泵站', models: ['GX-420', 'GX-420-S', 'GX-420-Plus'] },
-  { id: 'ln-880', name: 'LN-880 冷却风机', models: ['LN-880', 'LN-880-H', 'LN-880-E'] },
-  { id: 'qy-300', name: 'QY-300 液压控制单元', models: ['QY-300', 'QY-300-M', 'QY-300-Pro'] }
+const deviceOptions: WorkbenchDeviceOption[] = [
+  { id: 'AC-001', name: '1号空压机', model: 'GA75', status: '运行中', area: '动力车间', risk: '中', models: ['GA75'] },
+  { id: 'AC-002', name: '2号空压机', model: 'GA90', status: '待检修', area: '动力车间', risk: '高', models: ['GA90'] },
+  { id: 'MOTOR-A03', name: '输送带电机 A-03', model: 'YE3-160M', status: '异常', area: '包装产线', risk: '高', models: ['YE3-160M'] },
+  { id: 'PUMP-P02', name: '冷却水泵 P-02', model: 'ISG80-160', status: '运行中', area: '冷却站', risk: '中', models: ['ISG80-160'] },
+  { id: 'GGD-01', name: '配电柜 GGD-01', model: 'GGD-01', status: '运行中', area: '配电室', risk: '中', models: ['GGD-01'] },
+  { id: 'CNC-06', name: '数控机床 CNC-06', model: 'CNC-06', status: '待点检', area: '机加车间', risk: '低', models: ['CNC-06'] }
 ]
-const negativeReasonOptions = ['答非所问', '检修步骤不够清楚', '风险提醒不足', '没有结合设备型号', '知识库引用不准确', '操作建议不符合现场情况', '内容太笼统', '其他问题']
+const negativeReasonOptions = ['答非所问', '步骤不清晰', '引用资料不准确', '缺少安全提醒']
+const currentWorkOrder = {
+  id: 'WO-20260520-001',
+  title: '1号空压机异常振动与排气温度偏高',
+  deviceName: '1号空压机',
+  level: '紧急',
+  description: '设备运行过程中出现明显振动，排气温度持续升高，现场人员已进行初步停机检查。',
+  symptoms: ['异常振动', '排气温度偏高', '运行噪声增大'],
+  requirement: '请分析可能原因，并给出安全、规范、可执行的检修处理步骤。'
+}
+const knowledgeReferences: KnowledgeReference[] = [
+  {
+    title: '空压机日常点检规范',
+    source: '企业设备检修知识库',
+    section: '第 3.2 节',
+    summary: '针对空压机振动、温度、润滑状态、排气压力等关键指标进行点检说明。'
+  },
+  {
+    title: '旋转设备异常振动排查手册',
+    source: '设备维护标准文档',
+    section: '第 5 章',
+    summary: '说明轴承磨损、地脚螺栓松动、联轴器不对中等常见振动原因。'
+  },
+  {
+    title: '空压机高温报警处理流程',
+    source: '安全操作规程',
+    section: '第 2.4 节',
+    summary: '要求在温度异常时优先检查冷却系统、润滑系统和负载状态。'
+  }
+]
 const pageTitle = computed(() => ({
   create: '新建工单',
   chat: '智能对话',
@@ -475,20 +560,20 @@ const manualOrder = reactive({
 })
 
 const faultInfo = reactive({
-  deviceName: 'DX-2025 电机控制柜',
-  deviceModel: 'DX-2025-A',
-  faultPhenomenon: '控制柜运行后温升异常，面板报警 E03，风扇有异响。'
+  deviceName: '1号空压机',
+  deviceModel: 'GA75',
+  faultPhenomenon: '运行时出现异常振动、排气温度偏高，现场噪声增大。'
 })
 const selectedDevice = computed(() => deviceOptions.find((item) => item.name === faultInfo.deviceName))
 const currentDeviceModels = computed(() => selectedDevice.value?.models || [])
 
 const searchForm = reactive({ model: 'DX-2025', text: '报警 E03，温度升高，风扇异响', imageName: '' })
-const chatInput = ref('运行后温升异常，面板报警 E03，风扇有异响，怎么处理？')
-const chatMessages = ref<ChatMessage[]>([
-  makeMessage('system', '请选择设备名称和型号，或直接输入故障现象。AI 会结合当前上下文给出检修判断、风险提醒和作业建议。')
+const chatInput = ref('请根据当前工单：1号空压机运行时出现异常振动、排气温度偏高，帮我分析可能原因并给出检修处理步骤。')
+const chatMessages = ref<ChatUiMessage[]>([
+  makeMessage('system', '选择设备或引用当前工单后，可直接描述现场问题。AI 会结合设备台账、知识库和工单信息给出检修对话建议。')
 ])
 const feedbackDialogOpen = ref(false)
-const feedbackTarget = ref<ChatMessage>()
+const feedbackTarget = ref<ChatUiMessage>()
 const negativeReasons = ref<string[]>([])
 const negativeOtherReason = ref('')
 const regeneratingId = ref('')
@@ -506,7 +591,7 @@ const experienceForm = reactive<SubmitExperienceRequest>({
   relatedOrder: ''
 })
 
-function makeMessage(role: ChatMessage['role'], content: string): ChatMessage {
+function makeMessage(role: ChatMessage['role'], content: string): ChatUiMessage {
   return { id: `msg-${messageId++}`, role, content, time: new Date().toLocaleTimeString('zh-CN', { hour12: false }) }
 }
 
@@ -525,7 +610,10 @@ function persistAiFeedbackRecords() {
 
 function handleDeviceNameChange(value: string) {
   const device = deviceOptions.find((item) => item.name === value)
-  faultInfo.deviceModel = device?.models[0] || ''
+  faultInfo.deviceModel = device?.model || device?.models[0] || ''
+  if (device) {
+    chatMessages.value.push(makeMessage('system', `已切换当前设备：${device.name}，型号 ${device.model}，区域 ${device.area}，状态 ${device.status}。`))
+  }
 }
 
 function assistantValue(content: string, label: string) {
@@ -537,7 +625,7 @@ function assistantMain(content: string) {
 }
 
 function assistantRows(content: string) {
-  return ['初步判断', '可能原因', '风险等级', '建议检查项', '推荐操作', '引用知识来源']
+  return ['初步判断', '可能原因', '风险等级', '建议检查项', '检修处理步骤', '补充工单记录', '引用知识来源']
     .map((label) => ({ label, value: assistantValue(content, label) }))
     .filter((item) => item.value)
 }
@@ -576,24 +664,26 @@ function saveAiFeedback(record: AiMessageFeedback) {
   persistAiFeedbackRecords()
 }
 
-async function copyAiReply(msg: ChatMessage) {
+async function copyAiReply(msg: ChatUiMessage) {
   await navigator.clipboard.writeText(msg.content)
   ElMessage.success('已复制到剪贴板')
 }
 
-async function regenerateAiReply(msg: ChatMessage) {
+async function regenerateAiReply(msg: ChatUiMessage) {
   const question = lastUserQuestion.value || chatInput.value || faultInfo.faultPhenomenon || '请根据当前设备生成检修建议'
   regeneratingId.value = msg.id
   try {
-    const result = await api.sendChatMessage({ message: buildChatContext(question) })
-    msg.content = buildAssistantReply(result)
+    msg.content = ''
+    msg.streaming = true
+    msg.referencesOpen = false
+    await streamAssistantReply(msg, buildMockAssistantReply(question))
     ElMessage.success('已重新生成回复')
   } finally {
     regeneratingId.value = ''
   }
 }
 
-function markHelpful(msg: ChatMessage) {
+function markHelpful(msg: ChatUiMessage) {
   saveAiFeedback({
     messageId: msg.id,
     type: 'helpful',
@@ -602,7 +692,7 @@ function markHelpful(msg: ChatMessage) {
   ElMessage.success('感谢反馈，已记录')
 }
 
-function openNegativeFeedback(msg: ChatMessage) {
+function openNegativeFeedback(msg: ChatUiMessage) {
   feedbackTarget.value = msg
   negativeReasons.value = feedbackFor(msg.id)?.reasons || []
   negativeOtherReason.value = feedbackFor(msg.id)?.otherReason || ''
@@ -630,10 +720,73 @@ function buildChatContext(question: string) {
   const context = [
     faultInfo.deviceName ? `设备名称：${faultInfo.deviceName}` : '',
     faultInfo.deviceModel ? `设备型号：${faultInfo.deviceModel}` : '',
+    selectedDevice.value ? `设备状态：${selectedDevice.value.status}，所属区域：${selectedDevice.value.area}` : '',
     chatFiles.value.length ? `附件：${chatFiles.value.map((file) => file.name).join('、')}` : '',
     question ? `故障问题：${question}` : ''
   ].filter(Boolean).join('；')
   return context || question
+}
+
+function toggleReferences(msg: ChatUiMessage) {
+  msg.referencesOpen = !msg.referencesOpen
+}
+
+function clearChat() {
+  if (streamTimer) window.clearInterval(streamTimer)
+  chatting.value = false
+  chatMessages.value = [
+    makeMessage('system', '对话已清空。请选择设备或引用当前工单后继续提问。')
+  ]
+}
+
+function quoteCurrentOrder() {
+  const device = deviceOptions.find((item) => item.name === currentWorkOrder.deviceName)
+  if (device) {
+    faultInfo.deviceName = device.name
+    faultInfo.deviceModel = device.model
+  }
+  faultInfo.faultPhenomenon = currentWorkOrder.description
+  chatInput.value = `请根据当前工单：${currentWorkOrder.deviceName}运行时出现${currentWorkOrder.symptoms.join('、')}，帮我分析可能原因并给出检修处理步骤。`
+  ElMessage.success('已引用当前工单，可直接发送')
+}
+
+function buildMockAssistantReply(question: string) {
+  const device = selectedDevice.value
+  const deviceName = device?.name || faultInfo.deviceName || currentWorkOrder.deviceName || '当前设备'
+  const model = device?.model || faultInfo.deviceModel || '未选择型号'
+  const risk = device?.risk || (question.includes('温度') || question.includes('异常') ? '高' : '中')
+  return [
+    `回复正文：根据当前工单描述，${deviceName}存在异常振动和排气温度偏高两个主要现象。建议先从安全停机确认开始，随后依次检查地脚螺栓、联轴器对中情况、轴承温升、润滑油状态以及冷却系统。若发现轴承温度持续升高或润滑油变质，应立即停止运行并安排更换或深度检修。`,
+    `初步判断：${model} 的故障更接近旋转部件松动或轴承温升异常，同时需要排除冷却系统效率下降。`,
+    '可能原因：地脚螺栓松动、联轴器不对中、轴承磨损或润滑油变质、冷却风道堵塞、长期高负载运行。',
+    `风险等级：${risk}`,
+    '建议检查项：停机断电挂牌、复核振动与温度数据、检查地脚螺栓和联轴器、测量轴承温升、查看润滑油颜色与液位、复查冷却系统。',
+    '检修处理步骤：1. 安全确认：停机、断电、挂牌并确认压力释放；2. 现象复核：记录振动幅值、排气温度和噪声位置；3. 机械部件检查：检查地脚螺栓、联轴器对中和轴承间隙；4. 润滑系统检查：确认油位、油质、油路和过滤器状态；5. 冷却系统检查：清理冷却器和风道，确认风扇运行；6. 处理建议：对异常部件紧固、校正、润滑或更换，复测合格后低负载试运行；7. 是否需要生成或补充工单记录：建议把检查结果、照片和处理结论补充到当前工单。',
+    '补充工单记录：建议记录故障现象、现场检测值、已执行步骤、替换材料、复测结果和后续观察周期。',
+    '引用知识来源：空压机日常点检规范第 3.2 节、旋转设备异常振动排查手册第 5 章、空压机高温报警处理流程第 2.4 节。'
+  ].join('\n')
+}
+
+function streamAssistantReply(msg: ChatUiMessage, fullText: string) {
+  return new Promise<void>((resolve) => {
+    if (streamTimer) window.clearInterval(streamTimer)
+    let index = 0
+    msg.content = ''
+    msg.streaming = true
+    msg.references = knowledgeReferences
+    msg.referencesOpen = false
+    streamTimer = window.setInterval(() => {
+      index += 2
+      msg.content = fullText.slice(0, index)
+      if (index >= fullText.length) {
+        if (streamTimer) window.clearInterval(streamTimer)
+        streamTimer = undefined
+        msg.content = fullText
+        msg.streaming = false
+        resolve()
+      }
+    }, 18)
+  })
 }
 
 function handleChatFileChange(event: Event) {
@@ -695,18 +848,26 @@ async function createManualOrder() {
 }
 
 async function sendChat() {
-  if (!chatInput.value.trim() && !chatFiles.value.length) return
+  if (chatting.value) return
+  if (!chatInput.value.trim() && !chatFiles.value.length) {
+    ElMessage.warning('请输入问题或先选择附件')
+    return
+  }
   const question = chatInput.value.trim()
   const fileText = chatFiles.value.length ? `已上传附件：${chatFiles.value.map((file) => file.name).join('、')}` : ''
   faultInfo.faultPhenomenon = question || fileText
   lastUserQuestion.value = question || fileText
   const message = buildChatContext(question || fileText)
   chatMessages.value.push(makeMessage('worker', message))
+  chatInput.value = ''
   chatting.value = true
   try {
-    const result = await api.sendChatMessage({ message })
-    chatMessages.value.push(makeMessage('assistant', buildAssistantReply(result)))
-    if (!guideSteps.value.length) await generateGuide('chat')
+    const assistantMessage = makeMessage('assistant', '')
+    assistantMessage.streaming = true
+    assistantMessage.references = knowledgeReferences
+    assistantMessage.referencesOpen = false
+    chatMessages.value.push(assistantMessage)
+    await streamAssistantReply(assistantMessage, buildMockAssistantReply(message))
   } finally {
     chatting.value = false
   }
@@ -873,7 +1034,7 @@ onMounted(async () => {
   } catch (error) {
     ElMessage.warning('首页概览加载失败，已进入系统，可继续使用其他功能')
   }
-  await Promise.allSettled([loadOrders(), loadKnowledge(), runKnowledgeSearch(), generateGuide('manual')])
+  await Promise.allSettled([loadOrders(), loadKnowledge(), runKnowledgeSearch()])
 })
 </script>
 
@@ -1013,9 +1174,9 @@ onMounted(async () => {
 
 .chat-workbench {
   display: grid;
-  grid-template-columns: minmax(420px, 1.35fr) minmax(320px, 0.95fr);
-  gap: 14px;
-  align-items: start;
+  grid-template-columns: minmax(340px, 0.82fr) minmax(560px, 1.18fr);
+  gap: 16px;
+  align-items: stretch;
 }
 
 .orders-grid {
@@ -1037,15 +1198,40 @@ onMounted(async () => {
   margin-bottom: 14px;
 }
 
+.panel-head p {
+  margin: 6px 0 0;
+  color: var(--soe-ink-muted);
+  line-height: 1.5;
+}
+
 .panel h2,
 .panel h3 {
   margin: 4px 0 0;
+}
+
+.workbench-context {
+  min-height: calc(100vh - 120px);
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+
+.context-card {
+  overflow: hidden;
 }
 
 .chat-panel {
   min-height: calc(100vh - 120px);
   display: flex;
   flex-direction: column;
+}
+
+.chat-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .intro {
@@ -1105,6 +1291,19 @@ select {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.metric-grid.compact {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 12px;
+}
+
+.metric-grid.compact article {
+  min-height: 92px;
+}
+
+.metric-grid.compact strong {
+  font-size: 22px;
+}
+
 .overview-grid,
 .info-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1140,6 +1339,82 @@ select {
   display: block;
   margin-top: 8px;
   font-size: 28px;
+}
+
+.order-summary,
+.context-list {
+  display: grid;
+  gap: 10px;
+}
+
+.order-summary > span {
+  color: var(--soe-ink-soft);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.order-summary p {
+  margin: 0;
+  color: var(--soe-ink-muted);
+  line-height: 1.7;
+}
+
+.context-list article {
+  padding: 10px;
+  border: 1px solid var(--soe-line);
+  border-radius: 8px;
+  background: var(--soe-muted-fill);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.context-list article:hover {
+  border-color: rgba(69, 220, 180, 0.48);
+  background: rgba(69, 220, 180, 0.08);
+}
+
+.context-list span {
+  display: block;
+  margin-top: 6px;
+  color: var(--soe-ink-muted);
+  font-size: 12px;
+}
+
+.device-context-bar {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  margin-bottom: 12px;
+  border: 1px solid rgba(69, 220, 180, 0.24);
+  border-radius: 8px;
+  background: var(--soe-muted-fill);
+}
+
+.device-context-bar :deep(.el-select__wrapper) {
+  min-height: 38px;
+  background: var(--soe-field);
+  box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.2);
+}
+
+.device-meta {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.device-meta span {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid var(--soe-line);
+  border-radius: 999px;
+  background: var(--soe-panel);
+  color: var(--soe-ink-muted);
+  font-size: 12px;
+  font-weight: 800;
 }
 
 .chat-list {
@@ -1219,6 +1494,80 @@ select {
 .assistant-fields strong {
   color: var(--soe-ink-muted);
   font-weight: 700;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+
+.typing-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+  color: var(--soe-accent);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.typing-cursor {
+  animation: cursorBlink 0.8s steps(2, start) infinite;
+}
+
+@keyframes cursorBlink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.knowledge-reference-box {
+  margin-top: 12px;
+  border-top: 1px solid var(--soe-line);
+  padding-top: 10px;
+}
+
+.knowledge-reference-box > button {
+  width: 100%;
+  min-height: 34px;
+  border: 1px solid rgba(69, 220, 180, 0.24);
+  border-radius: 8px;
+  background: rgba(69, 220, 180, 0.08);
+  color: var(--soe-ink);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  font-weight: 900;
+}
+
+.knowledge-reference-box em {
+  color: var(--soe-accent);
+  font-style: normal;
+  font-size: 12px;
+}
+
+.reference-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.reference-list article {
+  padding: 10px;
+  border: 1px solid var(--soe-line);
+  border-radius: 8px;
+  background: var(--soe-panel);
+}
+
+.reference-list span {
+  display: block;
+  margin-top: 4px;
+  color: var(--soe-ink-soft);
+  font-size: 12px;
+}
+
+.reference-list p {
+  margin: 6px 0 0;
+  color: var(--soe-ink-muted);
   line-height: 1.6;
 }
 
@@ -1490,10 +1839,12 @@ select {
   }
 
   .device-selector-row,
+  .device-context-bar,
   .composer-actions,
   .composer-actions > div {
     align-items: stretch;
     flex-direction: column;
+    grid-template-columns: 1fr;
   }
 
   .device-selector-row :deep(.el-select) {

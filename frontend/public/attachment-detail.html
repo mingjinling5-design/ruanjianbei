@@ -1,0 +1,41 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>附件预览 - 智能设备检修系统</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>body { background:#f0f2f5; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }</style>
+</head>
+<body class="min-h-screen text-gray-800">
+  <nav class="h-14 bg-[#16428c] text-white px-6 flex items-center justify-between shadow-md">
+    <div class="flex items-center gap-3"><i class="fa-solid fa-cube text-2xl"></i><span class="font-bold text-xl">智能设备检修系统</span></div>
+    <button id="backBtn" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20"><i class="fa-solid fa-arrow-left mr-2"></i>返回工作台</button>
+  </nav>
+  <main class="max-w-4xl mx-auto p-6">
+    <section class="rounded-2xl bg-white border border-gray-100 shadow-sm p-7">
+      <div class="text-xs font-bold text-blue-600">ATTACHMENT PREVIEW</div>
+      <h1 id="fileName" class="text-2xl font-extrabold mt-2">local-file</h1>
+      <div class="grid grid-cols-3 gap-3 mt-6 text-sm" id="fileMeta"></div>
+      <div id="previewBox" class="mt-6 rounded-2xl border border-dashed border-blue-200 bg-blue-50 p-8 text-center text-blue-700">
+        <i class="fa-solid fa-file-lines text-5xl"></i>
+        <p class="font-bold mt-3">文件卡片预览</p>
+        <p class="text-sm mt-2">当前页面展示前端已选择附件的模拟信息。图片类文件可在真实对象 URL 存在时显示预览。</p>
+      </div>
+    </section>
+  </main>
+  <script>
+    const id = new URLSearchParams(location.search).get('id') || 'local-file';
+    const files = JSON.parse(localStorage.getItem('demo-attachments') || '[]');
+    const file = files.find(item => item.id === id) || { id, name: 'local-file', type: '未知类型', size: 0, selectedAt: new Date().toLocaleString('zh-CN') };
+    fileName.textContent = file.name;
+    fileMeta.innerHTML = [
+      ['文件类型', file.type || '未知类型'], ['文件大小', `${Math.max(1, Math.round((file.size || 0) / 1024))} KB`], ['选择时间', file.selectedAt]
+    ].map(row => `<div class="rounded-xl bg-gray-50 border border-gray-100 p-3"><span class="text-gray-500">${row[0]}</span><b class="block mt-1">${row[1]}</b></div>`).join('');
+    backBtn.onclick = () => { parent && parent !== window ? parent.location.hash = '#/' + encodeURIComponent('工作台.html') : location.href = '工作台.html'; };
+  </script>
+    <script src="./api-interface.js"></script>
+</body>
+</html>
+

@@ -48,7 +48,7 @@
 
         <template v-else>
           <el-form-item label="账号">
-            <el-input v-model="form.username" size="large" :placeholder="portal === 'admin' ? 'admin' : 'user'" />
+            <el-input v-model="form.username" size="large" :placeholder="portal === 'admin' ? 'admin' : 'worker'" />
           </el-form-item>
           <el-form-item label="密码">
             <el-input v-model="form.password" size="large" show-password placeholder="123456" />
@@ -84,7 +84,7 @@ const auth = useAuthStore()
 const loading = ref(false)
 const portal = computed<Role>(() => (route.path.startsWith('/admin') ? 'admin' : 'user'))
 const mode = computed(() => String(route.meta.mode || 'login'))
-const form = reactive({ username: 'user', phone: '13800001111', password: '123456' })
+const form = reactive({ username: 'worker', phone: '13800001111', password: '123456' })
 
 const modeLabel = computed(() => (mode.value === 'register' ? 'REGISTER' : mode.value === 'forgot' ? 'RESET PASSWORD' : 'LOGIN'))
 const title = computed(() => {

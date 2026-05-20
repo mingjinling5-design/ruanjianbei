@@ -1,0 +1,45 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>知识库详情 - 智能设备检修系统</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>body { background:#f0f2f5; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }</style>
+</head>
+<body class="min-h-screen text-gray-800">
+  <nav class="h-14 bg-[#16428c] text-white px-6 flex items-center justify-between shadow-md">
+    <div class="flex items-center gap-3"><i class="fa-solid fa-cube text-2xl"></i><span class="font-bold text-xl">智能设备检修系统</span></div>
+    <div class="flex gap-2"><button id="backWorkbench" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20">返回工作台</button><button id="backKnowledge" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20">返回 AI 知识库</button></div>
+  </nav>
+  <main class="max-w-5xl mx-auto p-6">
+    <article class="rounded-2xl bg-white border border-gray-100 shadow-sm p-7">
+      <div class="text-xs font-bold text-blue-600">KNOWLEDGE DETAIL</div>
+      <h1 id="kbTitle" class="text-2xl font-extrabold mt-2">空压机日常点检规范</h1>
+      <div class="flex gap-2 mt-3 text-xs"><span id="source" class="rounded-full bg-blue-50 text-blue-600 border border-blue-100 px-3 py-1">企业设备检修知识库</span><span id="section" class="rounded-full bg-gray-50 text-gray-600 border border-gray-100 px-3 py-1">第 3.2 节</span></div>
+      <p id="summary" class="text-gray-600 leading-8 mt-5">针对空压机振动、温度、润滑状态、排气压力等关键指标进行点检说明。</p>
+      <div class="grid grid-cols-2 gap-5 mt-7">
+        <section class="rounded-xl border border-gray-100 bg-slate-50 p-5"><h2 class="font-bold">适用设备</h2><p class="text-sm text-gray-600 mt-2">1号空压机、2号空压机、动力车间压缩空气系统。</p></section>
+        <section class="rounded-xl border border-gray-100 bg-slate-50 p-5"><h2 class="font-bold">相关工单</h2><p class="text-sm text-gray-600 mt-2">WO-20260520-001、WO-20250516-0012。</p></section>
+      </div>
+      <section class="mt-7"><h2 class="font-bold text-lg">检修步骤</h2><ol class="list-decimal pl-5 mt-3 space-y-2 text-sm text-gray-600 leading-7"><li>停机断电并挂牌。</li><li>复核振动、温度、压力数据。</li><li>检查轴承、联轴器、地脚螺栓。</li><li>检查油位、油质、冷却器和风道。</li><li>完成试运行并归档。</li></ol></section>
+      <section class="mt-7 rounded-xl border border-orange-100 bg-orange-50 p-5"><h2 class="font-bold text-orange-700">安全注意事项</h2><p class="text-sm text-orange-700 mt-2">必须确认设备停机、泄压、断电，避免高温、旋转部件和残余压力伤害。</p></section>
+    </article>
+  </main>
+  <script>
+    const map = {
+      'KB-001': ['空压机日常点检规范', '企业设备检修知识库', '第 3.2 节', '针对空压机振动、温度、润滑状态、排气压力等关键指标进行点检说明。'],
+      'KB-002': ['旋转设备异常振动排查手册', '设备维护标准文档', '第 5 章', '说明轴承磨损、地脚螺栓松动、联轴器不对中等常见振动原因。'],
+      'KB-003': ['空压机高温报警处理流程', '安全操作规程', '第 2.4 节', '要求在温度异常时优先检查冷却系统、润滑系统和负载状态。']
+    };
+    const id = new URLSearchParams(location.search).get('id') || 'KB-001';
+    const row = map[id] || map['KB-001'];
+    kbTitle.textContent = row[0]; source.textContent = row[1]; section.textContent = row[2]; summary.textContent = row[3];
+    backWorkbench.onclick = () => { parent && parent !== window ? parent.location.hash = '#/' + encodeURIComponent('工作台.html') : location.href = '工作台.html'; };
+    backKnowledge.onclick = () => { parent && parent !== window ? parent.location.hash = '#/' + encodeURIComponent('ai知识库.html') : location.href = 'ai知识库.html'; };
+  </script>
+    <script src="./api-interface.js"></script>
+</body>
+</html>
+
