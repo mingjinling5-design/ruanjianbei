@@ -10,12 +10,10 @@ import com.it.g.aifix.domain.ReviewStatus;
 import com.it.g.aifix.domain.VectorStatus;
 import com.it.g.aifix.entity.AuditRecord;
 import com.it.g.aifix.entity.KnowledgeDocument;
-import com.it.g.aifix.entity.VectorIndexTask;
 import com.it.g.aifix.mapper.AuditRecordMapper;
 import com.it.g.aifix.mapper.DeviceMapper;
 import com.it.g.aifix.mapper.KnowledgeDocumentMapper;
 import com.it.g.aifix.mapper.UserMapper;
-import com.it.g.aifix.mapper.VectorIndexTaskMapper;
 import com.it.g.aifix.security.UserContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,31 +39,28 @@ public class KnowledgeDocumentService {
 
     private final KnowledgeDocumentMapper documentMapper;
     private final AuditRecordMapper auditRecordMapper;
-    private final VectorIndexTaskMapper vectorIndexTaskMapper;
     private final DeviceMapper deviceMapper;
     private final UserMapper userMapper;
     private final StorageProperties storageProperties;
     private final MilvusProperties milvusProperties;
-    private final DocumentIndexingService documentIndexingService;
+    private final DocumentIndexTaskService documentIndexTaskService;
 
     public KnowledgeDocumentService(
             KnowledgeDocumentMapper documentMapper,
             AuditRecordMapper auditRecordMapper,
-            VectorIndexTaskMapper vectorIndexTaskMapper,
             DeviceMapper deviceMapper,
             UserMapper userMapper,
             StorageProperties storageProperties,
             MilvusProperties milvusProperties,
-            DocumentIndexingService documentIndexingService
+            DocumentIndexTaskService documentIndexTaskService
     ) {
         this.documentMapper = documentMapper;
         this.auditRecordMapper = auditRecordMapper;
-        this.vectorIndexTaskMapper = vectorIndexTaskMapper;
         this.deviceMapper = deviceMapper;
         this.userMapper = userMapper;
         this.storageProperties = storageProperties;
         this.milvusProperties = milvusProperties;
-        this.documentIndexingService = documentIndexingService;
+        this.documentIndexTaskService = documentIndexTaskService;
     }
 
     @Transactional
@@ -214,8 +209,7 @@ public class KnowledgeDocumentService {
             document.setDeleted(0);
             documentMapper.insert(document);
 
-            insertVectorIndexTask(document.getId(), "INDEX");
-            documentIndexingService.processDocument(document.getId());
+            documentIndexTaskService.createDocumentParseTask(document.getId());
             return document;
         } catch (Exception exception) {
             throw new BusinessException(500, "文本知识入库失败");
@@ -237,8 +231,7 @@ public class KnowledgeDocumentService {
         documentMapper.updateById(document);
 
         insertAuditRecord(documentId, "APPROVE", fromStatus, ReviewStatus.APPROVED, null, remark);
-        insertVectorIndexTask(documentId, "INDEX");
-        documentIndexingService.processDocument(documentId);
+        documentIndexTaskService.createDocumentParseTask(documentId);
         return document;
     }
 
@@ -273,15 +266,6 @@ public class KnowledgeDocumentService {
         auditRecord.setReason(reason);
         auditRecord.setRemark(remark);
         auditRecordMapper.insert(auditRecord);
-    }
-
-    private void insertVectorIndexTask(Long documentId, String taskType) {
-        VectorIndexTask task = new VectorIndexTask();
-        task.setDocumentId(documentId);
-        task.setTaskType(taskType);
-        task.setTaskStatus("PENDING");
-        task.setRetryCount(0);
-        vectorIndexTaskMapper.insert(task);
     }
 
     private String resolveExtension(String fileName) {

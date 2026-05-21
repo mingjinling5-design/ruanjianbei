@@ -32,6 +32,8 @@
         <knife4j.version>4.4.0</knife4j.version>
         <dashscope.version>2.20.7</dashscope.version>
         <flyway.version>10.21.0</flyway.version>
+        <milvus-sdk.version>2.6.18</milvus-sdk.version>
+        <pdfbox.version>3.0.7</pdfbox.version>
     </properties>
     <dependencies>
         <dependency>
@@ -98,6 +100,16 @@
                     <artifactId>slf4j-simple</artifactId>
                 </exclusion>
             </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>io.milvus</groupId>
+            <artifactId>milvus-sdk-java</artifactId>
+            <version>${milvus-sdk.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>${pdfbox.version}</version>
         </dependency>
 
         <dependency>

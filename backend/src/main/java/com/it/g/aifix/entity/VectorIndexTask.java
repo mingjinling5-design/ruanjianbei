@@ -12,9 +12,11 @@ public class VectorIndexTask {
     @TableId(type = IdType.AUTO)
     private Long id;
     private Long documentId;
+    private Long imageId;
     private String taskType;
     private String taskStatus;
     private Integer retryCount;
+    private Integer maxRetry;
     private String errorMessage;
     private LocalDateTime startedAt;
     private LocalDateTime finishedAt;
@@ -35,6 +37,14 @@ public class VectorIndexTask {
 
     public void setDocumentId(Long documentId) {
         this.documentId = documentId;
+    }
+
+    public Long getImageId() {
+        return imageId;
+    }
+
+    public void setImageId(Long imageId) {
+        this.imageId = imageId;
     }
 
     public String getTaskType() {
@@ -59,6 +69,14 @@ public class VectorIndexTask {
 
     public void setRetryCount(Integer retryCount) {
         this.retryCount = retryCount;
+    }
+
+    public Integer getMaxRetry() {
+        return maxRetry;
+    }
+
+    public void setMaxRetry(Integer maxRetry) {
+        this.maxRetry = maxRetry;
     }
 
     public String getErrorMessage() {

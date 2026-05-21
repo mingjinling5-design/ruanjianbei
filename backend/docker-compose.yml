@@ -33,9 +33,10 @@ services:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-aifix}
       MYSQL_USER: ${MYSQL_USER:-aifix}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-aifix123}
-    command: ["sh", "/setup/init-user.sh"]
+      TZ: Asia/Shanghai
+    command: ["sh", "/docker/mysql/init-user.sh"]
     volumes:
-      - ./docker/mysql/init-user.sh:/setup/init-user.sh:ro
+      - ./docker/mysql/init-user.sh:/docker/mysql/init-user.sh:ro
 
   redis:
     image: redis:7.4
@@ -51,8 +52,6 @@ services:
     container_name: aifix-backend
     restart: unless-stopped
     depends_on:
-      mysql:
-        condition: service_healthy
       mysql-setup:
         condition: service_completed_successfully
       redis:
@@ -67,26 +66,39 @@ services:
       AIFIX_UPLOAD_DIR: ${AIFIX_UPLOAD_DIR:-/app/storage/uploads}
       AIFIX_FILE_PUBLIC_PREFIX: ${AIFIX_FILE_PUBLIC_PREFIX:-/files}
       AIFIX_DEMO_DATA_ENABLED: ${AIFIX_DEMO_DATA_ENABLED:-true}
+      AIFIX_AI_DEFAULT_PROVIDER: ${AIFIX_AI_DEFAULT_PROVIDER:-qwen}
+      AIFIX_AI_CHAT_PROVIDER: ${AIFIX_AI_CHAT_PROVIDER:-qwen}
+      AIFIX_AI_EMBEDDING_PROVIDER: ${AIFIX_AI_EMBEDDING_PROVIDER:-qwen}
+      AIFIX_AI_VISION_PROVIDER: ${AIFIX_AI_VISION_PROVIDER:-qwen}
+      AIFIX_AI_OCR_PROVIDER: ${AIFIX_AI_OCR_PROVIDER:-qwen}
+      AIFIX_AI_IMAGE_DESCRIPTION_PROVIDER: ${AIFIX_AI_IMAGE_DESCRIPTION_PROVIDER:-qwen}
+      AIFIX_AI_IMAGE_EDIT_PROVIDER: ${AIFIX_AI_IMAGE_EDIT_PROVIDER:-qwen}
+      AIFIX_AI_RERANK_PROVIDER: ${AIFIX_AI_RERANK_PROVIDER:-qwen}
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
       QWEN_CHAT_MODEL: ${QWEN_CHAT_MODEL:-qwen3.6-flash}
+      QWEN_MULTIMODAL_MODEL: ${QWEN_MULTIMODAL_MODEL:-qwen3-omni-flash}
       QWEN_VISION_MODEL: ${QWEN_VISION_MODEL:-qwen-vl-plus}
+      QWEN_IMAGE_EDIT_MODEL: ${QWEN_IMAGE_EDIT_MODEL:-qwen-image-edit-plus}
       QWEN_EMBEDDING_MODEL: ${QWEN_EMBEDDING_MODEL:-text-embedding-v4}
+      QWEN_RERANK_MODEL: ${QWEN_RERANK_MODEL:-qwen3-rerank}
+      QWEN_RERANK_ENDPOINT: ${QWEN_RERANK_ENDPOINT:-https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank}
       QWEN_TIMEOUT_SECONDS: ${QWEN_TIMEOUT_SECONDS:-60}
       QWEN_MAX_RETRIES: ${QWEN_MAX_RETRIES:-2}
+      MILVUS_URI: ${MILVUS_URI:-}
+      MILVUS_TOKEN: ${MILVUS_TOKEN:-}
       MILVUS_HOST: ${MILVUS_HOST:-milvus}
       MILVUS_PORT: ${MILVUS_PORT:-19530}
       MILVUS_DATABASE: ${MILVUS_DATABASE:-default}
       MILVUS_COLLECTION: ${MILVUS_COLLECTION:-aifix_knowledge_chunks}
+      MILVUS_IMAGE_COLLECTION: ${MILVUS_IMAGE_COLLECTION:-aifix_knowledge_images}
+      MILVUS_AUTO_CREATE_COLLECTION: ${MILVUS_AUTO_CREATE_COLLECTION:-true}
+      MILVUS_CONNECT_TIMEOUT_MS: ${MILVUS_CONNECT_TIMEOUT_MS:-10000}
+      MILVUS_RPC_DEADLINE_MS: ${MILVUS_RPC_DEADLINE_MS:-60000}
+
     ports:
       - "${BACKEND_PORT:-8080}:8080"
     volumes:
       - backend_storage:/app/storage
-    healthcheck:
-      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8080/api/health || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 10
-      start_period: 40s
 
   frontend-builder:
     image: node:20-alpine
@@ -112,7 +124,7 @@ services:
     restart: unless-stopped
     depends_on:
       backend:
-        condition: service_healthy
+        condition: service_started
       frontend-builder:
         condition: service_completed_successfully
     ports:

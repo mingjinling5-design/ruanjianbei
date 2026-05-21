@@ -2,7 +2,6 @@ package com.it.g.aifix.service;
 
 import com.it.g.aifix.dto.response.AuditListItemResponse;
 import com.it.g.aifix.entity.KnowledgeDocument;
-import com.it.g.aifix.service.model.LanguageModelService;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -13,14 +12,14 @@ import java.util.Map;
 import java.util.UUID;
 
 @Service
-public class MvpFacadeService {
+public class MvpFacadeService extends MvpFacadeSupport {
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private final KnowledgeDocumentService knowledgeDocumentService;
-    private final LanguageModelService languageModelService;
+    private final RagOrchestratorService ragOrchestratorService;
 
-    public MvpFacadeService(KnowledgeDocumentService knowledgeDocumentService, LanguageModelService languageModelService) {
+    public MvpFacadeService(KnowledgeDocumentService knowledgeDocumentService, RagOrchestratorService ragOrchestratorService) {
         this.knowledgeDocumentService = knowledgeDocumentService;
-        this.languageModelService = languageModelService;
+        this.ragOrchestratorService = ragOrchestratorService;
     }
 
     public Map<String, Object> dashboard() {
@@ -79,9 +78,19 @@ public class MvpFacadeService {
         return List.of(Map.of("title", "DX-2025 控制柜 E03 报警排查", "desc", "与“" + keyword + "”相关：优先检查温度传感器、风扇和负载波动。", "tags", List.of("控制柜", "E03", "温升")), Map.of("title", "VF-800 变频器过载处理流程", "desc", "断电挂牌后检查负载端、散热通道和参数设置。", "tags", List.of("变频器", "过载", "安全")));
     }
 
-    public String chat(String question, String s) {
+    public Object chat(Map<String, String> request) {
+        request = request == null ? Map.of() : request;
+        String question = firstNonBlank(request.get("question"), request.get("prompt"));
         String topic = question == null || question.isBlank() ? "当前设备故障" : question;
-        return languageModelService.chat("mvp-chat", topic);
+        var result = ragOrchestratorService.chat(request.get("conversationId"), topic, parseLong(request.get("deviceId")), parseOptionalBoolean(request.get("useKnowledge")), parseInteger(request.get("topK")), parseInteger(request.get("imageTopK")));
+        if (parseBoolean(request.get("returnEvidence")) || parseBoolean(request.get("includeImages"))) {
+            Map<String, Object> response = new LinkedHashMap<>();
+            response.put("answer", result.answer());
+            response.put("images", result.images());
+            response.put("retrieval", result.retrieval());
+            return response;
+        }
+        return result.answer();
     }
 
     public List<Map<String, String>> repairSteps() {

@@ -65,7 +65,7 @@
     listKnowledge: 'GET /api/knowledge',
     getKnowledgeDetail: 'GET /api/knowledge/{id}',
     searchKnowledge: 'POST /api/knowledge/search',
-    sendChatMessage: 'POST /api/chat/messages',
+    sendChatMessage: 'POST /api/ai/chat',
     createAttachmentRecord: 'POST /api/attachments',
     getAttachmentDetail: 'GET /api/attachments/{id}',
     submitAiFeedback: 'POST /api/ai-feedback',
@@ -74,6 +74,186 @@
 
   function ok(data, message = 'success') {
     return Promise.resolve({ code: 200, message, data });
+  }
+
+  const API_BASE_URL = (window.AIFIX_API_BASE_URL || '/api').replace(/\/$/, '');
+  const AUTH_TOKEN_KEY = 'token';
+  const CHAT_ENDPOINT = '/ai/chat';
+  const DEMO_LOGIN = { username: 'worker', password: '123456' };
+
+  function apiUrl(path) {
+    return API_BASE_URL + (path.startsWith('/') ? path : `/${path}`);
+  }
+
+  function authToken() {
+    return localStorage.getItem(AUTH_TOKEN_KEY) || localStorage.getItem('aifix-token') || '';
+  }
+
+  function saveAuthToken(payload) {
+    const data = payload && payload.data && typeof payload.data === 'object' ? payload.data : payload;
+    const token = data && data.token ? String(data.token) : '';
+    if (!token) throw new Error('后端登录成功但未返回 token');
+    localStorage.setItem(AUTH_TOKEN_KEY, token);
+    if (data.username) localStorage.setItem('username', String(data.username));
+    if (data.role) localStorage.setItem('role', String(data.role));
+    return token;
+  }
+
+  async function ensureAuthToken() {
+    const existing = authToken();
+    if (existing) return existing;
+    const response = await fetch(apiUrl('/auth/login'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(DEMO_LOGIN)
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error((payload && payload.message) || `登录失败：HTTP ${response.status}`);
+    }
+    if (payload && Number(payload.code) !== 200) {
+      throw new Error(payload.message || '登录失败');
+    }
+    return saveAuthToken(payload);
+  }
+
+  function parsePayload(value) {
+    try {
+      return JSON.parse(value);
+    } catch {
+      return value;
+    }
+  }
+
+  function unwrapPayload(payload) {
+    if (payload && typeof payload === 'object' && 'code' in payload) {
+      if (Number(payload.code) !== 200) {
+        throw new Error(payload.message || '接口请求失败');
+      }
+      return payload.data || payload;
+    }
+    return payload;
+  }
+
+  function nextSseSeparator(buffer) {
+    const lf = buffer.indexOf('\n\n');
+    const crlf = buffer.indexOf('\r\n\r\n');
+    if (lf === -1) return crlf;
+    if (crlf === -1) return lf;
+    return Math.min(lf, crlf);
+  }
+
+  function sseSeparatorLength(buffer, index) {
+    return buffer.slice(index, index + 4) === '\r\n\r\n' ? 4 : 2;
+  }
+
+  function parseSseBlock(block) {
+    let event = 'message';
+    const data = [];
+    block.split(/\r?\n/).forEach(line => {
+      if (line.startsWith('event:')) event = line.slice('event:'.length).trim();
+      if (line.startsWith('data:')) data.push(line.slice('data:'.length).trimStart());
+    });
+    return { event, data: data.join('\n') };
+  }
+
+  function normalizeSseData(data, eventName) {
+    const payload = unwrapPayload(parsePayload(data));
+    const record = payload && typeof payload === 'object' ? payload : { content: String(payload || '') };
+    const nested = record.data && typeof record.data === 'object' ? record.data : record;
+    return { payload, record: nested, type: nested.type || eventName };
+  }
+
+  function buildPrompt(payload) {
+    return [
+      payload.deviceName ? `设备名称：${payload.deviceName}` : '',
+      payload.deviceModel ? `设备型号：${payload.deviceModel}` : '',
+      payload.deviceStatus ? `设备状态：${payload.deviceStatus}` : '',
+      payload.deviceArea ? `所在区域：${payload.deviceArea}` : '',
+      payload.attachments && payload.attachments.length ? `附件：${payload.attachments.map(item => item.name || item).join('、')}` : '',
+      payload.message ? `用户问题：${payload.message}` : ''
+    ].filter(Boolean).join('\n');
+  }
+
+  async function streamChat(payload = {}, handlers = {}) {
+    const token = await ensureAuthToken();
+    const response = await fetch(apiUrl(CHAT_ENDPOINT), {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'Accept': 'text/event-stream'
+      },
+      body: JSON.stringify({
+        conversationId: payload.conversationId || localStorage.getItem('demo-chat-conversation-id') || undefined,
+        prompt: buildPrompt(payload) || payload.message || '请结合当前设备故障给出检修建议。'
+      })
+    });
+
+    const contentType = response.headers.get('content-type') || '';
+    if (!response.ok || !response.body || !contentType.includes('text/event-stream')) {
+      const text = await response.text();
+      const data = text ? parsePayload(text) : null;
+      if (response.status === 401) localStorage.removeItem(AUTH_TOKEN_KEY);
+      unwrapPayload(data);
+      throw new Error(text || `聊天接口请求失败：HTTP ${response.status}`);
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let answer = '';
+    let conversationId = payload.conversationId || localStorage.getItem('demo-chat-conversation-id') || '';
+    let messageId = '';
+
+    function consume(block) {
+      const item = parseSseBlock(block);
+      if (!item.data) return;
+      if (item.event === 'session') {
+        const data = normalizeSseData(item.data, item.event).record;
+        conversationId = data.conversationId || conversationId;
+        messageId = data.messageId || messageId;
+        if (conversationId) localStorage.setItem('demo-chat-conversation-id', conversationId);
+        if (handlers.onSession) handlers.onSession(data);
+        return;
+      }
+      if (item.event === 'done') {
+        const data = normalizeSseData(item.data, item.event).record;
+        conversationId = data.conversationId || conversationId;
+        messageId = data.messageId || messageId;
+        if (data.answer) answer = data.answer;
+        if (conversationId) localStorage.setItem('demo-chat-conversation-id', conversationId);
+        if (handlers.onDone) handlers.onDone(data);
+        return;
+      }
+      if (item.event === 'error') {
+        const data = normalizeSseData(item.data, item.event).record;
+        throw new Error(data.error || data.message || '聊天流返回错误');
+      }
+      const data = normalizeSseData(item.data, item.event).record;
+      const delta = data.content || data.delta || (typeof data === 'string' ? data : '');
+      if (delta) {
+        answer += delta;
+        if (handlers.onDelta) handlers.onDelta(delta, data);
+      }
+    }
+
+    while (true) {
+      const result = await reader.read();
+      if (result.done) break;
+      buffer += decoder.decode(result.value, { stream: true });
+      let separator = nextSseSeparator(buffer);
+      while (separator !== -1) {
+        const block = buffer.slice(0, separator).trim();
+        buffer = buffer.slice(separator + sseSeparatorLength(buffer, separator));
+        if (block) consume(block);
+        separator = nextSseSeparator(buffer);
+      }
+    }
+
+    buffer += decoder.decode();
+    if (buffer.trim()) consume(buffer.trim());
+    return { id: messageId || `MSG-${Date.now()}`, role: 'assistant', content: answer, conversationId, references: [], createdAt: new Date().toISOString() };
   }
 
   function readList(key, fallback) {
@@ -179,17 +359,16 @@
       return ok(rows);
     },
 
-    sendChatMessage(payload) {
+    async sendChatMessage(payload, handlers) {
+      const reply = await streamChat(payload || {}, handlers || {});
       const sessions = readList(STORAGE_KEYS.chatSessions, []);
-      const reply = buildChatReply(payload || {});
-      const record = {
+      sessions.unshift({
         id: `CHAT-${Date.now()}`,
         deviceId: payload?.deviceId || 'AC-001',
         userMessage: payload?.message || '',
         assistantMessage: reply,
         createdAt: new Date().toISOString()
-      };
-      sessions.unshift(record);
+      });
       writeList(STORAGE_KEYS.chatSessions, sessions.slice(0, 100));
       return ok(reply);
     },

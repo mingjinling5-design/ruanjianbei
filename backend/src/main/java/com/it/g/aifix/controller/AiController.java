@@ -4,9 +4,9 @@ import com.it.g.aifix.common.ApiResponse;
 import com.it.g.aifix.dto.ChatRequest;
 import com.it.g.aifix.dto.EmbeddingRequest;
 import com.it.g.aifix.dto.VisionRequest;
+import com.it.g.aifix.service.RagOrchestratorService;
+import com.it.g.aifix.service.ai.ocr.OcrService;
 import com.it.g.aifix.service.model.EmbeddingModelService;
-import com.it.g.aifix.service.model.LanguageModelService;
-import com.it.g.aifix.service.model.VisionModelService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -25,30 +25,44 @@ import java.util.Map;
 @Tag(name = "AI 能力", description = "大模型对话、向量化与图像识别接口")
 public class AiController {
 
-    private final LanguageModelService languageModelService;
+    private final RagOrchestratorService ragOrchestratorService;
     private final EmbeddingModelService embeddingModelService;
-    private final VisionModelService visionModelService;
+    private final OcrService ocrService;
 
     public AiController(
-            LanguageModelService languageModelService,
+            RagOrchestratorService ragOrchestratorService,
             EmbeddingModelService embeddingModelService,
-            VisionModelService visionModelService
+            OcrService ocrService
     ) {
-        this.languageModelService = languageModelService;
+        this.ragOrchestratorService = ragOrchestratorService;
         this.embeddingModelService = embeddingModelService;
-        this.visionModelService = visionModelService;
+        this.ocrService = ocrService;
     }
 
     @PostMapping(value = "/chat", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @Operation(summary = "流式智能问答", description = "基于通义千问模型返回流式诊断问答结果。")
     public SseEmitter chat(@Valid @RequestBody ChatRequest request) {
-        return languageModelService.streamChat(request.conversationId(), request.prompt());
+        return ragOrchestratorService.streamChat(
+                request.conversationId(),
+                request.prompt(),
+                request.deviceId(),
+                request.useKnowledge(),
+                request.topK(),
+                request.imageTopK()
+        );
     }
 
     @PostMapping("/chat/stream")
     @Operation(summary = "流式智能问答兼容接口", description = "兼容前端流式问答调用路径，返回 SSE 数据流。")
     public SseEmitter streamChat(@Valid @RequestBody ChatRequest request) {
-        return languageModelService.streamChat(request.conversationId(), request.prompt());
+        return ragOrchestratorService.streamChat(
+                request.conversationId(),
+                request.prompt(),
+                request.deviceId(),
+                request.useKnowledge(),
+                request.topK(),
+                request.imageTopK()
+        );
     }
 
     @PostMapping("/embedding")
@@ -61,6 +75,7 @@ public class AiController {
     @PostMapping("/vision/extract")
     @Operation(summary = "图片内容提取", description = "调用视觉模型识别图片中的设备信息与故障线索。")
     public ApiResponse<Map<String, String>> extractFromImage(@Valid @RequestBody VisionRequest request) {
-        return ApiResponse.success(Map.of("content", visionModelService.extractTextFromImage(request.imageUrl(), request.prompt())));
+        String content = ocrService.extractText(request.imageUrl(), request.prompt());
+        return ApiResponse.success(Map.of("content", content == null ? "" : content));
     }
 }

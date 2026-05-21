@@ -10,12 +10,19 @@
 - [2026-05-19] Spring Boot 3.3.13 不要使用 Flyway 11+/12.x；`cleanOnValidationError` 已被移除，必须将 `flyway-core` / `flyway-mysql` 锁定在同一条 `10.x` 版本线上，避免自动配置 `NoSuchMethodError`。
 - [2026-05-19] `V2__chat_session_schema_fix.sql` 不能再是一次性脚本；它必须幂等，并且启动时要先对这条失败迁移执行 `Flyway.repair()` 再 `migrate()`，这样旧库和新库都不会在同一个历史失败点卡死。
 - [2026-05-19] 当迁移从空库补历史表时，必须先补 `V1__create_chat_sessions_table.sql`，并且 `V2` 只能做增量修复且要先判断表是否存在，不能假设空库里已经有 `chat_sessions` / `chat_messages`。
+- [2026-05-21] 当前前端实际入口是 `frontend/index.html` iframe 加载的静态页面，并且 Docker/Vite 会从 `frontend/public/` 拷贝静态文件；修聊天等联调逻辑时不能只改 `frontend/src/`，必须同步检查根静态页、`api-interface.js` 和 `public/` 副本，否则浏览器仍会走本地 mock。
+- [2026-05-21] 后端 SSE 若在 `CompletableFuture` 等异步线程里访问 `UserContextHolder`，必须显式传递并在 finally 清理 `AuthPrincipal`，否则 JWT 已通过拦截器也会在流式线程中报“用户未登录”。
+- [2026-05-21] Docker 前端 nginx 不能长期缓存 `backend` 容器旧 IP；后端容器重建后必须使用 Docker DNS 动态解析或重启前端 nginx，否则 `/api/**` 可能出现 502。
+- [2026-05-21] 阶段 5 图片检索先使用维修手册图片的 `description/searchable_text` 文本向量，不做原始图片视觉向量；文本 chunk 与图片资产必须分 collection，默认 `MILVUS_COLLECTION=aifix_knowledge_chunks`、`MILVUS_IMAGE_COLLECTION=aifix_knowledge_images`，embedding 继续使用 `text-embedding-v4`，`gte-rerank-v2` 只留给后续 rerank。
+- [2026-05-21] Zilliz Serverless 云端实例可能没有名为 `default` 的 database；`MILVUS_DATABASE=default` 时后端应省略 SDK 的 `dbName/databaseName` 参数，只有显式非 default 数据库才传入，否则会报 `Database default not exist`。
+- [2026-05-21] 阶段 7 关键词检索先走本地/MySQL 补充召回：`KeywordSearchService` 只增强精确词、型号、零件号、扭矩值、标记符号召回，不替代现有向量检索；后续接 Zilliz BM25/Lucene/ES 时必须保持关键词结果仍以 `RagEvidence` 并入 `HybridRetrievalService`。
+- [2026-05-21] 阶段 8 rerank 必须走 DashScope 专用 `text-rerank` HTTP 接口，不走 OpenAI 兼容 `base-url`；`gte-rerank-v2` 使用 `input/parameters` 请求体，`qwen3-rerank` 使用 `query/documents/top_n` 请求体；`RagEvidence.score`/`metadata.retrievalScore` 保留召回融合分，`metadata.rerankScore` 只用于重排序展示，不能覆盖召回分。
+- [2026-05-21] rerank 默认模型统一使用 `qwen3-rerank`，但必须保留 `gte-rerank-v2` 请求体和响应解析兼容能力；测试只能用本地可控 HTTP，不允许真实调用 DashScope。
 *(示例：时间处理必须统一使用 java.time.LocalDateTime，绝对禁止使用 java.util.Date。)*
 *(示例：工单实体类中，AI生成步骤的字段名已统一命名为 `ai_steps_json`，不可擅自改成其他名字。)*
 
 ## 🟡 当前上下文与微观契约 (Current Context)
 - **前后端联调状态**：目前处于 API 文档定义阶段，等待输出接口文档。
-- **特殊业务设定**：系统采用“现场自主建单”模式，不存在上级派单状态流转。
 - **前端改动纪律**：联调阶段修改前端时，只允许调整请求库（axios/fetch）、环境变量和 API 挂载逻辑，严禁修改任何 Vue/React 组件的 UI、样式（CSS/Tailwind/布局）和 DOM 结构。
 - **最小系统启动约定**：最小联调系统统一从仓库根目录执行 `.\start-minimal.ps1`；后端必须通过 Docker Compose 启动，真实模型联调前必须通过 `backend/.env.local` 或进程环境变量提供 `DASHSCOPE_API_KEY`。
 
@@ -29,3 +36,6 @@
 - [x] 任务 7：已兼容前端 `user/admin` 角色契约，并将 `/api/chat` 切换为真实模型问答主路径。
 - [x] 任务 8：已将默认聊天模型切换为 `qwen3.6-flash`，并移除配置文件中的明文 API Key。
 - [x] 任务 9：已补齐 `backend/` 目录内的 Docker Compose 一键启动、前端反向代理和联调验证脚本。
+- [x] 任务 10：已统一 `AiFeedback` / `AuditFeedback` 接口的响应 VO、错误码、异常返回格式与联调文档，反馈接口不再直接暴露数据库实体。
+- [x] 任务 11：已为维修手册 RAG 增加本地/MySQL 关键词检索能力，并将文本 chunk 与图片描述关键词结果融合进 `HybridRetrievalService`。
+- [x] 任务 12：已接入 DashScope/Qwen RerankService，对文本、图片描述和关键词候选统一重排序，并支持 provider=none 或调用失败时按召回分降级。

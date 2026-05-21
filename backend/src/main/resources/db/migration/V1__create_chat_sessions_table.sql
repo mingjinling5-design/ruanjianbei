@@ -1,3 +1,19 @@
+CREATE TABLE IF NOT EXISTS users (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    username VARCHAR(64) NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    real_name VARCHAR(100) NULL,
+    phone VARCHAR(30) NULL,
+    email VARCHAR(120) NULL,
+    status TINYINT NOT NULL DEFAULT 1,
+    last_login_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted TINYINT NOT NULL DEFAULT 0,
+    UNIQUE KEY uk_users_username (username),
+    KEY idx_users_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS chat_sessions (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     conversation_id VARCHAR(128) NOT NULL,

@@ -488,6 +488,7 @@ const chatFileInput = ref<HTMLInputElement>()
 const chatFiles = ref<File[]>([])
 let messageId = 1
 let streamTimer: number | undefined
+const chatConversationId = ref<string>()
 
 const roleText = { worker: '工作人员', assistant: 'AI 助手', system: '系统记录' }
 const topPrimaryNavItems: GooeyNavItem[] = [
@@ -676,7 +677,7 @@ async function regenerateAiReply(msg: ChatUiMessage) {
     msg.content = ''
     msg.streaming = true
     msg.referencesOpen = false
-    await streamAssistantReply(msg, buildMockAssistantReply(question))
+    await streamAssistantReply(msg, buildMockAssistantReply(question), question)
     ElMessage.success('已重新生成回复')
   } finally {
     regeneratingId.value = ''
@@ -733,6 +734,7 @@ function toggleReferences(msg: ChatUiMessage) {
 
 function clearChat() {
   if (streamTimer) window.clearInterval(streamTimer)
+  chatConversationId.value = undefined
   chatting.value = false
   chatMessages.value = [
     makeMessage('system', '对话已清空。请选择设备或引用当前工单后继续提问。')
@@ -767,26 +769,44 @@ function buildMockAssistantReply(question: string) {
   ].join('\n')
 }
 
-function streamAssistantReply(msg: ChatUiMessage, fullText: string) {
-  return new Promise<void>((resolve) => {
-    if (streamTimer) window.clearInterval(streamTimer)
-    let index = 0
-    msg.content = ''
-    msg.streaming = true
-    msg.references = knowledgeReferences
-    msg.referencesOpen = false
-    streamTimer = window.setInterval(() => {
-      index += 2
-      msg.content = fullText.slice(0, index)
-      if (index >= fullText.length) {
-        if (streamTimer) window.clearInterval(streamTimer)
-        streamTimer = undefined
-        msg.content = fullText
-        msg.streaming = false
-        resolve()
+async function streamAssistantReply(msg: ChatUiMessage, fullText: string, prompt = fullText) {
+  if (streamTimer) window.clearInterval(streamTimer)
+  streamTimer = undefined
+  msg.content = ''
+  msg.streaming = true
+  msg.references = knowledgeReferences
+  msg.referencesOpen = false
+  try {
+    const result = await api.streamChat(
+      {
+        message: prompt,
+        conversationId: chatConversationId.value
+      },
+      {
+        onSession: (session) => {
+          chatConversationId.value = session.conversationId
+        },
+        onDelta: (content) => {
+          msg.content += content
+        },
+        onDone: (event) => {
+          chatConversationId.value = event.conversationId || chatConversationId.value
+          if (!msg.content && event.answer) {
+            msg.content = event.answer
+          }
+        }
       }
-    }, 18)
-  })
+    )
+    chatConversationId.value = result.conversationId || chatConversationId.value
+    if (!msg.content) {
+      msg.content = buildAssistantReply(result)
+    }
+  } catch (error) {
+    msg.content = error instanceof Error ? error.message : 'Chat stream failed'
+    throw error
+  } finally {
+    msg.streaming = false
+  }
 }
 
 function handleChatFileChange(event: Event) {
@@ -867,7 +887,9 @@ async function sendChat() {
     assistantMessage.references = knowledgeReferences
     assistantMessage.referencesOpen = false
     chatMessages.value.push(assistantMessage)
-    await streamAssistantReply(assistantMessage, buildMockAssistantReply(message))
+    await streamAssistantReply(assistantMessage, buildMockAssistantReply(message), message)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : 'AI 瀵硅瘽璇锋眰澶辫触')
   } finally {
     chatting.value = false
   }

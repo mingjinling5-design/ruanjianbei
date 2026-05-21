@@ -12,12 +12,12 @@
 - 设备基础管理
 - 知识库文档上传、待审核列表、通过、驳回
 - 审核通过后自动创建向量化任务
-- 审核通过后自动解析文档、生成分块并建立本地检索索引
+- 审核通过后自动解析文档、生成分块并写入 Zilliz/Milvus 向量库
 - 多模态知识检索入口：文本、图片、设备型号合并检索
 - JWT Token 续期接口
 - `conversationId` 内存级对话上下文
 - 千问语言模型、视觉模型、向量模型调用接口
-- Milvus 兼容服务接口边界与本地文本检索兜底
+- Milvus 兼容服务自动建 Collection、upsert、search 与本地文本检索兜底
 - 开发阶段 Docker 本地依赖：MySQL、Redis、etcd、MinIO、Milvus
 - 比赛最终部署：LoongArch + 银河麒麟上直接运行 Spring Boot jar，MySQL 使用目标机可运行版本，向量库使用云端 Milvus 兼容服务
 
@@ -39,6 +39,9 @@
 - `MILVUS_TOKEN`：云端向量库访问 Token
 - `MILVUS_DATABASE`：云端向量库数据库名
 - `MILVUS_COLLECTION`：Milvus Collection 名称
+- `MILVUS_AUTO_CREATE_COLLECTION`：是否在首次写入/检索时自动创建 Collection，默认 `true`
+- `MILVUS_CONNECT_TIMEOUT_MS`：Milvus/Zilliz 连接超时时间，默认 `10000`
+- `MILVUS_RPC_DEADLINE_MS`：Milvus/Zilliz 单次 RPC 超时时间，默认 `60000`
 
 未配置 `DASHSCOPE_API_KEY` 时，语言和视觉接口会返回降级提示，向量接口会返回业务错误。
 
@@ -103,14 +106,15 @@ Authorization: Bearer <token>
 
 `/api/ai/chat` 与 `/api/ai/chat/stream` 均支持 `conversationId`。后端使用内存上下文保存最近 10 条历史消息，并在下一次调用千问模型时拼接到 `messages` 中。未传 `conversationId` 时使用默认会话。
 
-### 5.3 审核后文档解析与本地索引
+### 5.3 审核后文档解析与向量索引
 
-知识库文档审核通过后会自动创建向量化任务，并同步执行解析、分块和本地索引标记：
+知识库文档审核通过后会自动创建向量化任务，并同步执行解析、分块、Embedding 和向量写入：
 
 - TXT 文件读取正文并按 800 字符、120 字符重叠切块。
 - PDF、Word、图片当前建立元数据索引，全文解析待接入专用解析器或 OCR 服务。
 - 分块写入 `knowledge_document_chunks`。
-- 当前 `MilvusVectorStoreService` 会先以本地索引方式标记 `vector_id` 和 `INDEXED`，保留后续替换为真实 Milvus SDK 的接口边界。
+- `MilvusVectorStoreService` 使用 Milvus Java SDK 连接本地 Milvus 或 Zilliz Cloud，Collection 不存在时按 embedding 实际维度自动创建。
+- 向量库字段包括 `id`、`embedding`、`document_id`、`chunk_id`、`device_id`、`chunk_text`，检索时支持按 `device_id` 过滤。
 
 ### 5.4 多模态知识检索
 
@@ -152,7 +156,7 @@ java -jar Aifix-0.0.1-SNAPSHOT.jar
 
 ## 8. 当前风险与后续任务
 
-- Milvus SDK 尚未真正接入，当前使用本地分块索引和文本匹配兜底，后续需要替换为真实向量写入与向量检索。
+- 向量写入与召回已接入 Milvus Java SDK，但仍需要用真实 Zilliz 实例完成端到端联调和异常重试打磨。
 - PDF、Word、图片全文解析尚未接入专用解析器或 OCR 服务，当前只建立元数据索引。
 - 用户注册默认只有 `USER` 角色，管理员和审核员账号需要通过数据库初始化或后续用户管理接口创建。
 - JWT 续期已实现，但尚未接入 Redis 黑名单、单点登出或服务端 Token 会话状态。

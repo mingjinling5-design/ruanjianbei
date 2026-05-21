@@ -40,6 +40,8 @@
 | message | String | 是 | 给前端展示或调试使用的提示信息 |
 | data | Object | 否 | 业务数据，失败时通常为 `null` |
 
+除 SSE 流式接口外，当前后端统一采用 `HTTP 200 + body.code` 表达业务成功或失败，前端联调时必须优先判断 `body.code`，不要只看 HTTP 状态码。
+
 SSE 流式接口响应头为 `text/event-stream`，每个 `data:` payload 仍使用统一 JSON 结构，方便前端复用解析逻辑。
 
 ## 3. 接口总览

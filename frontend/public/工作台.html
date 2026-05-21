@@ -685,7 +685,7 @@
                 return reply;
             }
 
-            function addAssistantMessage(fullText) {
+            function addAssistantMessage(fullText, streamOptions) {
                 const node = document.createElement('div');
                 node.className = 'flex items-start gap-3';
                 node.innerHTML = `
@@ -720,11 +720,48 @@
                 const textNode = node.querySelector('.assistant-text');
                 const thinking = node.querySelector('.thinking');
                 const after = node.querySelector('.assistant-after');
-                let index = 0;
                 streaming = true;
                 sendBtn.disabled = true;
                 sendBtn.classList.add('opacity-60', 'cursor-not-allowed');
-                sendBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i>输出中';
+                sendBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i>请求中';
+
+                function finish(finalText) {
+                    const content = finalText || textNode.textContent || '';
+                    textNode.textContent = content;
+                    streaming = false;
+                    sendBtn.disabled = false;
+                    sendBtn.classList.remove('opacity-60', 'cursor-not-allowed');
+                    sendBtn.innerHTML = '<i class="fa-solid fa-paper-plane mr-1"></i>发送';
+                    thinking.classList.add('hidden');
+                    after.classList.remove('hidden');
+                    bindAssistantActions(node, content);
+                    updateSendState();
+                    scrollToBottom();
+                }
+
+                if (streamOptions && typeof streamOptions.request === 'function') {
+                    sendBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i>输出中';
+                    streamOptions.request({
+                        onDelta(delta) {
+                            textNode.textContent += delta;
+                            scrollToBottom();
+                        },
+                        onDone(event) {
+                            if (!textNode.textContent && event && event.answer) {
+                                textNode.textContent = event.answer;
+                            }
+                        }
+                    }).then(result => {
+                        const data = result && result.data ? result.data : result;
+                        finish(textNode.textContent || (data && data.content) || '');
+                    }).catch(error => {
+                        finish(error && error.message ? error.message : '聊天接口请求失败，请检查后端服务和登录状态。');
+                    });
+                    scrollToBottom();
+                    return node;
+                }
+
+                let index = 0;
                 streamTimer = window.setInterval(function() {
                     index += 2;
                     textNode.textContent = fullText.slice(0, index);
@@ -732,17 +769,11 @@
                     if (index >= fullText.length) {
                         window.clearInterval(streamTimer);
                         streamTimer = null;
-                        streaming = false;
-                        sendBtn.disabled = false;
-                        sendBtn.classList.remove('opacity-60', 'cursor-not-allowed');
-                        sendBtn.innerHTML = '<i class="fa-solid fa-paper-plane mr-1"></i>发送';
-                        thinking.classList.add('hidden');
-                        after.classList.remove('hidden');
-                        bindAssistantActions(node, fullText);
-                        updateSendState();
+                        finish(fullText);
                     }
                 }, 18);
                 scrollToBottom();
+                return node;
             }
 
             function bindAssistantActions(node, fullText) {
@@ -833,7 +864,20 @@
                 addUserMessage(finalQuestion);
                 chatInput.value = '';
                 updateSendState();
-                addAssistantMessage(buildReply(finalQuestion));
+                const device = currentDevice();
+                addAssistantMessage('', {
+                    request(handlers) {
+                        return window.MaintenanceApi.sendChatMessage({
+                            message: finalQuestion,
+                            deviceId: device.id,
+                            deviceName: device.name,
+                            deviceModel: device.model,
+                            deviceStatus: device.status,
+                            deviceArea: device.area,
+                            attachments: selectedFiles.map(file => ({ name: file.name, type: file.type || '', size: file.size || 0 }))
+                        }, handlers);
+                    }
+                });
             }
 
             attachBtn.addEventListener('click', () => fileInput.click());
@@ -870,6 +914,7 @@
                 if (streamTimer) window.clearInterval(streamTimer);
                 streaming = false;
                 conversationHistory.length = 0;
+                localStorage.removeItem('demo-chat-conversation-id');
                 chatMessages.innerHTML = '';
                 addSystemMessage('对话已清空，可继续选择设备并提问。');
                 const original = clearChatBtn.innerHTML;

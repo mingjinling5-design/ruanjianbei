@@ -61,16 +61,22 @@ public class ConversationContextService {
 
     @Transactional
     public ChatTurnContext startTurn(String conversationId, String prompt, String modelName) {
+        return startTurn(conversationId, prompt, modelName, prompt);
+    }
+
+    @Transactional
+    public ChatTurnContext startTurn(String conversationId, String prompt, String modelName, String modelPrompt) {
         Long userId = UserContextHolder.get().userId();
         String normalizedPrompt = normalizePrompt(prompt);
+        String normalizedModelPrompt = normalizePrompt(modelPrompt);
         String resolvedConversationId = resolveConversationId(conversationId);
         ChatSession session = ensureSession(resolvedConversationId, userId, normalizedPrompt);
-        List<Map<String, String>> messages = buildMessages(resolvedConversationId, normalizedPrompt);
+        List<Map<String, String>> messages = buildMessages(resolvedConversationId, normalizedModelPrompt);
         String userMessageId = nextMessageId("u");
         String assistantMessageId = nextMessageId("a");
         persistMessage(session.getConversationId(), userId, userMessageId, ROLE_USER, normalizedPrompt, CONTENT_TYPE_TEXT, modelName, null, buildMetadata("user", modelName, false));
         touchSession(session);
-        return new ChatTurnContext(session.getConversationId(), userMessageId, assistantMessageId, normalizedPrompt, messages);
+        return new ChatTurnContext(session.getConversationId(), userMessageId, assistantMessageId, normalizedModelPrompt, messages);
     }
 
     @Transactional

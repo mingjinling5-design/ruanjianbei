@@ -34,6 +34,14 @@
 - 已完成会话持久化：新增 `chat_sessions`、`chat_messages`，普通问答与流式问答不再依赖 `mvp-chat` 共享会话。
 - 已完成 SSE 协议增强：`session`、`message`、`done`、`error` 事件均携带 `conversationId` 与 `messageId`。
 
+### RAG 基础骨架
+
+- 已落地知识库元数据、文档分块与向量任务表：`knowledge_documents`、`knowledge_document_chunks`、`vector_index_tasks`。
+- 已完成知识文档上传、审核通过后触发分块处理、状态流转和任务记录。
+- 已提供多模态知识检索入口：支持文本、设备型号、图片解析结果组合成检索 query。
+- 已接入通义千问文本向量模型与视觉模型，具备生成 query embedding 和图片信息提取的基础能力。
+- 已接入 Zilliz/Milvus Java SDK，支持 `MILVUS_URI` / `MILVUS_TOKEN` 云端连接、自动创建 Collection、chunk upsert、向量 search 和按文档删除旧向量。
+
 ## 3. 未完成项
 
 ### 文档与建模
@@ -45,8 +53,9 @@
 
 - 按 `soul.md` 落实统一响应格式、全局异常处理和接口 Javadoc 规范。
 - 完成 `/api/chat` 的流式输出方案与失败兜底机制。
-- 完成知识库文件上传后的解析、切块、Embedding 入库与检索召回。
-- 补齐 Redis、DashVector 等核心依赖的实际接入。
+- 补齐 PDF / Word / 图片文档的真实全文解析与 OCR，当前除 `TXT` 外仍以元数据占位文本入库。
+- 将知识检索正式接入聊天主链，当前 `/api/chat` 仍是裸模型对话，不是完整 RAG 问答。
+- 补齐 Redis、云端向量库等核心依赖的实际接入。
 - 完成工单“一次性最终提单”模式下的业务持久化闭环。
 
 ## 4. 后续计划
@@ -54,5 +63,7 @@
 1. 先输出 4 大核心 API 文档，明确请求字段、响应字段和接口边界。
 2. 再生成 `work_order` 的 Entity 和 Mapper，为后续工单闭环准备数据层。
 3. 继续补齐接口文档、Javadoc、统一响应和异常处理，保证联调口径一致。
-4. 按业务顺序推进知识库解析、向量化、检索召回和模型问答流式化。
-5. 最后补齐 Redis、部署联动和其他工程化能力，收敛成可持续联调基线。
+4. 继续验证真实向量检索闭环：用 Zilliz 云端实例完成文档审核入库、自动建 Collection、chunk 写入、向量召回和删除同步联调。
+5. 第二优先级完成文档解析增强：补齐 PDF / Word / OCR 文本抽取，避免非 TXT 文档只用元数据占位。
+6. 第三优先级将知识检索与图片解析编排进聊天主链，形成真正的多模态 RAG 问答。
+7. 最后补齐 Redis、部署联动和其他工程化能力，收敛成可持续联调基线。

@@ -7,8 +7,12 @@ public record QwenProperties(
         String apiKey,
         String baseUrl,
         String chatModel,
+        String multimodalModel,
         String visionModel,
+        String imageEditModel,
         String embeddingModel,
+        String rerankModel,
+        String rerankEndpoint,
         Integer timeoutSeconds,
         Integer maxRetries
 ) {

@@ -66,17 +66,22 @@ async function sendChat() {
   chatMessages.value.push(reply)
   generating.value = true
   chatInput.value = ''
-  const result = await api.chat({ message })
-  const text = result.reply
-  let i = 0
-  const timer = window.setInterval(() => {
-    reply.content += text[i] || ''
-    i += 1
-    if (i >= text.length) {
-      window.clearInterval(timer)
-      generating.value = false
-    }
-  }, 22)
+  try {
+    const result = await api.chat({ message })
+    const text = result.reply
+    let i = 0
+    const timer = window.setInterval(() => {
+      reply.content += text[i] || ''
+      i += 1
+      if (i >= text.length) {
+        window.clearInterval(timer)
+        generating.value = false
+      }
+    }, 22)
+  } catch (error) {
+    reply.content = error instanceof Error ? error.message : 'AI 瀵硅瘽璇锋眰澶辫触'
+    generating.value = false
+  }
 }
 </script>
 

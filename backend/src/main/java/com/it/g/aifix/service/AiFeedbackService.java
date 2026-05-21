@@ -15,6 +15,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
 
+/**
+ * AI 反馈业务服务。
+ */
 @Service
 public class AiFeedbackService {
 
@@ -26,6 +29,12 @@ public class AiFeedbackService {
         this.knowledgeDocumentService = knowledgeDocumentService;
     }
 
+    /**
+     * 提交一条 AI 反馈。
+     *
+     * @param request 反馈请求
+     * @return 已落库的反馈实体
+     */
     @Transactional
     public AiFeedback submit(AiFeedbackSubmitRequest request) {
         AiFeedback feedback = new AiFeedback();
@@ -42,6 +51,11 @@ public class AiFeedbackService {
         return feedback;
     }
 
+    /**
+     * 查询待审核反馈列表。
+     *
+     * @return 待审核反馈实体列表
+     */
     public List<AiFeedback> listPending() {
         return aiFeedbackMapper.selectList(new LambdaQueryWrapper<AiFeedback>()
                 .eq(AiFeedback::getDeleted, 0)
@@ -49,11 +63,18 @@ public class AiFeedbackService {
                 .orderByAsc(AiFeedback::getCreatedAt));
     }
 
+    /**
+     * 审核指定反馈。
+     *
+     * @param id 反馈ID
+     * @param request 审核请求
+     * @return 审核后的反馈实体
+     */
     @Transactional
     public AiFeedback audit(Long id, AuditFeedbackRequest request) {
         AiFeedback feedback = getFeedback(id);
         if (!Integer.valueOf(AiFeedbackStatus.PENDING).equals(feedback.getFeedbackStatus())) {
-            throw new BusinessException("该反馈已审核，不能重复处理");
+            throw BusinessException.badRequest("该反馈已审核，不能重复处理");
         }
 
         if (Boolean.TRUE.equals(request.approved())) {
@@ -85,7 +106,7 @@ public class AiFeedbackService {
 
     private void reject(AiFeedback feedback, String rejectReason, String reviewRemark) {
         if (rejectReason == null || rejectReason.isBlank()) {
-            throw new BusinessException("驳回原因不能为空");
+            throw BusinessException.badRequest("驳回原因不能为空");
         }
         feedback.setFeedbackStatus(AiFeedbackStatus.REJECTED);
         feedback.setReviewerId(UserContextHolder.get().userId());
@@ -97,7 +118,7 @@ public class AiFeedbackService {
     private AiFeedback getFeedback(Long id) {
         AiFeedback feedback = aiFeedbackMapper.selectById(id);
         if (feedback == null || Integer.valueOf(1).equals(feedback.getDeleted())) {
-            throw new BusinessException("AI反馈不存在");
+            throw BusinessException.badRequest("AI反馈不存在");
         }
         return feedback;
     }

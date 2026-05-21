@@ -161,19 +161,54 @@ CREATE TABLE IF NOT EXISTS knowledge_document_chunks (
     CONSTRAINT fk_chunks_document FOREIGN KEY (document_id) REFERENCES knowledge_documents(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='知识库文档分块表';
 
+CREATE TABLE IF NOT EXISTS knowledge_document_images (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT 'knowledge document image id',
+    document_id BIGINT NOT NULL COMMENT 'knowledge document id',
+    chunk_id BIGINT NULL COMMENT 'related chunk id',
+    image_key VARCHAR(128) NOT NULL COMMENT 'stable image key',
+    image_url VARCHAR(512) NOT NULL COMMENT 'image access url',
+    file_name VARCHAR(255) NOT NULL COMMENT 'image file name',
+    page_no INT NULL COMMENT 'source page number',
+    image_index INT NOT NULL COMMENT 'image order in source document',
+    chapter_title VARCHAR(255) NULL COMMENT 'chapter title',
+    section_title VARCHAR(255) NULL COMMENT 'section title',
+    image_type VARCHAR(64) NULL COMMENT 'image type',
+    description TEXT NULL COMMENT 'image description',
+    searchable_text TEXT NULL COMMENT 'searchable extracted text',
+    related_chunk_ids_json TEXT NULL COMMENT 'related chunk ids json',
+    metadata_json TEXT NULL COMMENT 'extra metadata json',
+    vector_id VARCHAR(128) NULL COMMENT 'vector primary key',
+    vector_status VARCHAR(30) NOT NULL DEFAULT 'NOT_INDEXED' COMMENT 'vector status',
+    parse_status VARCHAR(30) NOT NULL DEFAULT 'UPLOADED' COMMENT 'parse status',
+    error_message TEXT NULL COMMENT 'latest error message',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'created time',
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'updated time',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT 'logic delete flag',
+    KEY idx_kdi_document_id (document_id),
+    KEY idx_kdi_chunk_id (chunk_id),
+    KEY idx_kdi_page_no (document_id, page_no),
+    UNIQUE KEY uk_kdi_image_key (image_key),
+    KEY idx_kdi_vector_status (vector_status),
+    KEY idx_kdi_deleted (deleted)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='knowledge document image assets';
+
 CREATE TABLE IF NOT EXISTS vector_index_tasks (
     id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '向量化任务ID',
     document_id BIGINT NOT NULL COMMENT '知识库文档ID',
-    task_type VARCHAR(30) NOT NULL COMMENT '任务类型：INDEX/REINDEX/DELETE',
+    image_id BIGINT NULL COMMENT '知识库图片ID',
+    task_type VARCHAR(30) NOT NULL COMMENT '任务类型',
     task_status VARCHAR(30) NOT NULL DEFAULT 'PENDING' COMMENT '任务状态',
     retry_count INT NOT NULL DEFAULT 0 COMMENT '重试次数',
+    max_retry INT NOT NULL DEFAULT 3 COMMENT '最大重试次数',
     error_message VARCHAR(1000) NULL COMMENT '失败原因',
     started_at DATETIME NULL COMMENT '开始时间',
     finished_at DATETIME NULL COMMENT '完成时间',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     KEY idx_vector_tasks_document_id (document_id),
+    KEY idx_vector_tasks_image_id (image_id),
     KEY idx_vector_tasks_status (task_status),
+    KEY idx_vector_tasks_type_status (task_type, task_status),
     CONSTRAINT fk_vector_tasks_document FOREIGN KEY (document_id) REFERENCES knowledge_documents(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='向量化任务表';
 

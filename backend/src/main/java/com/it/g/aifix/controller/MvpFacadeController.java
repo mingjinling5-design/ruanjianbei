@@ -97,12 +97,8 @@ public class MvpFacadeController {
 
     @PostMapping("/chat")
     @Operation(summary = "智能问答", description = "调用真实通义千问模型返回同步问答结果。")
-    public ApiResponse<String> chat(@RequestBody Map<String, String> request) {
-        String question = request.get("question");
-        if (question == null || question.isBlank()) {
-            question = request.get("prompt");
-        }
-        return ApiResponse.success(mvpFacadeService.chat(request.get("conversationId"), question));
+    public ApiResponse<Object> chat(@RequestBody Map<String, String> request) {
+        return ApiResponse.success(mvpFacadeService.chat(request));
     }
 
     @GetMapping("/workflow/repair-steps")

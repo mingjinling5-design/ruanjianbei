@@ -9,8 +9,8 @@ import com.it.g.aifix.entity.Device;
 import com.it.g.aifix.entity.KnowledgeDocument;
 import com.it.g.aifix.mapper.DeviceMapper;
 import com.it.g.aifix.mapper.KnowledgeDocumentMapper;
+import com.it.g.aifix.service.ai.image.ImageDescriptionService;
 import com.it.g.aifix.service.model.EmbeddingModelService;
-import com.it.g.aifix.service.model.VisionModelService;
 import com.it.g.aifix.service.vector.VectorSearchResult;
 import com.it.g.aifix.service.vector.VectorStoreService;
 import org.springframework.stereotype.Service;
@@ -27,7 +27,7 @@ import java.util.UUID;
 public class KnowledgeSearchService {
 
     private final EmbeddingModelService embeddingModelService;
-    private final VisionModelService visionModelService;
+    private final ImageDescriptionService imageDescriptionService;
     private final VectorStoreService vectorStoreService;
     private final DeviceMapper deviceMapper;
     private final KnowledgeDocumentMapper documentMapper;
@@ -35,14 +35,14 @@ public class KnowledgeSearchService {
 
     public KnowledgeSearchService(
             EmbeddingModelService embeddingModelService,
-            VisionModelService visionModelService,
+            ImageDescriptionService imageDescriptionService,
             VectorStoreService vectorStoreService,
             DeviceMapper deviceMapper,
             KnowledgeDocumentMapper documentMapper,
             StorageProperties storageProperties
     ) {
         this.embeddingModelService = embeddingModelService;
-        this.visionModelService = visionModelService;
+        this.imageDescriptionService = imageDescriptionService;
         this.vectorStoreService = vectorStoreService;
         this.deviceMapper = deviceMapper;
         this.documentMapper = documentMapper;
@@ -86,10 +86,10 @@ public class KnowledgeSearchService {
         }
         try {
             String imageUrl = storeSearchImage(image);
-            String insight = visionModelService.extractTextFromImage(imageUrl, "请提取图片中的设备型号、故障现象、铭牌文字和可见风险点。");
+            String insight = imageDescriptionService.describe(imageUrl, null);
             return insight == null || insight.isBlank() ? null : insight;
         } catch (Exception exception) {
-            return "图片解析失败，已仅使用文本和设备型号检索。";
+            return null;
         }
     }
 

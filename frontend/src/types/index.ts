@@ -89,6 +89,8 @@ export interface CreateWorkOrderRequest {
 export interface ChatResult {
   reply: string
   references: string[]
+  conversationId?: string
+  messageId?: string
   judgement?: string
   possibleCauses?: string[]
   riskLevel?: '高' | '中' | '低'
@@ -101,6 +103,30 @@ export interface ChatMessage {
   role: ChatRole
   content: string
   time: string
+}
+
+export interface ChatRequest {
+  message: string
+  conversationId?: string
+}
+
+export interface ChatStreamSession {
+  conversationId: string
+  messageId?: string
+  userMessageId?: string
+}
+
+export interface ChatStreamDone {
+  conversationId?: string
+  messageId?: string
+  answer?: string
+}
+
+export interface ChatStreamCallbacks {
+  onSession?: (session: ChatStreamSession) => void
+  onDelta?: (content: string, event?: ChatStreamDone) => void
+  onDone?: (event: ChatStreamDone) => void
+  onError?: (error: Error) => void
 }
 
 export interface KnowledgeRow {
