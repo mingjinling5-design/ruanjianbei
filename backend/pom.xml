@@ -34,6 +34,7 @@
         <flyway.version>10.21.0</flyway.version>
         <milvus-sdk.version>2.6.18</milvus-sdk.version>
         <pdfbox.version>3.0.7</pdfbox.version>
+        <poi.version>5.4.1</poi.version>
     </properties>
     <dependencies>
         <dependency>
@@ -110,6 +111,21 @@
             <groupId>org.apache.pdfbox</groupId>
             <artifactId>pdfbox</artifactId>
             <version>${pdfbox.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi</artifactId>
+            <version>${poi.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>${poi.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-scratchpad</artifactId>
+            <version>${poi.version}</version>
         </dependency>
 
         <dependency>

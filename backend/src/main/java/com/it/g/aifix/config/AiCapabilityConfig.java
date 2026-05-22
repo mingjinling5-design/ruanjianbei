@@ -3,8 +3,11 @@ package com.it.g.aifix.config;
 import com.it.g.aifix.service.ai.image.ImageDescriptionService;
 import com.it.g.aifix.service.ai.image.NoopImageDescriptionService;
 import com.it.g.aifix.service.ai.image.QwenImageDescriptionService;
+import com.it.g.aifix.service.ai.ocr.BaiduOcrService;
+import com.it.g.aifix.service.ai.ocr.FallbackOcrService;
 import com.it.g.aifix.service.ai.ocr.NoopOcrService;
 import com.it.g.aifix.service.ai.ocr.OcrService;
+import com.it.g.aifix.service.ai.ocr.OcrSpaceService;
 import com.it.g.aifix.service.ai.ocr.QwenOcrService;
 import com.it.g.aifix.service.ai.rerank.NoopRerankService;
 import com.it.g.aifix.service.ai.rerank.QwenRerankService;
@@ -18,11 +21,19 @@ import org.springframework.context.annotation.Configuration;
 public class AiCapabilityConfig {
 
     @Bean
-    public OcrService ocrService(AiProperties aiProperties, QwenProperties qwenProperties, QwenModelService qwenModelService) {
-        if (isQwenEnabled(aiProperties, aiProperties.ocr(), qwenProperties)) {
-            return new QwenOcrService(qwenModelService, firstNonBlank(model(aiProperties.ocr()), qwenProperties.visionModel()));
+    public OcrService ocrService(AiProperties aiProperties, QwenProperties qwenProperties, QwenModelService qwenModelService, ObjectMapper objectMapper) {
+        AiProperties.Capability capability = aiProperties == null ? null : aiProperties.ocr();
+        String primaryProvider = firstNonBlank(provider(capability), "baidu");
+        String fallbackProvider = firstNonBlank(fallbackProvider(capability), "ocrspace");
+        if ("none".equalsIgnoreCase(primaryProvider) && "none".equalsIgnoreCase(fallbackProvider)) {
+            return new NoopOcrService();
         }
-        return new NoopOcrService();
+        return new FallbackOcrService(
+                buildOcrProvider(primaryProvider, aiProperties, qwenProperties, qwenModelService, objectMapper, capability),
+                primaryProvider,
+                buildOcrProvider(fallbackProvider, aiProperties, qwenProperties, qwenModelService, objectMapper, capability),
+                fallbackProvider
+        );
     }
 
     @Bean
@@ -70,8 +81,36 @@ public class AiCapabilityConfig {
         return capability == null ? null : capability.provider();
     }
 
+    private String fallbackProvider(AiProperties.Capability capability) {
+        return capability == null ? null : capability.fallbackProvider();
+    }
+
     private String model(AiProperties.Capability capability) {
         return capability == null ? null : capability.model();
+    }
+
+    private OcrService buildOcrProvider(
+            String provider,
+            AiProperties aiProperties,
+            QwenProperties qwenProperties,
+            QwenModelService qwenModelService,
+            ObjectMapper objectMapper,
+            AiProperties.Capability capability
+    ) {
+        if (provider == null || provider.isBlank() || "none".equalsIgnoreCase(provider)) {
+            return new NoopOcrService();
+        }
+        AiProperties.Providers providers = aiProperties == null ? null : aiProperties.providers();
+        if ("baidu".equalsIgnoreCase(provider) || "baidu-ocr".equalsIgnoreCase(provider)) {
+            return new BaiduOcrService(providers == null ? null : providers.baiduOcr(), objectMapper);
+        }
+        if ("ocrspace".equalsIgnoreCase(provider) || "ocr-space".equalsIgnoreCase(provider)) {
+            return new OcrSpaceService(providers == null ? null : providers.ocrSpace(), objectMapper);
+        }
+        if ("qwen".equalsIgnoreCase(provider) && isQwenEnabled(aiProperties, capability, qwenProperties)) {
+            return new QwenOcrService(qwenModelService, firstNonBlank(model(capability), qwenProperties.visionModel()));
+        }
+        return new NoopOcrService();
     }
 
     private String firstNonBlank(String... values) {

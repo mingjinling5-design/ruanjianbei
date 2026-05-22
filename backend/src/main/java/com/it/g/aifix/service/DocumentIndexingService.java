@@ -12,8 +12,8 @@ import com.it.g.aifix.entity.KnowledgeDocumentImage;
 import com.it.g.aifix.mapper.KnowledgeDocumentChunkMapper;
 import com.it.g.aifix.mapper.KnowledgeDocumentImageMapper;
 import com.it.g.aifix.mapper.KnowledgeDocumentMapper;
-import com.it.g.aifix.service.ai.image.ImageDescriptionService;
 import com.it.g.aifix.service.document.DocumentImageExtractor;
+import com.it.g.aifix.service.document.DocumentTextExtractor;
 import com.it.g.aifix.service.document.ExtractedDocumentImage;
 import com.it.g.aifix.service.vector.VectorStoreService;
 import org.slf4j.Logger;
@@ -21,11 +21,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
@@ -36,25 +34,16 @@ public class DocumentIndexingService {
     private static final int CHUNK_SIZE = 800;
     private static final int CHUNK_OVERLAP = 120;
     private static final String IMAGE_PARSE_STATUS_EXTRACTED = "EXTRACTED";
-    private static final String IMAGE_PARSE_STATUS_DESCRIBING = "DESCRIBING";
-    private static final String IMAGE_PARSE_STATUS_PARSED = "PARSED";
-    private static final String IMAGE_PARSE_STATUS_DESCRIPTION_FAILED = "DESCRIPTION_FAILED";
-    private static final String IMAGE_DESCRIPTION_PROMPT = """
-            You are a professional equipment maintenance manual engineer.
-            Describe this maintenance manual image in structured, searchable technical text.
-            Include image type, visible parts, numbers, marks, arrows, direction, relative position,
-            maintenance parameters, warnings, torque values, alignment marks, and searchable keywords.
-            Mark uncertain details as uncertain and do not invent facts.
-            """;
 
     private final KnowledgeDocumentMapper documentMapper;
     private final KnowledgeDocumentChunkMapper chunkMapper;
     private final KnowledgeDocumentImageMapper imageMapper;
     private final VectorStoreService vectorStoreService;
     private final ImageVectorIndexService imageVectorIndexService;
+    private final KnowledgeDocumentImageService knowledgeDocumentImageService;
     private final StorageProperties storageProperties;
+    private final List<DocumentTextExtractor> textExtractors;
     private final List<DocumentImageExtractor> imageExtractors;
-    private final ImageDescriptionService imageDescriptionService;
     private final ObjectMapper objectMapper;
 
     public DocumentIndexingService(
@@ -63,9 +52,10 @@ public class DocumentIndexingService {
             KnowledgeDocumentImageMapper imageMapper,
             VectorStoreService vectorStoreService,
             ImageVectorIndexService imageVectorIndexService,
+            KnowledgeDocumentImageService knowledgeDocumentImageService,
             StorageProperties storageProperties,
+            List<DocumentTextExtractor> textExtractors,
             List<DocumentImageExtractor> imageExtractors,
-            ImageDescriptionService imageDescriptionService,
             ObjectMapper objectMapper
     ) {
         this.documentMapper = documentMapper;
@@ -73,9 +63,10 @@ public class DocumentIndexingService {
         this.imageMapper = imageMapper;
         this.vectorStoreService = vectorStoreService;
         this.imageVectorIndexService = imageVectorIndexService;
+        this.knowledgeDocumentImageService = knowledgeDocumentImageService;
         this.storageProperties = storageProperties;
+        this.textExtractors = textExtractors == null ? List.of() : textExtractors;
         this.imageExtractors = imageExtractors == null ? List.of() : imageExtractors;
-        this.imageDescriptionService = imageDescriptionService;
         this.objectMapper = objectMapper;
     }
 
@@ -118,8 +109,8 @@ public class DocumentIndexingService {
 
     @Transactional
     public void describeImage(Long imageId) throws Exception {
-        KnowledgeDocumentImage image = existingImage(imageId);
-        describeImageAsset(image);
+        existingImage(imageId);
+        knowledgeDocumentImageService.regenerateDescription(imageId);
     }
 
     @Transactional
@@ -161,16 +152,18 @@ public class DocumentIndexingService {
     }
 
     private String extractText(KnowledgeDocument document) throws Exception {
-        if ("TXT".equalsIgnoreCase(document.getFileType())) {
-            Path path = resolveStoredPath(document.getFileUrl());
-            if (Files.exists(path)) {
-                return Files.readString(path, StandardCharsets.UTF_8);
-            }
+        Path path = resolveStoredPath(document.getFileUrl());
+        if (!Files.exists(path)) {
+            throw new BusinessException("Document source file does not exist for text extraction: " + path);
         }
-        return "Title: " + document.getTitle()
-                + "\nFile name: " + document.getFileName()
-                + "\nFile type: " + document.getFileType()
-                + "\nNote: Full PDF/Word/OCR parsing is not connected yet; metadata is indexed first.";
+        DocumentTextExtractor extractor = textExtractors.stream()
+                .filter(candidate -> candidate.supports(document, path))
+                .findFirst()
+                .orElse(null);
+        if (extractor != null) {
+            return extractor.extractText(document, path);
+        }
+        throw new BusinessException("Unsupported document file type for text extraction: " + document.getFileType());
     }
 
     private Path resolveStoredPath(String fileUrl) {
@@ -214,61 +207,7 @@ public class DocumentIndexingService {
         image.setParseStatus(IMAGE_PARSE_STATUS_EXTRACTED);
         image.setMetadataJson(metadataJson(document, extractedImage));
         image.setDeleted(0);
-        imageMapper.insert(image);
-        return image;
-    }
-
-    private void describeImageAsset(KnowledgeDocumentImage image) throws Exception {
-        image.setParseStatus(IMAGE_PARSE_STATUS_DESCRIBING);
-        image.setErrorMessage(null);
-        imageMapper.updateById(image);
-        try {
-            String dataUrl = toPngDataUrl(resolveStoredPath(image.getImageUrl()));
-            String description = imageDescriptionService.describe(dataUrl, IMAGE_DESCRIPTION_PROMPT);
-            String normalizedDescription = description == null ? "" : description.strip();
-            image.setDescription(normalizedDescription);
-            image.setImageType(resolveImageType(normalizedDescription));
-            image.setSearchableText(buildSearchableText(image, normalizedDescription));
-            image.setParseStatus(IMAGE_PARSE_STATUS_PARSED);
-            image.setErrorMessage(null);
-            imageMapper.updateById(image);
-        } catch (Exception exception) {
-            log.warn("Failed to describe document image {}", image.getImageKey(), exception);
-            image.setParseStatus(IMAGE_PARSE_STATUS_DESCRIPTION_FAILED);
-            image.setErrorMessage(truncate(exception.getMessage(), 1000));
-            imageMapper.updateById(image);
-            throw exception;
-        }
-    }
-
-    private String toPngDataUrl(Path imagePath) throws Exception {
-        byte[] bytes = Files.readAllBytes(imagePath);
-        return "data:image/png;base64," + Base64.getEncoder().encodeToString(bytes);
-    }
-
-    private String buildSearchableText(KnowledgeDocumentImage image, String description) {
-        return "Image type: " + nullToEmpty(image.getImageType())
-                + "\nPage: " + nullToEmpty(image.getPageNo())
-                + "\nImage index: " + nullToEmpty(image.getImageIndex())
-                + "\nImage URL: " + nullToEmpty(image.getImageUrl())
-                + "\nDescription:\n" + nullToEmpty(description);
-    }
-
-    private String resolveImageType(String description) {
-        if (description == null || description.isBlank()) {
-            return "OTHER";
-        }
-        for (String line : description.split("\\R")) {
-            String normalized = line.strip();
-            String lower = normalized.toLowerCase();
-            if (lower.startsWith("image type")) {
-                int colonIndex = normalized.indexOf(':');
-                if (colonIndex >= 0 && colonIndex < normalized.length() - 1) {
-                    return truncate(normalized.substring(colonIndex + 1).strip(), 64);
-                }
-            }
-        }
-        return "OTHER";
+        return knowledgeDocumentImageService.save(image);
     }
 
     private String metadataJson(KnowledgeDocument document, ExtractedDocumentImage extractedImage) {
@@ -307,13 +246,6 @@ public class DocumentIndexingService {
 
     private int roughTokenCount(String text) {
         return Math.max(1, text.length() / 2);
-    }
-
-    private String truncate(String value, int maxLength) {
-        if (value == null) {
-            return null;
-        }
-        return value.length() <= maxLength ? value : value.substring(0, maxLength);
     }
 
     private String nullToEmpty(Object value) {

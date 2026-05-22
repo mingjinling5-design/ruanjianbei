@@ -9,17 +9,18 @@ import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 @Service
 public class MvpFacadeService extends MvpFacadeSupport {
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private final KnowledgeDocumentService knowledgeDocumentService;
     private final RagOrchestratorService ragOrchestratorService;
+    private final WorkOrderService workOrderService;
 
-    public MvpFacadeService(KnowledgeDocumentService knowledgeDocumentService, RagOrchestratorService ragOrchestratorService) {
+    public MvpFacadeService(KnowledgeDocumentService knowledgeDocumentService, RagOrchestratorService ragOrchestratorService, WorkOrderService workOrderService) {
         this.knowledgeDocumentService = knowledgeDocumentService;
         this.ragOrchestratorService = ragOrchestratorService;
+        this.workOrderService = workOrderService;
     }
 
     public Map<String, Object> dashboard() {
@@ -27,46 +28,15 @@ public class MvpFacadeService extends MvpFacadeSupport {
     }
 
     public List<Map<String, Object>> workOrders(String status, String keyword) {
-        List<Map<String, Object>> rows = List.of(Map.of("id", "wo-001", "code", "WO-20260516-001", "title", "DX-2025 控制柜 E03 温升异常", "deviceName", "DX-2025 电机控制柜", "problemDesc", "运行后温升异常，面板报警 E03，风扇有异响。", "submitTime", "2026-05-16 09:20:00", "status", "处理中", "priority", "高", "source", "AI 生成"), Map.of("id", "wo-002", "code", "WO-20260515-014", "title", "GX-420 高压泵站底部渗漏", "deviceName", "GX-420 高压泵站", "problemDesc", "泵体底部有油迹，压力曲线波动。", "submitTime", "2026-05-15 16:35:00", "status", "待确认", "priority", "中", "source", "人工创建"), Map.of("id", "wo-003", "code", "WO-20260513-009", "title", "LS-800 传感模块信号漂移", "deviceName", "LS-800 传感器模块", "problemDesc", "冷链区域传感读数偏移，需要重新标定。", "submitTime", "2026-05-13 11:05:00", "status", "已关闭", "priority", "低", "source", "人工创建"));
-        return rows.stream().filter(item -> status == null || status.isBlank() || "全部".equals(status) || status.equals(item.get("status"))).filter(item -> keyword == null || keyword.isBlank() || String.join("", String.valueOf(item.get("code")), String.valueOf(item.get("title")), String.valueOf(item.get("deviceName")), String.valueOf(item.get("problemDesc")), String.valueOf(item.get("submitTime"))).contains(keyword)).toList();
+        return workOrderService.list(status, keyword);
     }
 
     public Map<String, Object> workOrderDetail(String id) {
-        return new LinkedHashMap<>(Map.ofEntries(Map.entry("id", id), Map.entry("code", "WO-20260516-001"), Map.entry("title", "DX-2025 控制柜 E03 温升异常"), Map.entry("deviceName", "DX-2025 电机控制柜"), Map.entry("problemDesc", "运行后温升异常，面板报警 E03，风扇有异响。"), Map.entry("submitTime", "2026-05-16 09:20:00"), Map.entry("status", "处理中"), Map.entry("priority", "高"), Map.entry("source", "AI 生成"), Map.entry("contact", "张工"), Map.entry("contactPhone", "13800001111"), Map.entry("contactEmail", "zhang@example.com"), Map.entry("record", "现场已停机断电，等待拆检散热风扇与轴承。"), Map.entry("finishTime", ""), Map.entry("faultPath", "动力车间 / 3 号线 / 控制柜"), Map.entry("faultPhenomenon", "E03 报警、温升异常、风扇异响。"), Map.entry("aiFaultCause", "疑似散热不良、轴承润滑不足或温度传感器漂移。"), Map.entry("manualFaultCause", "待人工复核确认。"), Map.entry("diagnosisSource", "大模型知识库查询"), Map.entry("replaceMaterials", "待确认是否更换风扇与润滑脂。"), Map.entry("resultImages", List.of("现场照片-控制柜.jpg", "报警日志.csv")), Map.entry("timeline", List.of(Map.of("time", "09:20", "title", "创建工单", "desc", "由智能对话自动生成"), Map.of("time", "09:35", "title", "补充诊断", "desc", "匹配控制柜手册与经验案例"), Map.of("time", "10:10", "title", "进入处理", "desc", "维修人员开始现场复核")))));
+        return workOrderService.detail(id);
     }
 
     public Map<String, Object> createWorkOrder(Map<String, Object> body) {
-        String deviceName = String.valueOf(body.getOrDefault("deviceName", "未知设备"));
-        String problemDesc = String.valueOf(body.getOrDefault("problemDesc", "待补充问题描述"));
-        String priority = String.valueOf(body.getOrDefault("priority", "中"));
-        String contact = String.valueOf(body.getOrDefault("contact", "当前用户"));
-        String contactPhone = String.valueOf(body.getOrDefault("contactPhone", ""));
-        String contactEmail = String.valueOf(body.getOrDefault("contactEmail", ""));
-        String source = String.valueOf(body.getOrDefault("source", "人工创建"));
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("id", UUID.randomUUID().toString());
-        result.put("code", "WO-" + System.currentTimeMillis());
-        result.put("title", deviceName + " 故障工单");
-        result.put("deviceName", deviceName);
-        result.put("problemDesc", problemDesc);
-        result.put("submitTime", LocalDateTime.now().format(DATE_TIME_FORMATTER));
-        result.put("status", "处理中");
-        result.put("priority", priority);
-        result.put("source", source);
-        result.put("contact", contact);
-        result.put("contactPhone", contactPhone);
-        result.put("contactEmail", contactEmail);
-        result.put("record", "新建工单，等待处理。");
-        result.put("finishTime", "");
-        result.put("faultPath", "待补充故障路径");
-        result.put("faultPhenomenon", problemDesc);
-        result.put("aiFaultCause", "AI 初步判断需结合设备手册与现场继续分析。");
-        result.put("manualFaultCause", "待人工填写。");
-        result.put("diagnosisSource", "人工诊断");
-        result.put("replaceMaterials", "待确认更换零件或耗材。");
-        result.put("resultImages", List.of());
-        result.put("timeline", List.of(Map.of("time", "刚刚", "title", "创建工单", "desc", source + "，等待处理。")));
-        return result;
+        return workOrderService.create(body);
     }
 
     public List<Map<String, String>> equipmentModels() {
@@ -121,30 +91,7 @@ public class MvpFacadeService extends MvpFacadeSupport {
     }
 
     public Map<String, Object> smartSubmitWorkOrder(Map<String, Object> body) {
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("id", UUID.randomUUID().toString());
-        result.put("code", "WO-" + System.currentTimeMillis());
-        result.put("title", String.valueOf(body.getOrDefault("deviceModel", body.getOrDefault("deviceName", "未知设备"))) + " 智能处理工单");
-        result.put("deviceName", String.valueOf(body.getOrDefault("deviceName", "未知设备")));
-        result.put("problemDesc", String.valueOf(body.getOrDefault("faultPhenomenon", "待补充")));
-        result.put("submitTime", String.valueOf(body.getOrDefault("submitTime", LocalDateTime.now().format(DATE_TIME_FORMATTER))));
-        result.put("status", String.valueOf(body.getOrDefault("status", "待确认")));
-        result.put("priority", "中");
-        result.put("source", "AI 生成");
-        result.put("contact", String.valueOf(body.getOrDefault("handler", "当前用户")));
-        result.put("contactPhone", String.valueOf(body.getOrDefault("contactPhone", "")));
-        result.put("contactEmail", "");
-        result.put("record", String.valueOf(body.getOrDefault("finalResult", "已生成智能工单")));
-        result.put("finishTime", "");
-        result.put("faultPath", String.valueOf(body.getOrDefault("deviceModel", "")));
-        result.put("faultPhenomenon", String.valueOf(body.getOrDefault("faultPhenomenon", "")));
-        result.put("aiFaultCause", String.valueOf(body.getOrDefault("aiJudgement", "")));
-        result.put("manualFaultCause", String.valueOf(body.getOrDefault("finalResult", "")));
-        result.put("diagnosisSource", "大模型知识库查询");
-        result.put("replaceMaterials", String.valueOf(body.getOrDefault("maintenanceAdvice", "")));
-        result.put("resultImages", body.getOrDefault("knowledgeSources", List.of()));
-        result.put("timeline", List.of(Map.of("time", "刚刚", "title", "智能提交", "desc", "已根据处理总结提交工单")));
-        return result;
+        return workOrderService.smartSubmit(body);
     }
 
     public Map<String, String> uploadKnowledge() {

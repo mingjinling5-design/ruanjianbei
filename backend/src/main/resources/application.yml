@@ -57,8 +57,10 @@ aifix:
       provider: ${AIFIX_AI_VISION_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
       model: ${QWEN_VISION_MODEL:qwen-vl-plus}
     ocr:
-      provider: ${AIFIX_AI_OCR_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
+      provider: ${AIFIX_AI_OCR_PROVIDER:baidu}
+      fallback-provider: ${AIFIX_AI_OCR_FALLBACK_PROVIDER:ocrspace}
       model: ${QWEN_VISION_MODEL:qwen-vl-plus}
+      max-pages: ${AIFIX_AI_OCR_MAX_PAGES:20}
     image-description:
       provider: ${AIFIX_AI_IMAGE_DESCRIPTION_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
       model: ${QWEN_MULTIMODAL_MODEL:qwen3-omni-flash}
@@ -75,6 +77,20 @@ aifix:
         base-url: ${QWEN_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
         timeout: ${QWEN_TIMEOUT_SECONDS:60}
         max-retries: ${QWEN_MAX_RETRIES:2}
+      baidu-ocr:
+        api-key: ${BAIDU_OCR_API_KEY:}
+        secret-key: ${BAIDU_OCR_SECRET_KEY:}
+        token-url: ${BAIDU_OCR_TOKEN_URL:https://aip.baidubce.com/oauth/2.0/token}
+        endpoint: ${BAIDU_OCR_ENDPOINT:https://aip.baidubce.com/rest/2.0/ocr/v1/general_basic}
+        language-type: ${BAIDU_OCR_LANGUAGE_TYPE:CHN_ENG}
+        detect-direction: ${BAIDU_OCR_DETECT_DIRECTION:true}
+        timeout: ${BAIDU_OCR_TIMEOUT_SECONDS:30}
+      ocr-space:
+        api-key: ${OCR_SPACE_API_KEY:}
+        endpoint: ${OCR_SPACE_ENDPOINT:https://api.ocr.space/parse/image}
+        language: ${OCR_SPACE_LANGUAGE:chs}
+        engine: ${OCR_SPACE_ENGINE:2}
+        timeout: ${OCR_SPACE_TIMEOUT_SECONDS:30}
   qwen:
     api-key: ${DASHSCOPE_API_KEY:}
     # 兼容模式 HTTP 接口预留配置；当前后端使用 dashscope-sdk-java 官方 SDK，不消费该地址。

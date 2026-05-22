@@ -22,13 +22,13 @@
 *(示例：工单实体类中，AI生成步骤的字段名已统一命名为 `ai_steps_json`，不可擅自改成其他名字。)*
 
 ## 🟡 当前上下文与微观契约 (Current Context)
-- **前后端联调状态**：目前处于 API 文档定义阶段，等待输出接口文档。
+- **前后端联调状态**：当前真实可联调 API 文档已输出，联调以 `doc/ai_core_api_contract.md` 和 `doc/multimodal_rag_api.md` 为准，不再使用旧 API First 草案路径。
 - **前端改动纪律**：联调阶段修改前端时，只允许调整请求库（axios/fetch）、环境变量和 API 挂载逻辑，严禁修改任何 Vue/React 组件的 UI、样式（CSS/Tailwind/布局）和 DOM 结构。
 - **最小系统启动约定**：最小联调系统统一从仓库根目录执行 `.\start-minimal.ps1`；后端必须通过 Docker Compose 启动，真实模型联调前必须通过 `backend/.env.local` 或进程环境变量提供 `DASHSCOPE_API_KEY`。
 
 ## 🟢 待办与进度记忆 (Task State)
-- [ ] 任务 1：输出 Markdown 格式的后端 4 大核心 API 接口文档。
-- [ ] 任务 2：根据 API 文档，使用 MyBatis-Plus 生成 `work_order` 表的 Entity 和 Mapper。
+- [x] 任务 1：已输出 Markdown 格式的后端 4 大核心 API 接口文档，并按当前 Controller 真实路由替换旧 API First 草案口径。
+- [x] 任务 2：已根据 API 文档，使用 MyBatis-Plus 补齐 `work_order` 表的 Entity、Mapper、Service、Flyway 迁移和门面真实持久化接入。
 - [x] 任务 3：已接入 Knife4j 在线接口文档，并配置全局 `Authorization` JWT 调试请求头。
 - [x] 任务 4：已将 `/api/devices` 与 `/api/knowledge` 列表接口切换为 MyBatis-Plus 真实数据库查询。
 - [x] 任务 5：已将 `/api/audit/list` 列表接口切换为真实数据库查询，返回待审核知识文档队列。

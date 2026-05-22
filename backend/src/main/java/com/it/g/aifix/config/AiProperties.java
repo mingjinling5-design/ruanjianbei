@@ -17,13 +17,17 @@ public record AiProperties(
 
     public record Capability(
             String provider,
+            String fallbackProvider,
             String model,
-            Integer dimensions
+            Integer dimensions,
+            Integer maxPages
     ) {
     }
 
     public record Providers(
-            QwenProvider qwen
+            QwenProvider qwen,
+            BaiduOcrProvider baiduOcr,
+            OcrSpaceProvider ocrSpace
     ) {
     }
 
@@ -32,6 +36,26 @@ public record AiProperties(
             String baseUrl,
             Integer timeout,
             Integer maxRetries
+    ) {
+    }
+
+    public record BaiduOcrProvider(
+            String apiKey,
+            String secretKey,
+            String tokenUrl,
+            String endpoint,
+            String languageType,
+            Boolean detectDirection,
+            Integer timeout
+    ) {
+    }
+
+    public record OcrSpaceProvider(
+            String apiKey,
+            String endpoint,
+            String language,
+            Integer engine,
+            Integer timeout
     ) {
     }
 }

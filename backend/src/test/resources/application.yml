@@ -29,8 +29,10 @@ aifix:
       provider: qwen
       model: qwen-vl-plus
     ocr:
-      provider: qwen
+      provider: none
+      fallback-provider: none
       model: qwen-vl-plus
+      max-pages: 3
     image-description:
       provider: qwen
       model: qwen3-omni-flash
@@ -46,6 +48,20 @@ aifix:
         base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
         timeout: 5
         max-retries: 0
+      baidu-ocr:
+        api-key:
+        secret-key:
+        token-url: https://aip.baidubce.com/oauth/2.0/token
+        endpoint: https://aip.baidubce.com/rest/2.0/ocr/v1/general_basic
+        language-type: CHN_ENG
+        detect-direction: true
+        timeout: 5
+      ocr-space:
+        api-key:
+        endpoint: https://api.ocr.space/parse/image
+        language: chs
+        engine: 2
+        timeout: 5
   qwen:
     api-key:
     base-url: https://dashscope.aliyuncs.com/compatible-mode/v1

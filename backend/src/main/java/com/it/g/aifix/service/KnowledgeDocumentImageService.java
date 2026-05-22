@@ -131,7 +131,8 @@ public class KnowledgeDocumentImageService {
             image.setParseStatus(PARSE_STATUS_DESCRIPTION_FAILED);
             image.setErrorMessage(truncate(exception.getMessage(), ERROR_MESSAGE_MAX_LENGTH));
             imageMapper.updateById(image);
-            throw BusinessException.internalError("Image description generation failed");
+            String message = exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
+            throw BusinessException.internalError("Image description generation failed: " + truncate(message, 300));
         }
     }
 
@@ -229,14 +230,23 @@ public class KnowledgeDocumentImageService {
     }
 
     private String toModelImageInput(KnowledgeDocumentImage image) throws Exception {
-        Path imagePath = resolveStoredPath(image.getImageUrl());
-        if (Files.exists(imagePath)) {
-            return toDataUrl(imagePath);
-        }
         if (image.getImageUrl() == null || image.getImageUrl().isBlank()) {
             throw BusinessException.badRequest("Image url must not be blank");
         }
+        String normalizedUrl = image.getImageUrl().strip();
+        if (isRemoteUrl(normalizedUrl)) {
+            return normalizedUrl;
+        }
+        Path imagePath = resolveStoredPath(normalizedUrl);
+        if (Files.exists(imagePath)) {
+            return toDataUrl(imagePath);
+        }
         return image.getImageUrl();
+    }
+
+    private boolean isRemoteUrl(String value) {
+        String lower = value == null ? "" : value.toLowerCase(Locale.ROOT);
+        return lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("data:image/");
     }
 
     private Path resolveStoredPath(String fileUrl) {
