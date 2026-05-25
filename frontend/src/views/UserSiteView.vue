@@ -225,7 +225,8 @@
                 <el-button plain :icon="Files" @click="quoteCurrentOrder">引用当前工单</el-button>
               </div>
               <div>
-                <el-button :loading="chatting" @click="sendChat">发送</el-button>
+                <el-button v-if="chatting || regeneratingId" type="danger" plain :icon="CircleClose" @click="stopChat">停止</el-button>
+                <el-button v-else type="primary" :icon="ChatDotRound" @click="sendChat">发送</el-button>
               </div>
             </div>
           </div>
@@ -422,10 +423,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ChatDotRound, CircleCheck, CopyDocument, EditPen, Files, Menu, Plus, RefreshRight, Tickets, Upload, Warning } from '@element-plus/icons-vue'
+import { ChatDotRound, CircleCheck, CircleClose, CopyDocument, EditPen, Files, Menu, Plus, RefreshRight, Tickets, Upload, Warning } from '@element-plus/icons-vue'
 import { api } from '@/api/modules'
 import GooeyNav, { type GooeyNavItem } from '@/components/ui/GooeyNav.vue'
 import ThemeSwitch from '@/components/ui/ThemeSwitch.vue'
@@ -465,7 +466,13 @@ type ChatUiMessage = ChatMessage & {
 
 const router = useRouter()
 const auth = useAuthStore()
-const active = ref<UserPage>('chat')
+const userPageStorageKey = 'aifix:user:active-page'
+const userPages: UserPage[] = ['create', 'chat', 'knowledgeOverview', 'knowledgeSearch', 'orders', 'experience']
+const readSavedUserPage = (): UserPage => {
+  const saved = localStorage.getItem(userPageStorageKey)
+  return userPages.includes(saved as UserPage) ? saved as UserPage : 'chat'
+}
+const active = ref<UserPage>(readSavedUserPage())
 const mobileMenuOpen = ref(false)
 const knowledgeOpen = ref(true)
 const creating = ref(false)
@@ -488,6 +495,8 @@ const chatFileInput = ref<HTMLInputElement>()
 const chatFiles = ref<File[]>([])
 let messageId = 1
 let streamTimer: number | undefined
+let chatAbortController: AbortController | undefined
+let activeAssistantMessage: ChatUiMessage | undefined
 const chatConversationId = ref<string>()
 
 const roleText = { worker: '工作人员', assistant: 'AI 助手', system: '系统记录' }
@@ -678,7 +687,9 @@ async function regenerateAiReply(msg: ChatUiMessage) {
     msg.streaming = true
     msg.referencesOpen = false
     await streamAssistantReply(msg, buildMockAssistantReply(question), question)
-    ElMessage.success('已重新生成回复')
+    if (!msg.content.includes('[已停止生成]')) {
+      ElMessage.success('已重新生成回复')
+    }
   } finally {
     regeneratingId.value = ''
   }
@@ -733,7 +744,7 @@ function toggleReferences(msg: ChatUiMessage) {
 }
 
 function clearChat() {
-  if (streamTimer) window.clearInterval(streamTimer)
+  stopChat(false)
   chatConversationId.value = undefined
   chatting.value = false
   chatMessages.value = [
@@ -772,6 +783,10 @@ function buildMockAssistantReply(question: string) {
 async function streamAssistantReply(msg: ChatUiMessage, fullText: string, prompt = fullText) {
   if (streamTimer) window.clearInterval(streamTimer)
   streamTimer = undefined
+  chatAbortController?.abort()
+  const controller = new AbortController()
+  chatAbortController = controller
+  activeAssistantMessage = msg
   msg.content = ''
   msg.streaming = true
   msg.references = knowledgeReferences
@@ -783,6 +798,7 @@ async function streamAssistantReply(msg: ChatUiMessage, fullText: string, prompt
         conversationId: chatConversationId.value
       },
       {
+        signal: controller.signal,
         onSession: (session) => {
           chatConversationId.value = session.conversationId
         },
@@ -802,10 +818,16 @@ async function streamAssistantReply(msg: ChatUiMessage, fullText: string, prompt
       msg.content = buildAssistantReply(result)
     }
   } catch (error) {
+    if (isAbortError(error)) {
+      markAssistantStopped(msg)
+      return
+    }
     msg.content = error instanceof Error ? error.message : 'Chat stream failed'
     throw error
   } finally {
     msg.streaming = false
+    if (activeAssistantMessage?.id === msg.id) activeAssistantMessage = undefined
+    if (chatAbortController === controller) chatAbortController = undefined
   }
 }
 
@@ -823,6 +845,31 @@ function setActive(page: UserPage) {
   active.value = page
   mobileMenuOpen.value = false
   if (page.startsWith('knowledge')) knowledgeOpen.value = true
+}
+
+function stopChat(showMessage = true) {
+  if (!chatting.value && !chatAbortController && !activeAssistantMessage?.streaming) return
+  if (streamTimer) window.clearInterval(streamTimer)
+  streamTimer = undefined
+  chatAbortController?.abort()
+  chatAbortController = undefined
+  if (activeAssistantMessage?.streaming) {
+    activeAssistantMessage.streaming = false
+    markAssistantStopped(activeAssistantMessage)
+  }
+  activeAssistantMessage = undefined
+  chatting.value = false
+  if (showMessage) ElMessage.info('已停止生成')
+}
+
+function isAbortError(error: unknown) {
+  return error instanceof DOMException && error.name === 'AbortError'
+}
+
+function markAssistantStopped(msg: ChatUiMessage) {
+  const content = msg.content.trim()
+  if (content === '已停止生成。' || content.endsWith('[已停止生成]')) return
+  msg.content = content ? `${content}\n\n[已停止生成]` : '已停止生成。'
 }
 
 function handlePrimaryNavSelect(item: GooeyNavItem) {
@@ -889,6 +936,7 @@ async function sendChat() {
     chatMessages.value.push(assistantMessage)
     await streamAssistantReply(assistantMessage, buildMockAssistantReply(message), message)
   } catch (error) {
+    if (isAbortError(error)) return
     ElMessage.error(error instanceof Error ? error.message : 'AI 瀵硅瘽璇锋眰澶辫触')
   } finally {
     chatting.value = false
@@ -1045,9 +1093,18 @@ async function submitExperience() {
 }
 
 function logout() {
+  localStorage.removeItem(userPageStorageKey)
   auth.logout()
   router.push('/user/login')
 }
+
+watch(active, (page) => {
+  localStorage.setItem(userPageStorageKey, page)
+})
+
+onBeforeUnmount(() => {
+  stopChat(false)
+})
 
 onMounted(async () => {
   try {

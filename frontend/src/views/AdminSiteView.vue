@@ -9,7 +9,7 @@
         </div>
       </div>
       <nav>
-        <button v-for="item in adminMenus" :key="item.id" :class="{ active: active === item.id }" @click="active = item.id">
+        <button v-for="item in adminMenus" :key="item.id" :class="{ active: active === item.id }" @click="setActive(item.id)">
           <el-icon><component :is="item.icon" /></el-icon>
           {{ item.label }}
         </button>
@@ -40,7 +40,7 @@
           <section class="admin-panel">
             <div class="panel-head">
               <div><div class="section-label">ORDERS</div><h2>最近工单</h2></div>
-              <el-button link type="primary" @click="active = 'orders'">查看全部</el-button>
+              <el-button link type="primary" @click="setActive('orders')">查看全部</el-button>
             </div>
             <el-table :data="orders.slice(0, 5)" stripe>
               <el-table-column prop="code" label="工单编号" min-width="160" />
@@ -163,7 +163,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/modules'
@@ -174,7 +174,14 @@ import type { DashboardStat, DeviceRow, ExperienceSubmission, KnowledgeRow, User
 
 const router = useRouter()
 const auth = useAuthStore()
-const active = ref('overview')
+const adminPageStorageKey = 'aifix:admin:active-page'
+const adminPages = ['overview', 'orders', 'experienceAudit', 'users', 'devices', 'knowledge'] as const
+type AdminPage = typeof adminPages[number]
+const readSavedAdminPage = (): AdminPage => {
+  const saved = localStorage.getItem(adminPageStorageKey)
+  return adminPages.includes(saved as AdminPage) ? saved as AdminPage : 'overview'
+}
+const active = ref<AdminPage>(readSavedAdminPage())
 const status = ref('全部')
 const statusOptions = ['全部', '处理中', '待确认', '已关闭']
 const keyword = ref('')
@@ -226,10 +233,21 @@ async function uploadKnowledge(event: Event) {
   knowledge.value = await api.getKnowledgeList()
 }
 
+function setActive(page: string) {
+  if (adminPages.includes(page as AdminPage)) {
+    active.value = page as AdminPage
+  }
+}
+
 function logout() {
+  localStorage.removeItem(adminPageStorageKey)
   auth.logout()
   router.push('/admin/login')
 }
+
+watch(active, (page) => {
+  localStorage.setItem(adminPageStorageKey, page)
+})
 
 onMounted(async () => {
   const dashboard = await api.getDashboard()

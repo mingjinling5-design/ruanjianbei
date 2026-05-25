@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能设备检修系统 - 任务中心</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="./chart-data.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#16428c',
+                        brandBlue: '#2563eb',
+                        softCanvas: '#f0f2f5'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #f0f2f5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        .tab-active { color: #2563eb; background: #eff6ff; border-color: #bfdbfe; }
+        @media (max-width: 1100px) {
+            body { overflow: auto; }
+            main { min-width: 980px; }
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden">
+    <nav class="bg-primary text-white h-14 flex items-center justify-between px-6 shrink-0 z-50 shadow-md">
+        <div class="flex items-center space-x-3">
+            <i class="fa-solid fa-cube text-2xl"></i>
+            <span class="text-xl font-bold tracking-wide">智能设备检修系统</span>
+        </div>
+        <div class="flex space-x-1 text-sm font-medium">
+            <a href="1.html" class="px-4 py-2 hover:bg-white/10 rounded transition">首页</a>
+            <a href="工作台.html" class="px-4 py-2 hover:bg-white/10 rounded transition">工作台</a>
+            <a href="任务中心.html" class="px-4 py-2 bg-white/20 rounded border-b-2 border-white transition">任务中心</a>
+            <a href="ai知识库.html" class="px-4 py-2 hover:bg-white/10 rounded transition">AI知识库</a>
+            <a href="工单中心.html" class="px-4 py-2 hover:bg-white/10 rounded transition">工单中心</a>
+            <a href="设备台账.html" class="px-4 py-2 hover:bg-white/10 rounded transition">设备台账</a>
+        </div>
+        <div class="flex items-center space-x-5">
+            <div class="relative">
+                <input id="globalSearch" type="text" placeholder="搜索任务、设备、工单..." class="bg-white/10 border border-white/20 rounded-full py-1.5 pl-4 pr-8 text-sm text-white placeholder-white/60 focus:outline-none focus:bg-white/20 transition w-64">
+                <i class="fa-solid fa-search absolute right-3 top-2 text-white/70 text-sm"></i>
+            </div>
+            <div class="relative">
+                <i class="fa-regular fa-bell text-xl"></i>
+                <span id="navBadge" class="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] min-w-4 h-4 px-1 flex items-center justify-center rounded-full border-2 border-primary">--</span>
+            </div>
+            <div class="flex items-center space-x-2 pl-2 border-l border-white/20">
+                <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Felix" alt="avatar" class="w-8 h-8 rounded-full bg-white">
+                <div class="text-xs flex flex-col">
+                    <span class="font-bold text-sm">张工程师</span>
+                    <span class="text-white/70">设备管理部</span>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="flex-1 overflow-y-auto p-4">
+        <section class="bg-white rounded-xl shadow-sm border border-gray-100 p-5">
+            <div class="flex items-start justify-between gap-4">
+                <div>
+                    <h1 class="text-2xl font-extrabold text-gray-900">
+                        <span class="text-brandBlue">任务中心</span>
+                        <span class="text-gray-300 mx-2">/</span>
+                        <span>待办、工单、重点任务与设备预警</span>
+                    </h1>
+                    <p class="text-sm text-gray-500 mt-2">统一承接首页四个入口，所有数量均来自工单池与设备台账实时计算。</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <a href="./工单中心.html" class="h-9 inline-flex items-center rounded-lg border border-blue-100 bg-blue-50 px-3 text-xs font-bold text-blue-700 hover:bg-blue-100"><i class="fa-solid fa-list-check mr-1"></i>进入工单中心</a>
+                    <a href="./设备台账.html" class="h-9 inline-flex items-center rounded-lg border border-gray-200 bg-white px-3 text-xs font-bold text-gray-600 hover:border-blue-200 hover:text-blue-600"><i class="fa-solid fa-microchip mr-1"></i>进入设备台账</a>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-4 gap-4 mt-5" id="summaryGrid"></div>
+
+            <div class="mt-5 flex flex-wrap gap-2 border-b border-gray-100 pb-3">
+                <button data-tab="todo" class="task-tab h-9 rounded-lg border border-gray-200 bg-white px-4 text-sm font-bold text-gray-600 hover:border-blue-200 hover:text-blue-600">待办事项</button>
+                <button data-tab="orders" class="task-tab h-9 rounded-lg border border-gray-200 bg-white px-4 text-sm font-bold text-gray-600 hover:border-blue-200 hover:text-blue-600">近期工单</button>
+                <button data-tab="focus" class="task-tab h-9 rounded-lg border border-gray-200 bg-white px-4 text-sm font-bold text-gray-600 hover:border-blue-200 hover:text-blue-600">重点任务</button>
+                <button data-tab="warnings" class="task-tab h-9 rounded-lg border border-gray-200 bg-white px-4 text-sm font-bold text-gray-600 hover:border-blue-200 hover:text-blue-600">设备预警</button>
+            </div>
+
+            <div class="mt-5 space-y-4">
+                <section data-panel="todo" class="task-panel">
+                    <div class="grid grid-cols-4 gap-4" id="todoPanel"></div>
+                </section>
+                <section data-panel="orders" class="task-panel hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm">
+                            <thead class="bg-slate-50 text-xs text-slate-500">
+                                <tr>
+                                    <th class="text-left py-3 px-4 rounded-l-lg">工单编号</th>
+                                    <th class="text-left py-3 px-4">设备</th>
+                                    <th class="text-left py-3 px-4">故障摘要</th>
+                                    <th class="text-left py-3 px-4">班组</th>
+                                    <th class="text-left py-3 px-4">提交时间</th>
+                                    <th class="text-left py-3 px-4 rounded-r-lg">状态</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ordersPanel" class="divide-y divide-gray-100"></tbody>
+                        </table>
+                    </div>
+                </section>
+                <section data-panel="focus" class="task-panel hidden">
+                    <div id="focusPanel" class="grid grid-cols-2 gap-4"></div>
+                </section>
+                <section data-panel="warnings" class="task-panel hidden">
+                    <div id="warningsPanel" class="grid grid-cols-3 gap-4"></div>
+                </section>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const chartData = window.MaintenanceChartData;
+            const orders = chartData.workOrders;
+            const devices = chartData.devices;
+            const openOrders = orders.filter(order => !order.closedAt);
+            const criticalDevices = devices.filter(device => Number(device.health) < 65);
+            const warningDevices = devices.filter(device => Number(device.health) >= 65 && Number(device.health) < 85);
+            const maintenanceDueDevices = devices.filter(device => Number(device.nextMaintenanceDays) <= 15);
+            const byId = id => document.getElementById(id);
+            const formatNumber = value => Number(value || 0).toLocaleString('zh-CN');
+            const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+            const setHtml = (id, html) => { const node = byId(id); if (node) node.innerHTML = html; };
+            const priorityRank = value => /紧急/.test(String(value)) ? 3 : /高/.test(String(value)) ? 2 : /中/.test(String(value)) ? 1 : 0;
+            const workorderReturnKey = 'workorder-detail-return';
+            function rememberWorkorderReturn(id, rowId, tab) {
+                const main = document.querySelector('main');
+                sessionStorage.setItem(workorderReturnKey, JSON.stringify({
+                    page: '任务中心.html',
+                    hash: tab || location.hash.replace(/^#/, '') || 'orders',
+                    scrollTop: main ? main.scrollTop : (document.scrollingElement ? document.scrollingElement.scrollTop : window.scrollY),
+                    rowId,
+                    orderId: id,
+                    savedAt: Date.now()
+                }));
+            }
+            function openWorkorderDetail(id, rowId, tab) {
+                rememberWorkorderReturn(id, rowId, tab);
+                const route = 'workorders/' + encodeURIComponent(id);
+                if (window.parent && window.parent !== window) window.parent.location.hash = '#/' + route;
+                else location.hash = '#/' + route;
+            }
+            const statusView = order => {
+                if (order.closedAt) return { label: '已关闭', cls: 'text-green-600 border-green-200 bg-green-50' };
+                if (Number(order.progress || 0) >= 90) return { label: '待确认', cls: 'text-cyan-600 border-cyan-200 bg-cyan-50' };
+                if (Number(order.progress || 0) >= 40) return { label: '处理中', cls: 'text-blue-600 border-blue-200 bg-blue-50' };
+                return { label: '待处理', cls: 'text-red-600 border-red-200 bg-red-50' };
+            };
+            const todoItems = [
+                { tab: 'orders', label: '工单待处理', value: openOrders.filter(order => Number(order.progress || 0) < 40).length, basis: '未关闭且进度 < 40%', icon: 'fa-clipboard-list', cls: 'text-blue-600 bg-blue-50' },
+                { tab: 'orders', label: '工单处理中', value: openOrders.filter(order => Number(order.progress || 0) >= 40 && Number(order.progress || 0) < 90).length, basis: '未关闭且进度 40%-89%', icon: 'fa-wrench', cls: 'text-indigo-600 bg-indigo-50' },
+                { tab: 'focus', label: '重点任务', value: openOrders.length, basis: '未关闭工单按优先级排序', icon: 'fa-bolt', cls: 'text-orange-600 bg-orange-50' },
+                { tab: 'warnings', label: '设备预警', value: criticalDevices.length + warningDevices.length, basis: '健康分 < 85', icon: 'fa-triangle-exclamation', cls: 'text-red-600 bg-red-50' }
+            ];
+            const todoTotal = todoItems.reduce((sum, item) => sum + item.value, 0);
+            byId('navBadge').textContent = String(todoTotal + maintenanceDueDevices.length);
+
+            setHtml('summaryGrid', [
+                { label: '未关闭工单', value: openOrders.length, note: `工单池 ${orders.length} 单`, cls: 'text-blue-600 bg-blue-50' },
+                { label: '待处理', value: todoItems[0].value, note: '需要现场确认', cls: 'text-red-600 bg-red-50' },
+                { label: '重点任务', value: openOrders.length, note: '按优先级和进度', cls: 'text-orange-600 bg-orange-50' },
+                { label: '健康预警设备', value: criticalDevices.length + warningDevices.length, note: `设备台账 ${devices.length} 台`, cls: 'text-purple-600 bg-purple-50' }
+            ].map(item => `
+                <div class="rounded-xl border border-gray-100 bg-slate-50 p-4">
+                    <div class="text-xs font-bold text-gray-500">${escapeHtml(item.label)}</div>
+                    <div class="mt-2 flex items-end justify-between gap-3">
+                        <div class="text-3xl font-extrabold text-gray-900">${formatNumber(item.value)}</div>
+                        <span class="${item.cls} rounded-lg px-2 py-1 text-[11px] font-bold">${escapeHtml(item.note)}</span>
+                    </div>
+                </div>
+            `).join(''));
+
+            setHtml('todoPanel', todoItems.map(item => `
+                <button data-open-tab="${item.tab}" class="text-left rounded-xl border border-gray-100 bg-white p-4 transition hover:border-blue-200 hover:bg-blue-50">
+                    <div class="flex items-center justify-between gap-3">
+                        <span class="${item.cls} h-10 w-10 rounded-lg flex items-center justify-center"><i class="fa-solid ${item.icon}"></i></span>
+                        <span class="text-2xl font-extrabold text-gray-900">${formatNumber(item.value)}</span>
+                    </div>
+                    <div class="mt-3 text-sm font-bold text-gray-800">${escapeHtml(item.label)}</div>
+                    <div class="mt-1 text-xs text-gray-500">${escapeHtml(item.basis)}</div>
+                </button>
+            `).join(''));
+
+            const sortedOrders = [...orders].sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+            setHtml('ordersPanel', sortedOrders.map(order => {
+                const status = statusView(order);
+                return `
+                    <tr id="task-order-${escapeHtml(order.id)}" data-order-detail="${escapeHtml(order.id)}" data-origin-tab="orders" class="cursor-pointer hover:bg-slate-50">
+                        <td class="py-3 px-4 text-xs text-gray-500">${escapeHtml(order.id)}</td>
+                        <td class="py-3 px-4 font-bold text-gray-800">${escapeHtml(order.device)}</td>
+                        <td class="py-3 px-4 text-gray-600 max-w-[360px] truncate">${escapeHtml(order.fault)}</td>
+                        <td class="py-3 px-4 text-gray-500">${escapeHtml(order.team)}</td>
+                        <td class="py-3 px-4 text-gray-500">${escapeHtml(order.submittedAt)}</td>
+                        <td class="py-3 px-4"><span class="${status.cls} border rounded px-2 py-1 text-xs font-bold">${status.label}</span></td>
+                    </tr>
+                `;
+            }).join(''));
+
+            const focusOrders = [...openOrders]
+                .sort((a, b) => priorityRank(b.priority) - priorityRank(a.priority) || Number(a.progress || 0) - Number(b.progress || 0));
+            setHtml('focusPanel', focusOrders.map(order => {
+                const status = statusView(order);
+                const progress = Math.min(Number(order.progress || 0), 100);
+                return `
+                    <article id="focus-order-${escapeHtml(order.id)}" data-order-detail="${escapeHtml(order.id)}" data-origin-tab="focus" class="cursor-pointer rounded-xl border border-gray-100 bg-white p-4 transition hover:border-blue-200 hover:bg-blue-50/40">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="min-w-0">
+                                <div class="text-xs font-bold text-blue-600">${escapeHtml(order.id)}</div>
+                                <h3 class="mt-1 font-extrabold text-gray-900 truncate">${escapeHtml(order.device)}</h3>
+                                <p class="mt-1 text-sm text-gray-500 truncate">${escapeHtml(order.fault)}</p>
+                            </div>
+                            <span class="${status.cls} border rounded px-2 py-1 text-xs font-bold shrink-0">${status.label}</span>
+                        </div>
+                        <div class="mt-4 flex items-center gap-3">
+                            <div class="h-2 flex-1 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full bg-blue-500" style="width:${progress}%"></div></div>
+                            <span class="w-10 text-right text-xs font-bold text-gray-500">${progress}%</span>
+                        </div>
+                        <div class="mt-3 text-xs text-gray-400">${escapeHtml(order.team)} · ${escapeHtml(order.submittedAt)}</div>
+                    </article>
+                `;
+            }).join('') || '<div class="col-span-2 rounded-xl border border-gray-100 bg-slate-50 p-8 text-center text-gray-500">暂无未关闭重点任务</div>');
+
+            const warningRows = [...devices]
+                .filter(device => Number(device.health) < 85 || Number(device.nextMaintenanceDays) <= 15)
+                .sort((a, b) => Number(a.health) - Number(b.health) || Number(a.nextMaintenanceDays) - Number(b.nextMaintenanceDays));
+            setHtml('warningsPanel', warningRows.map(device => {
+                const health = Number(device.health);
+                const severe = health < 65;
+                const cls = severe ? 'border-red-100 bg-red-50/60 text-red-600' : 'border-orange-100 bg-orange-50/60 text-orange-600';
+                const bar = severe ? 'bg-red-500' : 'bg-orange-500';
+                return `
+                    <article class="rounded-xl border ${cls} p-4">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="min-w-0">
+                                <h3 class="font-extrabold text-gray-900 truncate">${escapeHtml(device.name)}</h3>
+                                <p class="mt-1 text-sm text-gray-500 truncate">${escapeHtml(device.area)} · ${escapeHtml(device.status)}</p>
+                            </div>
+                            <span class="rounded bg-white/80 px-2 py-1 text-xs font-bold">${severe ? '严重' : '关注'}</span>
+                        </div>
+                        <div class="mt-4 flex items-center gap-3">
+                            <div class="h-2 flex-1 rounded-full bg-white/80 overflow-hidden"><div class="h-full rounded-full ${bar}" style="width:${Math.max(health, 8)}%"></div></div>
+                            <span class="w-10 text-right text-xs font-bold">${health}</span>
+                        </div>
+                        <div class="mt-3 text-xs text-gray-500">保养剩余 ${Number(device.nextMaintenanceDays)} 天</div>
+                    </article>
+                `;
+            }).join('') || '<div class="col-span-3 rounded-xl border border-gray-100 bg-slate-50 p-8 text-center text-gray-500">暂无设备预警</div>');
+
+            function activate(tab) {
+                const active = ['todo', 'orders', 'focus', 'warnings'].includes(tab) ? tab : 'todo';
+                document.querySelectorAll('.task-tab').forEach(button => {
+                    const selected = button.dataset.tab === active;
+                    button.classList.toggle('tab-active', selected);
+                    button.classList.toggle('bg-white', !selected);
+                });
+                document.querySelectorAll('.task-panel').forEach(panel => {
+                    panel.classList.toggle('hidden', panel.dataset.panel !== active);
+                });
+                if (location.hash.slice(1) !== active) history.replaceState(null, '', '#' + active);
+            }
+
+            document.querySelectorAll('.task-tab').forEach(button => button.addEventListener('click', () => activate(button.dataset.tab)));
+            document.querySelectorAll('[data-open-tab]').forEach(button => button.addEventListener('click', () => activate(button.dataset.openTab)));
+            document.addEventListener('click', event => {
+                const row = event.target.closest('[data-order-detail]');
+                if (!row) return;
+                openWorkorderDetail(row.dataset.orderDetail, row.id, row.dataset.originTab || 'orders');
+            });
+            window.addEventListener('hashchange', () => activate(location.hash.slice(1)));
+            activate(location.hash.slice(1));
+        });
+    </script>
+    <script src="./api-interface.js"></script>
+    <script src="./interactive.js"></script>
+</body>
+</html>

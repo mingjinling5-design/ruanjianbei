@@ -6,6 +6,7 @@
     <title>智能设备检修系统 - 工作台 (对话加宽版)</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+    <script src="./chart-data.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     
     <script>
@@ -78,6 +79,7 @@
         <div class="flex space-x-1 text-sm font-medium">
             <a href="1.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">首页</a>
             <a href="工作台.html" class="px-4 py-2 bg-white/20 rounded cursor-pointer border-b-2 border-white transition">工作台</a>
+            <a href="任务中心.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">任务中心</a>
             <a href="ai知识库.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">AI知识库</a>
             <a href="工单中心.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">工单中心</a>
             <a href="设备台账.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">设备台账</a>
@@ -121,32 +123,32 @@
                         <div class="w-12 h-12 bg-blue-100 text-blue-500 rounded-lg flex items-center justify-center text-2xl shadow-sm"><i class="fa-solid fa-clipboard-list"></i></div>
                         <div class="text-right">
                             <div class="text-gray-500 text-sm font-medium">我的待办</div>
-                            <div class="text-2xl font-bold text-gray-800">12 <span class="text-xs font-normal text-gray-500">项</span></div>
-                            <div class="text-xs text-green-500 mt-1">较昨日 <i class="fa-solid fa-arrow-down"></i> 2</div>
+                            <div class="text-2xl font-bold text-gray-800"><span id="desk-todo-total">--</span> <span class="text-xs font-normal text-gray-500">项</span></div>
+                            <div id="desk-todo-basis" class="text-xs text-gray-500 mt-1">依据待处理工单与预警</div>
                         </div>
                     </div>
                     <div class="bg-indigo-50/80 border border-indigo-100 rounded-lg p-4 flex justify-between items-center">
                         <div class="w-12 h-12 bg-indigo-100 text-indigo-500 rounded-lg flex items-center justify-center text-2xl shadow-sm"><i class="fa-solid fa-wrench"></i></div>
                         <div class="text-right">
                             <div class="text-gray-500 text-sm font-medium">处理中工单</div>
-                            <div class="text-2xl font-bold text-gray-800">18 <span class="text-xs font-normal text-gray-500">单</span></div>
-                            <div class="text-xs text-red-500 mt-1">较昨日 <i class="fa-solid fa-arrow-up"></i> 3</div>
+                            <div class="text-2xl font-bold text-gray-800"><span id="desk-processing-orders">--</span> <span class="text-xs font-normal text-gray-500">单</span></div>
+                            <div id="desk-processing-basis" class="text-xs text-gray-500 mt-1">依据工单状态统计</div>
                         </div>
                     </div>
                     <div class="bg-teal-50/80 border border-teal-100 rounded-lg p-4 flex justify-between items-center">
                         <div class="w-12 h-12 bg-teal-100 text-teal-500 rounded-lg flex items-center justify-center text-2xl shadow-sm"><i class="fa-solid fa-clipboard-check"></i></div>
                         <div class="text-right">
-                            <div class="text-gray-500 text-sm font-medium">今日巡检</div>
-                            <div class="text-2xl font-bold text-gray-800">36 <span class="text-xs font-normal text-gray-500">条</span></div>
-                            <div class="text-xs text-red-500 mt-1">较昨日 <i class="fa-solid fa-arrow-up"></i> 6</div>
+                            <div class="text-gray-500 text-sm font-medium">待巡检设备</div>
+                            <div class="text-2xl font-bold text-gray-800"><span id="desk-inspection-devices">--</span> <span class="text-xs font-normal text-gray-500">台</span></div>
+                            <div id="desk-inspection-basis" class="text-xs text-gray-500 mt-1">依据 15 天内保养计划</div>
                         </div>
                     </div>
                     <div class="bg-orange-50/80 border border-orange-100 rounded-lg p-4 flex justify-between items-center">
                         <div class="w-12 h-12 bg-orange-100 text-orange-500 rounded-lg flex items-center justify-center text-2xl shadow-sm"><i class="fa-solid fa-triangle-exclamation"></i></div>
                         <div class="text-right">
                             <div class="text-gray-500 text-sm font-medium">设备告警</div>
-                            <div class="text-2xl font-bold text-gray-800">5 <span class="text-xs font-normal text-gray-500">条</span></div>
-                            <div class="text-xs text-green-500 mt-1">较昨日 <i class="fa-solid fa-arrow-down"></i> 1</div>
+                            <div class="text-2xl font-bold text-gray-800"><span id="desk-device-alerts">--</span> <span class="text-xs font-normal text-gray-500">条</span></div>
+                            <div id="desk-device-alert-basis" class="text-xs text-gray-500 mt-1">依据健康分低于 75</div>
                         </div>
                     </div>
                 </div>
@@ -157,38 +159,46 @@
             </div>
 
             <section id="current-workorder" class="bg-white rounded-xl shadow-sm p-4 border border-blue-100 flex items-center justify-between gap-4">
-                <div>
-                    <div class="text-xs font-bold text-blue-600 mb-1">CURRENT WORKORDER</div>
-                    <h3 class="font-bold text-gray-900">1号空压机异常振动与排气温度偏高</h3>
-                    <p class="text-xs text-gray-500 mt-1">WO-20260520-001 / 紧急 / 设备运行过程中出现明显振动，排气温度持续升高。</p>
+                <div id="workOrderSlide" class="min-w-0 flex-1 transition-all duration-500 ease-out">
+                    <div class="flex items-center gap-2 mb-1">
+                        <div class="text-xs font-bold text-blue-600">PENDING WORK ORDERS</div>
+                        <span id="workOrderCounter" class="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-600 border border-blue-100">--</span>
+                    </div>
+                    <h3 id="workOrderTitle" class="font-bold text-gray-900 truncate">待办工单</h3>
+                    <p id="workOrderMeta" class="text-xs text-gray-500 mt-1 truncate">正在加载待办工单...</p>
+                    <div class="mt-2 h-1 rounded-full bg-gray-100 overflow-hidden">
+                        <div id="workOrderProgress" class="h-full rounded-full bg-blue-500 transition-all duration-500" style="width:0%"></div>
+                    </div>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
+                    <button id="prevWorkOrderBtn" class="h-9 w-9 rounded-lg border border-gray-200 bg-white text-gray-500 hover:border-blue-200 hover:text-blue-600" title="上一条"><i class="fa-solid fa-angle-left"></i></button>
+                    <button id="nextWorkOrderBtn" class="h-9 w-9 rounded-lg border border-gray-200 bg-white text-gray-500 hover:border-blue-200 hover:text-blue-600" title="下一条"><i class="fa-solid fa-angle-right"></i></button>
                     <button id="viewWorkOrderBtn" class="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100">查看工单详情</button>
                     <button id="locateChatBtn" class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-gray-600 hover:border-blue-200 hover:text-blue-600">转到对话</button>
                 </div>
             </section>
 
             <div class="flex space-x-3">
-                <div class="flex-1 bg-white rounded-xl shadow-sm p-3 flex items-center gap-3 cursor-pointer hover:shadow-md transition border border-gray-100 hover:border-blue-200">
+                <a href="./工单中心.html" class="flex-1 bg-white rounded-xl shadow-sm p-3 flex items-center gap-3 hover:shadow-md transition border border-gray-100 hover:border-blue-200 no-underline" aria-label="发起工单">
                     <div class="w-10 h-10 rounded-full bg-blue-50 text-blue-500 flex items-center justify-center text-lg"><i class="fa-solid fa-plus"></i></div>
                     <div><div class="text-sm font-bold text-gray-800">发起工单</div><div class="text-[10px] text-gray-400">快速提交检修工单</div></div>
-                </div>
-                <div class="flex-1 bg-white rounded-xl shadow-sm p-3 flex items-center gap-3 cursor-pointer hover:shadow-md transition border border-gray-100 hover:border-blue-200">
+                </a>
+                <a href="./任务中心.html#focus" class="flex-1 bg-white rounded-xl shadow-sm p-3 flex items-center gap-3 hover:shadow-md transition border border-gray-100 hover:border-blue-200 no-underline" aria-label="巡检上报">
                     <div class="w-10 h-10 rounded-full bg-indigo-50 text-indigo-500 flex items-center justify-center text-lg"><i class="fa-solid fa-shield-halved"></i></div>
                     <div><div class="text-sm font-bold text-gray-800">巡检上报</div><div class="text-[10px] text-gray-400">巡检记录快速上报</div></div>
-                </div>
-                <div class="flex-1 bg-white rounded-xl shadow-sm p-3 flex items-center gap-3 cursor-pointer hover:shadow-md transition border border-gray-100 hover:border-blue-200">
+                </a>
+                <a href="./设备台账.html" class="flex-1 bg-white rounded-xl shadow-sm p-3 flex items-center gap-3 hover:shadow-md transition border border-gray-100 hover:border-blue-200 no-underline" aria-label="设备查询">
                     <div class="w-10 h-10 rounded-full bg-cyan-50 text-cyan-500 flex items-center justify-center text-lg"><i class="fa-solid fa-magnifying-glass"></i></div>
                     <div><div class="text-sm font-bold text-gray-800">设备查询</div><div class="text-[10px] text-gray-400">设备信息秒级查询</div></div>
-                </div>
-                <div class="flex-1 bg-white rounded-xl shadow-sm p-3 flex items-center gap-3 cursor-pointer hover:shadow-md transition border border-gray-100 hover:border-blue-200">
+                </a>
+                <a href="./ai知识库.html" class="flex-1 bg-white rounded-xl shadow-sm p-3 flex items-center gap-3 hover:shadow-md transition border border-gray-100 hover:border-blue-200 no-underline" aria-label="知识检索">
                     <div class="w-10 h-10 rounded-full bg-purple-50 text-purple-500 flex items-center justify-center text-lg"><i class="fa-solid fa-book"></i></div>
                     <div><div class="text-sm font-bold text-gray-800">知识检索</div><div class="text-[10px] text-gray-400">检索设备知识与案例</div></div>
-                </div>
-                <div class="flex-1 bg-white rounded-xl shadow-sm p-3 flex items-center gap-3 cursor-pointer hover:shadow-md transition border border-gray-100 hover:border-blue-200">
+                </a>
+                <a href="./设备台账.html#device-documents" class="flex-1 bg-white rounded-xl shadow-sm p-3 flex items-center gap-3 hover:shadow-md transition border border-gray-100 hover:border-blue-200 no-underline" aria-label="备件申请">
                     <div class="w-10 h-10 rounded-full bg-teal-50 text-teal-500 flex items-center justify-center text-lg"><i class="fa-solid fa-box-open"></i></div>
                     <div><div class="text-sm font-bold text-gray-800">备件申请</div><div class="text-[10px] text-gray-400">备件申请与库存查询</div></div>
-                </div>
+                </a>
             </div>
 
             <div class="grid grid-cols-12 gap-4">
@@ -196,29 +206,17 @@
                 <div class="col-span-3 flex flex-col gap-4">
                     <div class="bg-white rounded-xl shadow-sm p-4 flex-1 border border-gray-100">
                         <div class="flex justify-between items-center mb-4">
-                            <h3 class="font-bold text-gray-800 text-sm">我的待办 <span class="bg-red-500 text-white text-[10px] px-1.5 rounded-full ml-1">12</span></h3>
-                            <a href="#" class="text-blue-500 text-xs hover:underline">全部待办 <i class="fa-solid fa-angle-right"></i></a>
+                            <h3 class="font-bold text-gray-800 text-sm">我的待办 <span id="desk-todo-badge" class="bg-red-500 text-white text-[10px] px-1.5 rounded-full ml-1">--</span></h3>
+                            <a href="./任务中心.html#todo" class="text-blue-500 text-xs hover:underline">全部待办 <i class="fa-solid fa-angle-right"></i></a>
                         </div>
-                        <ul class="space-y-3 text-sm text-gray-600">
-                            <li class="flex justify-between items-center cursor-pointer hover:bg-gray-50 p-1.5 rounded transition"><span class="flex items-center gap-2 text-gray-700"><i class="fa-solid fa-file-lines text-blue-400"></i> 工单待处理</span> <span class="bg-red-500 text-white text-xs w-5 h-5 flex items-center justify-center rounded-full">6</span></li>
-                            <li class="flex justify-between items-center cursor-pointer hover:bg-gray-50 p-1.5 rounded transition"><span class="flex items-center gap-2 text-gray-700"><i class="fa-solid fa-clipboard-check text-indigo-400"></i> 巡检任务</span> <span class="bg-red-500 text-white text-xs w-5 h-5 flex items-center justify-center rounded-full">3</span></li>
-                            <li class="flex justify-between items-center cursor-pointer hover:bg-gray-50 p-1.5 rounded transition"><span class="flex items-center gap-2 text-gray-700"><i class="fa-solid fa-triangle-exclamation text-orange-400"></i> 设备告警</span> <span class="bg-red-500 text-white text-xs w-5 h-5 flex items-center justify-center rounded-full">2</span></li>
-                            <li class="flex justify-between items-center cursor-pointer hover:bg-gray-50 p-1.5 rounded transition"><span class="flex items-center gap-2 text-gray-700"><i class="fa-solid fa-box text-purple-400"></i> 备件审批</span> <span class="bg-red-500 text-white text-xs w-5 h-5 flex items-center justify-center rounded-full">1</span></li>
-                            <li class="flex justify-between items-center cursor-pointer hover:bg-gray-50 p-1.5 rounded transition"><span class="flex items-center gap-2 text-gray-700"><i class="fa-regular fa-calendar-check text-teal-400"></i> 计划标准准备</span> <span class="bg-gray-200 text-gray-500 text-xs w-5 h-5 flex items-center justify-center rounded-full">0</span></li>
-                        </ul>
+                        <ul id="desk-todo-list" class="space-y-3 text-sm text-gray-600"></ul>
                     </div>
                     <div class="bg-white rounded-xl shadow-sm p-4 flex-1 border border-gray-100">
                         <div class="flex justify-between items-center mb-3">
                             <h3 class="font-bold text-gray-800 text-sm">知识推荐</h3>
-                            <a href="#" class="text-blue-500 text-xs hover:underline">更多 <i class="fa-solid fa-angle-right"></i></a>
+                            <a href="./ai知识库.html" class="text-blue-500 text-xs hover:underline">更多 <i class="fa-solid fa-angle-right"></i></a>
                         </div>
-                        <ul class="space-y-3 text-xs text-gray-600">
-                            <li class="flex justify-between items-center cursor-pointer hover:text-blue-500 transition"><span class="truncate pr-2 w-4/5 text-gray-700">离心泵振动故障诊断与处理案例</span> <span class="text-gray-400">1,328</span></li>
-                            <li class="flex justify-between items-center cursor-pointer hover:text-blue-500 transition"><span class="truncate pr-2 w-4/5 text-gray-700">电机过热保护及降温处理指南</span> <span class="text-gray-400">986</span></li>
-                            <li class="flex justify-between items-center cursor-pointer hover:text-blue-500 transition"><span class="truncate pr-2 w-4/5 text-gray-700">变频器故障代码排查手册</span> <span class="text-gray-400">768</span></li>
-                            <li class="flex justify-between items-center cursor-pointer hover:text-blue-500 transition"><span class="truncate pr-2 w-4/5 text-gray-700">机械密封泄漏处理方案</span> <span class="text-gray-400">654</span></li>
-                            <li class="flex justify-between items-center cursor-pointer hover:text-blue-500 transition"><span class="truncate pr-2 w-4/5 text-gray-700">轴承润滑管理最佳实践</span> <span class="text-gray-400">512</span></li>
-                        </ul>
+                        <ul id="desk-knowledge-list" class="space-y-3 text-xs text-gray-600"></ul>
                     </div>
                 </div>
 
@@ -226,7 +224,7 @@
                     <div class="bg-white rounded-xl shadow-sm p-4 flex-1 border border-gray-100 flex flex-col">
                         <div class="flex justify-between items-center mb-4">
                             <h3 class="font-bold text-gray-800 text-sm">今日重点任务</h3>
-                            <a href="#" class="text-blue-500 text-xs hover:underline">更多 <i class="fa-solid fa-angle-right"></i></a>
+                            <a href="./任务中心.html#focus" class="text-blue-500 text-xs hover:underline">更多 <i class="fa-solid fa-angle-right"></i></a>
                         </div>
                         <div class="relative border-l-2 border-blue-100 ml-2 space-y-4 flex-1 pt-2">
                             <div class="relative pl-4">
@@ -246,11 +244,14 @@
                                 <div class="flex items-center text-sm"><span class="text-gray-400 font-bold w-12 text-xs">15:30</span> <span class="font-medium text-gray-700 flex-1 ml-1 truncate">3#变压器油样取样</span> <span class="text-xs text-gray-400">试验班组</span></div>
                             </div>
                         </div>
-                        <div class="text-center mt-2"><a href="#" class="text-xs text-blue-500 hover:underline">查看任务明细 <i class="fa-solid fa-angle-right"></i></a></div>
+                        <div class="text-center mt-2"><a href="./任务中心.html#focus" class="text-xs text-blue-500 hover:underline">查看任务明细 <i class="fa-solid fa-angle-right"></i></a></div>
                     </div>
                     
                     <div class="bg-white rounded-xl shadow-sm p-4 h-[220px] flex flex-col border border-gray-100">
-                        <h3 class="font-bold text-gray-800 text-sm mb-2">快捷数据看板</h3>
+                        <div class="flex items-start justify-between gap-3 mb-2">
+                            <h3 class="font-bold text-gray-800 text-sm">快捷数据看板</h3>
+                            <span id="desk-chart-basis" class="text-[10px] text-gray-400 text-right leading-4">依据工单池统计</span>
+                        </div>
                         <div class="flex flex-1 gap-2">
                             <div class="flex-1 relative">
                                 <span class="absolute text-[10px] text-gray-500 top-0 left-0 z-10">工单处理趋势 (近7天)</span>
@@ -269,7 +270,7 @@
                     <div class="bg-white rounded-xl shadow-sm p-4 flex-1 border border-gray-100 flex flex-col">
                         <div class="flex justify-between items-center mb-4">
                             <h3 class="font-bold text-gray-800 text-sm">设备告警</h3>
-                            <a href="#" class="text-blue-500 text-xs hover:underline">更多 <i class="fa-solid fa-angle-right"></i></a>
+                            <a href="./任务中心.html#warnings" class="text-blue-500 text-xs hover:underline">更多 <i class="fa-solid fa-angle-right"></i></a>
                         </div>
                         <ul class="space-y-3 text-xs flex-1">
                             <li class="flex items-center justify-between">
@@ -298,11 +299,12 @@
                                 <span class="text-green-600 bg-green-50 px-1.5 py-0.5 rounded text-[10px] border border-green-100 shrink-0">已完成</span>
                             </li>
                         </ul>
-                        <div class="text-center mt-2"><a href="#" class="text-xs text-blue-500 hover:underline">查看全部告警 <i class="fa-solid fa-angle-right"></i></a></div>
+                        <div class="text-center mt-2"><a href="./任务中心.html#warnings" class="text-xs text-blue-500 hover:underline">查看全部告警 <i class="fa-solid fa-angle-right"></i></a></div>
                     </div>
                     
                     <div class="bg-white rounded-xl shadow-sm p-4 h-[220px] flex flex-col border border-gray-100 relative">
                         <span class="absolute text-[10px] text-gray-500 top-4 left-4 z-10">设备告警趋势分布</span>
+                        <span id="desk-alert-chart-basis" class="absolute text-[10px] text-gray-400 top-4 right-4 z-10">依据设备台账</span>
                         <div class="w-full h-full pt-4" id="chart-bar"></div>
                     </div>
                 </div>
@@ -312,30 +314,30 @@
                  <div class="flex items-center">
                      <span class="font-bold text-gray-800 text-sm mr-8 shrink-0">常用入口</span>
                      <div class="flex justify-around flex-1">
-                         <div class="flex items-center gap-3 cursor-pointer hover:opacity-80 transition">
+                         <a href="./1.html" class="flex items-center gap-3 hover:opacity-80 transition no-underline" aria-label="系统能力总览">
                              <div class="text-blue-500 bg-blue-50 w-10 h-10 rounded-full flex items-center justify-center text-lg"><i class="fa-solid fa-shield-halved"></i></div>
                              <div><div class="text-sm font-bold text-gray-800">系统能力总览</div><div class="text-[10px] text-gray-400">了解平台核心能力</div></div>
-                         </div>
-                         <div class="flex items-center gap-3 cursor-pointer hover:opacity-80 transition">
+                         </a>
+                         <a href="./1.html#dashboard-summary" class="flex items-center gap-3 hover:opacity-80 transition no-underline" aria-label="数据报表中心">
                              <div class="text-indigo-500 bg-indigo-50 w-10 h-10 rounded-full flex items-center justify-center text-lg"><i class="fa-solid fa-chart-line"></i></div>
                              <div><div class="text-sm font-bold text-gray-800">数据报表中心</div><div class="text-[10px] text-gray-400">多维度统计分析报表</div></div>
-                         </div>
-                         <div class="flex items-center gap-3 cursor-pointer hover:opacity-80 transition">
+                         </a>
+                         <a href="./设备台账.html" class="flex items-center gap-3 hover:opacity-80 transition no-underline" aria-label="设备健康评估">
                              <div class="text-teal-500 bg-teal-50 w-10 h-10 rounded-full flex items-center justify-center text-lg"><i class="fa-solid fa-heart-pulse"></i></div>
                              <div><div class="text-sm font-bold text-gray-800">设备健康评估</div><div class="text-[10px] text-gray-400">设备健康趋势分析</div></div>
-                         </div>
-                         <div class="flex items-center gap-3 cursor-pointer hover:opacity-80 transition">
+                         </a>
+                         <a href="./工单中心.html" class="flex items-center gap-3 hover:opacity-80 transition no-underline" aria-label="检修绩效看板">
                              <div class="text-blue-500 bg-blue-50 w-10 h-10 rounded-full flex items-center justify-center text-lg"><i class="fa-solid fa-mobile-screen"></i></div>
                              <div><div class="text-sm font-bold text-gray-800">检修绩效看板</div><div class="text-[10px] text-gray-400">团队绩效/KPI</div></div>
-                         </div>
+                         </a>
                      </div>
                  </div>
             </div>
         </div>
 
         <aside id="chat-assistant" class="w-[52vw] min-w-[560px] max-w-[780px] bg-white border-l border-gray-200 flex flex-col shrink-0 shadow-[-6px_0_24px_rgba(15,23,42,0.06)] z-10">
-            <div id="device-info" class="border-b border-gray-100 px-5 py-4 bg-gradient-to-r from-slate-50 to-blue-50">
-                <div class="flex items-start justify-between gap-4">
+            <div id="device-info" class="border-b border-gray-100 bg-slate-50 px-5 py-4">
+                <div class="flex flex-wrap items-start justify-between gap-4">
                     <div class="flex items-start gap-3">
                         <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold shadow-sm"><i class="fa-solid fa-robot"></i></div>
                         <div>
@@ -346,22 +348,32 @@
                             <p class="text-xs text-gray-500 mt-1">基于设备台账、知识库与工单信息进行辅助检修</p>
                         </div>
                     </div>
-                    <div class="flex items-center gap-2">
-                        <button id="viewDeviceBtn" class="text-xs text-blue-600 hover:text-blue-700 bg-blue-50 border border-blue-100 rounded-lg px-3 py-1.5 transition">查看设备详情</button>
-                        <button id="clearChatBtn" class="text-xs text-gray-500 hover:text-blue-600 bg-white border border-gray-200 rounded-lg px-3 py-1.5 transition"><i class="fa-regular fa-trash-can mr-1"></i>清空对话</button>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button id="refreshContextBtn" class="h-8 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600" title="刷新当前设备上下文"><i class="fa-solid fa-rotate-right mr-1"></i>刷新上下文</button>
+                        <button id="viewDeviceBtn" class="h-8 rounded-lg border border-blue-100 bg-blue-50 px-3 text-xs font-medium text-blue-700 transition hover:bg-blue-100"><i class="fa-regular fa-eye mr-1"></i>查看设备详情</button>
+                        <button id="clearChatBtn" class="h-8 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"><i class="fa-regular fa-trash-can mr-1"></i>清空对话</button>
                     </div>
                 </div>
 
-                <div class="mt-4 grid grid-cols-[220px_1fr] gap-3 items-center">
-                    <select id="deviceSelect" class="h-10 rounded-lg border border-blue-100 bg-white px-3 text-sm text-gray-700 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
-                        <option value="AC-001">1号空压机</option>
-                        <option value="AC-002">2号空压机</option>
-                        <option value="MOTOR-A03">输送带电机 A-03</option>
-                        <option value="PUMP-P02">冷却水泵 P-02</option>
-                        <option value="GGD-01">配电柜 GGD-01</option>
-                        <option value="CNC-06">数控机床 CNC-06</option>
-                    </select>
-                    <div id="deviceMeta" class="grid grid-cols-3 gap-2 text-xs"></div>
+                <div class="mt-4 grid grid-cols-[minmax(220px,280px)_1fr] gap-3 items-end">
+                    <label class="block">
+                        <span class="mb-1 block text-[11px] font-bold text-gray-500">当前设备</span>
+                        <select id="deviceSelect" class="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm font-medium text-gray-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
+                            <option value="AC-001">1号空压机</option>
+                            <option value="AC-002">2号空压机</option>
+                            <option value="MOTOR-A03">输送带电机 A-03</option>
+                            <option value="PUMP-P02">冷却水泵 P-02</option>
+                            <option value="GGD-01">配电柜 GGD-01</option>
+                            <option value="CNC-06">数控机床 CNC-06</option>
+                        </select>
+                    </label>
+                    <div>
+                        <div class="mb-1 flex items-center justify-between gap-2">
+                            <span class="text-[11px] font-bold text-gray-500">设备上下文</span>
+                            <span id="contextUpdatedAt" class="text-[11px] text-gray-400">未刷新</span>
+                        </div>
+                        <div id="deviceMeta" class="grid grid-cols-4 gap-2 text-xs"></div>
+                    </div>
                 </div>
             </div>
 
@@ -369,7 +381,7 @@
 
             <div id="chat-input-area" class="p-4 bg-white border-t border-gray-100">
                 <div id="attachment-area" class="hidden flex flex-wrap gap-2 mb-3"></div>
-                <textarea id="chatInput" rows="3" class="w-full resize-none rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100" placeholder="请输入设备问题、故障现象或检修需求...">请根据当前工单：1号空压机运行时出现异常振动、排气温度偏高，帮我分析可能原因并给出检修处理步骤。</textarea>
+                <textarea id="chatInput" rows="3" class="w-full resize-none rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100" placeholder="请输入设备问题、故障现象或检修需求..."></textarea>
                 <div class="flex items-center justify-between mt-3">
                     <div class="flex items-center gap-2">
                         <input id="fileInput" type="file" multiple class="hidden" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv">
@@ -385,17 +397,69 @@
 
     <script>
         document.addEventListener('DOMContentLoaded', function() {
+            const chartData = window.MaintenanceChartData;
+            const trend = chartData.orderTrend();
+            const statusItems = chartData.statusDistribution();
+            const alertStats = chartData.alertTypes();
+            const totalOrders = chartData.workOrders.length;
+            const colors = ['#3b82f6', '#8b5cf6', '#06b6d4', '#10b981'];
+            const byId = id => document.getElementById(id);
+            const setText = (id, value) => { const el = byId(id); if (el) el.textContent = value; };
+            const setHtml = (id, value) => { const el = byId(id); if (el) el.innerHTML = value; };
+            const formatNumber = value => Number(value || 0).toLocaleString('zh-CN');
+            const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+            const statusCount = status => chartData.workOrders.filter(order => order.status === status).length;
+            const pendingOrders = statusCount('待处理');
+            const processingOrders = statusCount('处理中');
+            const confirmingOrders = statusCount('待确认');
+            const dueInspectionDevices = chartData.devices.filter(device => device.nextMaintenanceDays <= 15);
+            const alertDevices = chartData.devices.filter(device => device.health < 75);
+            const todoItems = [
+                { label: '工单待处理', count: pendingOrders, icon: 'fa-solid fa-file-lines text-blue-400', hot: true },
+                { label: '处理结果待确认', count: confirmingOrders, icon: 'fa-solid fa-clipboard-check text-indigo-400', hot: true },
+                { label: '设备告警', count: alertDevices.length, icon: 'fa-solid fa-triangle-exclamation text-orange-400', hot: true },
+                { label: '15天内巡检保养', count: dueInspectionDevices.length, icon: 'fa-regular fa-calendar-check text-teal-400', hot: dueInspectionDevices.length > 0 }
+            ];
+            const totalTodo = todoItems.reduce((sum, item) => sum + item.count, 0);
+
+            setText('desk-todo-total', formatNumber(totalTodo));
+            setText('desk-processing-orders', formatNumber(processingOrders));
+            setText('desk-inspection-devices', formatNumber(dueInspectionDevices.length));
+            setText('desk-device-alerts', formatNumber(alertDevices.length));
+            setText('desk-todo-badge', formatNumber(totalTodo));
+            setText('desk-todo-basis', `${pendingOrders} 单待处理 + ${confirmingOrders} 单待确认 + ${alertDevices.length} 条设备告警 + ${dueInspectionDevices.length} 台待巡检`);
+            setText('desk-processing-basis', `状态为“处理中”共 ${processingOrders}/${totalOrders} 单`);
+            setText('desk-inspection-basis', `nextMaintenanceDays <= 15 共 ${dueInspectionDevices.length} 台`);
+            setText('desk-device-alert-basis', `健康分 < 75 共 ${alertDevices.length}/${chartData.devices.length} 台`);
+            setText('desk-chart-basis', `依据工单池 ${totalOrders} 单，近7天聚合`);
+            setText('desk-alert-chart-basis', `依据设备台账 ${chartData.devices.length} 台`);
+            setHtml('desk-todo-list', todoItems.map(item => `
+                <li class="flex justify-between items-center cursor-pointer hover:bg-gray-50 p-1.5 rounded transition">
+                    <span class="flex items-center gap-2 text-gray-700"><i class="${item.icon}"></i> ${escapeHtml(item.label)}</span>
+                    <span class="${item.hot ? 'bg-red-500 text-white' : 'bg-gray-200 text-gray-500'} text-xs w-5 h-5 flex items-center justify-center rounded-full">${formatNumber(item.count)}</span>
+                </li>
+            `).join(''));
+            setHtml('desk-knowledge-list', [...chartData.knowledgeItems]
+                .sort((a, b) => b.views - a.views)
+                .slice(0, 5)
+                .map(item => `
+                    <li class="flex justify-between items-center cursor-pointer hover:text-blue-500 transition">
+                        <span class="truncate pr-2 w-4/5 text-gray-700">${escapeHtml(item.title)}</span>
+                        <span class="text-gray-400">${formatNumber(item.views)}</span>
+                    </li>
+                `).join(''));
+
             // ---- 1. 工单处理趋势 (折线图) ----
             var trendChart = echarts.init(document.getElementById('chart-trend'));
             trendChart.setOption({
                 tooltip: { trigger: 'axis', textStyle: { fontSize: 10 } },
                 grid: { left: '2%', right: '4%', bottom: '0%', top: '10%', containLabel: true },
                 legend: { data: ['新建工单', '处理中'], itemWidth: 8, itemHeight: 8, textStyle: { fontSize: 10, color: '#6b7280' }, top: 0, right: 0 },
-                xAxis: { type: 'category', boundaryGap: false, data: ['05-12', '05-13', '05-14', '05-15', '05-16', '05-17', '05-18'], axisLine: { lineStyle: { color: '#e5e7eb' } }, axisLabel: { color: '#9ca3af', fontSize: 9 } },
+                xAxis: { type: 'category', boundaryGap: false, data: trend.days, axisLine: { lineStyle: { color: '#e5e7eb' } }, axisLabel: { color: '#9ca3af', fontSize: 9 } },
                 yAxis: { type: 'value', splitLine: { lineStyle: { type: 'dashed', color: '#f3f4f6' } }, axisLabel: { color: '#9ca3af', fontSize: 9 } },
                 series: [
-                    { name: '新建工单', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, itemStyle: { color: '#3b82f6' }, data: [20, 34, 41, 36, 38, 45, 32] },
-                    { name: '处理中', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, itemStyle: { color: '#10b981' }, data: [15, 25, 31, 29, 33, 39, 27] }
+                    { name: '新建工单', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, itemStyle: { color: '#3b82f6' }, data: trend.submitted },
+                    { name: '处理中', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, itemStyle: { color: '#10b981' }, data: trend.processing }
                 ]
             });
 
@@ -406,14 +470,13 @@
                 legend: { top: 'center', right: 0, orient: 'vertical', icon: 'circle', itemWidth: 6, itemHeight: 6, textStyle: { fontSize: 10, color: '#6b7280' } },
                 series: [{
                     type: 'pie', radius: ['50%', '70%'], center: ['35%', '50%'], avoidLabelOverlap: false,
-                    label: { show: true, position: 'center', formatter: '总数\n128', fontSize: 12, fontWeight: 'bold', color: '#374151' },
+                    label: { show: true, position: 'center', formatter: `总数\n${totalOrders}`, fontSize: 12, fontWeight: 'bold', color: '#374151' },
                     labelLine: { show: false },
-                    data: [
-                        { value: 28, name: '待处理 28 (22%)', itemStyle: { color: '#3b82f6' } },
-                        { value: 36, name: '处理中 36 (28%)', itemStyle: { color: '#8b5cf6' } },
-                        { value: 56, name: '已完成 56 (44%)', itemStyle: { color: '#10b981' } },
-                        { value: 8, name: '已取消 8 (6%)', itemStyle: { color: '#d1d5db' } }
-                    ]
+                    data: statusItems.map((item, index) => ({
+                        value: item.value,
+                        name: `${item.name} ${item.value} (${Math.round((item.value / totalOrders) * 100)}%)`,
+                        itemStyle: { color: colors[index] }
+                    }))
                 }]
             });
 
@@ -422,12 +485,12 @@
             barChart.setOption({
                 tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, textStyle: { fontSize: 10 } },
                 grid: { left: '2%', right: '4%', bottom: '0%', top: '15%', containLabel: true },
-                xAxis: { type: 'category', data: ['高温', '泄漏', '电气', '润滑', '其他'], axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: '#9ca3af', fontSize: 9 } },
+                xAxis: { type: 'category', data: alertStats.labels, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: '#9ca3af', fontSize: 9 } },
                 yAxis: { type: 'value', splitLine: { lineStyle: { type: 'dashed', color: '#f3f4f6' } }, axisLabel: { color: '#9ca3af', fontSize: 9 } },
                 series: [{
                     name: '告警数', type: 'bar', barWidth: '40%',
                     itemStyle: { color: function(params) { var colorList = ['#ef4444', '#f59e0b', '#3b82f6', '#10b981', '#9ca3af']; return colorList[params.dataIndex]; }, borderRadius: [2, 2, 0, 0] },
-                    data: [59, 38, 12, 9, 6],
+                    data: alertStats.values,
                     label: { show: true, position: 'top', fontSize: 9, color: '#6b7280' }
                 }]
             });
@@ -448,15 +511,11 @@
                 { id: 'GGD-01', name: '配电柜 GGD-01', model: 'GGD-01', status: '运行中', area: '配电室', risk: '中' },
                 { id: 'CNC-06', name: '数控机床 CNC-06', model: 'CNC-06', status: '待点检', area: '机加车间', risk: '低' }
             ];
-            const currentOrder = {
-                id: 'WO-20260520-001',
-                title: '1号空压机异常振动与排气温度偏高',
-                deviceName: '1号空压机',
-                level: '紧急',
-                description: '设备运行过程中出现明显振动，排气温度持续升高，现场人员已进行初步停机检查。',
-                symptoms: ['异常振动', '排气温度偏高', '运行噪声增大'],
-                requirement: '请分析可能原因，并给出安全、规范、可执行的检修处理步骤。'
-            };
+            const pendingOrders = window.MaintenanceChartData.workOrders
+                .filter(order => !order.closedAt)
+                .sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+            let currentOrderIndex = 0;
+            let currentOrder = pendingOrders[0] || window.MaintenanceChartData.workOrders[0];
             const references = [
                 { title: '空压机日常点检规范', source: '企业设备检修知识库', section: '第 3.2 节', summary: '针对空压机振动、温度、润滑状态、排气压力等关键指标进行点检说明。' },
                 { title: '旋转设备异常振动排查手册', source: '设备维护标准文档', section: '第 5 章', summary: '说明轴承磨损、地脚螺栓松动、联轴器不对中等常见振动原因。' },
@@ -473,9 +532,20 @@
             const viewDeviceBtn = document.getElementById('viewDeviceBtn');
             const viewWorkOrderBtn = document.getElementById('viewWorkOrderBtn');
             const locateChatBtn = document.getElementById('locateChatBtn');
+            const prevWorkOrderBtn = document.getElementById('prevWorkOrderBtn');
+            const nextWorkOrderBtn = document.getElementById('nextWorkOrderBtn');
+            const workOrderCounter = document.getElementById('workOrderCounter');
+            const workOrderTitle = document.getElementById('workOrderTitle');
+            const workOrderMeta = document.getElementById('workOrderMeta');
+            const workOrderProgress = document.getElementById('workOrderProgress');
+            const workOrderSlide = document.getElementById('workOrderSlide');
+            const refreshContextBtn = document.getElementById('refreshContextBtn');
+            const contextUpdatedAt = document.getElementById('contextUpdatedAt');
             const attachBtn = document.getElementById('attachBtn');
             const fileInput = document.getElementById('fileInput');
             const fileList = document.getElementById('attachment-area');
+            const DEVICE_STORAGE_KEY = 'workbench-chat-device-id';
+            const DRAFT_STORAGE_KEY = 'workbench-chat-draft';
             let selectedFiles = [];
             let streaming = false;
             let streamTimer = null;
@@ -526,14 +596,85 @@
                 return devices.find(item => item.id === deviceSelect.value) || devices[0];
             }
 
+            function symptomsFromOrder(order) {
+                return String(order.fault || '').split(/[，,、]/).map(item => item.trim()).filter(Boolean);
+            }
+
+            function syncCurrentOrderDevice(shouldLocate) {
+                const targetDevice = devices.find(item => currentOrder && (item.name === currentOrder.device || currentOrder.device.includes(item.name) || item.name.includes(currentOrder.device)));
+                if (targetDevice) {
+                    deviceSelect.value = targetDevice.id;
+                    updateDeviceMeta(shouldLocate);
+                }
+            }
+
+            function renderCurrentOrder(shouldSyncDevice) {
+                if (!currentOrder) return;
+                const total = pendingOrders.length || 1;
+                const progress = Math.min(Number(currentOrder.progress || 0), 100);
+                workOrderCounter.textContent = `${currentOrderIndex + 1}/${total}`;
+                workOrderTitle.textContent = `${currentOrder.device}：${currentOrder.fault}`;
+                workOrderMeta.textContent = `${currentOrder.id} / ${currentOrder.priority} / ${currentOrder.team} / ${currentOrder.submittedAt}`;
+                workOrderProgress.style.width = `${progress}%`;
+                prevWorkOrderBtn.disabled = total <= 1;
+                nextWorkOrderBtn.disabled = total <= 1;
+                prevWorkOrderBtn.classList.toggle('opacity-50', total <= 1);
+                nextWorkOrderBtn.classList.toggle('opacity-50', total <= 1);
+                if (shouldSyncDevice) syncCurrentOrderDevice(false);
+            }
+
+            function switchCurrentOrder(step, shouldSyncDevice = true, animate = true) {
+                if (!pendingOrders.length) return;
+                const applyNext = () => {
+                    currentOrderIndex = (currentOrderIndex + step + pendingOrders.length) % pendingOrders.length;
+                    currentOrder = pendingOrders[currentOrderIndex];
+                    renderCurrentOrder(shouldSyncDevice);
+                };
+                if (!animate || !workOrderSlide || pendingOrders.length <= 1) {
+                    applyNext();
+                    return;
+                }
+                workOrderSlide.classList.add('opacity-0', '-translate-y-1');
+                window.setTimeout(() => {
+                    applyNext();
+                    window.requestAnimationFrame(() => {
+                        workOrderSlide.classList.remove('opacity-0', '-translate-y-1');
+                    });
+                }, 180);
+            }
+
+            let workOrderTicker = null;
+            function restartWorkOrderTicker() {
+                if (workOrderTicker) window.clearInterval(workOrderTicker);
+                if (pendingOrders.length > 1) {
+                    workOrderTicker = window.setInterval(() => switchCurrentOrder(1, false, true), 10000);
+                }
+            }
+
+            function rememberSelection() {
+                localStorage.setItem(DEVICE_STORAGE_KEY, deviceSelect.value);
+            }
+
+            function restoreChatState() {
+                const storedDeviceId = localStorage.getItem(DEVICE_STORAGE_KEY);
+                if (storedDeviceId && devices.some(item => item.id === storedDeviceId)) {
+                    deviceSelect.value = storedDeviceId;
+                }
+                chatInput.value = localStorage.getItem(DRAFT_STORAGE_KEY) || '';
+            }
+
             function updateDeviceMeta(shouldLocate) {
                 const device = currentDevice();
-                const riskClass = device.risk === '高' ? 'text-red-600 bg-red-50 border-red-100' : device.risk === '中' ? 'text-orange-600 bg-orange-50 border-orange-100' : 'text-green-600 bg-green-50 border-green-100';
+                const riskClass = device.risk === '高' ? 'text-red-700 bg-red-50 border-red-200' : device.risk === '中' ? 'text-orange-700 bg-orange-50 border-orange-200' : 'text-green-700 bg-green-50 border-green-200';
+                const statusClass = device.status === '异常' || device.status === '待检修' ? 'text-red-700 bg-red-50 border-red-200' : device.status === '待点检' ? 'text-orange-700 bg-orange-50 border-orange-200' : 'text-green-700 bg-green-50 border-green-200';
                 deviceMeta.innerHTML = `
-                    <span class="rounded-lg border border-blue-100 bg-white px-3 py-2 text-gray-600">型号：<b class="text-gray-800">${device.model}</b></span>
-                    <span class="rounded-lg border border-blue-100 bg-white px-3 py-2 text-gray-600">状态：<b class="${device.status === '异常' ? 'text-red-600' : 'text-gray-800'}">${device.status}</b></span>
-                    <span class="rounded-lg border ${riskClass} px-3 py-2">区域：${device.area} / 风险${device.risk}</span>
+                    <span class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-gray-600"><span class="block text-[10px] text-gray-400">型号</span><b class="text-gray-800">${device.model}</b></span>
+                    <span class="rounded-lg border ${statusClass} px-3 py-2"><span class="block text-[10px] opacity-70">状态</span><b>${device.status}</b></span>
+                    <span class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-gray-600"><span class="block text-[10px] text-gray-400">区域</span><b class="text-gray-800">${device.area}</b></span>
+                    <span class="rounded-lg border ${riskClass} px-3 py-2"><span class="block text-[10px] opacity-70">风险</span><b>${device.risk}</b></span>
                 `;
+                contextUpdatedAt.textContent = `已刷新 ${nowTime()}`;
+                rememberSelection();
                 if (shouldLocate) scrollToSection('device-info');
             }
 
@@ -895,14 +1036,15 @@
                     sendQuestion();
                 }
             });
-            chatInput.addEventListener('input', updateSendState);
+            chatInput.addEventListener('input', function() {
+                localStorage.setItem(DRAFT_STORAGE_KEY, chatInput.value);
+                updateSendState();
+            });
             quoteOrderBtn.addEventListener('click', function() {
-                const targetDevice = devices.find(item => item.name === currentOrder.deviceName);
-                if (targetDevice) {
-                    deviceSelect.value = targetDevice.id;
-                    updateDeviceMeta(true);
-                }
-                chatInput.value = `请根据当前工单：${currentOrder.deviceName}运行时出现${currentOrder.symptoms.join('、')}，帮我分析可能原因并给出检修处理步骤。`;
+                syncCurrentOrderDevice(true);
+                const symptoms = symptomsFromOrder(currentOrder);
+                chatInput.value = `请根据当前工单：${currentOrder.device}运行时出现${symptoms.join('、') || currentOrder.fault}，帮我分析可能原因并给出检修处理步骤。`;
+                localStorage.setItem(DRAFT_STORAGE_KEY, chatInput.value);
                 updateSendState();
                 scrollToSection('current-workorder');
                 window.setTimeout(() => {
@@ -915,20 +1057,41 @@
                 streaming = false;
                 conversationHistory.length = 0;
                 localStorage.removeItem('demo-chat-conversation-id');
+                localStorage.removeItem(DRAFT_STORAGE_KEY);
+                chatInput.value = '';
                 chatMessages.innerHTML = '';
-                addSystemMessage('对话已清空，可继续选择设备并提问。');
+                addSystemMessage(`对话已清空，当前设备仍为 ${currentDevice().name}。`);
                 const original = clearChatBtn.innerHTML;
                 clearChatBtn.innerHTML = '<i class="fa-solid fa-check mr-1"></i>已清空';
                 window.setTimeout(() => { clearChatBtn.innerHTML = original; }, 1200);
                 updateSendState();
             });
-            deviceSelect.addEventListener('change', () => updateDeviceMeta(true));
+            deviceSelect.addEventListener('change', function() {
+                updateDeviceMeta(true);
+                addSystemMessage(`已切换到 ${currentDevice().name}，设备上下文已更新。`);
+            });
+            refreshContextBtn.addEventListener('click', function() {
+                updateDeviceMeta(false);
+                addSystemMessage(`${currentDevice().name} 的设备上下文已刷新，可以继续输入故障现象。`);
+                showInlineStatus(refreshContextBtn, '已刷新');
+            });
+            prevWorkOrderBtn.addEventListener('click', () => {
+                switchCurrentOrder(-1, true, true);
+                restartWorkOrderTicker();
+            });
+            nextWorkOrderBtn.addEventListener('click', () => {
+                switchCurrentOrder(1, true, true);
+                restartWorkOrderTicker();
+            });
             viewDeviceBtn.addEventListener('click', () => routeTo('devices/' + currentDevice().id));
             viewWorkOrderBtn.addEventListener('click', () => routeTo('workorders/' + currentOrder.id));
             locateChatBtn.addEventListener('click', () => scrollToSection('chat-assistant'));
 
+            restoreChatState();
+            renderCurrentOrder(false);
+            restartWorkOrderTicker();
             updateDeviceMeta(false);
-            addSystemMessage('请选择设备，或点击“引用当前工单”快速开始检修对话。');
+            addSystemMessage(`已加载 ${currentDevice().name} 的设备上下文。你可以直接描述故障现象，也可以引用当前工单。`);
             updateSendState();
         });
     </script>
@@ -936,6 +1099,4 @@
     <script src="./interactive.js"></script>
 </body>
 </html>
-
-
 

@@ -99,6 +99,27 @@ function sseSeparatorLength(buffer: string, index: number) {
   return buffer.slice(index, index + 4) === '\r\n\r\n' ? 4 : 2
 }
 
+function createAbortError() {
+  return new DOMException('Chat request stopped', 'AbortError')
+}
+
+function throwIfAborted(signal?: AbortSignal) {
+  if (signal?.aborted) {
+    throw createAbortError()
+  }
+}
+
+function waitForMockChunk(ms: number, signal?: AbortSignal) {
+  throwIfAborted(signal)
+  return new Promise<void>((resolve, reject) => {
+    const timer = window.setTimeout(resolve, ms)
+    signal?.addEventListener('abort', () => {
+      window.clearTimeout(timer)
+      reject(createAbortError())
+    }, { once: true })
+  })
+}
+
 function normalizeSseEvent(eventName: string, data: string) {
   const payload = unwrapPayload(parsePayload(data))
   const record = asRecord(payload)
@@ -116,9 +137,13 @@ function resolveDelta(eventName: string, data: string) {
 }
 
 async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbacks = {}): Promise<ChatResult> {
+  const { signal } = callbacks
   if (useMock) {
+    throwIfAborted(signal)
     const result = await mockApi.chat(data)
+    throwIfAborted(signal)
     for (let index = 0; index < result.reply.length; index += 8) {
+      await waitForMockChunk(26, signal)
       callbacks.onDelta?.(result.reply.slice(index, index + 8))
     }
     callbacks.onDone?.({ answer: result.reply })
@@ -128,6 +153,7 @@ async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbac
   const response = await fetch(apiUrl('/ai/chat'), {
     method: 'POST',
     headers: authHeaders(),
+    signal,
     body: JSON.stringify({
       conversationId: data.conversationId,
       prompt: data.message
@@ -149,6 +175,10 @@ async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbac
   }
 
   const reader = response.body.getReader()
+  const cancelReader = () => {
+    reader.cancel().catch(() => undefined)
+  }
+  signal?.addEventListener('abort', cancelReader, { once: true })
   const decoder = new TextDecoder()
   let buffer = ''
   let reply = ''
@@ -192,21 +222,27 @@ async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbac
     }
   }
 
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    let separator = nextSseSeparator(buffer)
-    while (separator !== -1) {
-      const block = buffer.slice(0, separator).trim()
-      buffer = buffer.slice(separator + sseSeparatorLength(buffer, separator))
-      if (block) consume(block)
-      separator = nextSseSeparator(buffer)
+  try {
+    while (true) {
+      throwIfAborted(signal)
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let separator = nextSseSeparator(buffer)
+      while (separator !== -1) {
+        const block = buffer.slice(0, separator).trim()
+        buffer = buffer.slice(separator + sseSeparatorLength(buffer, separator))
+        if (block) consume(block)
+        separator = nextSseSeparator(buffer)
+      }
     }
-  }
 
-  buffer += decoder.decode()
-  if (buffer.trim()) consume(buffer.trim())
+    throwIfAborted(signal)
+    buffer += decoder.decode()
+    if (buffer.trim()) consume(buffer.trim())
+  } finally {
+    signal?.removeEventListener('abort', cancelReader)
+  }
 
   return { reply, references: [], conversationId, messageId }
 }

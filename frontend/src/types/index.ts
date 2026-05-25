@@ -123,6 +123,7 @@ export interface ChatStreamDone {
 }
 
 export interface ChatStreamCallbacks {
+  signal?: AbortSignal
   onSession?: (session: ChatStreamSession) => void
   onDelta?: (content: string, event?: ChatStreamDone) => void
   onDone?: (event: ChatStreamDone) => void

@@ -2,10 +2,12 @@
   const pageRoutes = {
     '首页': '1.html',
     '工作台': '工作台.html',
+    '任务中心': '任务中心.html',
     'AI知识库': 'ai知识库.html',
     '工单中心': '工单中心.html',
     '设备台账': '设备台账.html'
   };
+  const workorderReturnKey = 'workorder-detail-return';
 
   const skipSelectors = [
     '#attachBtn',
@@ -22,7 +24,11 @@
     '.dislike-btn',
     '.feedback-option',
     '.attachment-name',
-    '.attachment-remove'
+    '.attachment-remove',
+    '.device-tab',
+    '.task-tab',
+    '[data-open-tab]',
+    '[data-order-detail]'
   ].join(',');
 
   injectInteractionStyles();
@@ -36,6 +42,36 @@
         animation: globalSectionPulse 1.2s ease-out;
         box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18), 0 12px 30px rgba(37, 99, 235, 0.12) !important;
         border-color: rgba(59, 130, 246, 0.55) !important;
+      }
+      html {
+        scroll-behavior: smooth;
+      }
+      button,
+      a[href],
+      [role="button"],
+      .cursor-pointer {
+        -webkit-tap-highlight-color: transparent;
+      }
+      button:focus-visible,
+      a[href]:focus-visible,
+      [role="button"]:focus-visible,
+      input:focus-visible,
+      select:focus-visible,
+      textarea:focus-visible {
+        outline: 2px solid rgba(37, 99, 235, 0.6);
+        outline-offset: 2px;
+      }
+      button:active,
+      [role="button"]:active {
+        transform: translateY(1px);
+      }
+      button:disabled,
+      [aria-disabled="true"] {
+        cursor: not-allowed;
+        opacity: 0.55;
+      }
+      .cursor-pointer[role="button"] {
+        user-select: none;
       }
       .inline-action-status {
         display: inline-flex;
@@ -60,6 +96,12 @@
         0% { background-color: rgba(239, 246, 255, 0.95); }
         100% { background-color: transparent; }
       }
+      @media (prefers-reduced-motion: reduce) {
+        html { scroll-behavior: auto; }
+        .section-highlight { animation: none; }
+        button:active,
+        [role="button"]:active { transform: none; }
+      }
     `;
     document.head.appendChild(style);
   }
@@ -78,6 +120,50 @@
     } else {
       location.hash = '#/' + route;
     }
+  }
+
+  function currentPageName() {
+    const parts = location.pathname.replace(/\\/g, '/').split('/');
+    return decodeURIComponent(parts[parts.length - 1] || '1.html');
+  }
+
+  function currentScrollTop() {
+    const main = document.querySelector('main');
+    return main ? main.scrollTop : (document.scrollingElement ? document.scrollingElement.scrollTop : window.scrollY);
+  }
+
+  function rememberWorkorderReturn(orderId, sourceElement) {
+    const row = sourceElement && sourceElement.closest('[id], tr, article, li');
+    const rowId = row && row.id ? row.id : '';
+    sessionStorage.setItem(workorderReturnKey, JSON.stringify({
+      page: currentPageName(),
+      hash: location.hash.replace(/^#/, ''),
+      scrollTop: currentScrollTop(),
+      rowId,
+      orderId,
+      savedAt: Date.now()
+    }));
+  }
+
+  function restoreWorkorderReturn() {
+    let state = null;
+    try {
+      state = JSON.parse(sessionStorage.getItem(workorderReturnKey) || 'null');
+    } catch {
+      state = null;
+    }
+    if (!state || state.page !== currentPageName() || Date.now() - Number(state.savedAt || 0) > 10 * 60 * 1000) return;
+    window.setTimeout(() => {
+      const main = document.querySelector('main');
+      if (main) main.scrollTop = Number(state.scrollTop || 0);
+      else window.scrollTo(0, Number(state.scrollTop || 0));
+      const target = state.rowId ? document.getElementById(state.rowId) : null;
+      if (target) {
+        target.classList.add('section-highlight');
+        window.setTimeout(() => target.classList.remove('section-highlight'), 1200);
+      }
+      sessionStorage.removeItem(workorderReturnKey);
+    }, 180);
   }
 
   function navigateToPage(page) {
@@ -144,7 +230,19 @@
     const rowText = textOf(sourceElement.closest('tr, li, article, .bg-white, .rounded-xl') || sourceElement);
     if (/工单|待办|告警|处理|任务/.test(label + rowText)) {
       const matched = rowText.match(/WO-\d{8,}-?\d*/i);
-      routeTo('workorders/' + encodeURIComponent(matched ? matched[0] : 'WO-20260520-001'));
+      if (matched) {
+        rememberWorkorderReturn(matched[0], sourceElement);
+        routeTo('workorders/' + encodeURIComponent(matched[0]));
+        return true;
+      }
+      const target = /告警|预警|健康|设备/.test(label + rowText)
+        ? '任务中心.html#warnings'
+        : /重点|任务/.test(label + rowText)
+          ? '任务中心.html#focus'
+          : /近期|工单/.test(label + rowText)
+            ? '任务中心.html#orders'
+            : '任务中心.html#todo';
+      routeTo(encodeURIComponent(target));
       return true;
     }
     if (/设备|台账|健康|空压机|水泵|电机|配电柜|CNC/.test(label + rowText)) {
@@ -256,5 +354,8 @@
     }
   });
 
-  document.addEventListener('DOMContentLoaded', hydrateExistingControls);
+  document.addEventListener('DOMContentLoaded', () => {
+    hydrateExistingControls();
+    restoreWorkorderReturn();
+  });
 })();

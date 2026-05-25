@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
@@ -8,62 +8,150 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <style>
     body { background: #f0f2f5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .timeline::before { content: ""; position: absolute; left: 10px; top: 22px; bottom: -20px; width: 2px; background: #dbeafe; }
+    .timeline:last-child::before { display: none; }
   </style>
 </head>
 <body class="min-h-screen text-gray-800">
   <nav class="h-14 bg-[#16428c] text-white px-6 flex items-center justify-between shadow-md">
     <div class="flex items-center gap-3"><i class="fa-solid fa-cube text-2xl"></i><span class="font-bold text-xl">智能设备检修系统</span></div>
-    <button id="backBtn" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20"><i class="fa-solid fa-arrow-left mr-2"></i>返回工作台</button>
+    <div class="flex items-center gap-2">
+      <button id="taskCenterBtn" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20"><i class="fa-solid fa-layer-group mr-2"></i>任务中心</button>
+      <button id="backBtn" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20"><i class="fa-solid fa-arrow-left mr-2"></i>返回列表</button>
+    </div>
   </nav>
+
   <main class="max-w-6xl mx-auto p-6 space-y-5">
     <section class="rounded-2xl bg-white border border-gray-100 shadow-sm p-6">
       <div class="flex items-start justify-between gap-4">
         <div>
           <div class="text-xs font-bold text-blue-600">WORK ORDER DETAIL</div>
-          <h1 id="title" class="text-2xl font-extrabold mt-2">1号空压机异常振动与排气温度偏高</h1>
-          <p id="code" class="text-sm text-gray-500 mt-2">WO-20260520-001</p>
+          <h1 id="title" class="text-2xl font-extrabold mt-2">工单详情</h1>
+          <p id="code" class="text-sm text-gray-500 mt-2"></p>
         </div>
-        <span class="rounded-full bg-red-50 border border-red-100 px-3 py-1 text-sm font-bold text-red-600">紧急 / 处理中</span>
+        <div class="flex gap-2">
+          <span id="priorityTag" class="rounded-full border px-3 py-1 text-sm font-bold"></span>
+          <span id="statusTag" class="rounded-full border px-3 py-1 text-sm font-bold"></span>
+        </div>
       </div>
       <div class="grid grid-cols-4 gap-3 mt-6 text-sm">
-        <div class="rounded-xl bg-blue-50 border border-blue-100 p-3"><span class="text-gray-500">设备名称</span><b id="deviceName" class="block mt-1">1号空压机</b></div>
-        <div class="rounded-xl bg-gray-50 border border-gray-100 p-3"><span class="text-gray-500">优先级</span><b class="block mt-1 text-red-600">紧急</b></div>
-        <div class="rounded-xl bg-gray-50 border border-gray-100 p-3"><span class="text-gray-500">状态</span><b class="block mt-1 text-blue-600">处理中</b></div>
-        <div class="rounded-xl bg-gray-50 border border-gray-100 p-3"><span class="text-gray-500">提交时间</span><b class="block mt-1">2026-05-20 09:10</b></div>
+        <div class="rounded-xl bg-blue-50 border border-blue-100 p-3"><span class="text-gray-500">设备名称</span><b id="deviceName" class="block mt-1"></b></div>
+        <div class="rounded-xl bg-gray-50 border border-gray-100 p-3"><span class="text-gray-500">责任班组</span><b id="team" class="block mt-1"></b></div>
+        <div class="rounded-xl bg-gray-50 border border-gray-100 p-3"><span class="text-gray-500">提交时间</span><b id="submittedAt" class="block mt-1"></b></div>
+        <div class="rounded-xl bg-gray-50 border border-gray-100 p-3"><span class="text-gray-500">处理进度</span><b id="progressText" class="block mt-1 text-blue-600"></b></div>
+      </div>
+      <div class="mt-5 h-2 rounded-full bg-gray-100 overflow-hidden">
+        <div id="progressBar" class="h-full rounded-full bg-[#2563eb]"></div>
       </div>
     </section>
+
     <section class="grid grid-cols-[1fr_360px] gap-5">
       <article class="rounded-2xl bg-white border border-gray-100 shadow-sm p-6">
         <h2 class="font-bold text-lg">故障描述</h2>
-        <p class="text-gray-600 leading-8 mt-3">设备运行过程中出现明显振动，排气温度持续升高，现场人员已进行初步停机检查。需要结合设备状态、历史故障和知识库标准流程进行排查。</p>
-        <div class="flex gap-2 mt-4">
-          <span class="rounded-full bg-orange-50 text-orange-600 border border-orange-100 px-3 py-1 text-xs">异常振动</span>
-          <span class="rounded-full bg-red-50 text-red-600 border border-red-100 px-3 py-1 text-xs">排气温度偏高</span>
-          <span class="rounded-full bg-blue-50 text-blue-600 border border-blue-100 px-3 py-1 text-xs">运行噪声增大</span>
-        </div>
-        <h2 class="font-bold text-lg mt-8">AI 对话关联记录</h2>
-        <div class="rounded-xl bg-slate-50 border border-gray-100 p-4 mt-3 text-sm text-gray-600 leading-7">
-          AI 已建议按安全确认、现象复核、机械部件检查、润滑系统检查、冷却系统检查、处理建议、工单记录补充的顺序执行。
+        <p id="fault" class="text-gray-600 leading-8 mt-3"></p>
+        <div id="tags" class="flex flex-wrap gap-2 mt-4"></div>
+
+        <h2 class="font-bold text-lg mt-8">现场处理建议</h2>
+        <div id="suggestion" class="rounded-xl bg-slate-50 border border-gray-100 p-4 mt-3 text-sm text-gray-600 leading-7"></div>
+
+        <h2 class="font-bold text-lg mt-8">关联知识</h2>
+        <div class="grid grid-cols-3 gap-3 mt-3 text-sm">
+          <a href="knowledge-detail.html?id=KB-002" class="rounded-xl border border-blue-100 bg-blue-50/60 p-3 text-blue-700 hover:bg-blue-50">旋转设备异常振动排查手册</a>
+          <a href="knowledge-detail.html?id=KB-003" class="rounded-xl border border-blue-100 bg-blue-50/60 p-3 text-blue-700 hover:bg-blue-50">温升异常处理流程</a>
+          <a href="knowledge-detail.html?id=KB-001" class="rounded-xl border border-blue-100 bg-blue-50/60 p-3 text-blue-700 hover:bg-blue-50">日常点检规范</a>
         </div>
       </article>
       <aside class="rounded-2xl bg-white border border-gray-100 shadow-sm p-6">
         <h2 class="font-bold text-lg">处理进度</h2>
-        <div class="mt-4 space-y-5 border-l-2 border-blue-100 pl-4 text-sm">
-          <div><b class="text-blue-600">09:10 工单创建</b><p class="text-gray-500 mt-1">现场上报异常振动和温升。</p></div>
-          <div><b class="text-blue-600">09:18 AI 辅助分析</b><p class="text-gray-500 mt-1">已匹配知识库和历史案例。</p></div>
-          <div><b class="text-gray-700">09:30 现场复核</b><p class="text-gray-500 mt-1">等待补充温度、振动检测值。</p></div>
-        </div>
+        <div id="timeline" class="mt-4 space-y-5 text-sm"></div>
       </aside>
     </section>
   </main>
+
   <script>
-    const id = new URLSearchParams(location.search).get('id') || 'WO-20260520-001';
-    document.getElementById('code').textContent = id;
-    document.getElementById('backBtn').addEventListener('click', () => {
-      parent && parent !== window ? parent.location.hash = '#/' + encodeURIComponent('工作台.html') : location.href = '工作台.html';
-    });
+    const orders = [
+      { id: 'WO-20260522-0018', device: '高压水泵 P-101A', fault: '轴承振动异常，温度偏高', priority: '紧急', status: '待处理', team: '机修班组', submittedAt: '2026-05-22 08:42', hours: null, progress: 20 },
+      { id: 'WO-20260522-0015', device: '冷却塔 CT-202', fault: '风机电流偏高，运行噪声增大', priority: '高', status: '处理中', team: '电气班组', submittedAt: '2026-05-22 07:35', hours: 1.4, progress: 55 },
+      { id: 'WO-20260521-0023', device: '空压机 AC-301', fault: '排气温度过高，油位偏低', priority: '中', status: '待确认', team: '动力班组', submittedAt: '2026-05-21 16:10', hours: 17.3, progress: 90 },
+      { id: 'WO-20260521-0018', device: '1#锅炉给水泵', fault: '机械密封轻微泄漏', priority: '高', status: '已关闭', team: '机修班组', submittedAt: '2026-05-21 14:26', hours: 3.8, progress: 100 },
+      { id: 'WO-20260520-0031', device: '变压器 T-02', fault: '油温升高，红外点检异常', priority: '中', status: '处理中', team: '电气班组', submittedAt: '2026-05-20 11:08', hours: 5.2, progress: 65 },
+      { id: 'WO-20260520-0014', device: '循环水泵 P-203B', fault: '润滑不足，轴承座异响', priority: '低', status: '已关闭', team: '机修班组', submittedAt: '2026-05-20 09:15', hours: 1.8, progress: 100 },
+      { id: 'WO-20260519-0027', device: '引风机 F-110', fault: '联轴器偏移，振动超限', priority: '中', status: '待处理', team: '风机班组', submittedAt: '2026-05-19 18:20', hours: null, progress: 15 },
+      { id: 'WO-20260519-0019', device: '配电柜 GGD-01', fault: '分路开关温升异常', priority: '高', status: '待确认', team: '电气班组', submittedAt: '2026-05-19 13:40', hours: 3.7, progress: 92 },
+      { id: 'WO-20260518-0035', device: '输送带电机 A-03', fault: '启动后电流冲击偏大', priority: '高', status: '处理中', team: '电气班组', submittedAt: '2026-05-18 15:05', hours: 6.1, progress: 70 },
+      { id: 'WO-20260518-0022', device: '冷却水泵 P-02', fault: '出口压力波动', priority: '中', status: '已关闭', team: '动力班组', submittedAt: '2026-05-18 10:35', hours: 2.8, progress: 100 },
+      { id: 'WO-20260517-0021', device: '数控机床 CNC-06', fault: '主轴温度报警 E03', priority: '中', status: '已关闭', team: '机加班组', submittedAt: '2026-05-17 16:45', hours: 3.4, progress: 100 },
+      { id: 'WO-20260517-0012', device: '空压机 AC-302', fault: '排气压力低，疑似滤芯堵塞', priority: '低', status: '已关闭', team: '动力班组', submittedAt: '2026-05-17 09:18', hours: 1.7, progress: 100 },
+      { id: 'WO-20260516-0032', device: '提升机 E-07', fault: '制动器间隙偏大', priority: '高', status: '已关闭', team: '机修班组', submittedAt: '2026-05-16 15:10', hours: 4.5, progress: 100 },
+      { id: 'WO-20260516-0016', device: '仪表气源阀 V-12', fault: '阀位反馈不稳定', priority: '中', status: '已关闭', team: '仪表班组', submittedAt: '2026-05-16 09:30', hours: 2.6, progress: 100 },
+      { id: 'WO-20260515-0040', device: '包装线传感器 S-08', fault: '误触发频繁', priority: '低', status: '已关闭', team: '仪表班组', submittedAt: '2026-05-15 17:20', hours: 1.2, progress: 100 },
+      { id: 'WO-20260515-0029', device: '除尘风机 DF-04', fault: '皮带磨损，风量不足', priority: '中', status: '已关闭', team: '风机班组', submittedAt: '2026-05-15 11:15', hours: 4.5, progress: 100 },
+      { id: 'WO-20260514-0036', device: '液压控制单元 QY-300', fault: '压力保持不稳定', priority: '高', status: '已关闭', team: '机修班组', submittedAt: '2026-05-14 14:10', hours: 3.8, progress: 100 },
+      { id: 'WO-20260514-0011', device: '低压配电柜 MNS-02', fault: '母排接头温升', priority: '紧急', status: '已关闭', team: '电气班组', submittedAt: '2026-05-14 08:55', hours: 3.8, progress: 100 }
+    ];
+    const queryId = new URLSearchParams(location.search).get('id');
+    if (!queryId) {
+      if (parent && parent !== window) parent.location.hash = '#/' + encodeURIComponent('任务中心.html#orders');
+      else location.replace('任务中心.html#orders');
+    }
+    const allIds = queryId || '';
+    const order = orders.find(item => item.id === allIds) || orders[0];
+    const statusClass = { '待处理': 'text-orange-600 border-orange-200 bg-orange-50', '处理中': 'text-blue-600 border-blue-200 bg-blue-50', '待确认': 'text-purple-600 border-purple-200 bg-purple-50', '已关闭': 'text-green-600 border-green-200 bg-green-50' };
+    const priorityClass = { '紧急': 'text-red-600 border-red-200 bg-red-50', '高': 'text-orange-600 border-orange-200 bg-orange-50', '中': 'text-yellow-700 border-yellow-200 bg-yellow-50', '低': 'text-green-600 border-green-200 bg-green-50' };
+    function byId(id) { return document.getElementById(id); }
+    byId('title').textContent = order.device + '：' + order.fault;
+    byId('code').textContent = order.id;
+    byId('deviceName').textContent = order.device;
+    byId('team').textContent = order.team;
+    byId('submittedAt').textContent = order.submittedAt;
+    byId('progressText').textContent = order.progress + '%';
+    byId('progressBar').style.width = order.progress + '%';
+    byId('fault').textContent = order.fault + '。请根据现场安全规程先确认停机、挂牌和隔离状态，再按设备类型逐项复核。';
+    byId('priorityTag').textContent = order.priority;
+    byId('priorityTag').className += ' ' + priorityClass[order.priority];
+    byId('statusTag').textContent = order.status;
+    byId('statusTag').className += ' ' + statusClass[order.status];
+    byId('tags').innerHTML = order.fault.split('，').map(item => `<span class="rounded-full bg-blue-50 text-blue-600 border border-blue-100 px-3 py-1 text-xs">${item}</span>`).join('');
+    byId('suggestion').innerHTML = `
+      <ol class="list-decimal pl-5 space-y-2">
+        <li>复核设备运行状态和现场风险，确认是否需要停机处理。</li>
+        <li>记录关键检测值，包括温度、电流、振动、压力或报警码。</li>
+        <li>按班组职责补充处理记录，完成后提交待确认。</li>
+        <li>若异常扩大，及时升级为紧急工单并通知值班负责人。</li>
+      </ol>`;
+    const steps = [
+      ['工单创建', order.submittedAt, '现场员工提交故障信息，系统生成工单。'],
+      ['现场复核', '处理中', order.status === '待处理' ? '等待开始处理。' : '已进入现场排查阶段。'],
+      ['结果确认', '待确认', ['待确认', '已关闭'].includes(order.status) ? '处理结果等待确认或已确认。' : '完成处理后进入确认。'],
+      ['闭环归档', '已关闭', order.status === '已关闭' ? '工单已关闭归档。' : '确认后关闭工单。']
+    ];
+    byId('timeline').innerHTML = steps.map((step, index) => `
+      <div class="timeline relative pl-8">
+        <span class="absolute left-0 top-1 w-5 h-5 rounded-full ${index * 30 <= order.progress ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-500'} flex items-center justify-center text-[10px]">${index + 1}</span>
+        <b class="${index * 30 <= order.progress ? 'text-blue-700' : 'text-gray-500'}">${step[0]}</b>
+        <p class="text-xs text-gray-400 mt-1">${step[1]}</p>
+        <p class="text-gray-600 mt-1">${step[2]}</p>
+      </div>
+    `).join('');
+    const workorderReturnKey = 'workorder-detail-return';
+    function goToPage(page) {
+      if (parent && parent !== window) parent.location.hash = '#/' + encodeURIComponent(page);
+      else location.href = page;
+    }
+    function returnToStoredList() {
+      let state = null;
+      try {
+        state = JSON.parse(sessionStorage.getItem(workorderReturnKey) || 'null');
+      } catch {
+        state = null;
+      }
+      const valid = state && state.page && Date.now() - Number(state.savedAt || 0) <= 10 * 60 * 1000;
+      const target = valid ? `${state.page}${state.hash ? '#' + state.hash : ''}` : '任务中心.html#orders';
+      goToPage(target);
+    }
+    byId('taskCenterBtn').addEventListener('click', () => goToPage('任务中心.html#orders'));
+    byId('backBtn').addEventListener('click', returnToStoredList);
   </script>
-    <script src="./api-interface.js"></script>
+  <script src="./api-interface.js"></script>
 </body>
 </html>
-

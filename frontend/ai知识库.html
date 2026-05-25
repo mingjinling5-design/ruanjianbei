@@ -6,6 +6,7 @@
     <title>智能设备检修系统 - AI知识库</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+    <script src="./chart-data.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     
     <script>
@@ -44,6 +45,7 @@
         <div class="flex space-x-1 text-sm font-medium">
             <a href="1.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">首页</a>
             <a href="工作台.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">工作台</a>
+            <a href="任务中心.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">任务中心</a>
             <a href="ai知识库.html" class="px-4 py-2 bg-white/20 rounded cursor-pointer border-b-2 border-white transition">AI知识库</a>
             <a href="工单中心.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">工单中心</a>
             <a href="设备台账.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">设备台账</a>
@@ -82,40 +84,40 @@
                         <div class="w-10 h-10 bg-blue-100 text-blue-500 rounded flex items-center justify-center text-xl shrink-0"><i class="fa-solid fa-file-lines"></i></div>
                         <div>
                             <div class="text-gray-500 text-xs">知识条目数</div>
-                            <div class="text-xl font-bold text-gray-800">8,542 <span class="text-xs font-normal text-gray-500">条</span></div>
-                            <div class="text-[10px] text-green-500 mt-0.5">较上周 <i class="fa-solid fa-arrow-up"></i> +326</div>
+                            <div class="text-xl font-bold text-gray-800"><span id="kb-total">--</span> <span class="text-xs font-normal text-gray-500">条</span></div>
+                            <div id="kb-total-basis" class="text-[10px] text-gray-500 mt-0.5">依据知识库条目实时统计</div>
                         </div>
                     </div>
                     <div class="bg-orange-50/50 border border-orange-100 rounded-lg p-3 flex items-center gap-3">
                         <div class="w-10 h-10 bg-orange-100 text-orange-500 rounded flex items-center justify-center text-xl shrink-0"><i class="fa-solid fa-list-check"></i></div>
                         <div>
                             <div class="text-gray-500 text-xs">案例库</div>
-                            <div class="text-xl font-bold text-gray-800">1,286 <span class="text-xs font-normal text-gray-500">条</span></div>
-                            <div class="text-[10px] text-green-500 mt-0.5">较上周 <i class="fa-solid fa-arrow-up"></i> +58</div>
+                            <div class="text-xl font-bold text-gray-800"><span id="kb-case-count">--</span> <span class="text-xs font-normal text-gray-500">条</span></div>
+                            <div id="kb-case-basis" class="text-[10px] text-gray-500 mt-0.5">依据类型包含“案例”统计</div>
                         </div>
                     </div>
                     <div class="bg-red-50/50 border border-red-100 rounded-lg p-3 flex items-center gap-3">
                         <div class="w-10 h-10 bg-red-100 text-red-500 rounded flex items-center justify-center text-xl shrink-0"><i class="fa-solid fa-suitcase-medical"></i></div>
                         <div>
                             <div class="text-gray-500 text-xs">作业指引</div>
-                            <div class="text-xl font-bold text-gray-800">356 <span class="text-xs font-normal text-gray-500">条</span></div>
-                            <div class="text-[10px] text-green-500 mt-0.5">较上周 <i class="fa-solid fa-arrow-up"></i> +12</div>
+                            <div class="text-xl font-bold text-gray-800"><span id="kb-guide-count">--</span> <span class="text-xs font-normal text-gray-500">条</span></div>
+                            <div id="kb-guide-basis" class="text-[10px] text-gray-500 mt-0.5">依据流程/手册类条目统计</div>
                         </div>
                     </div>
                     <div class="bg-indigo-50/50 border border-indigo-100 rounded-lg p-3 flex items-center gap-3">
                         <div class="w-10 h-10 bg-indigo-100 text-indigo-500 rounded flex items-center justify-center text-xl shrink-0"><i class="fa-regular fa-calendar-plus"></i></div>
                         <div>
-                            <div class="text-gray-500 text-xs">本周新增</div>
-                            <div class="text-xl font-bold text-gray-800">128 <span class="text-xs font-normal text-gray-500">条</span></div>
-                            <div class="text-[10px] text-green-500 mt-0.5">较上周 <i class="fa-solid fa-arrow-up"></i> +24</div>
+                            <div class="text-gray-500 text-xs">本周检索</div>
+                            <div class="text-xl font-bold text-gray-800"><span id="kb-week-query">--</span> <span class="text-xs font-normal text-gray-500">次</span></div>
+                            <div id="kb-week-query-basis" class="text-[10px] text-gray-500 mt-0.5">依据近 7 日检索日志</div>
                         </div>
                     </div>
                     <div class="bg-teal-50/50 border border-teal-100 rounded-lg p-3 flex items-center gap-3">
                         <div class="w-10 h-10 bg-teal-100 text-teal-500 rounded flex items-center justify-center text-xl shrink-0"><i class="fa-solid fa-bullseye"></i></div>
                         <div>
                             <div class="text-gray-500 text-xs">知识命中率</div>
-                            <div class="text-xl font-bold text-gray-800">92.6<span class="text-xs font-normal text-gray-800">%</span></div>
-                            <div class="text-[10px] text-green-500 mt-0.5">较上周 <i class="fa-solid fa-arrow-up"></i> 3.2%</div>
+                            <div class="text-xl font-bold text-gray-800"><span id="kb-hit-rate">--</span><span class="text-xs font-normal text-gray-800">%</span></div>
+                            <div id="kb-hit-basis" class="text-[10px] text-gray-500 mt-0.5">依据命中量/检索量计算</div>
                         </div>
                     </div>
                 </div>
@@ -129,30 +131,16 @@
                             <h3 class="font-bold text-gray-800 text-sm">知识分类</h3>
                             <i class="fa-solid fa-angle-right text-gray-400 text-xs cursor-pointer"></i>
                         </div>
-                        <ul class="space-y-1 text-sm text-gray-600">
-                            <li class="flex justify-between items-center p-2 hover:bg-blue-50 hover:text-blue-600 rounded cursor-pointer transition"><span class="flex items-center gap-2"><i class="fa-regular fa-folder text-gray-400"></i> 设备结构原理</span> <span class="text-xs text-gray-400">1,256</span></li>
-                            <li class="flex justify-between items-center p-2 bg-blue-50 text-blue-600 rounded cursor-pointer transition font-medium"><span class="flex items-center gap-2"><i class="fa-solid fa-folder-open text-blue-500"></i> 故障诊断案例</span> <span class="text-xs text-blue-400">2,138</span></li>
-                            <li class="flex justify-between items-center p-2 hover:bg-blue-50 hover:text-blue-600 rounded cursor-pointer transition"><span class="flex items-center gap-2"><i class="fa-regular fa-folder text-gray-400"></i> 检修作业指引</span> <span class="text-xs text-gray-400">1,462</span></li>
-                            <li class="flex justify-between items-center p-2 hover:bg-blue-50 hover:text-blue-600 rounded cursor-pointer transition"><span class="flex items-center gap-2"><i class="fa-regular fa-folder text-gray-400"></i> 点检巡检标准</span> <span class="text-xs text-gray-400">1,124</span></li>
-                            <li class="flex justify-between items-center p-2 hover:bg-blue-50 hover:text-blue-600 rounded cursor-pointer transition"><span class="flex items-center gap-2"><i class="fa-regular fa-folder text-gray-400"></i> 备件与耗材</span> <span class="text-xs text-gray-400">865</span></li>
-                            <li class="flex justify-between items-center p-2 hover:bg-blue-50 hover:text-blue-600 rounded cursor-pointer transition"><span class="flex items-center gap-2"><i class="fa-regular fa-folder text-gray-400"></i> 安全规范</span> <span class="text-xs text-gray-400">742</span></li>
-                            <li class="flex justify-between items-center p-2 hover:bg-blue-50 hover:text-blue-600 rounded cursor-pointer transition"><span class="flex items-center gap-2"><i class="fa-regular fa-folder text-gray-400"></i> 培训资料</span> <span class="text-xs text-gray-400">955</span></li>
-                        </ul>
+                        <ul id="knowledge-category-list" class="space-y-1 text-sm text-gray-600"></ul>
                     </div>
 
-                    <div class="bg-white rounded-xl shadow-sm p-4 border border-gray-100">
+                    <div id="knowledge-spaces" class="bg-white rounded-xl shadow-sm p-4 border border-gray-100">
                         <div class="flex justify-between items-center mb-3">
                             <h3 class="font-bold text-gray-800 text-sm">知识空间</h3>
                             <button class="text-blue-500 border border-blue-500 rounded px-2 py-0.5 text-xs hover:bg-blue-50 transition"><i class="fa-solid fa-plus"></i> 新建空间</button>
                         </div>
-                        <ul class="space-y-1 text-sm text-gray-600">
-                            <li class="flex justify-between items-center p-2 hover:bg-gray-50 rounded cursor-pointer"><span class="flex items-center gap-2"><i class="fa-solid fa-hard-drive text-blue-500"></i> 泵类设备库</span> <div class="flex items-center gap-2"><span class="text-xs text-gray-400">1,284</span><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span><span class="text-[10px] text-gray-400">公开</span></div></li>
-                            <li class="flex justify-between items-center p-2 hover:bg-gray-50 rounded cursor-pointer"><span class="flex items-center gap-2"><i class="fa-solid fa-hard-drive text-blue-500"></i> 风机设备库</span> <div class="flex items-center gap-2"><span class="text-xs text-gray-400">986</span><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span><span class="text-[10px] text-gray-400">公开</span></div></li>
-                            <li class="flex justify-between items-center p-2 hover:bg-gray-50 rounded cursor-pointer"><span class="flex items-center gap-2"><i class="fa-solid fa-hard-drive text-blue-500"></i> 电机设备库</span> <div class="flex items-center gap-2"><span class="text-xs text-gray-400">1,152</span><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span><span class="text-[10px] text-gray-400">公开</span></div></li>
-                            <li class="flex justify-between items-center p-2 hover:bg-gray-50 rounded cursor-pointer"><span class="flex items-center gap-2"><i class="fa-solid fa-hard-drive text-blue-500"></i> 锅炉系统库</span> <div class="flex items-center gap-2"><span class="text-xs text-gray-400">1,036</span><span class="w-1.5 h-1.5 rounded-full bg-red-500"></span><span class="text-[10px] text-gray-400">受限</span></div></li>
-                            <li class="flex justify-between items-center p-2 hover:bg-gray-50 rounded cursor-pointer"><span class="flex items-center gap-2"><i class="fa-solid fa-hard-drive text-blue-500"></i> 电气系统库</span> <div class="flex items-center gap-2"><span class="text-xs text-gray-400">1,245</span><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span><span class="text-[10px] text-gray-400">公开</span></div></li>
-                        </ul>
-                        <div class="mt-2 text-center"><a href="#" class="text-blue-500 text-xs hover:underline">查看全部空间 <i class="fa-solid fa-angle-right"></i></a></div>
+                        <ul id="knowledge-space-list" class="space-y-1 text-sm text-gray-600"></ul>
+                        <div class="mt-2 text-center"><a href="#knowledge-spaces" class="text-blue-500 text-xs hover:underline">查看全部空间 <i class="fa-solid fa-angle-right"></i></a></div>
                     </div>
                 </div>
 
@@ -338,14 +326,14 @@
 
         <div class="w-[420px] flex flex-col gap-4 shrink-0">
             
-            <div class="bg-white rounded-xl shadow-sm flex flex-col border border-gray-100 flex-1 overflow-hidden h-[500px]">
+            <div id="knowledge-chat" class="bg-white rounded-xl shadow-sm flex flex-col border border-gray-100 flex-1 overflow-hidden h-[500px]">
                 <div class="h-14 border-b border-gray-100 flex items-center justify-between px-4 bg-gray-50/50">
                     <div class="flex items-center gap-2">
                         <div class="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold shadow-sm"><i class="fa-solid fa-robot"></i></div>
                         <span class="font-bold text-gray-800">智能知识助手</span>
                         <span class="flex items-center text-[10px] text-green-600 bg-green-50 px-2 py-0.5 rounded-full border border-green-200"><span class="w-1.5 h-1.5 bg-green-500 rounded-full mr-1"></span>已连接知识库</span>
                     </div>
-                    <a href="#" class="text-blue-500 text-xs hover:underline">历史对话 <i class="fa-solid fa-angle-right"></i></a>
+                    <a href="#knowledge-chat" class="text-blue-500 text-xs hover:underline">历史对话 <i class="fa-solid fa-angle-right"></i></a>
                 </div>
 
                 <div class="flex-1 overflow-y-auto p-4 space-y-4 ai-chat-bg text-sm">
@@ -410,59 +398,18 @@
             </div>
 
             <div class="flex gap-4 h-[240px]">
-                <div class="bg-white rounded-xl shadow-sm p-3 border border-gray-100 w-1/2 flex flex-col relative overflow-hidden">
+                <div id="knowledge-graph-card" class="bg-white rounded-xl shadow-sm p-3 border border-gray-100 w-1/2 flex flex-col relative overflow-hidden">
                     <h3 class="font-bold text-gray-800 text-sm mb-1 z-10">知识图谱 <span class="text-gray-400 font-normal">/ 关联关系</span></h3>
                     <div id="knowledge-graph" class="flex-1 w-full -mt-2"></div>
-                    <a href="#" class="absolute bottom-2 left-3 text-blue-500 text-[10px] hover:underline z-10">查看完整图谱 <i class="fa-solid fa-angle-right"></i></a>
+                    <a href="#knowledge-graph-card" class="absolute bottom-2 left-3 text-blue-500 text-[10px] hover:underline z-10">查看完整图谱 <i class="fa-solid fa-angle-right"></i></a>
                 </div>
 
-                <div class="bg-white rounded-xl shadow-sm p-3 border border-gray-100 w-1/2 flex flex-col">
+                <div id="knowledge-contribution-card" class="bg-white rounded-xl shadow-sm p-3 border border-gray-100 w-1/2 flex flex-col">
                     <div class="flex justify-between items-center mb-3">
                         <h3 class="font-bold text-gray-800 text-sm">知识贡献排行 <span class="text-gray-400 font-normal text-xs">(本月)</span></h3>
-                        <a href="#" class="text-blue-500 text-[10px] hover:underline">更多 <i class="fa-solid fa-angle-right"></i></a>
+                        <a href="#knowledge-contribution-card" class="text-blue-500 text-[10px] hover:underline">更多 <i class="fa-solid fa-angle-right"></i></a>
                     </div>
-                    <ul class="space-y-3 flex-1 overflow-y-auto pr-1">
-                        <li class="flex items-center justify-between">
-                            <div class="flex items-center gap-2">
-                                <span class="text-orange-500 font-bold w-3 text-center text-sm">1</span>
-                                <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Felix" class="w-6 h-6 rounded-full bg-gray-100">
-                                <div><div class="text-xs font-bold text-gray-800">张工程师</div><div class="text-[9px] text-gray-400">设备管理部</div></div>
-                            </div>
-                            <span class="text-gray-500 text-[10px]">贡献 <span class="font-bold text-gray-700">68</span> 条</span>
-                        </li>
-                        <li class="flex items-center justify-between">
-                            <div class="flex items-center gap-2">
-                                <span class="text-yellow-500 font-bold w-3 text-center text-sm">2</span>
-                                <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Aneka" class="w-6 h-6 rounded-full bg-gray-100">
-                                <div><div class="text-xs font-bold text-gray-800">李技术员</div><div class="text-[9px] text-gray-400">机务检修班</div></div>
-                            </div>
-                            <span class="text-gray-500 text-[10px]">贡献 <span class="font-bold text-gray-700">54</span> 条</span>
-                        </li>
-                        <li class="flex items-center justify-between">
-                            <div class="flex items-center gap-2">
-                                <span class="text-blue-400 font-bold w-3 text-center text-sm">3</span>
-                                <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Jude" class="w-6 h-6 rounded-full bg-gray-100">
-                                <div><div class="text-xs font-bold text-gray-800">王工程师</div><div class="text-[9px] text-gray-400">热控检修班</div></div>
-                            </div>
-                            <span class="text-gray-500 text-[10px]">贡献 <span class="font-bold text-gray-700">42</span> 条</span>
-                        </li>
-                        <li class="flex items-center justify-between">
-                            <div class="flex items-center gap-2">
-                                <span class="text-gray-400 font-bold w-3 text-center text-sm">4</span>
-                                <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Leon" class="w-6 h-6 rounded-full bg-gray-100">
-                                <div><div class="text-xs font-bold text-gray-800">赵工程师</div><div class="text-[9px] text-gray-400">电气检修班</div></div>
-                            </div>
-                            <span class="text-gray-500 text-[10px]">贡献 <span class="font-bold text-gray-700">38</span> 条</span>
-                        </li>
-                        <li class="flex items-center justify-between">
-                            <div class="flex items-center gap-2">
-                                <span class="text-gray-400 font-bold w-3 text-center text-sm">5</span>
-                                <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Mia" class="w-6 h-6 rounded-full bg-gray-100">
-                                <div><div class="text-xs font-bold text-gray-800">孙工程师</div><div class="text-[9px] text-gray-400">工艺技术部</div></div>
-                            </div>
-                            <span class="text-gray-500 text-[10px]">贡献 <span class="font-bold text-gray-700">35</span> 条</span>
-                        </li>
-                    </ul>
+                    <ul id="knowledge-contribution-list" class="space-y-3 flex-1 overflow-y-auto pr-1"></ul>
                 </div>
             </div>
 
@@ -471,15 +418,79 @@
 
     <script>
         document.addEventListener('DOMContentLoaded', function() {
+            const chartData = window.MaintenanceChartData;
+            const hitTrend = chartData.knowledgeHitTrend();
+            const graph = chartData.knowledgeGraph();
+            const knowledgeItems = chartData.knowledgeItems;
+            const searchLogs = chartData.searchLogs;
+            const typeDistribution = chartData.knowledgeTypeDistribution();
+            const formatNumber = value => Number(value || 0).toLocaleString('zh-CN');
+            const byId = id => document.getElementById(id);
+            const setText = (id, value) => { const el = byId(id); if (el) el.textContent = value; };
+            const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+            const setHtml = (id, value) => { const el = byId(id); if (el) el.innerHTML = value; };
+            const totalQueries = searchLogs.reduce((sum, item) => sum + item.queries, 0);
+            const totalHits = searchLogs.reduce((sum, item) => sum + item.hits, 0);
+            const caseCount = knowledgeItems.filter(item => item.type.includes('案例')).length;
+            const guideCount = knowledgeItems.filter(item => /流程|手册|规范|指引/.test(item.type + item.title)).length;
+            const averageHitRate = totalQueries ? Math.round((totalHits / totalQueries) * 1000) / 10 : 0;
+
+            setText('kb-total', formatNumber(knowledgeItems.length));
+            setText('kb-case-count', formatNumber(caseCount));
+            setText('kb-guide-count', formatNumber(guideCount));
+            setText('kb-week-query', formatNumber(totalQueries));
+            setText('kb-hit-rate', averageHitRate.toFixed(1));
+            setText('kb-total-basis', `依据 ${knowledgeItems.length} 条知识记录`);
+            setText('kb-case-basis', `类型包含“案例”共 ${caseCount} 条`);
+            setText('kb-guide-basis', `流程/手册/规范类共 ${guideCount} 条`);
+            setText('kb-week-query-basis', `近 7 日检索 ${totalQueries} 次`);
+            setText('kb-hit-basis', `${totalHits}/${totalQueries} 次检索命中`);
+
+            setHtml('knowledge-category-list', typeDistribution.map((item, index) => `
+                <li class="flex justify-between items-center p-2 ${index === 0 ? 'bg-blue-50 text-blue-600 font-medium' : 'hover:bg-blue-50 hover:text-blue-600'} rounded cursor-pointer transition">
+                    <span class="flex items-center gap-2"><i class="${index === 0 ? 'fa-solid fa-folder-open text-blue-500' : 'fa-regular fa-folder text-gray-400'}"></i> ${escapeHtml(item.name)}</span>
+                    <span class="text-xs ${index === 0 ? 'text-blue-400' : 'text-gray-400'}">${formatNumber(item.value)}</span>
+                </li>
+            `).join(''));
+
+            const spaceItems = Object.entries(chartData.countBy(knowledgeItems, 'deviceType'))
+                .map(([name, value]) => ({ name, value }))
+                .sort((a, b) => b.value - a.value);
+            setHtml('knowledge-space-list', spaceItems.map(item => `
+                <li class="flex justify-between items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                    <span class="flex items-center gap-2"><i class="fa-solid fa-hard-drive text-blue-500"></i> ${escapeHtml(item.name)}库</span>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs text-gray-400">${formatNumber(item.value)}</span>
+                        <span class="w-1.5 h-1.5 rounded-full bg-green-500"></span>
+                        <span class="text-[10px] text-gray-400">数据内</span>
+                    </div>
+                </li>
+            `).join(''));
+
+            const contributionItems = [...knowledgeItems]
+                .sort((a, b) => b.citations - a.citations)
+                .slice(0, 5);
+            const rankColors = ['text-orange-500', 'text-yellow-500', 'text-blue-400', 'text-gray-400', 'text-gray-400'];
+            setHtml('knowledge-contribution-list', contributionItems.map((item, index) => `
+                <li class="flex items-center justify-between">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="${rankColors[index]} font-bold w-3 text-center text-sm">${index + 1}</span>
+                        <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(item.id)}" class="w-6 h-6 rounded-full bg-gray-100">
+                        <div class="min-w-0"><div class="text-xs font-bold text-gray-800 truncate">${escapeHtml(item.title)}</div><div class="text-[9px] text-gray-400 truncate">${escapeHtml(item.source)}</div></div>
+                    </div>
+                    <span class="text-gray-500 text-[10px] shrink-0">引用 <span class="font-bold text-gray-700">${formatNumber(item.citations)}</span> 次</span>
+                </li>
+            `).join(''));
+
             // 1. 命中率趋势折线图
             var hitRateChart = echarts.init(document.getElementById('hit-rate-chart'));
             hitRateChart.setOption({
                 grid: { top: 20, bottom: 20, left: 30, right: 10 },
-                xAxis: { type: 'category', data: ['05-10', '05-11', '05-12', '05-13', '05-14', '05-15', '05-16'], axisLine: { lineStyle: { color: '#e5e7eb' } }, axisLabel: { color: '#9ca3af', fontSize: 10 } },
+                xAxis: { type: 'category', data: hitTrend.days, axisLine: { lineStyle: { color: '#e5e7eb' } }, axisLabel: { color: '#9ca3af', fontSize: 10 } },
                 yAxis: { type: 'value', min: 0, max: 100, axisLabel: { formatter: '{value}%', color: '#9ca3af', fontSize: 10 }, splitLine: { lineStyle: { type: 'dashed', color: '#f3f4f6' } } },
                 series: [
-                    { name: '命中率', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, itemStyle: { color: '#3b82f6' }, data: [65, 75, 60, 68, 70, 80, 75] },
-                    { name: '无结果率', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, itemStyle: { color: '#10b981' }, data: [35, 25, 40, 32, 30, 20, 25] }
+                    { name: '命中率', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, itemStyle: { color: '#3b82f6' }, data: hitTrend.hitRate },
+                    { name: '无结果率', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, itemStyle: { color: '#10b981' }, data: hitTrend.missRate }
                 ]
             });
 
@@ -495,21 +506,8 @@
                     label: { show: true, fontSize: 10, color: '#fff' },
                     edgeSymbol: ['circle', 'arrow'], edgeSymbolSize: [2, 6],
                     edgeLabel: { show: true, fontSize: 8, formatter: "{c}", color: '#9ca3af' },
-                    data: [
-                        { name: '设备', symbolSize: 35, itemStyle: { color: '#3b82f6' } },
-                        { name: '故障', symbolSize: 30, itemStyle: { color: '#f59e0b' } },
-                        { name: '原因', symbolSize: 25, itemStyle: { color: '#ef4444' } },
-                        { name: '方案', symbolSize: 25, itemStyle: { color: '#10b981' } },
-                        { name: '备件', symbolSize: 20, itemStyle: { color: '#8b5cf6' } }
-                    ],
-                    links: [
-                        { source: '设备', target: '故障', value: '产生', lineStyle: { color: '#d1d5db', curveness: 0.1 } },
-                        { source: '故障', target: '原因', value: '排查', lineStyle: { color: '#d1d5db', curveness: 0.1 } },
-                        { source: '故障', target: '方案', value: '导致', lineStyle: { color: '#d1d5db', curveness: 0.1 } },
-                        { source: '方案', target: '设备', value: '处理', lineStyle: { color: '#d1d5db', curveness: 0.1 } },
-                        { source: '方案', target: '备件', value: '关联', lineStyle: { color: '#d1d5db', curveness: 0.1 } },
-                        { source: '设备', target: '备件', value: '包含', lineStyle: { color: '#d1d5db', curveness: 0.1 } }
-                    ]
+                    data: graph.nodes,
+                    links: graph.links.map(link => ({ ...link, lineStyle: { color: '#d1d5db', curveness: 0.1 } }))
                 }]
             });
 
@@ -524,6 +522,4 @@
     <script src="./interactive.js"></script>
 </body>
 </html>
-
-
 
