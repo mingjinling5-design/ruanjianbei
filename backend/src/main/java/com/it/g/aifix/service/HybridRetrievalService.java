@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.dto.HybridRetrievalResponse;
 import com.it.g.aifix.dto.RagEvidence;
 import com.it.g.aifix.dto.RagEvidenceType;
+import com.it.g.aifix.dto.RagSourceLocation;
 import com.it.g.aifix.entity.KnowledgeDocument;
 import com.it.g.aifix.entity.KnowledgeDocumentChunk;
 import com.it.g.aifix.entity.KnowledgeDocumentImage;
@@ -18,10 +19,15 @@ import com.it.g.aifix.service.ai.rerank.RerankService;
 import com.it.g.aifix.service.model.EmbeddingModelService;
 import com.it.g.aifix.service.vector.ImageVectorSearchResult;
 import com.it.g.aifix.service.vector.ImageVectorStoreService;
+import com.it.g.aifix.service.vector.VectorSearchFilter;
 import com.it.g.aifix.service.vector.VectorSearchResult;
 import com.it.g.aifix.service.vector.VectorStoreService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -31,6 +37,7 @@ import java.util.Objects;
 
 @Service
 public class HybridRetrievalService {
+    private static final Logger log = LoggerFactory.getLogger(HybridRetrievalService.class);
 
     private static final int DEFAULT_TEXT_TOP_K = 5;
     private static final int DEFAULT_IMAGE_TOP_K = 3;
@@ -46,6 +53,7 @@ public class HybridRetrievalService {
     private final KnowledgeDocumentChunkMapper chunkMapper;
     private final KnowledgeDocumentImageMapper imageMapper;
     private final ObjectMapper objectMapper;
+    private final RagSourceLocationFactory sourceLocationFactory;
 
     public HybridRetrievalService(
             EmbeddingModelService embeddingModelService,
@@ -56,7 +64,8 @@ public class HybridRetrievalService {
             KnowledgeDocumentMapper documentMapper,
             KnowledgeDocumentChunkMapper chunkMapper,
             KnowledgeDocumentImageMapper imageMapper,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            RagSourceLocationFactory sourceLocationFactory
     ) {
         this.embeddingModelService = embeddingModelService;
         this.vectorStoreService = vectorStoreService;
@@ -67,29 +76,54 @@ public class HybridRetrievalService {
         this.chunkMapper = chunkMapper;
         this.imageMapper = imageMapper;
         this.objectMapper = objectMapper;
+        this.sourceLocationFactory = sourceLocationFactory;
     }
 
     public HybridRetrievalResponse retrieve(String queryText, Long deviceId, Integer textTopK, Integer imageTopK) {
+        return retrieve(queryText, VectorSearchFilter.device(deviceId), textTopK, imageTopK);
+    }
+
+    public HybridRetrievalResponse retrieve(
+            String queryText,
+            VectorSearchFilter filter,
+            Integer textTopK,
+            Integer imageTopK
+    ) {
+        return retrieve(queryText, filter, textTopK, imageTopK, RetrievalSearchOptions.hybrid());
+    }
+
+    public HybridRetrievalResponse retrieve(
+            String queryText,
+            VectorSearchFilter filter,
+            Integer textTopK,
+            Integer imageTopK,
+            RetrievalSearchOptions options
+    ) {
         String query = queryText == null ? "" : queryText.strip();
         if (query.isBlank()) {
             return empty(query);
         }
+        RetrievalSearchOptions recallOptions = options == null || !options.hasAnyRecall()
+                ? RetrievalSearchOptions.hybrid()
+                : options;
 
         int textLimit = normalizeLimit(textTopK, DEFAULT_TEXT_TOP_K);
         int imageLimit = normalizeLimit(imageTopK, DEFAULT_IMAGE_TOP_K);
         List<VectorSearchResult> textResults = List.of();
         List<ImageVectorSearchResult> imageResults = List.of();
 
-        try {
-            List<Double> queryVector = embeddingModelService.embedText(query);
-            textResults = safeTextVectorSearch(queryVector, deviceId, textLimit);
-            imageResults = safeImageVectorSearch(queryVector, deviceId, imageLimit);
-        } catch (Exception exception) {
-            textResults = safeTextFallbackSearch(query, deviceId, textLimit);
-        }
+        if (recallOptions.vector()) {
+            try {
+                List<Double> queryVector = embeddingModelService.embedText(query);
+                textResults = safeTextVectorSearch(queryVector, filter, textLimit);
+                imageResults = safeImageVectorSearch(queryVector, filter, imageLimit);
+            } catch (Exception exception) {
+                textResults = safeTextFallbackSearch(query, filter, textLimit);
+            }
 
-        if (textResults.isEmpty()) {
-            textResults = safeTextFallbackSearch(query, deviceId, textLimit);
+            if (textResults.isEmpty()) {
+                textResults = safeTextFallbackSearch(query, filter, textLimit);
+            }
         }
 
         List<RagEvidence> textEvidences = new ArrayList<>();
@@ -114,20 +148,32 @@ public class HybridRetrievalService {
             }
         }
 
-        double keywordWeight = keywordSearchService.hasExactMatchSignal(query) ? 0.45D : 0.30D;
-        double vectorWeight = 1.0D - keywordWeight;
+        List<RagEvidence> keywordTextEvidences = recallOptions.keyword()
+                ? safeKeywordTextSearch(query, filter, textLimit)
+                : List.of();
+        List<RagEvidence> keywordImageEvidences = recallOptions.keyword()
+                ? safeKeywordImageSearch(query, filter, imageLimit)
+                : List.of();
+        List<RagEvidence> exactTextEvidences = recallOptions.exact()
+                ? safeExactTextSearch(query, filter, textLimit)
+                : List.of();
+        List<RagEvidence> exactImageEvidences = recallOptions.exact()
+                ? safeExactImageSearch(query, filter, imageLimit)
+                : List.of();
+
+        boolean exactSignal = keywordSearchService.hasExactMatchSignal(query);
         List<RagEvidence> fusedTextEvidences = fuseEvidence(
                 textEvidences,
-                safeKeywordTextSearch(query, deviceId, textLimit),
-                vectorWeight,
-                keywordWeight,
+                keywordTextEvidences,
+                exactTextEvidences,
+                exactSignal,
                 textLimit
         );
         List<RagEvidence> fusedImageEvidences = fuseEvidence(
                 imageEvidences,
-                safeKeywordImageSearch(query, deviceId, imageLimit),
-                vectorWeight,
-                keywordWeight,
+                keywordImageEvidences,
+                exactImageEvidences,
+                exactSignal,
                 imageLimit
         );
 
@@ -144,42 +190,72 @@ public class HybridRetrievalService {
         );
     }
 
-    private List<VectorSearchResult> safeTextVectorSearch(List<Double> queryVector, Long deviceId, int topK) {
+    private List<VectorSearchResult> safeTextVectorSearch(List<Double> queryVector, VectorSearchFilter filter, int topK) {
         try {
-            return vectorStoreService.search(queryVector, deviceId, topK);
+            List<VectorSearchResult> results = vectorStoreService.search(queryVector, filter, topK);
+            return results == null ? List.of() : results;
         } catch (Exception exception) {
+            log.warn("文本向量检索失败，已降级返回空结果: {}", exception.getMessage());
             return List.of();
         }
     }
 
-    private List<ImageVectorSearchResult> safeImageVectorSearch(List<Double> queryVector, Long deviceId, int topK) {
+    private List<ImageVectorSearchResult> safeImageVectorSearch(List<Double> queryVector, VectorSearchFilter filter, int topK) {
         try {
-            return imageVectorStoreService.searchByTextEmbedding(queryVector, deviceId, topK);
+            List<ImageVectorSearchResult> results = imageVectorStoreService.searchByTextEmbedding(queryVector, filter, topK);
+            return results == null ? List.of() : results;
         } catch (Exception exception) {
+            log.warn("图片向量检索失败，已降级返回空结果: {}", exception.getMessage());
             return List.of();
         }
     }
 
-    private List<VectorSearchResult> safeTextFallbackSearch(String query, Long deviceId, int topK) {
+    private List<VectorSearchResult> safeTextFallbackSearch(String query, VectorSearchFilter filter, int topK) {
         try {
-            return vectorStoreService.searchByText(query, deviceId, topK);
+            List<VectorSearchResult> results = vectorStoreService.searchByText(query, filter, topK);
+            return results == null ? List.of() : results;
         } catch (Exception exception) {
+            log.warn("文本 fallback 检索失败，已降级返回空结果: {}", exception.getMessage());
             return List.of();
         }
     }
 
-    private List<RagEvidence> safeKeywordTextSearch(String query, Long deviceId, int topK) {
+    private List<RagEvidence> safeKeywordTextSearch(String query, VectorSearchFilter filter, int topK) {
         try {
-            return keywordSearchService.searchTextChunks(query, deviceId, topK);
+            List<RagEvidence> results = keywordSearchService.searchTextChunks(query, filter, topK);
+            return results == null ? List.of() : results;
         } catch (Exception exception) {
+            log.warn("关键词文本检索失败，已降级返回空结果: {}", exception.getMessage());
             return List.of();
         }
     }
 
-    private List<RagEvidence> safeKeywordImageSearch(String query, Long deviceId, int topK) {
+    private List<RagEvidence> safeKeywordImageSearch(String query, VectorSearchFilter filter, int topK) {
         try {
-            return keywordSearchService.searchImageDescriptions(query, deviceId, topK);
+            List<RagEvidence> results = keywordSearchService.searchImageDescriptions(query, filter, topK);
+            return results == null ? List.of() : results;
         } catch (Exception exception) {
+            log.warn("关键词图片检索失败，已降级返回空结果: {}", exception.getMessage());
+            return List.of();
+        }
+    }
+
+    private List<RagEvidence> safeExactTextSearch(String query, VectorSearchFilter filter, int topK) {
+        try {
+            List<RagEvidence> results = keywordSearchService.searchExactTextChunks(query, filter, topK);
+            return results == null ? List.of() : results;
+        } catch (Exception exception) {
+            log.warn("精确文本检索失败，已降级返回空结果: {}", exception.getMessage());
+            return List.of();
+        }
+    }
+
+    private List<RagEvidence> safeExactImageSearch(String query, VectorSearchFilter filter, int topK) {
+        try {
+            List<RagEvidence> results = keywordSearchService.searchExactImageDescriptions(query, filter, topK);
+            return results == null ? List.of() : results;
+        } catch (Exception exception) {
+            log.warn("精确图片检索失败，已降级返回空结果: {}", exception.getMessage());
             return List.of();
         }
     }
@@ -190,10 +266,20 @@ public class HybridRetrievalService {
         }
         KnowledgeDocument document = documentMapper.selectById(result.documentId());
         KnowledgeDocumentChunk chunk = chunkMapper.selectById(result.chunkId());
+        RagSourceLocation sourceLocation = sourceLocation(chunk == null ? sourceLocationFromMetadata(result.metadata()) : sourceLocationFactory.fromChunk(document, chunk));
         String content = firstNonBlank(result.text(), chunk == null ? null : chunk.getChunkText());
         if (content == null || content.isBlank()) {
             return null;
         }
+        Map<String, Object> evidenceMetadata = withRetrievalMetadata(
+                metadata,
+                "retrievalScore", safeScore(result.score()),
+                "locator", chunkLocator(chunk),
+                "sourceLocation", sourceLocation,
+                "sectionTitle", chunk == null ? null : chunk.getSectionTitle(),
+                "sourceType", chunk == null ? null : chunk.getSourceType(),
+                "parserName", chunk == null ? null : chunk.getParserName()
+        );
         return new RagEvidence(
                 RagEvidenceType.TEXT,
                 result.documentId(),
@@ -202,9 +288,10 @@ public class HybridRetrievalService {
                 document == null ? null : document.getTitle(),
                 content,
                 null,
-                null,
+                chunk == null ? null : chunk.getPageNumber(),
                 safeScore(result.score()),
-                withRetrievalMetadata(metadata, "retrievalScore", safeScore(result.score()))
+                sourceLocation,
+                evidenceMetadata
         );
     }
 
@@ -214,6 +301,7 @@ public class HybridRetrievalService {
         }
         KnowledgeDocument document = documentMapper.selectById(result.documentId());
         KnowledgeDocumentImage image = imageMapper.selectById(result.imageId());
+        RagSourceLocation sourceLocation = sourceLocation(image == null ? sourceLocationFromMetadata(result.metadata()) : sourceLocationFactory.fromImage(document, image));
         String content = firstNonBlank(
                 result.searchableText(),
                 result.description(),
@@ -223,6 +311,7 @@ public class HybridRetrievalService {
         Map<String, Object> evidenceMetadata = withRetrievalMetadata(
                 metadata,
                 "retrievalScore", safeScore(result.score()),
+                "sourceLocation", sourceLocation,
                 "imageType", firstNonBlank(result.imageType(), image == null ? null : image.getImageType()),
                 "chapterTitle", image == null ? null : image.getChapterTitle(),
                 "sectionTitle", image == null ? null : image.getSectionTitle()
@@ -237,6 +326,7 @@ public class HybridRetrievalService {
                 firstNonBlank(result.imageUrl(), image == null ? null : image.getImageUrl()),
                 firstNonNull(result.pageNo(), image == null ? null : image.getPageNo()),
                 safeScore(result.score()),
+                sourceLocation,
                 evidenceMetadata
         );
     }
@@ -286,10 +376,12 @@ public class HybridRetrievalService {
             return null;
         }
         KnowledgeDocument document = documentMapper.selectById(image.getDocumentId());
+        RagSourceLocation sourceLocation = sourceLocationFactory.fromImage(document, image);
         String content = firstNonBlank(image.getSearchableText(), image.getDescription());
         Map<String, Object> evidenceMetadata = withRetrievalMetadata(
                 metadata,
                 "retrievalScore", safeScore(score) * 0.9D,
+                "sourceLocation", sourceLocation,
                 "imageType", image.getImageType(),
                 "chapterTitle", image.getChapterTitle(),
                 "sectionTitle", image.getSectionTitle()
@@ -304,6 +396,7 @@ public class HybridRetrievalService {
                 image.getImageUrl(),
                 image.getPageNo(),
                 safeScore(score) * 0.9D,
+                sourceLocation,
                 evidenceMetadata
         );
     }
@@ -338,14 +431,21 @@ public class HybridRetrievalService {
     private List<RagEvidence> fuseEvidence(
             List<RagEvidence> vectorEvidences,
             List<RagEvidence> keywordEvidences,
-            double vectorWeight,
-            double keywordWeight,
+            List<RagEvidence> exactEvidences,
+            boolean exactSignal,
             int limit
     ) {
         Map<String, RagEvidence> byId = new LinkedHashMap<>();
         Map<String, Double> scores = new LinkedHashMap<>();
-        addWeightedEvidence(byId, scores, vectorEvidences, vectorWeight);
-        addWeightedEvidence(byId, scores, keywordEvidences, keywordWeight);
+        double[] weights = retrievalWeights(
+                vectorEvidences != null && !vectorEvidences.isEmpty(),
+                keywordEvidences != null && !keywordEvidences.isEmpty(),
+                exactEvidences != null && !exactEvidences.isEmpty(),
+                exactSignal
+        );
+        addWeightedEvidence(byId, scores, vectorEvidences, weights[0]);
+        addWeightedEvidence(byId, scores, keywordEvidences, weights[1]);
+        addWeightedEvidence(byId, scores, exactEvidences, weights[2]);
         return scores.entrySet().stream()
                 .map(entry -> {
                     double retrievalScore = Math.min(1.0D, entry.getValue());
@@ -361,12 +461,35 @@ public class HybridRetrievalService {
                 .toList();
     }
 
+    private double[] retrievalWeights(boolean hasVector, boolean hasKeyword, boolean hasExact, boolean exactSignal) {
+        double vectorWeight;
+        double keywordWeight;
+        double exactWeight;
+        if (!hasExact) {
+            keywordWeight = hasKeyword ? (exactSignal ? 0.45D : 0.30D) : 0.0D;
+            vectorWeight = hasVector ? 1.0D - keywordWeight : 0.0D;
+            exactWeight = 0.0D;
+        } else {
+            vectorWeight = hasVector ? (exactSignal ? 0.30D : 0.40D) : 0.0D;
+            keywordWeight = hasKeyword ? 0.25D : 0.0D;
+            exactWeight = exactSignal ? 0.45D : 0.35D;
+        }
+        double total = vectorWeight + keywordWeight + exactWeight;
+        if (total <= 0.0D) {
+            return new double[]{0.0D, 0.0D, 0.0D};
+        }
+        return new double[]{vectorWeight / total, keywordWeight / total, exactWeight / total};
+    }
+
     private void addWeightedEvidence(
             Map<String, RagEvidence> byId,
             Map<String, Double> scores,
             List<RagEvidence> evidences,
             double weight
     ) {
+        if (evidences == null || evidences.isEmpty() || weight <= 0.0D) {
+            return;
+        }
         for (RagEvidence evidence : unique(evidences)) {
             String key = evidenceKey(evidence);
             RagEvidence existing = byId.get(key);
@@ -419,6 +542,7 @@ public class HybridRetrievalService {
             }
             return ordered.values().stream().limit(Math.max(0, topK)).toList();
         } catch (Exception exception) {
+            log.warn("Rerank 重排序失败，已降级返回原始排序结果: {}", exception.getMessage());
             return sortAndLimit(evidences, topK);
         }
     }
@@ -519,11 +643,149 @@ public class HybridRetrievalService {
         return merged;
     }
 
+    private Map<String, Object> chunkLocator(KnowledgeDocumentChunk chunk) {
+        if (chunk == null) {
+            return null;
+        }
+        Map<String, Object> locator = new LinkedHashMap<>();
+        putIfNotNull(locator, "sourceType", chunk.getSourceType());
+        putIfNotNull(locator, "chunkIndex", chunk.getChunkIndex());
+        putIfNotNull(locator, "pageNumber", chunk.getPageNumber());
+        putIfNotNull(locator, "sectionTitle", chunk.getSectionTitle());
+        putIfNotNull(locator, "textStartOffset", chunk.getTextStartOffset());
+        putIfNotNull(locator, "textEndOffset", chunk.getTextEndOffset());
+        putIfNotNull(locator, "pageTextStartOffset", chunk.getPageTextStartOffset());
+        putIfNotNull(locator, "pageTextEndOffset", chunk.getPageTextEndOffset());
+        putIfNotNull(locator, "bbox", parseJsonObjectOrText(chunk.getBboxJson()));
+        putIfNotNull(locator, "bboxJson", chunk.getBboxJson());
+        putIfNotNull(locator, "sourceUrl", documentSourceUrl(chunk.getDocumentId(), chunk.getSourceUrl()));
+        putIfNotNull(locator, "anchor", chunk.getAnchor());
+        putIfNotNull(locator, "sourceLocation", chunk.getSourceLocation());
+        putIfNotNull(locator, "viewerUrl", viewerUrl(chunk.getDocumentId(), chunk.getPageNumber(), chunk.getId(), null, chunk.getAnchor()));
+        putIfNotNull(locator, "parserName", chunk.getParserName());
+        putIfNotNull(locator, "ocrProvider", chunk.getOcrProvider());
+        putIfNotNull(locator, "ocrConfidence", chunk.getOcrConfidence());
+        Map<String, Object> parsedMetadata = parseJsonObject(chunk.getMetadataJson());
+        if (!parsedMetadata.isEmpty()) {
+            locator.put("metadata", parsedMetadata);
+        }
+        return locator.isEmpty() ? null : locator;
+    }
+
+    private Map<String, Object> parseJsonObject(String json) {
+        if (json == null || json.isBlank()) {
+            return Map.of();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<>() {
+            });
+        } catch (Exception exception) {
+            return Map.of();
+        }
+    }
+
+    private RagSourceLocation sourceLocation(RagSourceLocation sourceLocation) {
+        return sourceLocation;
+    }
+
+    private RagSourceLocation sourceLocationFromMetadata(Map<String, Object> metadata) {
+        if (metadata == null || metadata.isEmpty()) {
+            return null;
+        }
+        return new RagSourceLocation(
+                asLong(metadata.get("documentId")),
+                asLong(metadata.get("chunkId")),
+                asInteger(metadata.get("chunkIndex")),
+                asLong(metadata.get("imageId")),
+                asStringOrNull(metadata.get("fileName")),
+                asStringOrNull(metadata.get("fileType")),
+                asStringOrNull(metadata.get("sourceType")),
+                asInteger(metadata.get("pageNumber")),
+                asStringOrNull(metadata.get("sectionTitle")),
+                asLong(metadata.get("textStartOffset")),
+                asLong(metadata.get("textEndOffset")),
+                metadata.get("bbox"),
+                asStringOrNull(metadata.get("sourceUrl")),
+                asStringOrNull(metadata.get("viewerUrl"))
+        );
+    }
+
+    private Object parseJsonObjectOrText(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(json, Object.class);
+        } catch (Exception exception) {
+            return json;
+        }
+    }
+
+    private Long asLong(Object value) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Long.valueOf(String.valueOf(value));
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private Integer asInteger(Object value) {
+        Long longValue = asLong(value);
+        return longValue == null ? null : longValue.intValue();
+    }
+
+    private String asStringOrNull(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value);
+        return text.isBlank() ? null : text;
+    }
+
+    private void putIfNotNull(Map<String, Object> target, String key, Object value) {
+        if (value != null) {
+            target.put(key, value);
+        }
+    }
+
     private String metadataText(RagEvidence evidence, String key) {
         if (evidence.metadata() == null || evidence.metadata().get(key) == null) {
             return "";
         }
         return String.valueOf(evidence.metadata().get(key));
+    }
+
+    private String documentSourceUrl(Long documentId, String fallback) {
+        if (documentId == null) {
+            return fallback;
+        }
+        return "/api/knowledge/documents/" + documentId + "/file";
+    }
+
+    private String viewerUrl(Long documentId, Integer pageNumber, Long chunkId, Long imageId, String anchor) {
+        if (documentId == null) {
+            return anchor;
+        }
+        StringBuilder builder = new StringBuilder("/knowledge/viewer?documentId=").append(documentId);
+        if (pageNumber != null) {
+            builder.append("&page=").append(pageNumber);
+        }
+        if (chunkId != null) {
+            builder.append("&chunkId=").append(chunkId);
+        }
+        if (imageId != null) {
+            builder.append("&imageId=").append(imageId);
+        }
+        if (anchor != null && !anchor.isBlank()) {
+            builder.append("&anchor=").append(URLEncoder.encode(anchor, StandardCharsets.UTF_8));
+        }
+        return builder.toString();
     }
 
     private HybridRetrievalResponse empty(String query) {

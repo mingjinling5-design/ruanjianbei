@@ -1,8 +1,12 @@
 package com.it.g.aifix.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.it.g.aifix.common.BusinessException;
+import com.it.g.aifix.domain.AiFeedbackSeverity;
 import com.it.g.aifix.domain.AiFeedbackStatus;
+import com.it.g.aifix.domain.AiFeedbackType;
 import com.it.g.aifix.dto.AiFeedbackSubmitRequest;
 import com.it.g.aifix.dto.AuditFeedbackRequest;
 import com.it.g.aifix.entity.AiFeedback;
@@ -14,6 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * AI 反馈业务服务。
@@ -23,10 +29,14 @@ public class AiFeedbackService {
 
     private final AiFeedbackMapper aiFeedbackMapper;
     private final KnowledgeDocumentService knowledgeDocumentService;
+    private final ObjectMapper objectMapper;
 
-    public AiFeedbackService(AiFeedbackMapper aiFeedbackMapper, KnowledgeDocumentService knowledgeDocumentService) {
+    public AiFeedbackService(AiFeedbackMapper aiFeedbackMapper,
+                             KnowledgeDocumentService knowledgeDocumentService,
+                             ObjectMapper objectMapper) {
         this.aiFeedbackMapper = aiFeedbackMapper;
         this.knowledgeDocumentService = knowledgeDocumentService;
+        this.objectMapper = objectMapper;
     }
 
     /**
@@ -45,6 +55,10 @@ public class AiFeedbackService {
         feedback.setQuestionText(request.questionText().strip());
         feedback.setOriginalAnswer(blankToNull(request.originalAnswer()));
         feedback.setCorrectedAnswer(request.correctedAnswer().strip());
+        feedback.setFeedbackType(AiFeedbackType.normalize(request.feedbackType()));
+        feedback.setSeverity(AiFeedbackSeverity.normalize(request.severity()));
+        feedback.setTagsJson(toJsonArray(request.tags()));
+        feedback.setExpectedSourcesJson(toJsonArray(request.expectedSources()));
         feedback.setFeedbackStatus(AiFeedbackStatus.PENDING);
         feedback.setDeleted(0);
         aiFeedbackMapper.insert(feedback);
@@ -123,6 +137,38 @@ public class AiFeedbackService {
         return feedback;
     }
 
+    /**
+     * 更新反馈状态（来自 MvpFacadeController.submitFeedback）。
+     *
+     * @param feedbackId 反馈ID
+     * @param body 请求体，可含 status（"已处理"/"已驳回"）、remark
+     * @return 更新后的反馈实体
+     */
+    @Transactional
+    public AiFeedback updateFeedback(Long feedbackId, Map<String, Object> body) {
+        AiFeedback feedback = getFeedback(feedbackId);
+        String statusStr = body == null ? null : String.valueOf(body.getOrDefault("status", ""));
+        if (statusStr != null && !statusStr.isBlank()) {
+            switch (statusStr) {
+                case "已处理", "已通过", "已解决" -> {
+                    feedback.setFeedbackStatus(AiFeedbackStatus.APPROVED);
+                    feedback.setReviewedAt(LocalDateTime.now());
+                }
+                case "已驳回", "已拒绝" -> {
+                    feedback.setFeedbackStatus(AiFeedbackStatus.REJECTED);
+                    feedback.setReviewedAt(LocalDateTime.now());
+                }
+                default -> { /* keep current status */ }
+            }
+        }
+        String remark = body == null ? null : String.valueOf(body.getOrDefault("remark", ""));
+        if (remark != null && !remark.isBlank() && !"null".equals(remark)) {
+            feedback.setReviewRemark(remark.strip());
+        }
+        aiFeedbackMapper.updateById(feedback);
+        return feedback;
+    }
+
     private String buildKnowledgeText(AiFeedback feedback) {
         return "问题：" + feedback.getQuestionText()
                 + "\n修正答案：" + feedback.getCorrectedAnswer();
@@ -136,5 +182,26 @@ public class AiFeedbackService {
 
     private String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value.strip();
+    }
+
+    private String toJsonArray(List<String> values) {
+        List<String> normalized = normalizeList(values);
+        try {
+            return objectMapper.writeValueAsString(normalized);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("AI feedback JSON serialization failed", e);
+        }
+    }
+
+    private List<String> normalizeList(List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return List.of();
+        }
+        return values.stream()
+                .filter(Objects::nonNull)
+                .map(String::strip)
+                .filter(value -> !value.isBlank())
+                .distinct()
+                .toList();
     }
 }

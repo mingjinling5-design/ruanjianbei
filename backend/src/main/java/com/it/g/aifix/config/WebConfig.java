@@ -1,6 +1,7 @@
 package com.it.g.aifix.config;
 
 import com.it.g.aifix.security.JwtAuthInterceptor;
+import com.it.g.aifix.security.RateLimitInterceptor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
@@ -13,10 +14,16 @@ import java.nio.file.Path;
 public class WebConfig implements WebMvcConfigurer {
 
     private final JwtAuthInterceptor jwtAuthInterceptor;
+    private final RateLimitInterceptor rateLimitInterceptor;
     private final StorageProperties storageProperties;
 
-    public WebConfig(JwtAuthInterceptor jwtAuthInterceptor, StorageProperties storageProperties) {
+    public WebConfig(
+            JwtAuthInterceptor jwtAuthInterceptor,
+            RateLimitInterceptor rateLimitInterceptor,
+            StorageProperties storageProperties
+    ) {
         this.jwtAuthInterceptor = jwtAuthInterceptor;
+        this.rateLimitInterceptor = rateLimitInterceptor;
         this.storageProperties = storageProperties;
     }
 
@@ -38,6 +45,17 @@ public class WebConfig implements WebMvcConfigurer {
                 .excludePathPatterns(
                         "/api/auth/login",
                         "/api/auth/register",
+                        "/api/health",
+                        "/doc.html",
+                        "/swagger-ui/**",
+                        "/swagger-ui.html",
+                        "/v3/api-docs/**",
+                        "/webjars/**",
+                        "/error"
+                );
+        registry.addInterceptor(rateLimitInterceptor)
+                .addPathPatterns("/api/**")
+                .excludePathPatterns(
                         "/api/health",
                         "/doc.html",
                         "/swagger-ui/**",

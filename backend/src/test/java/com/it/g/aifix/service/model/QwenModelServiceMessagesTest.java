@@ -161,13 +161,13 @@ class QwenModelServiceMessagesTest {
         }
 
         @Override
-        protected String executeChat(String prompt, List<Message> messages) {
+        protected String executeChat(String prompt, List<Message> messages, List<String> imageUrls) {
             chatMessages.set(copyMessages(messages));
             return "fixed chat answer";
         }
 
         @Override
-        protected void streamModelResponse(String model, List<Message> messages, Consumer<String> chunkConsumer) {
+        protected void streamModelResponse(String model, List<Message> messages, List<String> imageUrls, Consumer<String> chunkConsumer) {
             streamMessages.set(copyMessages(messages));
             chunkConsumer.accept("fixed stream answer");
         }

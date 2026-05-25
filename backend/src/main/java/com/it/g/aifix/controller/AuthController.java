@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/auth")
-@Tag(name = "认证授权", description = "用户注册、登录与令牌刷新接口")
+@Tag(name = "Auth", description = "User registration, login, token refresh, and logout APIs")
 public class AuthController {
 
     private final AuthService authService;
@@ -25,20 +25,27 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    @Operation(summary = "用户注册", description = "注册新用户并返回登录态令牌。")
+    @Operation(summary = "Register", description = "Register a new user and return the login token.")
     public ApiResponse<LoginResponse> register(@Valid @RequestBody RegisterRequest request) {
         return ApiResponse.success(authService.register(request));
     }
 
     @PostMapping("/login")
-    @Operation(summary = "用户登录", description = "根据账号密码登录，返回 JWT 与角色信息。")
+    @Operation(summary = "Login", description = "Login with username and password, then return JWT and role info.")
     public ApiResponse<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
         return ApiResponse.success(authService.login(request));
     }
 
     @PostMapping("/refresh")
-    @Operation(summary = "刷新令牌", description = "基于当前登录态刷新 JWT 令牌。")
+    @Operation(summary = "Refresh token", description = "Issue a new JWT from the current authenticated session.")
     public ApiResponse<LoginResponse> refresh() {
         return ApiResponse.success(authService.refreshToken());
+    }
+
+    @PostMapping("/logout")
+    @Operation(summary = "Logout", description = "Revoke the current JWT session.")
+    public ApiResponse<Void> logout() {
+        authService.logout();
+        return ApiResponse.success();
     }
 }

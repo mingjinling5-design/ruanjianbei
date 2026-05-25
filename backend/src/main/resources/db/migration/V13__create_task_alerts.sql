@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS task_alerts (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT 'task alert id',
+    task_id BIGINT NOT NULL COMMENT 'vector index task id',
+    task_status VARCHAR(30) NOT NULL COMMENT 'task status snapshot',
+    alert_type VARCHAR(50) NOT NULL COMMENT 'alert type',
+    severity VARCHAR(20) NOT NULL DEFAULT 'HIGH' COMMENT 'LOW/MEDIUM/HIGH/CRITICAL',
+    message VARCHAR(500) NOT NULL COMMENT 'sanitized alert message',
+    status VARCHAR(20) NOT NULL DEFAULT 'OPEN' COMMENT 'OPEN/HANDLED',
+    handled_at DATETIME NULL COMMENT 'handled time',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'created time',
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'updated time',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT 'logical delete flag',
+    UNIQUE KEY uk_task_alert_task_type (task_id, alert_type),
+    KEY idx_task_alert_task_status (task_status),
+    KEY idx_task_alert_severity (severity),
+    KEY idx_task_alert_status (status),
+    KEY idx_task_alert_created_at (created_at),
+    KEY idx_task_alert_deleted (deleted),
+    CONSTRAINT fk_task_alert_task FOREIGN KEY (task_id) REFERENCES vector_index_tasks(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='vector index task alert table';

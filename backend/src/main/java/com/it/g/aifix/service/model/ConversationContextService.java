@@ -3,11 +3,15 @@ package com.it.g.aifix.service.model;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.common.BusinessException;
+import com.it.g.aifix.dto.HybridRetrievalResponse;
+import com.it.g.aifix.dto.RagEvidence;
+import com.it.g.aifix.dto.RagEvidenceType;
 import com.it.g.aifix.entity.ChatMessage;
 import com.it.g.aifix.entity.ChatSession;
 import com.it.g.aifix.mapper.ChatMessageMapper;
 import com.it.g.aifix.mapper.ChatSessionMapper;
 import com.it.g.aifix.security.UserContextHolder;
+import com.it.g.aifix.service.PromptTemplateService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,6 +19,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -24,7 +29,8 @@ import java.util.UUID;
 public class ConversationContextService {
 
     private static final int MAX_HISTORY_MESSAGES = 10;
-    private static final String SYSTEM_PROMPT = "你是设备检修知识检索与问答系统的专业助手，回答要简洁、准确、可执行。";
+    private static final String FALLBACK_SYSTEM_PROMPT = "你是设备检修知识检索与问答系统的专业助手，回答要简洁、准确、可执行。";
+    private static final String FALLBACK_DEFAULT_PROMPT = "请结合当前设备故障现象给出诊断建议。";
     private static final String SESSION_MODE_CHAT = "CHAT";
     private static final String SESSION_STATUS_ACTIVE = "ACTIVE";
     private static final String SESSION_SOURCE_API = "API";
@@ -36,22 +42,25 @@ public class ConversationContextService {
     private final ChatSessionMapper chatSessionMapper;
     private final ChatMessageMapper chatMessageMapper;
     private final ObjectMapper objectMapper;
+    private final PromptTemplateService promptTemplateService;
 
     public ConversationContextService(
             ChatSessionMapper chatSessionMapper,
             ChatMessageMapper chatMessageMapper,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            PromptTemplateService promptTemplateService
     ) {
         this.chatSessionMapper = chatSessionMapper;
         this.chatMessageMapper = chatMessageMapper;
         this.objectMapper = objectMapper;
+        this.promptTemplateService = promptTemplateService;
     }
 
     public List<Map<String, String>> buildMessages(String conversationId, String prompt) {
         String resolvedConversationId = requireConversationId(conversationId);
         String normalizedPrompt = normalizePrompt(prompt);
         List<Map<String, String>> messages = new ArrayList<>();
-        messages.add(Map.of("role", "system", "content", SYSTEM_PROMPT));
+        messages.add(Map.of("role", "system", "content", resolveSystemPrompt()));
         for (ChatMessage message : loadRecentMessages(resolvedConversationId)) {
             messages.add(Map.of("role", message.getRole(), "content", message.getContent()));
         }
@@ -81,6 +90,11 @@ public class ConversationContextService {
 
     @Transactional
     public void completeTurn(ChatTurnContext context, String answer, String modelName, boolean streamed) {
+        completeTurn(context, answer, modelName, streamed, null);
+    }
+
+    @Transactional
+    public void completeTurn(ChatTurnContext context, String answer, String modelName, boolean streamed, HybridRetrievalResponse retrievalResponse) {
         if (context == null) {
             throw new BusinessException(500, "会话上下文不存在");
         }
@@ -90,7 +104,8 @@ public class ConversationContextService {
         }
         Long userId = UserContextHolder.get().userId();
         ChatSession session = getSessionOrThrow(context.conversationId(), userId);
-        persistMessage(session.getConversationId(), userId, context.assistantMessageId(), ROLE_ASSISTANT, normalizedAnswer, CONTENT_TYPE_TEXT, modelName, context.userMessageId(), buildMetadata("assistant", modelName, streamed));
+        String metadataJson = buildRagMetadata("assistant", modelName, streamed, retrievalResponse);
+        persistMessage(session.getConversationId(), userId, context.assistantMessageId(), ROLE_ASSISTANT, normalizedAnswer, CONTENT_TYPE_TEXT, modelName, context.userMessageId(), metadataJson);
         touchSession(session);
     }
 
@@ -103,6 +118,11 @@ public class ConversationContextService {
             return buildConversationId();
         }
         return normalizedConversationId;
+    }
+
+    public void ensureConversationOwner(String conversationId) {
+        Long userId = UserContextHolder.get().userId();
+        getSessionOrThrow(requireConversationId(conversationId), userId);
     }
 
     private ChatSession ensureSession(String conversationId, Long userId, String prompt) {
@@ -188,19 +208,55 @@ public class ConversationContextService {
     }
 
     private String buildMetadata(String role, String modelName, boolean streamed) {
+        return buildRagMetadata(role, modelName, streamed, null);
+    }
+
+    private String buildRagMetadata(String role, String modelName, boolean streamed, HybridRetrievalResponse retrievalResponse) {
         try {
-            return objectMapper.writeValueAsString(Map.of(
-                    "role", role,
-                    "modelName", modelName == null ? "" : modelName,
-                    "streamed", streamed
-            ));
+            Map<String, Object> metadata = new LinkedHashMap<>();
+            metadata.put("role", role);
+            metadata.put("modelName", modelName == null ? "" : modelName);
+            metadata.put("streamed", streamed);
+
+            List<RagEvidence> textEvidences = retrievalResponse == null ? List.of()
+                    : retrievalResponse.textEvidences() == null ? List.of() : retrievalResponse.textEvidences();
+            List<RagEvidence> imageEvidences = retrievalResponse == null ? List.of()
+                    : retrievalResponse.imageEvidences() == null ? List.of() : retrievalResponse.imageEvidences();
+
+            metadata.put("retrievalEvidence", textEvidences.stream()
+                    .map(e -> {
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("documentId", e.documentId());
+                        item.put("chunkId", e.chunkId() != null ? e.chunkId() : "");
+                        item.put("score", e.score() == null ? 0.0 : e.score());
+                        item.put("source", e.sourceLocation() != null ? e.sourceLocation() : "");
+                        return item;
+                    }).toList());
+            metadata.put("imageEvidence", imageEvidences.stream()
+                    .map(img -> {
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("imageId", img.imageId() != null ? img.imageId() : "");
+                        item.put("description", img.content() != null
+                                ? img.content().substring(0, Math.min(100, img.content().length())) : "");
+                        item.put("score", img.score() == null ? 0.0 : img.score());
+                        return item;
+                    }).toList());
+            metadata.put("rerankProvider", "qwen3-rerank");
+            return objectMapper.writeValueAsString(metadata);
         } catch (Exception exception) {
             throw new BusinessException(500, "会话元数据序列化失败");
         }
     }
 
+    private String resolveSystemPrompt() {
+        return promptTemplateService.renderOrDefault("conversation_system", null, FALLBACK_SYSTEM_PROMPT);
+    }
+
     private String normalizePrompt(String prompt) {
-        return prompt == null || prompt.isBlank() ? "请结合当前设备故障现象给出诊断建议。" : prompt.strip();
+        if (prompt != null && !prompt.isBlank()) {
+            return prompt.strip();
+        }
+        return promptTemplateService.renderOrDefault("conversation_default_prompt", null, FALLBACK_DEFAULT_PROMPT);
     }
 
     private String normalizeAnswer(String answer) {

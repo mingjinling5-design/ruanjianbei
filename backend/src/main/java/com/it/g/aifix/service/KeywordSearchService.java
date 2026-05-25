@@ -1,17 +1,22 @@
 package com.it.g.aifix.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.domain.ReviewStatus;
 import com.it.g.aifix.dto.RagEvidence;
 import com.it.g.aifix.dto.RagEvidenceType;
+import com.it.g.aifix.dto.RagSourceLocation;
 import com.it.g.aifix.entity.KnowledgeDocument;
 import com.it.g.aifix.entity.KnowledgeDocumentChunk;
 import com.it.g.aifix.entity.KnowledgeDocumentImage;
 import com.it.g.aifix.mapper.KnowledgeDocumentChunkMapper;
 import com.it.g.aifix.mapper.KnowledgeDocumentImageMapper;
 import com.it.g.aifix.mapper.KnowledgeDocumentMapper;
+import com.it.g.aifix.service.vector.VectorSearchFilter;
 import org.springframework.stereotype.Service;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -32,11 +37,15 @@ public class KeywordSearchService {
     private static final int MAX_CANDIDATE_SIZE = 300;
     private static final int MAX_SQL_TERM_SIZE = 24;
     private static final Pattern TECHNICAL_TOKEN_PATTERN = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_./:#\\-+\\u00d7\\u00b7]*");
+    private static final Pattern NUMERIC_UNIT_PATTERN = Pattern.compile(
+            "(?i)(\\d+(?:\\.\\d+)?\\s*(?:mm|cm|m|n\\s*[\\u00b7.]?\\s*m|nm|v|a|kw|w|mpa|bar|psi|rpm|r/min|%|\\u6beb\\u7c73|\\u5398\\u7c73|\\u4f0f|\\u5b89|\\u5343\\u74e6|\\u725b\\u7c73|\\u8f6c/\\u5206|\\u2103))"
+    );
     private static final Pattern CHINESE_SEQUENCE_PATTERN = Pattern.compile("[\\u4E00-\\u9FFF]{2,}");
 
     private final KnowledgeDocumentMapper documentMapper;
     private final KnowledgeDocumentChunkMapper chunkMapper;
     private final KnowledgeDocumentImageMapper imageMapper;
+    private final RagSourceLocationFactory sourceLocationFactory;
 
     public KeywordSearchService(
             KnowledgeDocumentMapper documentMapper,
@@ -46,20 +55,26 @@ public class KeywordSearchService {
         this.documentMapper = documentMapper;
         this.chunkMapper = chunkMapper;
         this.imageMapper = imageMapper;
+        this.sourceLocationFactory = new RagSourceLocationFactory(new ObjectMapper());
     }
 
     public List<RagEvidence> searchTextChunks(String query, Long deviceId, int topK) {
+        return searchTextChunks(query, VectorSearchFilter.device(deviceId), topK);
+    }
+
+    public List<RagEvidence> searchTextChunks(String query, VectorSearchFilter filter, int topK) {
         KeywordTerms terms = extractTerms(query);
         if (!terms.hasSearchTerms()) {
             return List.of();
         }
-        List<KnowledgeDocument> documents = approvedDocuments(deviceId);
+        List<KnowledgeDocument> documents = approvedDocuments(filter);
         if (documents.isEmpty()) {
             return List.of();
         }
         Map<Long, KnowledgeDocument> documentsById = toDocumentMap(documents);
         List<KnowledgeDocumentChunk> chunks = chunkMapper.selectList(new LambdaQueryWrapper<KnowledgeDocumentChunk>()
                 .in(KnowledgeDocumentChunk::getDocumentId, documentsById.keySet())
+                .eq(filter != null && hasText(filter.sourceType()), KnowledgeDocumentChunk::getSourceType, filter == null ? null : filter.sourceType())
                 .and(wrapper -> applyTextChunkLike(wrapper, terms.sqlTerms()))
                 .last("LIMIT " + candidateLimit(topK)));
 
@@ -72,11 +87,18 @@ public class KeywordSearchService {
     }
 
     public List<RagEvidence> searchImageDescriptions(String query, Long deviceId, int topK) {
+        return searchImageDescriptions(query, VectorSearchFilter.device(deviceId), topK);
+    }
+
+    public List<RagEvidence> searchImageDescriptions(String query, VectorSearchFilter filter, int topK) {
+        if (filter != null && hasText(filter.sourceType()) && !"IMAGE_DESCRIPTION".equalsIgnoreCase(filter.sourceType())) {
+            return List.of();
+        }
         KeywordTerms terms = extractTerms(query);
         if (!terms.hasSearchTerms()) {
             return List.of();
         }
-        List<KnowledgeDocument> documents = approvedDocuments(deviceId);
+        List<KnowledgeDocument> documents = approvedDocuments(filter);
         if (documents.isEmpty()) {
             return List.of();
         }
@@ -95,15 +117,81 @@ public class KeywordSearchService {
                 .toList();
     }
 
+    public List<RagEvidence> searchExactTextChunks(String query, VectorSearchFilter filter, int topK) {
+        KeywordTerms terms = extractTerms(query);
+        if (!terms.hasExactTerms()) {
+            return List.of();
+        }
+        List<KnowledgeDocument> documents = approvedDocuments(filter);
+        if (documents.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, KnowledgeDocument> documentsById = toDocumentMap(documents);
+        List<KnowledgeDocumentChunk> chunks = chunkMapper.selectList(new LambdaQueryWrapper<KnowledgeDocumentChunk>()
+                .in(KnowledgeDocumentChunk::getDocumentId, documentsById.keySet())
+                .eq(filter != null && hasText(filter.sourceType()), KnowledgeDocumentChunk::getSourceType, filter == null ? null : filter.sourceType())
+                .and(wrapper -> applyTextExactLike(wrapper, terms.exactSqlTerms()))
+                .last("LIMIT " + candidateLimit(topK)));
+        if (chunks == null || chunks.isEmpty()) {
+            return List.of();
+        }
+        return chunks.stream()
+                .map(chunk -> toExactTextEvidence(chunk, documentsById.get(chunk.getDocumentId()), terms))
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparing((RagEvidence evidence) -> safeScore(evidence.score())).reversed())
+                .limit(normalizeTopK(topK))
+                .toList();
+    }
+
+    public List<RagEvidence> searchExactImageDescriptions(String query, VectorSearchFilter filter, int topK) {
+        if (filter != null && hasText(filter.sourceType()) && !"IMAGE_DESCRIPTION".equalsIgnoreCase(filter.sourceType())) {
+            return List.of();
+        }
+        KeywordTerms terms = extractTerms(query);
+        if (!terms.hasExactTerms()) {
+            return List.of();
+        }
+        List<KnowledgeDocument> documents = approvedDocuments(filter);
+        if (documents.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, KnowledgeDocument> documentsById = toDocumentMap(documents);
+        List<KnowledgeDocumentImage> images = imageMapper.selectList(new LambdaQueryWrapper<KnowledgeDocumentImage>()
+                .eq(KnowledgeDocumentImage::getDeleted, 0)
+                .in(KnowledgeDocumentImage::getDocumentId, documentsById.keySet())
+                .and(wrapper -> applyImageLike(wrapper, terms.exactSqlTerms()))
+                .last("LIMIT " + candidateLimit(topK)));
+        if (images == null || images.isEmpty()) {
+            return List.of();
+        }
+        return images.stream()
+                .map(image -> toExactImageEvidence(image, documentsById.get(image.getDocumentId()), terms))
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparing((RagEvidence evidence) -> safeScore(evidence.score())).reversed())
+                .limit(normalizeTopK(topK))
+                .toList();
+    }
+
     public boolean hasExactMatchSignal(String query) {
         return extractTerms(query).hasExactSignal();
     }
 
-    private List<KnowledgeDocument> approvedDocuments(Long deviceId) {
-        return documentMapper.selectList(new LambdaQueryWrapper<KnowledgeDocument>()
+    public List<RagEvidence> searchExactTextChunks(String query, Long deviceId, int topK) {
+        return searchExactTextChunks(query, VectorSearchFilter.device(deviceId), topK);
+    }
+
+    public List<RagEvidence> searchExactImageDescriptions(String query, Long deviceId, int topK) {
+        return searchExactImageDescriptions(query, VectorSearchFilter.device(deviceId), topK);
+    }
+
+    private List<KnowledgeDocument> approvedDocuments(VectorSearchFilter filter) {
+        List<KnowledgeDocument> documents = documentMapper.selectList(new LambdaQueryWrapper<KnowledgeDocument>()
                 .eq(KnowledgeDocument::getDeleted, 0)
                 .eq(KnowledgeDocument::getReviewStatus, ReviewStatus.APPROVED)
-                .eq(deviceId != null, KnowledgeDocument::getDeviceId, deviceId));
+                .eq(filter != null && filter.deviceId() != null, KnowledgeDocument::getDeviceId, filter == null ? null : filter.deviceId())
+                .in(filter != null && !filter.effectiveDocumentIds().isEmpty(), KnowledgeDocument::getId, filter == null ? List.of() : filter.effectiveDocumentIds())
+                .in(filter != null && !filter.effectiveFileTypes().isEmpty(), KnowledgeDocument::getFileType, filter == null ? List.of() : filter.effectiveFileTypes()));
+        return documents == null ? List.of() : documents;
     }
 
     private RagEvidence toTextEvidence(KnowledgeDocumentChunk chunk, KnowledgeDocument document, KeywordTerms terms) {
@@ -120,6 +208,19 @@ public class KeywordSearchService {
         if (matchScore.rawScore() <= 0) {
             return null;
         }
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("source", "keyword_text");
+        metadata.put("rawKeywordScore", matchScore.rawScore());
+        metadata.put("matchedKeywords", matchScore.matchedTerms());
+        RagSourceLocation sourceLocation = sourceLocationFactory.fromChunk(document, chunk);
+        Map<String, Object> locator = chunkLocator(chunk);
+        if (!locator.isEmpty()) {
+            metadata.put("locator", locator);
+        }
+        putIfNotNull(metadata, "sourceLocation", sourceLocation);
+        putIfNotNull(metadata, "sectionTitle", chunk.getSectionTitle());
+        putIfNotNull(metadata, "sourceType", chunk.getSourceType());
+        putIfNotNull(metadata, "parserName", chunk.getParserName());
         return new RagEvidence(
                 RagEvidenceType.TEXT,
                 chunk.getDocumentId(),
@@ -128,13 +229,53 @@ public class KeywordSearchService {
                 document.getTitle(),
                 chunk.getChunkText(),
                 null,
-                null,
+                chunk.getPageNumber(),
                 normalizeKeywordScore(matchScore.rawScore(), terms.hasExactSignal()),
-                Map.of(
-                        "source", "keyword_text",
-                        "rawKeywordScore", matchScore.rawScore(),
-                        "matchedKeywords", matchScore.matchedTerms()
-                )
+                sourceLocation,
+                metadata
+        );
+    }
+
+    private RagEvidence toExactTextEvidence(KnowledgeDocumentChunk chunk, KnowledgeDocument document, KeywordTerms terms) {
+        if (chunk == null || document == null || chunk.getChunkText() == null || chunk.getChunkText().isBlank()) {
+            return null;
+        }
+        MatchScore matchScore = scoreExact(
+                terms,
+                document.getTitle(),
+                chunk.getChunkText(),
+                null,
+                chunk.getSectionTitle()
+        );
+        if (matchScore.rawScore() <= 0) {
+            return null;
+        }
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("source", "exact_text");
+        metadata.put("rawExactScore", matchScore.rawScore());
+        metadata.put("matchedKeywords", matchScore.matchedTerms());
+        metadata.put("exactMatch", true);
+        RagSourceLocation sourceLocation = sourceLocationFactory.fromChunk(document, chunk);
+        Map<String, Object> locator = chunkLocator(chunk);
+        if (!locator.isEmpty()) {
+            metadata.put("locator", locator);
+        }
+        putIfNotNull(metadata, "sourceLocation", sourceLocation);
+        putIfNotNull(metadata, "sectionTitle", chunk.getSectionTitle());
+        putIfNotNull(metadata, "sourceType", chunk.getSourceType());
+        putIfNotNull(metadata, "parserName", chunk.getParserName());
+        return new RagEvidence(
+                RagEvidenceType.TEXT,
+                chunk.getDocumentId(),
+                chunk.getId(),
+                null,
+                document.getTitle(),
+                chunk.getChunkText(),
+                null,
+                chunk.getPageNumber(),
+                normalizeExactScore(matchScore.rawScore()),
+                sourceLocation,
+                metadata
         );
     }
 
@@ -158,6 +299,7 @@ public class KeywordSearchService {
         if (matchScore.rawScore() <= 0) {
             return null;
         }
+        RagSourceLocation sourceLocation = sourceLocationFactory.fromImage(document, image);
         return new RagEvidence(
                 RagEvidenceType.IMAGE,
                 image.getDocumentId(),
@@ -168,11 +310,48 @@ public class KeywordSearchService {
                 image.getImageUrl(),
                 image.getPageNo(),
                 normalizeKeywordScore(matchScore.rawScore(), terms.hasExactSignal()),
-                Map.of(
-                        "source", "keyword_image",
-                        "rawKeywordScore", matchScore.rawScore(),
-                        "matchedKeywords", matchScore.matchedTerms()
-                )
+                sourceLocation,
+                imageMetadata(image, matchScore, sourceLocation)
+        );
+    }
+
+    private RagEvidence toExactImageEvidence(KnowledgeDocumentImage image, KnowledgeDocument document, KeywordTerms terms) {
+        if (image == null || document == null) {
+            return null;
+        }
+        String content = firstNonBlank(image.getSearchableText(), image.getDescription());
+        MatchScore matchScore = scoreExact(
+                terms,
+                document.getTitle(),
+                String.join("\n",
+                        nullToString(image.getSearchableText()),
+                        nullToString(image.getDescription()),
+                        nullToString(image.getImageType()),
+                        nullToString(image.getFileName())
+                ),
+                image.getChapterTitle(),
+                image.getSectionTitle()
+        );
+        if (matchScore.rawScore() <= 0) {
+            return null;
+        }
+        RagSourceLocation sourceLocation = sourceLocationFactory.fromImage(document, image);
+        Map<String, Object> metadata = imageMetadata(image, matchScore, sourceLocation);
+        metadata.put("source", "exact_image");
+        metadata.put("rawExactScore", matchScore.rawScore());
+        metadata.put("exactMatch", true);
+        return new RagEvidence(
+                RagEvidenceType.IMAGE,
+                image.getDocumentId(),
+                image.getChunkId(),
+                image.getId(),
+                document.getTitle(),
+                content == null ? "" : content,
+                image.getImageUrl(),
+                image.getPageNo(),
+                normalizeExactScore(matchScore.rawScore()),
+                sourceLocation,
+                metadata
         );
     }
 
@@ -216,6 +395,19 @@ public class KeywordSearchService {
             }
         }
 
+        for (String token : terms.numericUnitTokens()) {
+            if (containsToken(normalizedBody, token)) {
+                score += 2.8D;
+                matchedTerms.add(token);
+            }
+            if (containsToken(normalizedTitle, token)
+                    || containsToken(normalizedChapter, token)
+                    || containsToken(normalizedSection, token)) {
+                score += 1.8D;
+                matchedTerms.add(token);
+            }
+        }
+
         for (String token : terms.commonTokens()) {
             if (containsToken(normalizedBody, token)) {
                 score += 0.45D;
@@ -232,8 +424,43 @@ public class KeywordSearchService {
         return new MatchScore(score, List.copyOf(matchedTerms));
     }
 
+    private MatchScore scoreExact(
+            KeywordTerms terms,
+            String title,
+            String body,
+            String chapterTitle,
+            String sectionTitle
+    ) {
+        String normalizedTitle = normalize(title);
+        String normalizedBody = normalize(body);
+        String normalizedChapter = normalize(chapterTitle);
+        String normalizedSection = normalize(sectionTitle);
+        double score = 0.0D;
+        Set<String> matchedTerms = new LinkedHashSet<>();
+
+        for (String token : terms.exactTokens()) {
+            if (containsToken(normalizedBody, token)) {
+                score += exactTokenWeight(token, false);
+                matchedTerms.add(token);
+            }
+            if (containsToken(normalizedTitle, token)
+                    || containsToken(normalizedChapter, token)
+                    || containsToken(normalizedSection, token)) {
+                score += exactTokenWeight(token, true);
+                matchedTerms.add(token);
+            }
+        }
+
+        return new MatchScore(score, List.copyOf(matchedTerms));
+    }
+
     private boolean containsToken(String normalizedText, String token) {
-        return token != null && !token.isBlank() && normalizedText.contains(normalize(token));
+        if (token == null || token.isBlank()) {
+            return false;
+        }
+        String normalizedToken = normalize(token);
+        return normalizedText.contains(normalizedToken)
+                || normalizedText.replace(" ", "").contains(normalizedToken.replace(" ", ""));
     }
 
     private double normalizeKeywordScore(double rawScore, boolean exactSignal) {
@@ -241,11 +468,32 @@ public class KeywordSearchService {
         return Math.min(1.0D, rawScore / divisor);
     }
 
+    private double normalizeExactScore(double rawScore) {
+        return Math.min(1.0D, rawScore / 8.0D);
+    }
+
+    private double exactTokenWeight(String token, boolean headingMatch) {
+        if (token == null) {
+            return 0.0D;
+        }
+        boolean numericUnit = NUMERIC_UNIT_PATTERN.matcher(token).matches();
+        boolean technical = isTechnicalToken(token);
+        if (numericUnit) {
+            return headingMatch ? 3.0D : 4.0D;
+        }
+        if (technical) {
+            return headingMatch ? 2.8D : 3.4D;
+        }
+        return headingMatch ? 3.2D : 2.4D;
+    }
+
     private KeywordTerms extractTerms(String query) {
         String rawQuery = query == null ? "" : query.strip();
         String normalizedRawQuery = normalize(rawQuery);
         Set<String> technicalTokens = new LinkedHashSet<>();
+        Set<String> numericUnitTokens = new LinkedHashSet<>();
         Set<String> commonTokens = new LinkedHashSet<>();
+        Set<String> exactTokens = new LinkedHashSet<>();
 
         Matcher technicalMatcher = TECHNICAL_TOKEN_PATTERN.matcher(rawQuery);
         while (technicalMatcher.find()) {
@@ -257,16 +505,34 @@ public class KeywordSearchService {
             }
         }
 
+        Matcher numericUnitMatcher = NUMERIC_UNIT_PATTERN.matcher(rawQuery);
+        while (numericUnitMatcher.find()) {
+            String token = numericUnitMatcher.group();
+            if (token != null && !token.isBlank()) {
+                numericUnitTokens.add(token.strip());
+            }
+        }
+
         Matcher chineseMatcher = CHINESE_SEQUENCE_PATTERN.matcher(rawQuery);
         while (chineseMatcher.find()) {
-            addChineseTerms(chineseMatcher.group(), commonTokens);
+            String sequence = chineseMatcher.group();
+            exactTokens.add(sequence);
+            addChineseTerms(sequence, commonTokens);
         }
+
+        if (!rawQuery.isBlank() && rawQuery.length() <= 100) {
+            exactTokens.add(rawQuery);
+        }
+        exactTokens.addAll(numericUnitTokens);
+        exactTokens.addAll(technicalTokens);
 
         return new KeywordTerms(
                 rawQuery,
                 normalizedRawQuery,
+                List.copyOf(numericUnitTokens),
                 List.copyOf(technicalTokens),
-                List.copyOf(commonTokens)
+                List.copyOf(commonTokens),
+                List.copyOf(exactTokens)
         );
     }
 
@@ -316,6 +582,27 @@ public class KeywordSearchService {
             wrapper.like(KnowledgeDocumentChunk::getChunkText, term);
             count[0]++;
         }
+    }
+
+    private void applyTextExactLike(LambdaQueryWrapper<KnowledgeDocumentChunk> wrapper, List<String> terms) {
+        int[] count = {0};
+        for (String term : terms) {
+            orTextLike(wrapper, term, count, KnowledgeDocumentChunk::getChunkText);
+            orTextLike(wrapper, term, count, KnowledgeDocumentChunk::getSectionTitle);
+        }
+    }
+
+    private void orTextLike(
+            LambdaQueryWrapper<KnowledgeDocumentChunk> wrapper,
+            String term,
+            int[] count,
+            com.baomidou.mybatisplus.core.toolkit.support.SFunction<KnowledgeDocumentChunk, ?> column
+    ) {
+        if (count[0] > 0) {
+            wrapper.or();
+        }
+        wrapper.like(column, term);
+        count[0]++;
     }
 
     private void applyImageLike(LambdaQueryWrapper<KnowledgeDocumentImage> wrapper, List<String> terms) {
@@ -380,6 +667,23 @@ public class KeywordSearchService {
         return score == null ? 0.0D : score;
     }
 
+    private Map<String, Object> imageMetadata(
+            KnowledgeDocumentImage image,
+            MatchScore matchScore,
+            RagSourceLocation sourceLocation
+    ) {
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("source", "keyword_image");
+        metadata.put("rawKeywordScore", matchScore.rawScore());
+        metadata.put("matchedKeywords", matchScore.matchedTerms());
+        putIfNotNull(metadata, "sourceLocation", sourceLocation);
+        putIfNotNull(metadata, "sourceType", "IMAGE_DESCRIPTION");
+        putIfNotNull(metadata, "imageType", image.getImageType());
+        putIfNotNull(metadata, "chapterTitle", image.getChapterTitle());
+        putIfNotNull(metadata, "sectionTitle", image.getSectionTitle());
+        return metadata;
+    }
+
     private String firstNonBlank(String... values) {
         for (String value : values) {
             if (value != null && !value.isBlank()) {
@@ -393,18 +697,87 @@ public class KeywordSearchService {
         return value == null ? "" : String.valueOf(value);
     }
 
+    private Map<String, Object> chunkLocator(KnowledgeDocumentChunk chunk) {
+        Map<String, Object> locator = new LinkedHashMap<>();
+        if (chunk == null) {
+            return locator;
+        }
+        putIfNotNull(locator, "sourceType", chunk.getSourceType());
+        putIfNotNull(locator, "chunkIndex", chunk.getChunkIndex());
+        putIfNotNull(locator, "pageNumber", chunk.getPageNumber());
+        putIfNotNull(locator, "sectionTitle", chunk.getSectionTitle());
+        putIfNotNull(locator, "textStartOffset", chunk.getTextStartOffset());
+        putIfNotNull(locator, "textEndOffset", chunk.getTextEndOffset());
+        putIfNotNull(locator, "pageTextStartOffset", chunk.getPageTextStartOffset());
+        putIfNotNull(locator, "pageTextEndOffset", chunk.getPageTextEndOffset());
+        putIfNotNull(locator, "bbox", sourceLocationFactory.parseJsonOrText(chunk.getBboxJson()));
+        putIfNotNull(locator, "bboxJson", chunk.getBboxJson());
+        putIfNotNull(locator, "sourceUrl", documentSourceUrl(chunk.getDocumentId(), chunk.getSourceUrl()));
+        putIfNotNull(locator, "anchor", chunk.getAnchor());
+        putIfNotNull(locator, "sourceLocation", chunk.getSourceLocation());
+        putIfNotNull(locator, "viewerUrl", viewerUrl(chunk.getDocumentId(), chunk.getPageNumber(), chunk.getId(), null, chunk.getAnchor()));
+        putIfNotNull(locator, "parserName", chunk.getParserName());
+        putIfNotNull(locator, "ocrProvider", chunk.getOcrProvider());
+        putIfNotNull(locator, "ocrConfidence", chunk.getOcrConfidence());
+        putIfNotNull(locator, "metadataJson", chunk.getMetadataJson());
+        return locator;
+    }
+
+    private void putIfNotNull(Map<String, Object> target, String key, Object value) {
+        if (value != null) {
+            target.put(key, value);
+        }
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    private String documentSourceUrl(Long documentId, String fallback) {
+        if (documentId == null) {
+            return fallback;
+        }
+        return "/api/knowledge/documents/" + documentId + "/file";
+    }
+
+    private String viewerUrl(Long documentId, Integer pageNumber, Long chunkId, Long imageId, String anchor) {
+        if (documentId == null) {
+            return anchor;
+        }
+        StringBuilder builder = new StringBuilder("/knowledge/viewer?documentId=").append(documentId);
+        if (pageNumber != null) {
+            builder.append("&page=").append(pageNumber);
+        }
+        if (chunkId != null) {
+            builder.append("&chunkId=").append(chunkId);
+        }
+        if (imageId != null) {
+            builder.append("&imageId=").append(imageId);
+        }
+        if (anchor != null && !anchor.isBlank()) {
+            builder.append("&anchor=").append(URLEncoder.encode(anchor, StandardCharsets.UTF_8));
+        }
+        return builder.toString();
+    }
+
     private record KeywordTerms(
             String rawQuery,
             String normalizedRawQuery,
+            List<String> numericUnitTokens,
             List<String> technicalTokens,
-            List<String> commonTokens
+            List<String> commonTokens,
+            List<String> exactTokens
     ) {
         private boolean hasSearchTerms() {
             return !normalizedRawQuery.isBlank() || !technicalTokens.isEmpty() || !commonTokens.isEmpty();
         }
 
+        private boolean hasExactTerms() {
+            return exactTokens != null && !exactTokens.isEmpty();
+        }
+
         private boolean hasExactSignal() {
-            return technicalTokens.stream().anyMatch(token -> token.matches(".*\\d.*"));
+            return !numericUnitTokens.isEmpty() || technicalTokens.stream().anyMatch(token -> token.matches(".*\\d.*"));
         }
 
         private List<String> sqlTerms() {
@@ -412,10 +785,18 @@ public class KeywordSearchService {
             if (!rawQuery.isBlank() && rawQuery.length() <= 100) {
                 terms.add(rawQuery);
             }
+            terms.addAll(numericUnitTokens);
             terms.addAll(technicalTokens);
             terms.addAll(commonTokens);
             return terms.stream()
                     .filter(term -> term != null && !term.isBlank())
+                    .limit(MAX_SQL_TERM_SIZE)
+                    .toList();
+        }
+
+        private List<String> exactSqlTerms() {
+            return exactTokens.stream()
+                    .filter(term -> term != null && !term.isBlank() && term.length() <= 100)
                     .limit(MAX_SQL_TERM_SIZE)
                     .toList();
         }

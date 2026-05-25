@@ -18,6 +18,10 @@ public class AiFeedback {
     private String questionText;
     private String originalAnswer;
     private String correctedAnswer;
+    private String feedbackType;
+    private String severity;
+    private String tagsJson;
+    private String expectedSourcesJson;
     private Integer feedbackStatus;
     private Long reviewerId;
     private String reviewRemark;
@@ -90,6 +94,38 @@ public class AiFeedback {
 
     public void setCorrectedAnswer(String correctedAnswer) {
         this.correctedAnswer = correctedAnswer;
+    }
+
+    public String getFeedbackType() {
+        return feedbackType;
+    }
+
+    public void setFeedbackType(String feedbackType) {
+        this.feedbackType = feedbackType;
+    }
+
+    public String getSeverity() {
+        return severity;
+    }
+
+    public void setSeverity(String severity) {
+        this.severity = severity;
+    }
+
+    public String getTagsJson() {
+        return tagsJson;
+    }
+
+    public void setTagsJson(String tagsJson) {
+        this.tagsJson = tagsJson;
+    }
+
+    public String getExpectedSourcesJson() {
+        return expectedSourcesJson;
+    }
+
+    public void setExpectedSourcesJson(String expectedSourcesJson) {
+        this.expectedSourcesJson = expectedSourcesJson;
     }
 
     public Integer getFeedbackStatus() {

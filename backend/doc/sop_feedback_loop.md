@@ -123,6 +123,10 @@ AI 反馈审核通过后，会通过 `indexed_document_id` 关联自动生成的
 | questionText | String | 是 | 用户问题原文，最长 1000 |
 | originalAnswer | String | 否 | AI 原始回答，最长 5000 |
 | correctedAnswer | String | 是 | 人工修正答案，最长 5000 |
+| feedbackType | String | 否 | 反馈分类，不传默认 `OTHER`；支持 `FACT_ERROR`、`SOURCE_ERROR`、`STEP_MISSING`、`SAFETY_RISK`、`FORMAT_ISSUE`、`RETRIEVAL_MISS`、`OTHER` |
+| severity | String | 否 | 严重级别，不传默认 `MEDIUM`；支持 `LOW`、`MEDIUM`、`HIGH`、`CRITICAL` |
+| tags | Array<String> | 否 | 反馈标签，最多 20 个，每项最长 64，用于后续评测筛选 |
+| expectedSources | Array<String> | 否 | 用户期望引用的文档、章节、URL 或来源说明，最多 20 个，每项最长 500 |
 
 请求示例：
 
@@ -133,9 +137,15 @@ AI 反馈审核通过后，会通过 `indexed_document_id` 关联自动生成的
   "deviceId": 1,
   "questionText": "变频器过流报警如何处理？",
   "originalAnswer": "原AI回答",
-  "correctedAnswer": "应先检查负载、输出侧短路和加减速时间参数，再按规程复位。"
+  "correctedAnswer": "应先检查负载、输出侧短路和加减速时间参数，再按规程复位。",
+  "feedbackType": "SOURCE_ERROR",
+  "severity": "HIGH",
+  "tags": ["变频器", "引用缺失"],
+  "expectedSources": ["DX-2025维修手册 第3章"]
 }
 ```
+
+旧前端仍可只提交 `questionText`、`originalAnswer`、`correctedAnswer` 等原字段；后端会自动补齐 `feedbackType = OTHER`、`severity = MEDIUM`、`tags = []`、`expectedSources = []`。
 
 成功响应示例：
 
@@ -152,6 +162,10 @@ AI 反馈审核通过后，会通过 `indexed_document_id` 关联自动生成的
     "questionText": "变频器过流报警如何处理？",
     "originalAnswer": "原AI回答",
     "correctedAnswer": "应先检查负载、输出侧短路和加减速时间参数，再按规程复位。",
+    "feedbackType": "SOURCE_ERROR",
+    "severity": "HIGH",
+    "tags": ["变频器", "引用缺失"],
+    "expectedSources": ["DX-2025维修手册 第3章"],
     "feedbackStatus": 0,
     "feedbackStatusLabel": "待审核",
     "reviewerId": null,
@@ -205,6 +219,10 @@ AI 反馈审核通过后，会通过 `indexed_document_id` 关联自动生成的
       "questionText": "变频器过流报警如何处理？",
       "originalAnswer": "原AI回答",
       "correctedAnswer": "应先检查负载、输出侧短路和加减速时间参数，再按规程复位。",
+      "feedbackType": "SOURCE_ERROR",
+      "severity": "HIGH",
+      "tags": ["变频器", "引用缺失"],
+      "expectedSources": ["DX-2025维修手册 第3章"],
       "feedbackStatus": 0,
       "feedbackStatusLabel": "待审核",
       "reviewerId": null,
@@ -258,6 +276,10 @@ AI 反馈审核通过后，会通过 `indexed_document_id` 关联自动生成的
     "questionText": "变频器过流报警如何处理？",
     "originalAnswer": "原AI回答",
     "correctedAnswer": "应先检查负载、输出侧短路和加减速时间参数，再按规程复位。",
+    "feedbackType": "SOURCE_ERROR",
+    "severity": "HIGH",
+    "tags": ["变频器", "引用缺失"],
+    "expectedSources": ["DX-2025维修手册 第3章"],
     "feedbackStatus": 1,
     "feedbackStatusLabel": "已通过",
     "reviewerId": 3,
@@ -309,6 +331,7 @@ AI 反馈审核通过后，会通过 `indexed_document_id` 关联自动生成的
 ## 8. 前后端联调注意事项
 
 - `AiFeedback` 相关出参不再直接暴露数据库实体，前端请按 `AiFeedbackResponse` 解析。
+- `feedbackType`、`severity`、`tags`、`expectedSources` 均为可选增强字段；旧请求不传时按 `OTHER`、`MEDIUM`、空数组返回。
 - `feedbackStatus` 与 `feedbackStatusLabel` 会同时返回，前端状态展示优先用 `feedbackStatusLabel`。
 - `reviewedAt`、`createdAt`、`updatedAt` 为字符串时间，格式固定为 `yyyy-MM-dd HH:mm:ss`。
 - `approved = false` 时，`rejectReason` 必填。

@@ -33,9 +33,27 @@ public record RagEvidence(
         @Schema(description = "Retrieval fusion score")
         Double score,
 
+        @Schema(description = "Clickable source location for frontend viewer")
+        RagSourceLocation sourceLocation,
+
         @Schema(description = "Retrieval metadata, including retrievalScore and optional rerankScore")
         Map<String, Object> metadata
 ) {
+    public RagEvidence(
+            RagEvidenceType evidenceType,
+            Long documentId,
+            Long chunkId,
+            Long imageId,
+            String title,
+            String content,
+            String imageUrl,
+            Integer pageNo,
+            Double score,
+            Map<String, Object> metadata
+    ) {
+        this(evidenceType, documentId, chunkId, imageId, title, content, imageUrl, pageNo, score, null, metadata);
+    }
+
     public RagEvidence withScore(Double newScore) {
         return new RagEvidence(
                 evidenceType,
@@ -47,6 +65,7 @@ public record RagEvidence(
                 imageUrl,
                 pageNo,
                 newScore,
+                sourceLocation,
                 metadata
         );
     }
@@ -62,7 +81,24 @@ public record RagEvidence(
                 imageUrl,
                 pageNo,
                 score,
+                sourceLocation,
                 newMetadata
+        );
+    }
+
+    public RagEvidence withSourceLocation(RagSourceLocation newSourceLocation) {
+        return new RagEvidence(
+                evidenceType,
+                documentId,
+                chunkId,
+                imageId,
+                title,
+                content,
+                imageUrl,
+                pageNo,
+                score,
+                newSourceLocation,
+                metadata
         );
     }
 }

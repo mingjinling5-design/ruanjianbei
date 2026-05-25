@@ -5,6 +5,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
+import java.util.List;
+
 /**
  * AI 反馈提交请求。
  *
@@ -14,6 +16,10 @@ import jakarta.validation.constraints.Size;
  * @param questionText 用户提问原文
  * @param originalAnswer AI 原始回答
  * @param correctedAnswer 用户修正后的标准答案
+ * @param feedbackType 反馈分类
+ * @param severity 严重级别
+ * @param tags 反馈标签
+ * @param expectedSources 期望引用来源
  */
 @Schema(name = "AiFeedbackSubmitRequest", description = "AI 反馈提交请求")
 public record AiFeedbackSubmitRequest(
@@ -36,6 +42,18 @@ public record AiFeedbackSubmitRequest(
         @Schema(description = "人工修正后的标准答案", example = "应先检查负载、输出侧短路和加减速时间参数，再按规程复位。")
         @NotBlank(message = "correctedAnswer 不能为空")
         @Size(max = 5000, message = "correctedAnswer 长度不能超过5000个字符")
-        String correctedAnswer
+        String correctedAnswer,
+        @Schema(description = "反馈分类，不传默认 OTHER。可选：FACT_ERROR、SOURCE_ERROR、STEP_MISSING、SAFETY_RISK、FORMAT_ISSUE、RETRIEVAL_MISS、OTHER", example = "SOURCE_ERROR")
+        @Size(max = 30, message = "feedbackType 长度不能超过30个字符")
+        String feedbackType,
+        @Schema(description = "严重级别，不传默认 MEDIUM。可选：LOW、MEDIUM、HIGH、CRITICAL", example = "HIGH")
+        @Size(max = 20, message = "severity 长度不能超过20个字符")
+        String severity,
+        @Schema(description = "反馈标签，用于后续评测筛选", example = "[\"变频器\",\"引用缺失\"]")
+        @Size(max = 20, message = "tags 最多支持20个")
+        List<@Size(max = 64, message = "tags 单项长度不能超过64个字符") String> tags,
+        @Schema(description = "用户期望引用的文档、章节、URL或来源说明", example = "[\"DX-2025维修手册 第3章\"]")
+        @Size(max = 20, message = "expectedSources 最多支持20个")
+        List<@Size(max = 500, message = "expectedSources 单项长度不能超过500个字符") String> expectedSources
 ) {
 }

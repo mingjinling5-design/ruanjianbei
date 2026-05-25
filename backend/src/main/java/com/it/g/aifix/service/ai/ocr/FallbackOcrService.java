@@ -22,11 +22,16 @@ public class FallbackOcrService implements OcrService {
 
     @Override
     public String extractText(String imageUrl, String prompt) {
+        return extractResult(imageUrl, prompt).content();
+    }
+
+    @Override
+    public OcrResult extractResult(String imageUrl, String prompt) {
         Exception primaryException = null;
         try {
-            String text = primary.extractText(imageUrl, prompt);
-            if (text != null && !text.isBlank()) {
-                return text;
+            OcrResult result = primary.extractResult(imageUrl, prompt);
+            if (result != null && result.content() != null && !result.content().isBlank()) {
+                return result;
             }
             primaryException = new BusinessException(500, primaryName + " OCR returned empty text");
         } catch (Exception exception) {
@@ -35,9 +40,9 @@ public class FallbackOcrService implements OcrService {
         }
 
         try {
-            String text = fallback.extractText(imageUrl, prompt);
-            if (text != null && !text.isBlank()) {
-                return text;
+            OcrResult result = fallback.extractResult(imageUrl, prompt);
+            if (result != null && result.content() != null && !result.content().isBlank()) {
+                return result;
             }
             throw new BusinessException(500, fallbackName + " OCR returned empty text");
         } catch (Exception fallbackException) {

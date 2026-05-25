@@ -1,5 +1,6 @@
 package com.it.g.aifix.config;
 
+import com.it.g.aifix.service.PromptTemplateService;
 import com.it.g.aifix.service.ai.image.ImageDescriptionService;
 import com.it.g.aifix.service.ai.image.NoopImageDescriptionService;
 import com.it.g.aifix.service.ai.image.QwenImageDescriptionService;
@@ -37,9 +38,9 @@ public class AiCapabilityConfig {
     }
 
     @Bean
-    public ImageDescriptionService imageDescriptionService(AiProperties aiProperties, QwenProperties qwenProperties, QwenModelService qwenModelService) {
+    public ImageDescriptionService imageDescriptionService(AiProperties aiProperties, QwenProperties qwenProperties, QwenModelService qwenModelService, PromptTemplateService promptTemplateService) {
         if (isQwenEnabled(aiProperties, aiProperties.imageDescription(), qwenProperties)) {
-            return new QwenImageDescriptionService(qwenModelService, firstNonBlank(model(aiProperties.imageDescription()), qwenProperties.visionModel()));
+            return new QwenImageDescriptionService(qwenModelService, firstNonBlank(model(aiProperties.imageDescription()), qwenProperties.visionModel()), promptTemplateService);
         }
         return new NoopImageDescriptionService();
     }

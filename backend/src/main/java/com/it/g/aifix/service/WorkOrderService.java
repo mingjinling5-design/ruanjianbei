@@ -76,6 +76,33 @@ public class WorkOrderService {
                 .toList();
     }
 
+    public List<Map<String, Object>> listByUser(String userDisplayName, String status, String keyword) {
+        LambdaQueryWrapper<WorkOrder> wrapper = new LambdaQueryWrapper<WorkOrder>()
+                .eq(WorkOrder::getDeleted, 0)
+                .eq(WorkOrder::getContact, userDisplayName)
+                .orderByDesc(WorkOrder::getSubmitTime)
+                .orderByDesc(WorkOrder::getId);
+        if (status != null && !status.isBlank() && !"全部".equals(status) && !"all".equalsIgnoreCase(status)) {
+            wrapper.eq(WorkOrder::getStatus, status.strip());
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            String normalizedKeyword = keyword.strip();
+            wrapper.and(condition -> condition
+                    .like(WorkOrder::getWorkOrderNo, normalizedKeyword)
+                    .or()
+                    .like(WorkOrder::getTitle, normalizedKeyword)
+                    .or()
+                    .like(WorkOrder::getDeviceName, normalizedKeyword)
+                    .or()
+                    .like(WorkOrder::getDeviceModel, normalizedKeyword)
+                    .or()
+                    .like(WorkOrder::getProblemDesc, normalizedKeyword));
+        }
+        return workOrderMapper.selectList(wrapper).stream()
+                .map(this::toListMap)
+                .toList();
+    }
+
     public Map<String, Object> detail(String idOrNo) {
         WorkOrder workOrder = findByIdOrNo(idOrNo);
         return toDetailMap(workOrder);

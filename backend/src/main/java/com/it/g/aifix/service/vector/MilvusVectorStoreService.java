@@ -32,6 +32,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -50,8 +51,25 @@ public class MilvusVectorStoreService implements VectorStoreService {
     private static final String FIELD_CHUNK_ID = "chunk_id";
     private static final String FIELD_DEVICE_ID = "device_id";
     private static final String FIELD_CHUNK_TEXT = "chunk_text";
+    private static final String FIELD_CHUNK_INDEX = "chunk_index";
+    private static final String FIELD_FILE_NAME = "file_name";
+    private static final String FIELD_FILE_TYPE = "file_type";
+    private static final String FIELD_SOURCE_TYPE = "source_type";
+    private static final String FIELD_PAGE_NUMBER = "page_number";
+    private static final String FIELD_SECTION_TITLE = "section_title";
+    private static final String FIELD_TEXT_START_OFFSET = "text_start_offset";
+    private static final String FIELD_TEXT_END_OFFSET = "text_end_offset";
+    private static final String FIELD_BBOX = "bbox";
+    private static final String FIELD_SOURCE_URL = "source_url";
+    private static final String FIELD_VIEWER_URL = "viewer_url";
     private static final int VECTOR_ID_MAX_LENGTH = 128;
     private static final int CHUNK_TEXT_MAX_LENGTH = 4096;
+    private static final int FILE_NAME_MAX_LENGTH = 255;
+    private static final int FILE_TYPE_MAX_LENGTH = 30;
+    private static final int SOURCE_TYPE_MAX_LENGTH = 50;
+    private static final int SECTION_TITLE_MAX_LENGTH = 255;
+    private static final int BBOX_MAX_LENGTH = 1024;
+    private static final int URL_MAX_LENGTH = 768;
 
     private final MilvusProperties milvusProperties;
     private final KnowledgeDocumentMapper documentMapper;
@@ -129,6 +147,11 @@ public class MilvusVectorStoreService implements VectorStoreService {
 
     @Override
     public List<VectorSearchResult> search(List<Double> queryVector, Long deviceId, Integer topK) {
+        return search(queryVector, VectorSearchFilter.device(deviceId), topK);
+    }
+
+    @Override
+    public List<VectorSearchResult> search(List<Double> queryVector, VectorSearchFilter filter, Integer topK) {
         if (queryVector == null || queryVector.isEmpty()) {
             return List.of();
         }
@@ -141,12 +164,28 @@ public class MilvusVectorStoreService implements VectorStoreService {
                 .metricType(IndexParam.MetricType.COSINE)
                 .topK(limit)
                 .data(List.of(new FloatVec(toFloatList(queryVector))))
-                .outputFields(List.of(FIELD_DOCUMENT_ID, FIELD_CHUNK_ID, FIELD_CHUNK_TEXT));
+                .outputFields(List.of(
+                        FIELD_DOCUMENT_ID,
+                        FIELD_CHUNK_ID,
+                        FIELD_CHUNK_TEXT,
+                        FIELD_CHUNK_INDEX,
+                        FIELD_FILE_NAME,
+                        FIELD_FILE_TYPE,
+                        FIELD_SOURCE_TYPE,
+                        FIELD_PAGE_NUMBER,
+                        FIELD_SECTION_TITLE,
+                        FIELD_TEXT_START_OFFSET,
+                        FIELD_TEXT_END_OFFSET,
+                        FIELD_BBOX,
+                        FIELD_SOURCE_URL,
+                        FIELD_VIEWER_URL
+                ));
         if (milvusProperties.shouldUseDatabase()) {
             builder.databaseName(milvusProperties.resolvedDatabase());
         }
-        if (deviceId != null) {
-            builder.filter(FIELD_DEVICE_ID + " == " + deviceId);
+        String filterExpression = buildFilterExpression(filter);
+        if (!filterExpression.isBlank()) {
+            builder.filter(filterExpression);
         }
 
         SearchResp response = client().search(builder.build());
@@ -161,28 +200,46 @@ public class MilvusVectorStoreService implements VectorStoreService {
 
     @Override
     public List<VectorSearchResult> searchByText(String queryText, Long deviceId, Integer topK) {
+        return searchByText(queryText, VectorSearchFilter.device(deviceId), topK);
+    }
+
+    @Override
+    public List<VectorSearchResult> searchByText(String queryText, VectorSearchFilter filter, Integer topK) {
         if (queryText == null || queryText.isBlank()) {
             return List.of();
         }
         List<KnowledgeDocument> documents = documentMapper.selectList(new LambdaQueryWrapper<KnowledgeDocument>()
                 .eq(KnowledgeDocument::getDeleted, 0)
                 .eq(KnowledgeDocument::getReviewStatus, ReviewStatus.APPROVED)
-                .eq(deviceId != null, KnowledgeDocument::getDeviceId, deviceId));
+                .eq(filter != null && filter.deviceId() != null, KnowledgeDocument::getDeviceId, filter == null ? null : filter.deviceId())
+                .in(filter != null && !filter.effectiveDocumentIds().isEmpty(), KnowledgeDocument::getId, filter == null ? List.of() : filter.effectiveDocumentIds())
+                .in(filter != null && !filter.effectiveFileTypes().isEmpty(), KnowledgeDocument::getFileType, filter == null ? List.of() : filter.effectiveFileTypes()));
+        if (documents == null || documents.isEmpty()) {
+            return List.of();
+        }
         Set<Long> documentIds = documents.stream().map(KnowledgeDocument::getId).collect(Collectors.toSet());
         if (documentIds.isEmpty()) {
             return List.of();
         }
 
         int limit = topK == null || topK <= 0 ? 5 : topK;
-        return chunkMapper.selectList(new LambdaQueryWrapper<KnowledgeDocumentChunk>()
-                        .in(KnowledgeDocumentChunk::getDocumentId, documentIds))
+        List<KnowledgeDocumentChunk> chunks = chunkMapper.selectList(new LambdaQueryWrapper<KnowledgeDocumentChunk>()
+                        .in(KnowledgeDocumentChunk::getDocumentId, documentIds)
+                        .eq(filter != null && hasText(filter.sourceType()), KnowledgeDocumentChunk::getSourceType, filter == null ? null : filter.sourceType()));
+        Map<Long, KnowledgeDocument> documentsById = documents.stream()
+                .collect(Collectors.toMap(KnowledgeDocument::getId, document -> document, (left, right) -> left));
+        return chunks
                 .stream()
-                .map(chunk -> new VectorSearchResult(
-                        chunk.getDocumentId(),
-                        chunk.getId(),
-                        score(queryText, chunk.getChunkText()),
-                        chunk.getChunkText()
-                ))
+                .map(chunk -> {
+                    KnowledgeDocument document = documentsById.get(chunk.getDocumentId());
+                    return new VectorSearchResult(
+                            chunk.getDocumentId(),
+                            chunk.getId(),
+                            score(queryText, chunk.getChunkText()),
+                            chunk.getChunkText(),
+                            chunkMetadata(document, chunk)
+                    );
+                })
                 .filter(result -> result.score() > 0)
                 .sorted(Comparator.comparing(VectorSearchResult::score).reversed())
                 .limit(limit)
@@ -289,6 +346,57 @@ public class MilvusVectorStoreService implements VectorStoreService {
                 .dataType(DataType.VarChar)
                 .maxLength(CHUNK_TEXT_MAX_LENGTH)
                 .build());
+        schema.addField(AddFieldReq.builder()
+                .fieldName(FIELD_CHUNK_INDEX)
+                .dataType(DataType.Int64)
+                .build());
+        schema.addField(AddFieldReq.builder()
+                .fieldName(FIELD_FILE_NAME)
+                .dataType(DataType.VarChar)
+                .maxLength(FILE_NAME_MAX_LENGTH)
+                .build());
+        schema.addField(AddFieldReq.builder()
+                .fieldName(FIELD_FILE_TYPE)
+                .dataType(DataType.VarChar)
+                .maxLength(FILE_TYPE_MAX_LENGTH)
+                .build());
+        schema.addField(AddFieldReq.builder()
+                .fieldName(FIELD_SOURCE_TYPE)
+                .dataType(DataType.VarChar)
+                .maxLength(SOURCE_TYPE_MAX_LENGTH)
+                .build());
+        schema.addField(AddFieldReq.builder()
+                .fieldName(FIELD_PAGE_NUMBER)
+                .dataType(DataType.Int64)
+                .build());
+        schema.addField(AddFieldReq.builder()
+                .fieldName(FIELD_SECTION_TITLE)
+                .dataType(DataType.VarChar)
+                .maxLength(SECTION_TITLE_MAX_LENGTH)
+                .build());
+        schema.addField(AddFieldReq.builder()
+                .fieldName(FIELD_TEXT_START_OFFSET)
+                .dataType(DataType.Int64)
+                .build());
+        schema.addField(AddFieldReq.builder()
+                .fieldName(FIELD_TEXT_END_OFFSET)
+                .dataType(DataType.Int64)
+                .build());
+        schema.addField(AddFieldReq.builder()
+                .fieldName(FIELD_BBOX)
+                .dataType(DataType.VarChar)
+                .maxLength(BBOX_MAX_LENGTH)
+                .build());
+        schema.addField(AddFieldReq.builder()
+                .fieldName(FIELD_SOURCE_URL)
+                .dataType(DataType.VarChar)
+                .maxLength(URL_MAX_LENGTH)
+                .build());
+        schema.addField(AddFieldReq.builder()
+                .fieldName(FIELD_VIEWER_URL)
+                .dataType(DataType.VarChar)
+                .maxLength(URL_MAX_LENGTH)
+                .build());
 
         IndexParam indexParam = IndexParam.builder()
                 .fieldName(FIELD_EMBEDDING)
@@ -365,6 +473,17 @@ public class MilvusVectorStoreService implements VectorStoreService {
         entity.addProperty(FIELD_CHUNK_ID, row.chunk().getId());
         entity.addProperty(FIELD_DEVICE_ID, document.getDeviceId() == null ? 0L : document.getDeviceId());
         entity.addProperty(FIELD_CHUNK_TEXT, truncate(row.chunk().getChunkText(), CHUNK_TEXT_MAX_LENGTH));
+        entity.addProperty(FIELD_CHUNK_INDEX, row.chunk().getChunkIndex() == null ? 0L : row.chunk().getChunkIndex().longValue());
+        entity.addProperty(FIELD_FILE_NAME, truncate(document.getFileName(), FILE_NAME_MAX_LENGTH));
+        entity.addProperty(FIELD_FILE_TYPE, truncate(document.getFileType(), FILE_TYPE_MAX_LENGTH));
+        entity.addProperty(FIELD_SOURCE_TYPE, truncate(row.chunk().getSourceType(), SOURCE_TYPE_MAX_LENGTH));
+        entity.addProperty(FIELD_PAGE_NUMBER, row.chunk().getPageNumber() == null ? 0L : row.chunk().getPageNumber().longValue());
+        entity.addProperty(FIELD_SECTION_TITLE, truncate(row.chunk().getSectionTitle(), SECTION_TITLE_MAX_LENGTH));
+        entity.addProperty(FIELD_TEXT_START_OFFSET, row.chunk().getTextStartOffset() == null ? 0L : row.chunk().getTextStartOffset());
+        entity.addProperty(FIELD_TEXT_END_OFFSET, row.chunk().getTextEndOffset() == null ? 0L : row.chunk().getTextEndOffset());
+        entity.addProperty(FIELD_BBOX, truncate(row.chunk().getBboxJson(), BBOX_MAX_LENGTH));
+        entity.addProperty(FIELD_SOURCE_URL, truncate(firstNonBlank(row.chunk().getSourceUrl(), document.getFileUrl()), URL_MAX_LENGTH));
+        entity.addProperty(FIELD_VIEWER_URL, truncate(viewerUrl(row.chunk()), URL_MAX_LENGTH));
         return entity;
     }
 
@@ -383,8 +502,110 @@ public class MilvusVectorStoreService implements VectorStoreService {
                 documentId,
                 chunkId,
                 result.getScore() == null ? 0.0 : result.getScore().doubleValue(),
-                text
+                text,
+                resultMetadata(entity)
         );
+    }
+
+    private Map<String, Object> chunkMetadata(KnowledgeDocument document, KnowledgeDocumentChunk chunk) {
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        if (chunk == null) {
+            return metadata;
+        }
+        putIfNotNull(metadata, "documentId", chunk.getDocumentId());
+        putIfNotNull(metadata, "chunkId", chunk.getId());
+        putIfNotNull(metadata, "chunkIndex", chunk.getChunkIndex());
+        putIfNotNull(metadata, "fileName", document == null ? null : document.getFileName());
+        putIfNotNull(metadata, "fileType", document == null ? null : document.getFileType());
+        putIfNotNull(metadata, "sourceType", chunk.getSourceType());
+        putIfNotNull(metadata, "pageNumber", chunk.getPageNumber());
+        putIfNotNull(metadata, "sectionTitle", chunk.getSectionTitle());
+        putIfNotNull(metadata, "textStartOffset", chunk.getTextStartOffset());
+        putIfNotNull(metadata, "textEndOffset", chunk.getTextEndOffset());
+        putIfNotNull(metadata, "bbox", chunk.getBboxJson());
+        putIfNotNull(metadata, "sourceUrl", firstNonBlank(chunk.getSourceUrl(), document == null ? null : document.getFileUrl()));
+        putIfNotNull(metadata, "viewerUrl", viewerUrl(chunk));
+        return metadata;
+    }
+
+    private Map<String, Object> resultMetadata(Map<String, Object> entity) {
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        putIfNotNull(metadata, "documentId", asLong(entity.get(FIELD_DOCUMENT_ID)));
+        putIfNotNull(metadata, "chunkId", asLong(entity.get(FIELD_CHUNK_ID)));
+        putIfNotNull(metadata, "chunkIndex", asLong(entity.get(FIELD_CHUNK_INDEX)));
+        putIfNotBlank(metadata, "fileName", asString(entity.get(FIELD_FILE_NAME)));
+        putIfNotBlank(metadata, "fileType", asString(entity.get(FIELD_FILE_TYPE)));
+        putIfNotBlank(metadata, "sourceType", asString(entity.get(FIELD_SOURCE_TYPE)));
+        putIfNotNull(metadata, "pageNumber", zeroToNull(asLong(entity.get(FIELD_PAGE_NUMBER))));
+        putIfNotBlank(metadata, "sectionTitle", asString(entity.get(FIELD_SECTION_TITLE)));
+        putIfNotNull(metadata, "textStartOffset", asLong(entity.get(FIELD_TEXT_START_OFFSET)));
+        putIfNotNull(metadata, "textEndOffset", asLong(entity.get(FIELD_TEXT_END_OFFSET)));
+        putIfNotBlank(metadata, "bbox", asString(entity.get(FIELD_BBOX)));
+        putIfNotBlank(metadata, "sourceUrl", asString(entity.get(FIELD_SOURCE_URL)));
+        putIfNotBlank(metadata, "viewerUrl", asString(entity.get(FIELD_VIEWER_URL)));
+        return metadata;
+    }
+
+    private String buildFilterExpression(VectorSearchFilter filter) {
+        List<String> conditions = new ArrayList<>();
+        if (filter != null && filter.deviceId() != null) {
+            conditions.add(FIELD_DEVICE_ID + " == " + filter.deviceId());
+        }
+        if (filter != null && !filter.effectiveDocumentIds().isEmpty()) {
+            conditions.add(numberFilter(FIELD_DOCUMENT_ID, filter.effectiveDocumentIds()));
+        }
+        if (filter != null && !filter.effectiveFileTypes().isEmpty()) {
+            conditions.add(stringFilter(FIELD_FILE_TYPE, filter.effectiveFileTypes()));
+        }
+        if (filter != null && hasText(filter.sourceType())) {
+            conditions.add(FIELD_SOURCE_TYPE + " == \"" + escapeFilterString(filter.sourceType()) + "\"");
+        }
+        return String.join(" && ", conditions);
+    }
+
+    private String numberFilter(String field, List<Long> values) {
+        if (values == null || values.isEmpty()) {
+            return "";
+        }
+        if (values.size() == 1) {
+            return field + " == " + values.get(0);
+        }
+        return field + " in [" + values.stream()
+                .map(String::valueOf)
+                .collect(Collectors.joining(",")) + "]";
+    }
+
+    private String stringFilter(String field, List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return "";
+        }
+        if (values.size() == 1) {
+            return field + " == \"" + escapeFilterString(values.get(0)) + "\"";
+        }
+        return field + " in [" + values.stream()
+                .map(value -> "\"" + escapeFilterString(value) + "\"")
+                .collect(Collectors.joining(",")) + "]";
+    }
+
+    private String escapeFilterString(String value) {
+        return value == null ? "" : value.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
+    private String viewerUrl(KnowledgeDocumentChunk chunk) {
+        if (chunk == null) {
+            return null;
+        }
+        if (hasText(chunk.getSourceLocation())) {
+            return chunk.getSourceLocation();
+        }
+        String sourceUrl = chunk.getSourceUrl();
+        if (!hasText(sourceUrl)) {
+            return chunk.getAnchor();
+        }
+        if (!hasText(chunk.getAnchor())) {
+            return sourceUrl;
+        }
+        return sourceUrl + "#" + chunk.getAnchor();
     }
 
     private String buildVectorId(Long documentId, Integer chunkIndex) {
@@ -421,6 +642,35 @@ public class MilvusVectorStoreService implements VectorStoreService {
 
     private String asString(Object value) {
         return value == null ? "" : String.valueOf(value);
+    }
+
+    private Long zeroToNull(Long value) {
+        return value == null || value == 0L ? null : value;
+    }
+
+    private String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (hasText(value)) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    private void putIfNotNull(Map<String, Object> target, String key, Object value) {
+        if (value != null) {
+            target.put(key, value);
+        }
+    }
+
+    private void putIfNotBlank(Map<String, Object> target, String key, String value) {
+        if (hasText(value)) {
+            target.put(key, value);
+        }
     }
 
     private String truncate(String text, int maxLength) {

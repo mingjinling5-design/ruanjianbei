@@ -43,12 +43,13 @@ public class AiController {
     @Operation(summary = "流式智能问答", description = "基于通义千问模型返回流式诊断问答结果。")
     public SseEmitter chat(@Valid @RequestBody ChatRequest request) {
         return ragOrchestratorService.streamChat(
-                request.conversationId(),
-                request.prompt(),
-                request.deviceId(),
-                request.useKnowledge(),
-                request.topK(),
-                request.imageTopK()
+                request.getConversationId(),
+                request.getPrompt(),
+                request.getDeviceId(),
+                request.getUseKnowledge(),
+                request.getTopK(),
+                request.getImageTopK(),
+                request.allImageUrls()
         );
     }
 
@@ -56,12 +57,13 @@ public class AiController {
     @Operation(summary = "流式智能问答兼容接口", description = "兼容前端流式问答调用路径，返回 SSE 数据流。")
     public SseEmitter streamChat(@Valid @RequestBody ChatRequest request) {
         return ragOrchestratorService.streamChat(
-                request.conversationId(),
-                request.prompt(),
-                request.deviceId(),
-                request.useKnowledge(),
-                request.topK(),
-                request.imageTopK()
+                request.getConversationId(),
+                request.getPrompt(),
+                request.getDeviceId(),
+                request.getUseKnowledge(),
+                request.getTopK(),
+                request.getImageTopK(),
+                request.allImageUrls()
         );
     }
 

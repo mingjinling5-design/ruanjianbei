@@ -89,6 +89,11 @@ public class BaiduOcrService implements OcrService {
         }
     }
 
+    @Override
+    public OcrResult extractResult(String imageUrl, String prompt) {
+        return new OcrResult(extractText(imageUrl, prompt), "baidu-ocr", null);
+    }
+
     private String accessToken() throws Exception {
         AccessToken current = cachedToken;
         if (current != null && current.expiresAt().isAfter(Instant.now().plusSeconds(60))) {

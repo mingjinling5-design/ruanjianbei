@@ -15,6 +15,8 @@ import com.it.g.aifix.mapper.KnowledgeDocumentMapper;
 import com.it.g.aifix.service.document.DocumentImageExtractor;
 import com.it.g.aifix.service.document.DocumentTextExtractor;
 import com.it.g.aifix.service.document.ExtractedDocumentImage;
+import com.it.g.aifix.service.document.ExtractedDocumentText;
+import com.it.g.aifix.service.document.ParsedDocumentSegment;
 import com.it.g.aifix.service.vector.VectorStoreService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -82,14 +85,30 @@ public class DocumentIndexingService {
         imageMapper.delete(new LambdaQueryWrapper<KnowledgeDocumentImage>()
                 .eq(KnowledgeDocumentImage::getDocumentId, documentId));
 
-        List<String> chunks = splitText(extractText(document));
+        List<ChunkDraft> chunks = splitText(extractStructuredText(document), document);
         for (int index = 0; index < chunks.size(); index++) {
+            ChunkDraft draft = chunks.get(index);
             KnowledgeDocumentChunk chunk = new KnowledgeDocumentChunk();
             chunk.setDocumentId(documentId);
             chunk.setChunkIndex(index);
-            chunk.setChunkText(chunks.get(index));
-            chunk.setTokenCount(roughTokenCount(chunks.get(index)));
+            chunk.setChunkText(draft.text());
+            chunk.setTokenCount(roughTokenCount(draft.text()));
             chunk.setVectorStatus(VectorStatus.NOT_INDEXED);
+            chunk.setSourceType(draft.sourceType());
+            chunk.setPageNumber(draft.pageNumber());
+            chunk.setSectionTitle(draft.sectionTitle());
+            chunk.setTextStartOffset(draft.textStartOffset());
+            chunk.setTextEndOffset(draft.textEndOffset());
+            chunk.setPageTextStartOffset(draft.pageTextStartOffset());
+            chunk.setPageTextEndOffset(draft.pageTextEndOffset());
+            chunk.setBboxJson(draft.bboxJson());
+            chunk.setSourceUrl(document.getFileUrl());
+            chunk.setAnchor(draft.anchor());
+            chunk.setSourceLocation(draft.sourceLocation());
+            chunk.setParserName(draft.parserName());
+            chunk.setOcrProvider(draft.ocrProvider());
+            chunk.setOcrConfidence(draft.ocrConfidence());
+            chunk.setMetadataJson(draft.metadataJson());
             chunkMapper.insert(chunk);
         }
 
@@ -151,7 +170,7 @@ public class DocumentIndexingService {
         return image;
     }
 
-    private String extractText(KnowledgeDocument document) throws Exception {
+    private ExtractedDocumentText extractStructuredText(KnowledgeDocument document) throws Exception {
         Path path = resolveStoredPath(document.getFileUrl());
         if (!Files.exists(path)) {
             throw new BusinessException("Document source file does not exist for text extraction: " + path);
@@ -161,7 +180,7 @@ public class DocumentIndexingService {
                 .findFirst()
                 .orElse(null);
         if (extractor != null) {
-            return extractor.extractText(document, path);
+            return extractor.extractDocumentText(document, path);
         }
         throw new BusinessException("Unsupported document file type for text extraction: " + document.getFileType());
     }
@@ -226,22 +245,292 @@ public class DocumentIndexingService {
         }
     }
 
-    private List<String> splitText(String text) {
-        String normalized = text == null ? "" : text.strip();
+    private List<ChunkDraft> splitText(ExtractedDocumentText extractedText, KnowledgeDocument document) {
+        ParsedDocumentText parsedText = parseSegments(extractedText);
+        String normalized = parsedText.text();
         if (normalized.isBlank()) {
             throw new BusinessException("Document content is empty and cannot be chunked");
         }
-        List<String> chunks = new ArrayList<>();
-        int start = 0;
-        while (start < normalized.length()) {
-            int end = Math.min(normalized.length(), start + CHUNK_SIZE);
-            chunks.add(normalized.substring(start, end));
-            if (end == normalized.length()) {
-                break;
-            }
-            start = Math.max(0, end - CHUNK_OVERLAP);
+        List<ChunkDraft> chunks = new ArrayList<>();
+        if (isPdfDocument(document)) {
+            splitByPage(chunks, parsedText, document);
+        } else if (isWordDocument(document)) {
+            splitByParagraph(chunks, parsedText, document);
+        } else {
+            addSlidingChunks(chunks, parsedText, document, 0, normalized.length());
         }
         return chunks;
+    }
+
+    private void splitByPage(List<ChunkDraft> chunks, ParsedDocumentText parsedText, KnowledgeDocument document) {
+        List<ParsedTextSegment> segments = parsedText.segments();
+        if (segments.isEmpty()) {
+            addSlidingChunks(chunks, parsedText, document, 0, parsedText.text().length());
+            return;
+        }
+        int index = 0;
+        while (index < segments.size()) {
+            ParsedTextSegment first = segments.get(index);
+            Integer pageNumber = first.segment().pageNumber();
+            long start = first.startOffset();
+            long end = first.endOffset();
+            index++;
+            while (index < segments.size() && samePage(pageNumber, segments.get(index).segment().pageNumber())) {
+                end = segments.get(index).endOffset();
+                index++;
+            }
+            addSlidingChunks(chunks, parsedText, document, start, end);
+        }
+    }
+
+    private void splitByParagraph(List<ChunkDraft> chunks, ParsedDocumentText parsedText, KnowledgeDocument document) {
+        List<ParsedTextSegment> segments = parsedText.segments();
+        if (segments.isEmpty()) {
+            addSlidingChunks(chunks, parsedText, document, 0, parsedText.text().length());
+            return;
+        }
+
+        int startIndex = 0;
+        while (startIndex < segments.size()) {
+            ParsedTextSegment first = segments.get(startIndex);
+            if (first.endOffset() - first.startOffset() > CHUNK_SIZE) {
+                addSlidingChunks(chunks, parsedText, document, first.startOffset(), first.endOffset());
+                startIndex++;
+                continue;
+            }
+
+            long scopeStart = first.startOffset();
+            long scopeEnd = first.endOffset();
+            int endIndex = startIndex;
+            while (endIndex + 1 < segments.size()
+                    && segments.get(endIndex + 1).endOffset() - scopeStart <= CHUNK_SIZE) {
+                endIndex++;
+                scopeEnd = segments.get(endIndex).endOffset();
+            }
+
+            addSlidingChunks(chunks, parsedText, document, scopeStart, scopeEnd);
+            if (endIndex >= segments.size() - 1) {
+                break;
+            }
+
+            long overlapStart = Math.max(scopeStart, scopeEnd - CHUNK_OVERLAP);
+            int nextStartIndex = endIndex + 1;
+            for (int index = endIndex; index >= startIndex; index--) {
+                if (segments.get(index).endOffset() > overlapStart) {
+                    nextStartIndex = index;
+                }
+            }
+            if (nextStartIndex <= startIndex) {
+                nextStartIndex = endIndex + 1;
+            }
+            startIndex = nextStartIndex;
+        }
+    }
+
+    private void addSlidingChunks(
+            List<ChunkDraft> chunks,
+            ParsedDocumentText parsedText,
+            KnowledgeDocument document,
+            long rangeStart,
+            long rangeEnd
+    ) {
+        int normalizedStart = (int) Math.max(0L, rangeStart);
+        int normalizedEnd = (int) Math.min(parsedText.text().length(), rangeEnd);
+        int start = normalizedStart;
+        while (start < normalizedEnd) {
+            int end = Math.min(normalizedEnd, start + CHUNK_SIZE);
+            chunks.add(toChunkDraft(parsedText.text().substring(start, end), start, end, parsedText, document));
+            if (end >= normalizedEnd) {
+                break;
+            }
+            int nextStart = Math.max(normalizedStart, end - CHUNK_OVERLAP);
+            start = nextStart <= start ? end : nextStart;
+        }
+    }
+
+    private ParsedDocumentText parseSegments(ExtractedDocumentText extractedText) {
+        StringBuilder fullText = new StringBuilder();
+        List<ParsedTextSegment> parsedSegments = new ArrayList<>();
+        List<ParsedDocumentSegment> segments = extractedText == null ? List.of() : extractedText.segments();
+        for (ParsedDocumentSegment segment : segments) {
+            String text = segment.text() == null ? "" : segment.text().replace("\u0000", "");
+            if (text.isBlank()) {
+                continue;
+            }
+            if (!fullText.isEmpty()) {
+                fullText.append("\n\n");
+            }
+            long start = fullText.length();
+            fullText.append(text);
+            long end = fullText.length();
+            parsedSegments.add(new ParsedTextSegment(segment, start, end));
+        }
+        return new ParsedDocumentText(fullText.toString(), parsedSegments);
+    }
+
+    private ChunkDraft toChunkDraft(
+            String chunkText,
+            int start,
+            int end,
+            ParsedDocumentText parsedText,
+            KnowledgeDocument document
+    ) {
+        ParsedTextSegment segment = findPrimarySegment(parsedText.segments(), start, end);
+        List<ParsedTextSegment> overlappingSegments = overlappingSegments(parsedText.segments(), start, end);
+        if (segment == null && !overlappingSegments.isEmpty()) {
+            segment = overlappingSegments.get(0);
+        }
+        Long pageStart = null;
+        Long pageEnd = null;
+        Integer pageNumber = null;
+        String sourceType = "DOCUMENT_TEXT";
+        String parserName = null;
+        String sectionTitle = null;
+        String ocrProvider = null;
+        String bboxJson = null;
+        java.math.BigDecimal ocrConfidence = null;
+        Map<String, Object> segmentMetadata = Map.of();
+
+        if (segment != null) {
+            ParsedDocumentSegment source = segment.segment();
+            pageNumber = commonPageNumber(overlappingSegments, source.pageNumber());
+            sourceType = firstNonBlank(source.sourceType(), sourceType);
+            parserName = source.parserName();
+            sectionTitle = source.sectionTitle();
+            ocrProvider = source.ocrProvider();
+            ocrConfidence = source.ocrConfidence();
+            bboxJson = source.bboxJson();
+            pageStart = minPageOffset(overlappingSegments, start, end);
+            pageEnd = maxPageOffset(overlappingSegments, start, end);
+            segmentMetadata = source.metadata();
+        }
+
+        String anchor = buildAnchor(segment, pageNumber, pageStart, pageEnd, start, end);
+        String sourceLocation = buildSourceLocation(document.getFileUrl(), anchor);
+        return new ChunkDraft(
+                chunkText,
+                sourceType,
+                pageNumber,
+                sectionTitle,
+                (long) start,
+                (long) end,
+                pageStart,
+                pageEnd,
+                bboxJson,
+                anchor,
+                sourceLocation,
+                parserName,
+                ocrProvider,
+                ocrConfidence,
+                metadataJson(document, start, end, segment, overlappingSegments, segmentMetadata, sourceLocation)
+        );
+    }
+
+    private ParsedTextSegment findPrimarySegment(List<ParsedTextSegment> segments, int start, int end) {
+        for (ParsedTextSegment segment : segments) {
+            if (start >= segment.startOffset() && start < segment.endOffset()) {
+                return segment;
+            }
+        }
+        for (ParsedTextSegment segment : segments) {
+            if (end > segment.startOffset() && start < segment.endOffset()) {
+                return segment;
+            }
+        }
+        return null;
+    }
+
+    private List<ParsedTextSegment> overlappingSegments(List<ParsedTextSegment> segments, int start, int end) {
+        return segments.stream()
+                .filter(segment -> end > segment.startOffset() && start < segment.endOffset())
+                .toList();
+    }
+
+    private String metadataJson(
+            KnowledgeDocument document,
+            int start,
+            int end,
+            ParsedTextSegment segment,
+            List<ParsedTextSegment> overlappingSegments,
+            Map<String, Object> segmentMetadata,
+            String sourceLocation
+    ) {
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("source", "document_text");
+        metadata.put("documentId", document.getId());
+        metadata.put("sourceFileName", nullToEmpty(document.getFileName()));
+        metadata.put("chunkStrategy", "fixed-window");
+        metadata.put("chunkSize", CHUNK_SIZE);
+        metadata.put("chunkOverlap", CHUNK_OVERLAP);
+        metadata.put("textRange", Map.of("start", start, "end", end));
+        metadata.put("sourceLocation", sourceLocation);
+        metadata.put("chunkUnit", chunkUnit(document));
+        if (segment != null && segment.segment().pageNumber() != null) {
+            metadata.put("pageNumber", segment.segment().pageNumber());
+            metadata.put("pageRange", Map.of(
+                    "start", Math.max(0L, (long) start - segment.startOffset()),
+                    "end", Math.max(0L, Math.min((long) end, segment.endOffset()) - segment.startOffset())
+            ));
+        }
+        if (segment != null && segment.segment().paragraphIndex() != null) {
+            metadata.put("paragraphIndex", segment.segment().paragraphIndex());
+        }
+        if (segment != null && segment.segment().anchor() != null) {
+            metadata.put("segmentAnchor", segment.segment().anchor());
+        }
+        if (segment != null && segment.segment().ocrProvider() != null) {
+            Map<String, Object> ocr = new LinkedHashMap<>();
+            ocr.put("provider", segment.segment().ocrProvider());
+            if (segment.segment().ocrConfidence() != null) {
+                ocr.put("confidence", segment.segment().ocrConfidence());
+            }
+            metadata.put("ocr", ocr);
+        }
+        if (segment != null && segment.segment().bboxJson() != null) {
+            metadata.put("bboxJson", segment.segment().bboxJson());
+        }
+        if (segmentMetadata != null && !segmentMetadata.isEmpty()) {
+            metadata.put("parserMetadata", segmentMetadata);
+        }
+        List<Map<String, Object>> segmentRanges = segmentRanges(overlappingSegments, start, end);
+        if (!segmentRanges.isEmpty()) {
+            metadata.put("segmentRanges", segmentRanges);
+        }
+        try {
+            return objectMapper.writeValueAsString(metadata);
+        } catch (Exception exception) {
+            return "{}";
+        }
+    }
+
+    private List<Map<String, Object>> segmentRanges(List<ParsedTextSegment> overlappingSegments, int start, int end) {
+        if (overlappingSegments == null || overlappingSegments.isEmpty()) {
+            return List.of();
+        }
+        List<Map<String, Object>> ranges = new ArrayList<>();
+        for (ParsedTextSegment parsedSegment : overlappingSegments) {
+            ParsedDocumentSegment source = parsedSegment.segment();
+            Map<String, Object> range = new LinkedHashMap<>();
+            putIfNotNull(range, "sourceType", source.sourceType());
+            putIfNotNull(range, "pageNumber", source.pageNumber());
+            putIfNotNull(range, "paragraphIndex", source.paragraphIndex());
+            putIfNotNull(range, "sectionTitle", source.sectionTitle());
+            putIfNotNull(range, "anchor", source.anchor());
+            putIfNotNull(range, "parserName", source.parserName());
+            putIfNotNull(range, "ocrProvider", source.ocrProvider());
+            putIfNotNull(range, "ocrConfidence", source.ocrConfidence());
+            putIfNotNull(range, "bboxJson", source.bboxJson());
+            long overlapStart = Math.max(start, parsedSegment.startOffset());
+            long overlapEnd = Math.min(end, parsedSegment.endOffset());
+            range.put("textRange", Map.of("start", overlapStart, "end", overlapEnd));
+            Long pageStart = pageOffset(parsedSegment, overlapStart);
+            Long pageEnd = pageOffset(parsedSegment, overlapEnd);
+            if (pageStart != null && pageEnd != null) {
+                range.put("pageRange", Map.of("start", pageStart, "end", pageEnd));
+            }
+            ranges.add(range);
+        }
+        return ranges;
     }
 
     private int roughTokenCount(String text) {
@@ -250,5 +539,144 @@ public class DocumentIndexingService {
 
     private String nullToEmpty(Object value) {
         return value == null ? "" : String.valueOf(value);
+    }
+
+    private long nullToZero(Long value) {
+        return value == null ? 0L : value;
+    }
+
+    private String firstNonBlank(String first, String fallback) {
+        return first == null || first.isBlank() ? fallback : first;
+    }
+
+    private String buildAnchor(ParsedTextSegment segment, Integer pageNumber, Long pageStart, Long pageEnd, int start, int end) {
+        if (pageNumber != null) {
+            return "page-" + pageNumber + ":text-" + nullToZero(pageStart) + "-" + nullToZero(pageEnd);
+        }
+        if (segment != null && segment.segment().paragraphIndex() != null) {
+            return "paragraph-" + segment.segment().paragraphIndex() + ":text-" + start + "-" + end;
+        }
+        return "text-" + start + "-" + end;
+    }
+
+    private String buildSourceLocation(String sourceUrl, String anchor) {
+        if (sourceUrl == null || sourceUrl.isBlank()) {
+            return anchor;
+        }
+        if (anchor == null || anchor.isBlank()) {
+            return sourceUrl;
+        }
+        return sourceUrl + "#" + anchor;
+    }
+
+    private boolean isPdfDocument(KnowledgeDocument document) {
+        return document != null && "PDF".equalsIgnoreCase(document.getFileType());
+    }
+
+    private boolean isWordDocument(KnowledgeDocument document) {
+        return document != null && "WORD".equalsIgnoreCase(document.getFileType());
+    }
+
+    private boolean samePage(Integer left, Integer right) {
+        return left == null ? right == null : left.equals(right);
+    }
+
+    private Integer commonPageNumber(List<ParsedTextSegment> segments, Integer fallback) {
+        Integer pageNumber = fallback;
+        if (segments == null || segments.isEmpty()) {
+            return pageNumber;
+        }
+        for (ParsedTextSegment segment : segments) {
+            Integer current = segment.segment().pageNumber();
+            if (current == null) {
+                continue;
+            }
+            if (pageNumber == null) {
+                pageNumber = current;
+            } else if (!pageNumber.equals(current)) {
+                return fallback;
+            }
+        }
+        return pageNumber;
+    }
+
+    private Long minPageOffset(List<ParsedTextSegment> segments, int start, int end) {
+        Long min = null;
+        for (ParsedTextSegment segment : segments) {
+            long overlapStart = Math.max(start, segment.startOffset());
+            if (overlapStart >= Math.min(end, segment.endOffset())) {
+                continue;
+            }
+            Long offset = pageOffset(segment, overlapStart);
+            if (offset != null && (min == null || offset < min)) {
+                min = offset;
+            }
+        }
+        return min;
+    }
+
+    private Long maxPageOffset(List<ParsedTextSegment> segments, int start, int end) {
+        Long max = null;
+        for (ParsedTextSegment segment : segments) {
+            long overlapStart = Math.max(start, segment.startOffset());
+            long overlapEnd = Math.min(end, segment.endOffset());
+            if (overlapStart >= overlapEnd) {
+                continue;
+            }
+            Long offset = pageOffset(segment, overlapEnd);
+            if (offset != null && (max == null || offset > max)) {
+                max = offset;
+            }
+        }
+        return max;
+    }
+
+    private Long pageOffset(ParsedTextSegment segment, long globalOffset) {
+        if (segment == null || segment.segment().pageTextStartOffset() == null) {
+            return null;
+        }
+        long pageBase = segment.segment().pageTextStartOffset();
+        return pageBase + Math.max(0L, globalOffset - segment.startOffset());
+    }
+
+    private String chunkUnit(KnowledgeDocument document) {
+        if (isPdfDocument(document)) {
+            return "page";
+        }
+        if (isWordDocument(document)) {
+            return "paragraph";
+        }
+        return "document";
+    }
+
+    private void putIfNotNull(Map<String, Object> target, String key, Object value) {
+        if (value != null) {
+            target.put(key, value);
+        }
+    }
+
+    private record ParsedDocumentText(String text, List<ParsedTextSegment> segments) {
+    }
+
+    private record ParsedTextSegment(ParsedDocumentSegment segment, long startOffset, long endOffset) {
+    }
+
+    private record ChunkDraft(
+            String text,
+            String sourceType,
+            Integer pageNumber,
+            String sectionTitle,
+            Long textStartOffset,
+            Long textEndOffset,
+            Long pageTextStartOffset,
+            Long pageTextEndOffset,
+            String bboxJson,
+            String anchor,
+            String sourceLocation,
+            String parserName,
+            String ocrProvider,
+            java.math.BigDecimal ocrConfidence,
+            String metadataJson
+    ) {
     }
 }

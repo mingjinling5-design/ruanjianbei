@@ -17,6 +17,7 @@ import com.it.g.aifix.service.ai.rerank.RerankService;
 import com.it.g.aifix.service.model.EmbeddingModelService;
 import com.it.g.aifix.service.vector.ImageVectorSearchResult;
 import com.it.g.aifix.service.vector.ImageVectorStoreService;
+import com.it.g.aifix.service.vector.VectorSearchFilter;
 import com.it.g.aifix.service.vector.VectorSearchResult;
 import com.it.g.aifix.service.vector.VectorStoreService;
 import com.sun.net.httpserver.HttpServer;
@@ -55,6 +56,15 @@ class HybridRetrievalServiceTest {
         chunk.setId(100L);
         chunk.setDocumentId(10L);
         chunk.setChunkText("Align the fan bracket mark before tightening the bolts.");
+        chunk.setPageNumber(8);
+        chunk.setTextStartOffset(120L);
+        chunk.setTextEndOffset(180L);
+        chunk.setPageTextStartOffset(20L);
+        chunk.setPageTextEndOffset(80L);
+        chunk.setSourceUrl("/files/manual.pdf");
+        chunk.setAnchor("page-8:text-20-80");
+        chunk.setSourceType("PDF_NATIVE_TEXT");
+        chunk.setParserName("pdfbox-text-stripper");
 
         KnowledgeDocumentImage image = new KnowledgeDocumentImage();
         image.setId(200L);
@@ -65,10 +75,10 @@ class HybridRetrievalServiceTest {
         image.setDescription("Fan bracket alignment mark and bolt sequence.");
 
         when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
-        when(vectorStoreService.search(any(), eq(null), eq(2))).thenReturn(List.of(
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(2))).thenReturn(List.of(
                 new VectorSearchResult(10L, 100L, 0.91D, chunk.getChunkText())
         ));
-        when(imageVectorStoreService.searchByTextEmbedding(any(), eq(null), eq(2))).thenReturn(List.of(
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(2))).thenReturn(List.of(
                 new ImageVectorSearchResult(10L, 200L, 100L, 8, image.getImageUrl(), "diagram", 0.88D, image.getDescription(), image.getDescription())
         ));
         when(documentMapper.selectById(10L)).thenReturn(document);
@@ -86,11 +96,29 @@ class HybridRetrievalServiceTest {
                 imageMapper
         );
 
-        var response = service.retrieve("How to align the fan bracket?", null, 2, 2);
+        var response = service.retrieve("How to align the fan bracket?", (Long) null, 2, 2);
 
         assertThat(response.textEvidences()).anyMatch(evidence -> evidence.evidenceType() == RagEvidenceType.TEXT);
         assertThat(response.imageEvidences()).anyMatch(evidence -> evidence.evidenceType() == RagEvidenceType.IMAGE);
         assertThat(response.mergedEvidences()).hasSizeGreaterThanOrEqualTo(2);
+        RagEvidence textEvidence = response.textEvidences().stream()
+                .filter(evidence -> Long.valueOf(100L).equals(evidence.chunkId()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(textEvidence.pageNo()).isEqualTo(8);
+        Map<?, ?> locator = (Map<?, ?>) textEvidence.metadata().get("locator");
+        assertThat(locator.get("anchor")).isEqualTo("page-8:text-20-80");
+        assertThat(locator.get("textStartOffset")).isEqualTo(120L);
+        assertThat(textEvidence.sourceLocation().sourceUrl()).isEqualTo("/api/knowledge/documents/10/file");
+        assertThat(textEvidence.sourceLocation().viewerUrl()).isEqualTo("/knowledge/viewer?documentId=10&page=8&chunkId=100&anchor=page-8%3Atext-20-80");
+        assertThat(textEvidence.sourceLocation().sourceType()).isEqualTo("PDF_NATIVE_TEXT");
+        RagEvidence imageEvidence = response.imageEvidences().stream()
+                .filter(evidence -> Long.valueOf(200L).equals(evidence.imageId()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(imageEvidence.sourceLocation().sourceType()).isEqualTo("IMAGE_DESCRIPTION");
+        assertThat(imageEvidence.sourceLocation().sourceUrl()).isEqualTo("/uploads/fan-bracket.png");
+        assertThat(imageEvidence.sourceLocation().viewerUrl()).isEqualTo("/knowledge/viewer?documentId=10&page=8&chunkId=100&imageId=200");
     }
 
     @Test
@@ -117,10 +145,10 @@ class HybridRetrievalServiceTest {
         keywordChunk.setChunkText("M6 bolt tightening torque is 30N\u00b7m on EX-M units.");
 
         when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
-        when(vectorStoreService.search(any(), eq(null), eq(2))).thenReturn(List.of(
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(2))).thenReturn(List.of(
                 new VectorSearchResult(10L, 100L, 0.82D, vectorChunk.getChunkText())
         ));
-        when(imageVectorStoreService.searchByTextEmbedding(any(), eq(null), eq(1))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
         when(documentMapper.selectById(10L)).thenReturn(document);
         when(chunkMapper.selectById(100L)).thenReturn(vectorChunk);
         when(imageMapper.selectList(any())).thenReturn(List.of());
@@ -132,7 +160,7 @@ class HybridRetrievalServiceTest {
             }
 
             @Override
-            public List<RagEvidence> searchTextChunks(String query, Long deviceId, int topK) {
+            public List<RagEvidence> searchTextChunks(String query, VectorSearchFilter filter, int topK) {
                 return List.of(new RagEvidence(
                         RagEvidenceType.TEXT,
                         10L,
@@ -148,7 +176,7 @@ class HybridRetrievalServiceTest {
             }
 
             @Override
-            public List<RagEvidence> searchImageDescriptions(String query, Long deviceId, int topK) {
+            public List<RagEvidence> searchImageDescriptions(String query, VectorSearchFilter filter, int topK) {
                 return List.of();
             }
         };
@@ -163,7 +191,7 @@ class HybridRetrievalServiceTest {
                 imageMapper
         );
 
-        var response = service.retrieve("M6 \u87ba\u6813\u626d\u77e9", null, 2, 1);
+        var response = service.retrieve("M6 \u87ba\u6813\u626d\u77e9", (Long) null, 2, 1);
 
         assertThat(response.textEvidences()).anyMatch(evidence -> Long.valueOf(101L).equals(evidence.chunkId()));
         assertThat(response.mergedEvidences()).anyMatch(evidence -> Long.valueOf(101L).equals(evidence.chunkId()));
@@ -194,11 +222,11 @@ class HybridRetrievalServiceTest {
         secondChunk.setChunkText("Reset the overload relay after checking the thermal trip.");
 
         when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
-        when(vectorStoreService.search(any(), eq(null), eq(2))).thenReturn(List.of(
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(2))).thenReturn(List.of(
                 new VectorSearchResult(10L, 100L, 0.9D, firstChunk.getChunkText()),
                 new VectorSearchResult(10L, 101L, 0.7D, secondChunk.getChunkText())
         ));
-        when(imageVectorStoreService.searchByTextEmbedding(any(), eq(null), eq(1))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
         when(documentMapper.selectById(10L)).thenReturn(document);
         when(chunkMapper.selectById(100L)).thenReturn(firstChunk);
         when(chunkMapper.selectById(101L)).thenReturn(secondChunk);
@@ -224,11 +252,11 @@ class HybridRetrievalServiceTest {
                 imageMapper
         );
 
-        var response = service.retrieve("thermal trip reset", null, 2, 1);
+        var response = service.retrieve("thermal trip reset", (Long) null, 2, 1);
 
         assertThat(response.mergedEvidences().get(0).chunkId()).isEqualTo(101L);
-        assertThat(response.mergedEvidences().get(0).score()).isEqualTo(0.48999999999999994D);
-        assertThat(response.mergedEvidences().get(0).metadata()).containsEntry("retrievalScore", 0.48999999999999994D);
+        assertThat(response.mergedEvidences().get(0).score()).isEqualTo(0.7D);
+        assertThat(response.mergedEvidences().get(0).metadata()).containsEntry("retrievalScore", 0.7D);
         assertThat(response.mergedEvidences().get(0).metadata()).containsEntry("rerankScore", 0.99D);
     }
 
@@ -252,10 +280,10 @@ class HybridRetrievalServiceTest {
         chunk.setChunkText("Inspect pressure switch wiring.");
 
         when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
-        when(vectorStoreService.search(any(), eq(null), eq(1))).thenReturn(List.of(
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of(
                 new VectorSearchResult(10L, 100L, 0.9D, chunk.getChunkText())
         ));
-        when(imageVectorStoreService.searchByTextEmbedding(any(), eq(null), eq(1))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
         when(documentMapper.selectById(10L)).thenReturn(document);
         when(chunkMapper.selectById(100L)).thenReturn(chunk);
         when(imageMapper.selectList(any())).thenReturn(List.of());
@@ -273,7 +301,7 @@ class HybridRetrievalServiceTest {
                 imageMapper
         );
 
-        var response = service.retrieve("pressure switch", null, 1, 1);
+        var response = service.retrieve("pressure switch", (Long) null, 1, 1);
 
         assertThat(response.mergedEvidences()).hasSize(1);
         assertThat(response.mergedEvidences().get(0).chunkId()).isEqualTo(100L);
@@ -300,10 +328,10 @@ class HybridRetrievalServiceTest {
         chunk.setChunkText("Inspect pressure switch wiring.");
 
         when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
-        when(vectorStoreService.search(any(), eq(null), eq(1))).thenReturn(List.of(
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of(
                 new VectorSearchResult(10L, 100L, 0.9D, chunk.getChunkText())
         ));
-        when(imageVectorStoreService.searchByTextEmbedding(any(), eq(null), eq(1))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
         when(documentMapper.selectById(10L)).thenReturn(document);
         when(chunkMapper.selectById(100L)).thenReturn(chunk);
         when(imageMapper.selectList(any())).thenReturn(List.of());
@@ -320,12 +348,12 @@ class HybridRetrievalServiceTest {
                     imageMapper
             );
 
-            var response = service.retrieve("pressure switch", null, 1, 1);
+            var response = service.retrieve("pressure switch", (Long) null, 1, 1);
 
             assertThat(response.mergedEvidences()).hasSize(1);
             assertThat(response.mergedEvidences().get(0).chunkId()).isEqualTo(100L);
-            assertThat(response.mergedEvidences().get(0).score()).isEqualTo(0.63D);
-            assertThat(response.mergedEvidences().get(0).metadata()).containsEntry("retrievalScore", 0.63D);
+            assertThat(response.mergedEvidences().get(0).score()).isEqualTo(0.9D);
+            assertThat(response.mergedEvidences().get(0).metadata()).containsEntry("retrievalScore", 0.9D);
             assertThat(response.mergedEvidences().get(0).metadata()).doesNotContainKey("rerankScore");
             assertThat(server.requestCount()).isEqualTo(1);
         }
@@ -349,7 +377,8 @@ class HybridRetrievalServiceTest {
                 documentMapper,
                 chunkMapper,
                 imageMapper,
-                new ObjectMapper()
+                new ObjectMapper(),
+                new RagSourceLocationFactory(new ObjectMapper())
         );
     }
 
@@ -372,7 +401,8 @@ class HybridRetrievalServiceTest {
                 documentMapper,
                 chunkMapper,
                 imageMapper,
-                new ObjectMapper()
+                new ObjectMapper(),
+                new RagSourceLocationFactory(new ObjectMapper())
         );
     }
 
@@ -388,12 +418,12 @@ class HybridRetrievalServiceTest {
             }
 
             @Override
-            public List<RagEvidence> searchTextChunks(String query, Long deviceId, int topK) {
+            public List<RagEvidence> searchTextChunks(String query, VectorSearchFilter filter, int topK) {
                 return List.of();
             }
 
             @Override
-            public List<RagEvidence> searchImageDescriptions(String query, Long deviceId, int topK) {
+            public List<RagEvidence> searchImageDescriptions(String query, VectorSearchFilter filter, int topK) {
                 return List.of();
             }
         };

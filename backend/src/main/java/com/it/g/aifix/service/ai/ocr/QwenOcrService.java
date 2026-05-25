@@ -16,7 +16,16 @@ public class QwenOcrService implements OcrService {
 
     @Override
     public String extractText(String imageUrl, String prompt) {
+        return extractResult(imageUrl, prompt).content();
+    }
+
+    @Override
+    public OcrResult extractResult(String imageUrl, String prompt) {
         String finalPrompt = prompt == null || prompt.isBlank() ? DEFAULT_PROMPT : prompt.strip();
-        return qwenModelService.extractTextFromImageWithModel(imageUrl, finalPrompt, model);
+        return new OcrResult(
+                qwenModelService.extractTextFromImageWithModel(imageUrl, finalPrompt, model),
+                "qwen",
+                model
+        );
     }
 }

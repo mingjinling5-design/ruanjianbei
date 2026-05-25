@@ -1,11 +1,15 @@
 package com.it.g.aifix.dto.response;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.it.g.aifix.domain.AiFeedbackStatus;
 import com.it.g.aifix.entity.AiFeedback;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * AI 反馈统一出参。
@@ -18,6 +22,10 @@ import java.time.LocalDateTime;
  * @param questionText 用户问题原文
  * @param originalAnswer AI 原始回答
  * @param correctedAnswer 人工修正答案
+ * @param feedbackType 反馈分类
+ * @param severity 严重级别
+ * @param tags 反馈标签
+ * @param expectedSources 期望引用来源
  * @param feedbackStatus 反馈状态码
  * @param feedbackStatusLabel 反馈状态中文
  * @param reviewerId 审核人ID
@@ -46,6 +54,14 @@ public record AiFeedbackResponse(
         String originalAnswer,
         @Schema(description = "人工修正后的标准答案", example = "应先检查负载、输出侧短路和加减速时间参数，再按规程复位。")
         String correctedAnswer,
+        @Schema(description = "反馈分类：FACT_ERROR、SOURCE_ERROR、STEP_MISSING、SAFETY_RISK、FORMAT_ISSUE、RETRIEVAL_MISS、OTHER", example = "SOURCE_ERROR")
+        String feedbackType,
+        @Schema(description = "严重级别：LOW、MEDIUM、HIGH、CRITICAL", example = "HIGH")
+        String severity,
+        @Schema(description = "反馈标签", example = "[\"变频器\",\"引用缺失\"]")
+        List<String> tags,
+        @Schema(description = "用户期望引用的文档、章节、URL或来源说明", example = "[\"DX-2025维修手册 第3章\"]")
+        List<String> expectedSources,
         @Schema(description = "反馈状态码：0待审核，1已通过，2已驳回", example = "0")
         Integer feedbackStatus,
         @Schema(description = "反馈状态中文", example = "待审核")
@@ -68,6 +84,7 @@ public record AiFeedbackResponse(
         @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
         LocalDateTime updatedAt
 ) {
+    private static final ObjectMapper JSON_MAPPER = new ObjectMapper();
 
     public static AiFeedbackResponse from(AiFeedback feedback) {
         return new AiFeedbackResponse(
@@ -79,6 +96,10 @@ public record AiFeedbackResponse(
                 feedback.getQuestionText(),
                 feedback.getOriginalAnswer(),
                 feedback.getCorrectedAnswer(),
+                feedback.getFeedbackType(),
+                feedback.getSeverity(),
+                parseStringArray(feedback.getTagsJson()),
+                parseStringArray(feedback.getExpectedSourcesJson()),
                 feedback.getFeedbackStatus(),
                 AiFeedbackStatus.labelOf(feedback.getFeedbackStatus()),
                 feedback.getReviewerId(),
@@ -89,5 +110,27 @@ public record AiFeedbackResponse(
                 feedback.getCreatedAt(),
                 feedback.getUpdatedAt()
         );
+    }
+
+    private static List<String> parseStringArray(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            JsonNode node = JSON_MAPPER.readTree(json);
+            if (!node.isArray()) {
+                return List.of();
+            }
+            List<String> values = new ArrayList<>();
+            for (JsonNode item : node) {
+                String value = item.asText(null);
+                if (value != null && !value.isBlank()) {
+                    values.add(value);
+                }
+            }
+            return List.copyOf(values);
+        } catch (Exception e) {
+            return List.of();
+        }
     }
 }

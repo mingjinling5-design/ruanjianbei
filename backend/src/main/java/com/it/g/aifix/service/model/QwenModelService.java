@@ -29,6 +29,8 @@ import com.it.g.aifix.dto.ChatGenerationOptions;
 import com.it.g.aifix.dto.RagEvidence;
 import com.it.g.aifix.security.AuthPrincipal;
 import com.it.g.aifix.security.UserContextHolder;
+import com.it.g.aifix.service.PromptTemplateService;
+import com.it.g.aifix.service.SseEventStoreService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -39,27 +41,54 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 @Service
 public class QwenModelService implements LanguageModelService, EmbeddingModelService, VisionModelService {
+
+    private static final String FALLBACK_VISION_PROMPT = "请识别图片中的设备信息、铭牌文字、故障现象和可见风险点。";
 
     private final AiProperties aiProperties;
     private final QwenProperties qwenProperties;
     private final ConversationContextService conversationContextService;
     private final ObjectMapper objectMapper;
     private final Executor streamExecutor;
+    private final SseEventStoreService sseEventStoreService;
+    private final PromptTemplateService promptTemplateService;
+    private final AtomicLong localSseSequence = new AtomicLong(System.currentTimeMillis() * 1000L);
 
     @Autowired
-    public QwenModelService(AiProperties aiProperties, QwenProperties qwenProperties, ConversationContextService conversationContextService, ObjectMapper objectMapper) {
-        this(aiProperties, qwenProperties, conversationContextService, objectMapper, ForkJoinPool.commonPool());
+    public QwenModelService(
+            AiProperties aiProperties,
+            QwenProperties qwenProperties,
+            ConversationContextService conversationContextService,
+            ObjectMapper objectMapper,
+            SseEventStoreService sseEventStoreService,
+            PromptTemplateService promptTemplateService
+    ) {
+        this(aiProperties, qwenProperties, conversationContextService, objectMapper, sseEventStoreService, promptTemplateService, ForkJoinPool.commonPool());
     }
 
     QwenModelService(AiProperties aiProperties, QwenProperties qwenProperties, ConversationContextService conversationContextService, ObjectMapper objectMapper, Executor streamExecutor) {
+        this(aiProperties, qwenProperties, conversationContextService, objectMapper, null, null, streamExecutor);
+    }
+
+    QwenModelService(
+            AiProperties aiProperties,
+            QwenProperties qwenProperties,
+            ConversationContextService conversationContextService,
+            ObjectMapper objectMapper,
+            SseEventStoreService sseEventStoreService,
+            PromptTemplateService promptTemplateService,
+            Executor streamExecutor
+    ) {
         this.aiProperties = aiProperties;
         this.qwenProperties = qwenProperties;
         this.conversationContextService = conversationContextService;
         this.objectMapper = objectMapper;
+        this.sseEventStoreService = sseEventStoreService;
+        this.promptTemplateService = promptTemplateService;
         this.streamExecutor = streamExecutor == null ? ForkJoinPool.commonPool() : streamExecutor;
     }
 
@@ -79,8 +108,8 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
                 model,
                 safeOptions.effectivePrompt(prompt)
         );
-        String answer = executeChat(context.prompt(), buildMessages(context.messages()));
-        conversationContextService.completeTurn(context, answer, model, false);
+        String answer = executeChat(context.prompt(), buildMessages(context.messages()), safeOptions.safeImageUrls());
+        conversationContextService.completeTurn(context, answer, model, false, safeOptions.retrievalResponse());
         return answer;
     }
 
@@ -134,7 +163,7 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
     public String extractTextFromImageWithModel(String imageUrl, String prompt, String model) {
         ensureApiKeyConfigured("未配置 DASHSCOPE_API_KEY，无法调用视觉模型。");
         String finalPrompt = prompt == null || prompt.isBlank()
-                ? "请识别图片中的设备信息、铭牌文字、故障现象和可见风险点。"
+                ? resolveVisionPrompt()
                 : prompt.strip();
         try {
             MultiModalConversationMessage message = MultiModalConversationMessage.builder()
@@ -158,6 +187,12 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         }
     }
 
+    private String resolveVisionPrompt() {
+        return promptTemplateService != null
+                ? promptTemplateService.renderOrDefault("vision_inspect", null, FALLBACK_VISION_PROMPT)
+                : FALLBACK_VISION_PROMPT;
+    }
+
     protected void doStreamChat(SseEmitter emitter, String conversationId, String prompt, ChatGenerationOptions options) {
         ConversationContextService.ChatTurnContext context = null;
         try {
@@ -165,7 +200,7 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
             String model = chatModel();
             context = conversationContextService.startTurn(conversationId, prompt, model, options.effectivePrompt(prompt));
             ConversationContextService.ChatTurnContext currentContext = context;
-            sendEvent(emitter, "session", new SessionEvent(
+            sendEvent(emitter, currentContext.conversationId(), "session", new SessionEvent(
                     currentContext.conversationId(),
                     currentContext.assistantMessageId(),
                     currentContext.userMessageId(),
@@ -173,16 +208,16 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
             ));
             List<Message> messages = buildMessages(currentContext.messages());
             StringBuilder answer = new StringBuilder();
-            streamModelResponse(model, messages, chunk -> {
+            streamModelResponse(model, messages, options.safeImageUrls(), chunk -> {
                 answer.append(chunk);
-                sendEvent(emitter, "message", new DeltaEvent(currentContext.conversationId(), currentContext.assistantMessageId(), chunk));
+                sendEvent(emitter, currentContext.conversationId(), "message", new DeltaEvent(currentContext.conversationId(), currentContext.assistantMessageId(), chunk));
             });
 
             if (answer.isEmpty()) {
                 throw new BusinessException(500, "模型未返回有效内容");
             }
-            conversationContextService.completeTurn(currentContext, answer.toString(), model, true);
-            sendEvent(emitter, "done", new DoneEvent(
+            conversationContextService.completeTurn(currentContext, answer.toString(), model, true, options.retrievalResponse());
+            sendEvent(emitter, currentContext.conversationId(), "done", new DoneEvent(
                     currentContext.conversationId(),
                     currentContext.assistantMessageId(),
                     answer.toString(),
@@ -196,15 +231,16 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         }
     }
 
-    protected String executeChat(String prompt, List<Message> messages) {
+    protected String executeChat(String prompt, List<Message> messages, List<String> imageUrls) {
         try {
             String answer;
-            if (shouldUseMultiModalChat()) {
+            boolean hasImages = imageUrls != null && !imageUrls.isEmpty();
+            if (hasImages || shouldUseMultiModalChat()) {
                 String model = chatModel();
                 MultiModalConversationParam param = MultiModalConversationParam.builder()
                         .apiKey(apiKey())
                         .model(model)
-                        .messages(buildMultiModalMessages(messages))
+                        .messages(buildMultiModalMessages(messages, imageUrls))
                         .build();
                 MultiModalConversationResult result = new MultiModalConversation().call(param);
                 answer = extractMultiModalContent(result);
@@ -232,13 +268,14 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         }
     }
 
-    protected void streamModelResponse(String model, List<Message> messages, Consumer<String> chunkConsumer)
+    protected void streamModelResponse(String model, List<Message> messages, List<String> imageUrls, Consumer<String> chunkConsumer)
             throws ApiException, NoApiKeyException, InputRequiredException, UploadFileException {
-        if (shouldUseMultiModalChat()) {
+        boolean hasImages = imageUrls != null && !imageUrls.isEmpty();
+        if (hasImages || shouldUseMultiModalChat()) {
             MultiModalConversationParam param = MultiModalConversationParam.builder()
                     .apiKey(apiKey())
                     .model(model)
-                    .messages(buildMultiModalMessages(messages))
+                    .messages(buildMultiModalMessages(messages, imageUrls))
                     .incrementalOutput(true)
                     .build();
             new MultiModalConversation().streamCall(param).blockingForEach(result -> {
@@ -279,13 +316,38 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         return messages;
     }
 
-    private List<Object> buildMultiModalMessages(List<Message> messages) {
+    private List<Object> buildMultiModalMessages(List<Message> messages, List<String> imageUrls) {
         List<Object> multiModalMessages = new ArrayList<>(messages.size());
-        for (Message message : messages) {
-            multiModalMessages.add(MultiModalConversationMessage.builder()
-                    .role(message.getRole())
-                    .content(List.<MultiModalMessageItemBase>of(new MultiModalMessageItemText(message.getContent())))
-                    .build());
+        boolean hasImages = imageUrls != null && !imageUrls.isEmpty();
+
+        int lastUserIndex = -1;
+        if (hasImages) {
+            for (int i = messages.size() - 1; i >= 0; i--) {
+                if (Role.USER.getValue().equals(messages.get(i).getRole())) {
+                    lastUserIndex = i;
+                    break;
+                }
+            }
+        }
+
+        for (int i = 0; i < messages.size(); i++) {
+            Message message = messages.get(i);
+            if (i == lastUserIndex) {
+                List<MultiModalMessageItemBase> content = new ArrayList<>();
+                for (String url : imageUrls) {
+                    content.add(new MultiModalMessageItemImage(url));
+                }
+                content.add(new MultiModalMessageItemText(message.getContent()));
+                multiModalMessages.add(MultiModalConversationMessage.builder()
+                        .role(message.getRole())
+                        .content(content)
+                        .build());
+            } else {
+                multiModalMessages.add(MultiModalConversationMessage.builder()
+                        .role(message.getRole())
+                        .content(List.<MultiModalMessageItemBase>of(new MultiModalMessageItemText(message.getContent())))
+                        .build());
+            }
         }
         return multiModalMessages;
     }
@@ -397,18 +459,26 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
     private void sendError(SseEmitter emitter, ConversationContextService.ChatTurnContext context, String fallbackConversationId, String message) {
         String conversationId = context == null ? conversationContextService.resolveConversationId(fallbackConversationId) : context.conversationId();
         String messageId = context == null ? null : context.assistantMessageId();
-        sendEvent(emitter, "error", new ErrorEvent(conversationId, messageId, message));
+        sendEvent(emitter, conversationId, "error", new ErrorEvent(conversationId, messageId, message));
         emitter.complete();
     }
 
-    private boolean sendEvent(SseEmitter emitter, String eventName, Object payload) {
+    private boolean sendEvent(SseEmitter emitter, String conversationId, String eventName, Object payload) {
         try {
-            emitter.send(SseEmitter.event().name(eventName).data(objectMapper.writeValueAsString(payload)));
+            String eventId = appendEvent(null, conversationId, eventName, payload);
+            emitter.send(SseEmitter.event().id(eventId).name(eventName).data(objectMapper.writeValueAsString(payload)));
             return true;
         } catch (Exception exception) {
             emitter.complete();
             return false;
         }
+    }
+
+    private String appendEvent(String runId, String conversationId, String eventName, Object payload) {
+        if (sseEventStoreService == null) {
+            return String.valueOf(localSseSequence.incrementAndGet());
+        }
+        return sseEventStoreService.append(runId, conversationId, eventName, payload).id();
     }
 
     private record SessionEvent(String conversationId, String messageId, String userMessageId, List<RagEvidence> images) {

@@ -7,10 +7,13 @@ import com.it.g.aifix.dto.KnowledgeSearchItem;
 import com.it.g.aifix.dto.KnowledgeSearchResponse;
 import com.it.g.aifix.entity.Device;
 import com.it.g.aifix.entity.KnowledgeDocument;
+import com.it.g.aifix.entity.KnowledgeDocumentChunk;
 import com.it.g.aifix.mapper.DeviceMapper;
+import com.it.g.aifix.mapper.KnowledgeDocumentChunkMapper;
 import com.it.g.aifix.mapper.KnowledgeDocumentMapper;
 import com.it.g.aifix.service.ai.image.ImageDescriptionService;
 import com.it.g.aifix.service.model.EmbeddingModelService;
+import com.it.g.aifix.service.vector.VectorSearchFilter;
 import com.it.g.aifix.service.vector.VectorSearchResult;
 import com.it.g.aifix.service.vector.VectorStoreService;
 import org.springframework.stereotype.Service;
@@ -21,6 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -31,7 +35,9 @@ public class KnowledgeSearchService {
     private final VectorStoreService vectorStoreService;
     private final DeviceMapper deviceMapper;
     private final KnowledgeDocumentMapper documentMapper;
+    private final KnowledgeDocumentChunkMapper chunkMapper;
     private final StorageProperties storageProperties;
+    private final RagSourceLocationFactory sourceLocationFactory;
 
     public KnowledgeSearchService(
             EmbeddingModelService embeddingModelService,
@@ -39,17 +45,33 @@ public class KnowledgeSearchService {
             VectorStoreService vectorStoreService,
             DeviceMapper deviceMapper,
             KnowledgeDocumentMapper documentMapper,
-            StorageProperties storageProperties
+            KnowledgeDocumentChunkMapper chunkMapper,
+            StorageProperties storageProperties,
+            RagSourceLocationFactory sourceLocationFactory
     ) {
         this.embeddingModelService = embeddingModelService;
         this.imageDescriptionService = imageDescriptionService;
         this.vectorStoreService = vectorStoreService;
         this.deviceMapper = deviceMapper;
         this.documentMapper = documentMapper;
+        this.chunkMapper = chunkMapper;
         this.storageProperties = storageProperties;
+        this.sourceLocationFactory = sourceLocationFactory;
     }
 
     public KnowledgeSearchResponse search(String text, MultipartFile image, String deviceModel, Integer topK) {
+        return search(text, image, deviceModel, null, null, null, topK);
+    }
+
+    public KnowledgeSearchResponse search(
+            String text,
+            MultipartFile image,
+            String deviceModel,
+            Long documentId,
+            String fileType,
+            String sourceType,
+            Integer topK
+    ) {
         Device device = resolveDevice(deviceModel);
         String imageInsight = extractImageInsight(image);
         String queryText = buildQuery(text, imageInsight, deviceModel);
@@ -58,9 +80,15 @@ public class KnowledgeSearchService {
         }
 
         int limit = topK == null || topK <= 0 ? 5 : Math.min(topK, 20);
-        List<VectorSearchResult> vectorResults = searchByEmbedding(queryText, device == null ? null : device.getId(), limit);
+        VectorSearchFilter filter = new VectorSearchFilter(
+                device == null ? null : device.getId(),
+                documentId,
+                blankToNull(fileType),
+                blankToNull(sourceType)
+        );
+        List<VectorSearchResult> vectorResults = searchByEmbedding(queryText, filter, limit);
         if (vectorResults.isEmpty()) {
-            vectorResults = vectorStoreService.searchByText(queryText, device == null ? null : device.getId(), limit);
+            vectorResults = vectorStoreService.searchByText(queryText, filter, limit);
         }
         return new KnowledgeSearchResponse(queryText, imageInsight, deviceModel, toItems(vectorResults));
     }
@@ -120,10 +148,10 @@ public class KnowledgeSearchService {
         return String.join("\n", parts).strip();
     }
 
-    private List<VectorSearchResult> searchByEmbedding(String queryText, Long deviceId, int topK) {
+    private List<VectorSearchResult> searchByEmbedding(String queryText, VectorSearchFilter filter, int topK) {
         try {
             List<Double> queryVector = embeddingModelService.embedText(queryText);
-            return vectorStoreService.search(queryVector, deviceId, topK);
+            return vectorStoreService.search(queryVector, filter, topK);
         } catch (Exception exception) {
             return List.of();
         }
@@ -133,16 +161,72 @@ public class KnowledgeSearchService {
         return results.stream()
                 .map(result -> {
                     KnowledgeDocument document = documentMapper.selectById(result.documentId());
+                    KnowledgeDocumentChunk chunk = chunkMapper.selectById(result.chunkId());
                     return new KnowledgeSearchItem(
                             result.documentId(),
                             result.chunkId(),
                             document == null ? null : document.getTitle(),
                             document == null ? null : document.getFileUrl(),
                             result.score(),
-                            result.text()
+                            result.text(),
+                            chunk == null ? sourceLocationFromMetadata(result) : sourceLocationFactory.fromChunk(document, chunk)
                     );
                 })
                 .toList();
+    }
+
+    private com.it.g.aifix.dto.RagSourceLocation sourceLocationFromMetadata(VectorSearchResult result) {
+        Map<String, Object> metadata = result == null ? null : result.metadata();
+        if (metadata == null || metadata.isEmpty()) {
+            return null;
+        }
+        return new com.it.g.aifix.dto.RagSourceLocation(
+                asLong(metadata.get("documentId")),
+                asLong(metadata.get("chunkId")),
+                asInteger(metadata.get("chunkIndex")),
+                null,
+                asStringOrNull(metadata.get("fileName")),
+                asStringOrNull(metadata.get("fileType")),
+                asStringOrNull(metadata.get("sourceType")),
+                asInteger(metadata.get("pageNumber")),
+                asStringOrNull(metadata.get("sectionTitle")),
+                asLong(metadata.get("textStartOffset")),
+                asLong(metadata.get("textEndOffset")),
+                metadata.get("bbox"),
+                asStringOrNull(metadata.get("sourceUrl")),
+                asStringOrNull(metadata.get("viewerUrl"))
+        );
+    }
+
+    private Long asLong(Object value) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Long.valueOf(String.valueOf(value));
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private Integer asInteger(Object value) {
+        Long longValue = asLong(value);
+        return longValue == null ? null : longValue.intValue();
+    }
+
+    private String asStringOrNull(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value);
+        return text.isBlank() ? null : text;
+    }
+
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
     }
 
     private String resolveExtension(String fileName) {

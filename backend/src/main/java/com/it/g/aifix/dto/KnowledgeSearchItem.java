@@ -6,6 +6,17 @@ public record KnowledgeSearchItem(
         String title,
         String fileUrl,
         Double score,
-        String excerpt
+        String excerpt,
+        RagSourceLocation sourceLocation
 ) {
+    public KnowledgeSearchItem(
+            Long documentId,
+            Long chunkId,
+            String title,
+            String fileUrl,
+            Double score,
+            String excerpt
+    ) {
+        this(documentId, chunkId, title, fileUrl, score, excerpt, null);
+    }
 }

@@ -24,9 +24,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 @Service
 public class MilvusImageVectorStoreService implements ImageVectorStoreService {
@@ -41,12 +44,20 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
     private static final String FIELD_DEVICE_ID = "device_id";
     private static final String FIELD_PAGE_NO = "page_no";
     private static final String FIELD_IMAGE_URL = "image_url";
+    private static final String FIELD_FILE_NAME = "file_name";
+    private static final String FIELD_FILE_TYPE = "file_type";
+    private static final String FIELD_SOURCE_TYPE = "source_type";
     private static final String FIELD_IMAGE_TYPE = "image_type";
+    private static final String FIELD_SECTION_TITLE = "section_title";
     private static final String FIELD_DESCRIPTION = "description";
     private static final String FIELD_SEARCHABLE_TEXT = "searchable_text";
     private static final int VECTOR_ID_MAX_LENGTH = 128;
     private static final int IMAGE_URL_MAX_LENGTH = 1024;
+    private static final int FILE_NAME_MAX_LENGTH = 255;
+    private static final int FILE_TYPE_MAX_LENGTH = 30;
+    private static final int SOURCE_TYPE_MAX_LENGTH = 50;
     private static final int IMAGE_TYPE_MAX_LENGTH = 128;
+    private static final int SECTION_TITLE_MAX_LENGTH = 255;
     private static final int DESCRIPTION_MAX_LENGTH = 4096;
     private static final int SEARCHABLE_TEXT_MAX_LENGTH = 8192;
 
@@ -86,6 +97,15 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
 
     @Override
     public List<ImageVectorSearchResult> searchByTextEmbedding(List<Double> queryVector, Long deviceId, Integer topK) {
+        return searchByTextEmbedding(queryVector, VectorSearchFilter.device(deviceId), topK);
+    }
+
+    @Override
+    public List<ImageVectorSearchResult> searchByTextEmbedding(
+            List<Double> queryVector,
+            VectorSearchFilter filter,
+            Integer topK
+    ) {
         if (queryVector == null || queryVector.isEmpty()) {
             return List.of();
         }
@@ -104,15 +124,20 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
                         FIELD_CHUNK_ID,
                         FIELD_PAGE_NO,
                         FIELD_IMAGE_URL,
+                        FIELD_FILE_NAME,
+                        FIELD_FILE_TYPE,
+                        FIELD_SOURCE_TYPE,
                         FIELD_IMAGE_TYPE,
+                        FIELD_SECTION_TITLE,
                         FIELD_DESCRIPTION,
                         FIELD_SEARCHABLE_TEXT
                 ));
         if (milvusProperties.shouldUseDatabase()) {
             builder.databaseName(milvusProperties.resolvedDatabase());
         }
-        if (deviceId != null) {
-            builder.filter(FIELD_DEVICE_ID + " == " + deviceId);
+        String filterExpression = buildFilterExpression(filter);
+        if (!filterExpression.isBlank()) {
+            builder.filter(filterExpression);
         }
 
         SearchResp response = client().search(builder.build());
@@ -213,9 +238,29 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
                 .maxLength(IMAGE_URL_MAX_LENGTH)
                 .build());
         schema.addField(AddFieldReq.builder()
+                .fieldName(FIELD_FILE_NAME)
+                .dataType(DataType.VarChar)
+                .maxLength(FILE_NAME_MAX_LENGTH)
+                .build());
+        schema.addField(AddFieldReq.builder()
+                .fieldName(FIELD_FILE_TYPE)
+                .dataType(DataType.VarChar)
+                .maxLength(FILE_TYPE_MAX_LENGTH)
+                .build());
+        schema.addField(AddFieldReq.builder()
+                .fieldName(FIELD_SOURCE_TYPE)
+                .dataType(DataType.VarChar)
+                .maxLength(SOURCE_TYPE_MAX_LENGTH)
+                .build());
+        schema.addField(AddFieldReq.builder()
                 .fieldName(FIELD_IMAGE_TYPE)
                 .dataType(DataType.VarChar)
                 .maxLength(IMAGE_TYPE_MAX_LENGTH)
+                .build());
+        schema.addField(AddFieldReq.builder()
+                .fieldName(FIELD_SECTION_TITLE)
+                .dataType(DataType.VarChar)
+                .maxLength(SECTION_TITLE_MAX_LENGTH)
                 .build());
         schema.addField(AddFieldReq.builder()
                 .fieldName(FIELD_DESCRIPTION)
@@ -317,7 +362,11 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
         entity.addProperty(FIELD_DEVICE_ID, document == null ? 0L : nullToZero(document.getDeviceId()));
         entity.addProperty(FIELD_PAGE_NO, image.getPageNo() == null ? 0L : image.getPageNo().longValue());
         entity.addProperty(FIELD_IMAGE_URL, truncate(image.getImageUrl(), IMAGE_URL_MAX_LENGTH));
+        entity.addProperty(FIELD_FILE_NAME, truncate(firstNonBlank(image.getFileName(), document == null ? null : document.getFileName()), FILE_NAME_MAX_LENGTH));
+        entity.addProperty(FIELD_FILE_TYPE, truncate(document == null ? null : document.getFileType(), FILE_TYPE_MAX_LENGTH));
+        entity.addProperty(FIELD_SOURCE_TYPE, "IMAGE_DESCRIPTION");
         entity.addProperty(FIELD_IMAGE_TYPE, truncate(image.getImageType(), IMAGE_TYPE_MAX_LENGTH));
+        entity.addProperty(FIELD_SECTION_TITLE, truncate(image.getSectionTitle(), SECTION_TITLE_MAX_LENGTH));
         entity.addProperty(FIELD_DESCRIPTION, truncate(image.getDescription(), DESCRIPTION_MAX_LENGTH));
         entity.addProperty(FIELD_SEARCHABLE_TEXT, truncate(vectorText, SEARCHABLE_TEXT_MAX_LENGTH));
         return entity;
@@ -344,8 +393,70 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
                 asString(entity.get(FIELD_IMAGE_TYPE)),
                 result.getScore() == null ? 0.0D : result.getScore().doubleValue(),
                 asString(entity.get(FIELD_DESCRIPTION)),
-                asString(entity.get(FIELD_SEARCHABLE_TEXT))
+                asString(entity.get(FIELD_SEARCHABLE_TEXT)),
+                resultMetadata(entity)
         );
+    }
+
+    private Map<String, Object> resultMetadata(Map<String, Object> entity) {
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        putIfNotNull(metadata, "documentId", asLong(entity.get(FIELD_DOCUMENT_ID)));
+        putIfNotNull(metadata, "imageId", asLong(entity.get(FIELD_IMAGE_ID)));
+        putIfNotNull(metadata, "chunkId", zeroToNull(asLong(entity.get(FIELD_CHUNK_ID))));
+        putIfNotNull(metadata, "pageNumber", zeroToNull(asLong(entity.get(FIELD_PAGE_NO))));
+        putIfNotBlank(metadata, "sourceUrl", asString(entity.get(FIELD_IMAGE_URL)));
+        putIfNotBlank(metadata, "viewerUrl", asString(entity.get(FIELD_IMAGE_URL)));
+        putIfNotBlank(metadata, "fileName", asString(entity.get(FIELD_FILE_NAME)));
+        putIfNotBlank(metadata, "fileType", asString(entity.get(FIELD_FILE_TYPE)));
+        putIfNotBlank(metadata, "sourceType", asString(entity.get(FIELD_SOURCE_TYPE)));
+        putIfNotBlank(metadata, "imageType", asString(entity.get(FIELD_IMAGE_TYPE)));
+        putIfNotBlank(metadata, "sectionTitle", asString(entity.get(FIELD_SECTION_TITLE)));
+        return metadata;
+    }
+
+    private String buildFilterExpression(VectorSearchFilter filter) {
+        List<String> conditions = new ArrayList<>();
+        if (filter != null && filter.deviceId() != null) {
+            conditions.add(FIELD_DEVICE_ID + " == " + filter.deviceId());
+        }
+        if (filter != null && !filter.effectiveDocumentIds().isEmpty()) {
+            conditions.add(numberFilter(FIELD_DOCUMENT_ID, filter.effectiveDocumentIds()));
+        }
+        if (filter != null && !filter.effectiveFileTypes().isEmpty()) {
+            conditions.add(stringFilter(FIELD_FILE_TYPE, filter.effectiveFileTypes()));
+        }
+        if (filter != null && hasText(filter.sourceType())) {
+            conditions.add(FIELD_SOURCE_TYPE + " == \"" + escapeFilterString(filter.sourceType()) + "\"");
+        }
+        return String.join(" && ", conditions);
+    }
+
+    private String numberFilter(String field, List<Long> values) {
+        if (values == null || values.isEmpty()) {
+            return "";
+        }
+        if (values.size() == 1) {
+            return field + " == " + values.get(0);
+        }
+        return field + " in [" + values.stream()
+                .map(String::valueOf)
+                .collect(Collectors.joining(",")) + "]";
+    }
+
+    private String stringFilter(String field, List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return "";
+        }
+        if (values.size() == 1) {
+            return field + " == \"" + escapeFilterString(values.get(0)) + "\"";
+        }
+        return field + " in [" + values.stream()
+                .map(value -> "\"" + escapeFilterString(value) + "\"")
+                .collect(Collectors.joining(",")) + "]";
+    }
+
+    private String escapeFilterString(String value) {
+        return value == null ? "" : value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     private JsonArray toJsonArray(List<Double> vector) {
@@ -386,6 +497,31 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
 
     private Long zeroToNull(Long value) {
         return value == null || value == 0L ? null : value;
+    }
+
+    private String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (hasText(value)) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    private void putIfNotNull(Map<String, Object> target, String key, Object value) {
+        if (value != null) {
+            target.put(key, value);
+        }
+    }
+
+    private void putIfNotBlank(Map<String, Object> target, String key, String value) {
+        if (hasText(value)) {
+            target.put(key, value);
+        }
     }
 
     private String truncate(String text, int maxLength) {

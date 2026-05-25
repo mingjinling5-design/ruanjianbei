@@ -49,7 +49,7 @@ public class MvpFacadeController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String keyword
     ) {
-        return ApiResponse.success(mvpFacadeService.workOrders(status, keyword));
+        return ApiResponse.success(mvpFacadeService.myWorkOrders(status, keyword));
     }
 
     @GetMapping("/work-orders/{id}")
@@ -92,7 +92,18 @@ public class MvpFacadeController {
             @RequestBody(required = false) Map<String, Object> body
     ) {
         Object bodyText = body == null ? null : body.get("keyword");
-        return ApiResponse.success(mvpFacadeService.search(text != null ? text : String.valueOf(bodyText == null ? "" : bodyText)));
+        String keyword = text != null ? text : String.valueOf(bodyText == null ? "" : bodyText);
+        String model = deviceModel;
+        Integer effectiveTopK = topK;
+        if (model == null && body != null) {
+            model = String.valueOf(body.getOrDefault("deviceModel", ""));
+            if (model.isBlank()) model = null;
+        }
+        if (effectiveTopK == null && body != null) {
+            Object tk = body.get("topK");
+            if (tk instanceof Number n) effectiveTopK = n.intValue();
+        }
+        return ApiResponse.success(mvpFacadeService.search(keyword, model, effectiveTopK));
     }
 
     @PostMapping("/chat")
@@ -115,14 +126,14 @@ public class MvpFacadeController {
 
     @PostMapping("/knowledge")
     @Operation(summary = "提交知识条目", description = "提交知识文档条目，返回待审核状态。")
-    public ApiResponse<Map<String, String>> uploadKnowledge() {
-        return ApiResponse.success(mvpFacadeService.uploadKnowledge());
+    public ApiResponse<Map<String, String>> uploadKnowledge(@RequestBody Map<String, Object> body) {
+        return ApiResponse.success(mvpFacadeService.uploadKnowledge(body));
     }
 
     @PostMapping("/cases")
     @Operation(summary = "提交案例条目", description = "提交现场检修案例，返回待审核状态。")
-    public ApiResponse<Map<String, String>> uploadCase() {
-        return ApiResponse.success(mvpFacadeService.uploadCase());
+    public ApiResponse<Map<String, String>> uploadCase(@RequestBody Map<String, Object> body) {
+        return ApiResponse.success(mvpFacadeService.uploadCase(body));
     }
 
     @GetMapping("/audit/list")
@@ -158,8 +169,8 @@ public class MvpFacadeController {
 
     @PostMapping("/feedback/{id}")
     @Operation(summary = "提交反馈处理结果", description = "提交指定反馈的处理结果。")
-    public ApiResponse<Map<String, String>> submitFeedback(@PathVariable String id) {
-        return ApiResponse.success(Map.of("id", id, "status", "已提交"));
+    public ApiResponse<Map<String, String>> submitFeedback(@PathVariable String id, @RequestBody(required = false) Map<String, Object> body) {
+        return ApiResponse.success(mvpFacadeService.submitFeedback(id, body == null ? Map.of() : body));
     }
 
     @GetMapping("/users")

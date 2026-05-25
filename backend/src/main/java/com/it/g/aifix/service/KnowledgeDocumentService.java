@@ -217,6 +217,53 @@ public class KnowledgeDocumentService {
     }
 
     @Transactional
+    public KnowledgeDocument createPendingTextDocument(
+            String title,
+            String sourceType,
+            Long uploaderId,
+            Long deviceId,
+            String content,
+            String originalFileName
+    ) {
+        KnowledgeDocument document = new KnowledgeDocument();
+        document.setTitle(trimTitle(title));
+        document.setSourceType(sourceType == null || sourceType.isBlank() ? "TEXT" : sourceType);
+        document.setFileType("TXT");
+        document.setUploaderId(uploaderId);
+        document.setDeviceId(deviceId);
+        document.setReviewStatus(ReviewStatus.PENDING);
+        document.setParseStatus("UPLOADED");
+        document.setVectorStatus(VectorStatus.NOT_INDEXED);
+        document.setVectorCollection(milvusProperties.collection());
+        document.setChunkCount(0);
+        document.setRejectReason(null);
+        document.setDeleted(0);
+
+        if (content != null && !content.isBlank()) {
+            try {
+                byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+                String storedName = UUID.randomUUID() + ".txt";
+                Path uploadDir = Path.of(storageProperties.uploadDir()).toAbsolutePath().normalize();
+                Files.createDirectories(uploadDir);
+                Files.write(uploadDir.resolve(storedName), bytes);
+                document.setFileName(originalFileName == null || originalFileName.isBlank() ? storedName : originalFileName);
+                document.setFileUrl(storageProperties.publicPrefix() + "/" + storedName);
+                document.setFileSize((long) bytes.length);
+                document.setContentHash(sha256(bytes));
+            } catch (Exception e) {
+                throw new BusinessException(500, "文本知识入库失败");
+            }
+        } else {
+            document.setFileName(originalFileName != null ? originalFileName : "pending.txt");
+            document.setFileUrl("");
+            document.setFileSize(0L);
+        }
+
+        documentMapper.insert(document);
+        return document;
+    }
+
+    @Transactional
     public KnowledgeDocument approve(Long documentId, String remark) {
         KnowledgeDocument document = getDocument(documentId);
         String fromStatus = document.getReviewStatus();

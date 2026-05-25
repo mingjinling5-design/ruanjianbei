@@ -17,5 +17,13 @@ public interface ImageVectorStoreService {
 
     List<ImageVectorSearchResult> searchByTextEmbedding(List<Double> queryVector, Long deviceId, Integer topK);
 
+    default List<ImageVectorSearchResult> searchByTextEmbedding(
+            List<Double> queryVector,
+            VectorSearchFilter filter,
+            Integer topK
+    ) {
+        return searchByTextEmbedding(queryVector, filter == null ? null : filter.deviceId(), topK);
+    }
+
     void deleteByDocumentId(Long documentId);
 }

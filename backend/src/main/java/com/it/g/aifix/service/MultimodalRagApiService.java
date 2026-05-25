@@ -6,6 +6,7 @@ import com.it.g.aifix.dto.HybridRetrievalResponse;
 import com.it.g.aifix.dto.HybridSearchRequest;
 import com.it.g.aifix.entity.Device;
 import com.it.g.aifix.mapper.DeviceMapper;
+import com.it.g.aifix.service.vector.VectorSearchFilter;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -27,7 +28,12 @@ public class MultimodalRagApiService {
         String queryText = buildQueryText(request.text(), request.deviceModel());
         return hybridRetrievalService.retrieve(
                 queryText,
-                device == null ? null : device.getId(),
+                new VectorSearchFilter(
+                        device == null ? null : device.getId(),
+                        request.documentId(),
+                        blankToNull(request.fileType()),
+                        blankToNull(request.sourceType())
+                ),
                 request.topK(),
                 request.imageTopK()
         );
@@ -56,5 +62,9 @@ public class MultimodalRagApiService {
             return normalizedText;
         }
         return normalizedText + "\ndeviceModel: " + deviceModel.strip();
+    }
+
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
     }
 }

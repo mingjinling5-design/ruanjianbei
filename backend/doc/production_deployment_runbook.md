@@ -1,0 +1,253 @@
+# 生产部署与启动手册
+
+> 目标环境: LoongArch + 银河麒麟 V11/V10 + Java 17  
+> 最终生产不依赖 Docker，仅运行 Spring Boot jar。
+
+---
+
+## 1. 前置准备
+
+### 1.1 Java 17 安装
+
+```bash
+# 银河麒麟 V11 一般自带 OpenJDK 17，确认版本
+java -version
+
+# 若未安装
+sudo yum install -y java-17-openjdk java-17-openjdk-devel
+```
+
+### 1.2 MySQL 8.x
+
+```bash
+# 确认 MySQL 已运行在 127.0.0.1:3306
+mysql -u root -p -e "SELECT 1"
+```
+
+### 1.3 云端 Milvus 兼容向量数据库
+
+生产环境不运行本地 Milvus，使用 Zilliz Cloud 或其他 Milvus 兼容的 Serverless 实例。需要准备 URI 和 Token。
+
+### 1.4 Redis（可选）
+
+若 `AIFIX_RATE_LIMIT_ENABLED=true`，需要 Redis 实例。
+
+---
+
+## 2. 构建 jar
+
+在开发机（或 CI 环境）执行：
+
+```bash
+cd backend
+mvn clean package -DskipTests
+```
+
+产物: `backend/target/Aifix-0.0.1-SNAPSHOT.jar`
+
+---
+
+## 3. 部署文件传输
+
+将以下文件传至目标服务器：
+
+```
+/opt/aifix/
+├── Aifix-0.0.1-SNAPSHOT.jar
+├── scripts/start-prod.sh
+└── logs/                      # 自动创建
+```
+
+---
+
+## 4. 环境变量配置
+
+**生产环境必须通过环境变量注入配置，脚本不读取任何 .env 文件。**
+
+### 4.1 必要环境变量
+
+| 变量名 | 说明 | 示例 |
+|---|---|---|
+| `MYSQL_URL` | MySQL JDBC 连接串 | `jdbc:mysql://127.0.0.1:3306/aifix?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai` |
+| `MYSQL_USERNAME` | 数据库用户名 | `root` |
+| `MYSQL_PASSWORD` | 数据库密码 | （由部署人员设置） |
+| `AIFIX_JWT_SECRET` | JWT 签名密钥，**必须更换默认值** | （至少 32 位随机字符串） |
+| `DASHSCOPE_API_KEY` | 阿里云 DashScope API Key | `sk-xxx` |
+| `MILVUS_URI` | 云端 Milvus 连接地址 | `https://xxx.zillizcloud.com` |
+| `MILVUS_TOKEN` | 云端 Milvus Token | （由部署人员设置） |
+
+### 4.2 可选环境变量
+
+| 变量名 | 默认值 | 说明 |
+|---|---|---|
+| `SERVER_PORT` | `8080` | 服务端口 |
+| `SPRING_PROFILES_ACTIVE` | `prod` | Spring Profile |
+| `AIFIX_LOG_DIR` | `./logs` | 日志目录 |
+| `AIFIX_JAR_PATH` | `./target/Aifix-0.0.1-SNAPSHOT.jar` | jar 路径 |
+| `AIFIX_PID_FILE` | `./aifix.pid` | PID 文件路径 |
+| `MILVUS_DATABASE` | `default` | Milvus 数据库名 |
+| `MILVUS_COLLECTION` | `aifix_knowledge_chunks` | 文本 chunk 集合名 |
+| `MILVUS_IMAGE_COLLECTION` | `aifix_knowledge_images` | 图片描述集合名 |
+| `AIFIX_DEMO_DATA_ENABLED` | `true` | 生产建议设为 `false` |
+| `AIFIX_AI_OCR_PROVIDER` | `baidu` | OCR 服务商 |
+| `BAIDU_OCR_API_KEY` | 空 | 百度 OCR API Key |
+| `BAIDU_OCR_SECRET_KEY` | 空 | 百度 OCR Secret Key |
+| `OCR_SPACE_API_KEY` | 空 | OCR.space 备用 Key |
+| `REDIS_HOST` | `localhost` | Redis 地址 |
+| `REDIS_PORT` | `6379` | Redis 端口 |
+
+### 4.3 配置方式示例
+
+方式一: systemd EnvironmentFile（推荐）
+
+创建 `/opt/aifix/aifix.env`（注意权限 `chmod 600`）：
+
+```env
+MYSQL_URL=jdbc:mysql://127.0.0.1:3306/aifix?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+MYSQL_USERNAME=root
+MYSQL_PASSWORD=your-password
+AIFIX_JWT_SECRET=your-strong-random-secret-at-least-32-chars
+DASHSCOPE_API_KEY=your-dashscope-api-key
+MILVUS_URI=your-cloud-vector-uri
+MILVUS_TOKEN=your-cloud-vector-token
+AIFIX_DEMO_DATA_ENABLED=false
+```
+
+---
+
+## 5. 启动命令
+
+### 5.1 直接启动
+
+```bash
+cd /opt/aifix
+chmod +x scripts/start-prod.sh
+
+# 先 export 所有必要环境变量，然后
+./scripts/start-prod.sh start
+```
+
+### 5.2 带完整环境变量启动
+
+```bash
+export MYSQL_URL="jdbc:mysql://127.0.0.1:3306/aifix?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai"
+export MYSQL_USERNAME="root"
+export MYSQL_PASSWORD="your-password"
+export AIFIX_JWT_SECRET="your-strong-random-secret-at-least-32-chars"
+export DASHSCOPE_API_KEY="your-dashscope-api-key"
+export MILVUS_URI="your-cloud-vector-uri"
+export MILVUS_TOKEN="your-cloud-vector-token"
+
+./scripts/start-prod.sh start
+```
+
+### 5.3 systemd 服务（推荐）
+
+创建 `/etc/systemd/system/aifix.service`：
+
+```ini
+[Unit]
+Description=Aifix Backend Service
+After=network.target mysql.service
+
+[Service]
+Type=simple
+User=aifix
+Group=aifix
+WorkingDirectory=/opt/aifix
+EnvironmentFile=/opt/aifix/aifix.env
+ExecStart=/usr/bin/java -server -Xms512m -Xmx1024m \
+    -XX:+UseG1GC -XX:MaxGCPauseMillis=200 \
+    -XX:+HeapDumpOnOutOfMemoryError \
+    -XX:HeapDumpPath=/opt/aifix/logs/heapdump.hprof \
+    -Xlog:gc*:file=/opt/aifix/logs/gc.log:time,uptime,level,tags:filecount=5,filesize=10M \
+    -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai \
+    -jar /opt/aifix/Aifix-0.0.1-SNAPSHOT.jar \
+    --server.port=8080 --spring.profiles.active=prod
+ExecStop=/bin/kill -SIGTERM $MAINPID
+Restart=on-failure
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+```
+
+启用并启动：
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable aifix
+sudo systemctl start aifix
+sudo systemctl status aifix
+sudo journalctl -u aifix -f
+```
+
+---
+
+## 6. 运维命令
+
+```bash
+# 启动
+./scripts/start-prod.sh start
+
+# 停止
+./scripts/start-prod.sh stop
+
+# 查看状态
+./scripts/start-prod.sh status
+
+# 查看日志
+tail -f /opt/aifix/logs/aifix.log
+
+# 查看 GC 日志
+tail -f /opt/aifix/logs/gc.log
+```
+
+---
+
+## 7. 生产注意事项
+
+### 安全
+
+- `AIFIX_JWT_SECRET` **必须**至少 32 位随机字符串，**禁止**使用默认值 `please-change-this-secret-before-production`，脚本会拒绝启动。
+- `AIFIX_DEMO_DATA_ENABLED` 生产环境建议设为 `false`，避免初始化演示数据。
+- 所有密钥通过环境变量注入，**禁止**写入代码仓库或提交到 Git。
+- 环境变量文件权限设为 `chmod 600`，仅应用用户可读。
+
+### 性能
+
+- 默认 JVM 堆: `-Xms512m -Xmx1024m`，根据目标机器内存调整。
+- G1GC 适合 4-16GB 堆，大内存场景可考虑 ZGC (`-XX:+UseZGC`)。
+- 文件上传限制: `max-file-size=50MB`, `max-request-size=100MB`。
+
+### 网络
+
+- 目标机需能访问 `dashscope.aliyuncs.com`（DashScope API）。
+- 目标机需能访问云端 Milvus 实例地址。
+- 本地 MySQL 监听 `127.0.0.1:3306`。
+
+### 数据库
+
+- Flyway 在 Spring Boot 启动时自动执行增量迁移，首次启动会创建所有表。
+- 如遇迁移失败，检查日志中的 Flyway 错误信息，必要时执行 `flyway repair`。
+
+### 故障排查
+
+- 启动失败时日志输出变量名（不输出密钥值），根据缺失变量补充配置。
+- OOM 时自动生成 HeapDump 至 `logs/heapdump.hprof`。
+- PID 文件残留时，`start-prod.sh start` 会先尝试优雅停止旧进程（30 秒超时后 SIGKILL）。
+
+---
+
+## 8. 最小启动检查清单
+
+- [ ] Java 17 已安装，`java -version` 确认
+- [ ] MySQL 已运行，`aifix` 数据库已创建
+- [ ] 7 个必要环境变量已设置
+- [ ] `AIFIX_JWT_SECRET` 已更换为强密钥
+- [ ] jar 文件已构建并传输至服务器
+- [ ] `start-prod.sh` 已赋予执行权限 (`chmod +x`)
+- [ ] 日志目录可写
+- [ ] 网络可访问 DashScope 和云端 Milvus

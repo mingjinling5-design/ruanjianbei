@@ -84,6 +84,11 @@ public class OcrSpaceService implements OcrService {
         }
     }
 
+    @Override
+    public OcrResult extractResult(String imageUrl, String prompt) {
+        return new OcrResult(extractText(imageUrl, prompt), "ocr-space", null);
+    }
+
     private void ensureConfigured() {
         if (apiKey == null) {
             throw new BusinessException(500, "OCR.space is not configured");

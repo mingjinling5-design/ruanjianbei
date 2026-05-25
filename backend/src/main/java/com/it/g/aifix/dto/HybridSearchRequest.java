@@ -12,6 +12,15 @@ public record HybridSearchRequest(
         @Schema(description = "Optional device model filter", example = "DX-2025")
         String deviceModel,
 
+        @Schema(description = "Optional knowledge document id filter", example = "12")
+        Long documentId,
+
+        @Schema(description = "Optional file type filter", example = "PDF")
+        String fileType,
+
+        @Schema(description = "Optional source extraction type filter", example = "PDF_NATIVE_TEXT")
+        String sourceType,
+
         @Schema(description = "Text chunk topK", example = "5")
         Integer topK,
 

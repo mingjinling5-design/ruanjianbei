@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @TableName("knowledge_document_chunks")
@@ -17,6 +18,21 @@ public class KnowledgeDocumentChunk {
     private Integer tokenCount;
     private String vectorId;
     private String vectorStatus;
+    private String sourceType;
+    private Integer pageNumber;
+    private String sectionTitle;
+    private Long textStartOffset;
+    private Long textEndOffset;
+    private Long pageTextStartOffset;
+    private Long pageTextEndOffset;
+    private String bboxJson;
+    private String sourceUrl;
+    private String anchor;
+    private String sourceLocation;
+    private String parserName;
+    private String ocrProvider;
+    private BigDecimal ocrConfidence;
+    private String metadataJson;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -74,6 +90,126 @@ public class KnowledgeDocumentChunk {
 
     public void setVectorStatus(String vectorStatus) {
         this.vectorStatus = vectorStatus;
+    }
+
+    public String getSourceType() {
+        return sourceType;
+    }
+
+    public void setSourceType(String sourceType) {
+        this.sourceType = sourceType;
+    }
+
+    public Integer getPageNumber() {
+        return pageNumber;
+    }
+
+    public void setPageNumber(Integer pageNumber) {
+        this.pageNumber = pageNumber;
+    }
+
+    public String getSectionTitle() {
+        return sectionTitle;
+    }
+
+    public void setSectionTitle(String sectionTitle) {
+        this.sectionTitle = sectionTitle;
+    }
+
+    public Long getTextStartOffset() {
+        return textStartOffset;
+    }
+
+    public void setTextStartOffset(Long textStartOffset) {
+        this.textStartOffset = textStartOffset;
+    }
+
+    public Long getTextEndOffset() {
+        return textEndOffset;
+    }
+
+    public void setTextEndOffset(Long textEndOffset) {
+        this.textEndOffset = textEndOffset;
+    }
+
+    public Long getPageTextStartOffset() {
+        return pageTextStartOffset;
+    }
+
+    public void setPageTextStartOffset(Long pageTextStartOffset) {
+        this.pageTextStartOffset = pageTextStartOffset;
+    }
+
+    public Long getPageTextEndOffset() {
+        return pageTextEndOffset;
+    }
+
+    public void setPageTextEndOffset(Long pageTextEndOffset) {
+        this.pageTextEndOffset = pageTextEndOffset;
+    }
+
+    public String getBboxJson() {
+        return bboxJson;
+    }
+
+    public void setBboxJson(String bboxJson) {
+        this.bboxJson = bboxJson;
+    }
+
+    public String getSourceUrl() {
+        return sourceUrl;
+    }
+
+    public void setSourceUrl(String sourceUrl) {
+        this.sourceUrl = sourceUrl;
+    }
+
+    public String getAnchor() {
+        return anchor;
+    }
+
+    public void setAnchor(String anchor) {
+        this.anchor = anchor;
+    }
+
+    public String getSourceLocation() {
+        return sourceLocation;
+    }
+
+    public void setSourceLocation(String sourceLocation) {
+        this.sourceLocation = sourceLocation;
+    }
+
+    public String getParserName() {
+        return parserName;
+    }
+
+    public void setParserName(String parserName) {
+        this.parserName = parserName;
+    }
+
+    public String getOcrProvider() {
+        return ocrProvider;
+    }
+
+    public void setOcrProvider(String ocrProvider) {
+        this.ocrProvider = ocrProvider;
+    }
+
+    public BigDecimal getOcrConfidence() {
+        return ocrConfidence;
+    }
+
+    public void setOcrConfidence(BigDecimal ocrConfidence) {
+        this.ocrConfidence = ocrConfidence;
+    }
+
+    public String getMetadataJson() {
+        return metadataJson;
+    }
+
+    public void setMetadataJson(String metadataJson) {
+        this.metadataJson = metadataJson;
     }
 
     public LocalDateTime getCreatedAt() {

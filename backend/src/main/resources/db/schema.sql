@@ -212,6 +212,27 @@ CREATE TABLE IF NOT EXISTS vector_index_tasks (
     CONSTRAINT fk_vector_tasks_document FOREIGN KEY (document_id) REFERENCES knowledge_documents(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='向量化任务表';
 
+CREATE TABLE IF NOT EXISTS task_alerts (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT 'task alert id',
+    task_id BIGINT NOT NULL COMMENT 'vector index task id',
+    task_status VARCHAR(30) NOT NULL COMMENT 'task status snapshot',
+    alert_type VARCHAR(50) NOT NULL COMMENT 'alert type',
+    severity VARCHAR(20) NOT NULL DEFAULT 'HIGH' COMMENT 'LOW/MEDIUM/HIGH/CRITICAL',
+    message VARCHAR(500) NOT NULL COMMENT 'sanitized alert message',
+    status VARCHAR(20) NOT NULL DEFAULT 'OPEN' COMMENT 'OPEN/HANDLED',
+    handled_at DATETIME NULL COMMENT 'handled time',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'created time',
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'updated time',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT 'logical delete flag',
+    UNIQUE KEY uk_task_alert_task_type (task_id, alert_type),
+    KEY idx_task_alert_task_status (task_status),
+    KEY idx_task_alert_severity (severity),
+    KEY idx_task_alert_status (status),
+    KEY idx_task_alert_created_at (created_at),
+    KEY idx_task_alert_deleted (deleted),
+    CONSTRAINT fk_task_alert_task FOREIGN KEY (task_id) REFERENCES vector_index_tasks(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='vector index task alert table';
+
 CREATE TABLE IF NOT EXISTS sop_templates (
     id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT 'SOP模板ID',
     template_code VARCHAR(64) NOT NULL COMMENT '模板编码',
@@ -274,6 +295,10 @@ CREATE TABLE IF NOT EXISTS ai_feedbacks (
     question_text TEXT NOT NULL COMMENT '用户原始问题',
     original_answer MEDIUMTEXT NULL COMMENT 'AI原始回答',
     corrected_answer MEDIUMTEXT NOT NULL COMMENT '用户修正后的正确答案',
+    feedback_type VARCHAR(30) NOT NULL DEFAULT 'OTHER' COMMENT '反馈分类：FACT_ERROR/SOURCE_ERROR/STEP_MISSING/SAFETY_RISK/FORMAT_ISSUE/RETRIEVAL_MISS/OTHER',
+    severity VARCHAR(20) NOT NULL DEFAULT 'MEDIUM' COMMENT '严重级别：LOW/MEDIUM/HIGH/CRITICAL',
+    tags_json JSON NULL COMMENT '反馈标签JSON数组',
+    expected_sources_json JSON NULL COMMENT '期望引用来源JSON数组',
     feedback_status TINYINT NOT NULL DEFAULT 0 COMMENT '状态：0待审核，1审核通过，2已驳回',
     reviewer_id BIGINT NULL COMMENT '审核人ID',
     review_remark VARCHAR(1000) NULL COMMENT '审核备注',
@@ -286,6 +311,9 @@ CREATE TABLE IF NOT EXISTS ai_feedbacks (
     KEY idx_ai_feedback_submitter_id (submitter_id),
     KEY idx_ai_feedback_device_id (device_id),
     KEY idx_ai_feedback_status (feedback_status),
+    KEY idx_ai_feedback_type (feedback_type),
+    KEY idx_ai_feedback_severity (severity),
+    KEY idx_ai_feedback_type_severity_status (feedback_type, severity, feedback_status),
     KEY idx_ai_feedback_reviewer_id (reviewer_id),
     KEY idx_ai_feedback_document_id (indexed_document_id),
     KEY idx_ai_feedback_created_at (created_at),
@@ -294,6 +322,54 @@ CREATE TABLE IF NOT EXISTS ai_feedbacks (
     CONSTRAINT fk_ai_feedback_reviewer FOREIGN KEY (reviewer_id) REFERENCES users(id),
     CONSTRAINT fk_ai_feedback_indexed_document FOREIGN KEY (indexed_document_id) REFERENCES knowledge_documents(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='AI问答人工修正反馈表';
+
+CREATE TABLE IF NOT EXISTS eval_runs (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT 'quality eval run id',
+    run_id VARCHAR(128) NOT NULL COMMENT 'external eval run id',
+    status VARCHAR(20) NOT NULL DEFAULT 'RUNNING' COMMENT 'RUNNING/PASS/FAIL/ERROR',
+    case_source VARCHAR(500) NULL COMMENT 'eval case source file or API',
+    total INT NOT NULL DEFAULT 0 COMMENT 'total case count',
+    passed INT NOT NULL DEFAULT 0 COMMENT 'passed case count',
+    failed INT NOT NULL DEFAULT 0 COMMENT 'failed case count',
+    pass_rate DECIMAL(8,4) NOT NULL DEFAULT 0 COMMENT 'passed / total',
+    min_pass_rate DECIMAL(8,4) NOT NULL DEFAULT 0 COMMENT 'run pass threshold',
+    thresholds_json JSON NULL COMMENT 'run-level threshold config',
+    summary_json JSON NULL COMMENT 'summary metrics JSON',
+    report_json_path VARCHAR(500) NULL COMMENT 'generated JSON report path',
+    report_md_path VARCHAR(500) NULL COMMENT 'generated markdown report path',
+    failure_reason VARCHAR(1000) NULL COMMENT 'run failure reason',
+    started_at DATETIME NULL COMMENT 'run started time',
+    finished_at DATETIME NULL COMMENT 'run finished time',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'created time',
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'updated time',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT 'logical delete flag',
+    UNIQUE KEY uk_eval_runs_run_id (run_id),
+    KEY idx_eval_runs_status (status),
+    KEY idx_eval_runs_created_at (created_at),
+    KEY idx_eval_runs_deleted (deleted)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='quality eval run table';
+
+CREATE TABLE IF NOT EXISTS eval_run_items (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT 'quality eval run item id',
+    run_id VARCHAR(128) NOT NULL COMMENT 'external eval run id',
+    case_id VARCHAR(128) NOT NULL COMMENT 'eval case id',
+    title VARCHAR(255) NULL COMMENT 'eval case title',
+    query_text TEXT NULL COMMENT 'case query',
+    actual_answer MEDIUMTEXT NULL COMMENT 'deterministic actual answer or generated answer',
+    actual_sources_json JSON NULL COMMENT 'actual RagEvidence source list JSON',
+    scores_json JSON NULL COMMENT 'metric scores JSON',
+    passed TINYINT NOT NULL DEFAULT 0 COMMENT 'whether this case passed all required metrics',
+    failure_reason VARCHAR(1000) NULL COMMENT 'case failure reason',
+    latency_ms INT NULL COMMENT 'case execution latency in milliseconds',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'created time',
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'updated time',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT 'logical delete flag',
+    KEY idx_eval_items_run_id (run_id),
+    KEY idx_eval_items_case_id (case_id),
+    KEY idx_eval_items_passed (passed),
+    KEY idx_eval_items_deleted (deleted),
+    CONSTRAINT fk_eval_items_run FOREIGN KEY (run_id) REFERENCES eval_runs(run_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='quality eval run item table';
 
 INSERT INTO roles (role_code, role_name, description) VALUES
 ('ADMINISTRATOR', '管理员', '拥有用户管理、审核管理、系统配置等最高权限'),

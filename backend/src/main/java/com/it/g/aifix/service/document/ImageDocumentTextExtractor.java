@@ -1,13 +1,17 @@
 package com.it.g.aifix.service.document;
 
 import com.it.g.aifix.entity.KnowledgeDocument;
+import com.it.g.aifix.service.ai.ocr.OcrResult;
 import com.it.g.aifix.service.ai.ocr.OcrService;
 import org.springframework.stereotype.Service;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 @Service
 public class ImageDocumentTextExtractor implements DocumentTextExtractor {
@@ -31,8 +35,39 @@ public class ImageDocumentTextExtractor implements DocumentTextExtractor {
 
     @Override
     public String extractText(KnowledgeDocument document, Path sourcePath) throws Exception {
-        String text = ocrService.extractText(toDataUrl(sourcePath), OCR_PROMPT);
-        return text == null ? "" : text.strip();
+        return extractDocumentText(document, sourcePath).fullText();
+    }
+
+    @Override
+    public ExtractedDocumentText extractDocumentText(KnowledgeDocument document, Path sourcePath) throws Exception {
+        OcrResult result = ocrService.extractResult(toDataUrl(sourcePath), OCR_PROMPT);
+        String text = result == null || result.content() == null ? "" : result.content().strip();
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("imageType", imageType(sourcePath));
+        if (result != null && result.model() != null) {
+            metadata.put("ocrModel", result.model());
+        }
+        if (result != null && result.metadata() != null && !result.metadata().isEmpty()) {
+            metadata.put("ocrMetadata", result.metadata());
+        }
+        long length = text.length();
+        return new ExtractedDocumentText(List.of(new ParsedDocumentSegment(
+                text,
+                null,
+                null,
+                null,
+                "IMAGE_OCR_TEXT",
+                "image-ocr",
+                0L,
+                length,
+                null,
+                null,
+                result == null ? null : result.bboxJson(),
+                "image-ocr-0-" + length,
+                result == null ? null : result.provider(),
+                result == null ? null : result.confidence(),
+                metadata
+        )));
     }
 
     private String toDataUrl(Path sourcePath) throws Exception {

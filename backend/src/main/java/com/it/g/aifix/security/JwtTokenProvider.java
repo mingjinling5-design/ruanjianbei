@@ -9,11 +9,13 @@ import org.springframework.stereotype.Component;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @Component
 public class JwtTokenProvider {
@@ -29,20 +31,31 @@ public class JwtTokenProvider {
     }
 
     public String createToken(Long userId, String username, List<String> roles) {
+        return createTokenDetails(userId, username, roles).token();
+    }
+
+    public TokenDetails createTokenDetails(Long userId, String username, List<String> roles) {
         try {
+            Duration ttl = Duration.ofHours(jwtProperties.expireHours());
+            Instant issuedAt = Instant.now();
+            Instant expiresAt = issuedAt.plus(ttl);
+            String jti = UUID.randomUUID().toString();
+
             Map<String, Object> header = Map.of("alg", "HS256", "typ", "JWT");
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("sub", userId.toString());
+            payload.put("jti", jti);
             payload.put("username", username);
             payload.put("roles", roles);
-            payload.put("exp", Instant.now().plusSeconds(jwtProperties.expireHours() * 3600).getEpochSecond());
+            payload.put("iat", issuedAt.getEpochSecond());
+            payload.put("exp", expiresAt.getEpochSecond());
 
             String headerPart = base64Url(objectMapper.writeValueAsBytes(header));
             String payloadPart = base64Url(objectMapper.writeValueAsBytes(payload));
             String signaturePart = sign(headerPart + "." + payloadPart);
-            return headerPart + "." + payloadPart + "." + signaturePart;
+            return new TokenDetails(headerPart + "." + payloadPart + "." + signaturePart, jti, expiresAt, ttl);
         } catch (Exception exception) {
-            throw new BusinessException(500, "Token生成失败");
+            throw new BusinessException(500, "Token generation failed");
         }
     }
 
@@ -50,11 +63,11 @@ public class JwtTokenProvider {
         try {
             String[] parts = token.split("\\.");
             if (parts.length != 3) {
-                throw new BusinessException(401, "Token格式错误");
+                throw new BusinessException(401, "Token format invalid");
             }
             String expectedSignature = sign(parts[0] + "." + parts[1]);
             if (!constantTimeEquals(expectedSignature, parts[2])) {
-                throw new BusinessException(401, "Token签名无效");
+                throw new BusinessException(401, "Token signature invalid");
             }
 
             byte[] payloadBytes = Base64.getUrlDecoder().decode(parts[1]);
@@ -62,18 +75,22 @@ public class JwtTokenProvider {
             });
             Number exp = (Number) payload.get("exp");
             if (exp == null || Instant.now().getEpochSecond() >= exp.longValue()) {
-                throw new BusinessException(401, "Token已过期");
+                throw new BusinessException(401, "Token expired");
             }
 
             Long userId = Long.valueOf((String) payload.get("sub"));
+            String jti = (String) payload.get("jti");
+            if (jti == null || jti.isBlank()) {
+                throw new BusinessException(401, "Token missing jti");
+            }
             String username = (String) payload.get("username");
             List<String> roles = objectMapper.convertValue(payload.get("roles"), new TypeReference<>() {
             });
-            return new AuthPrincipal(userId, username, roles);
+            return new AuthPrincipal(userId, username, roles, jti, exp.longValue());
         } catch (BusinessException exception) {
             throw exception;
         } catch (Exception exception) {
-            throw new BusinessException(401, "Token解析失败");
+            throw new BusinessException(401, "Token parse failed");
         }
     }
 
@@ -97,5 +114,8 @@ public class JwtTokenProvider {
             result |= left.charAt(index) ^ right.charAt(index);
         }
         return result == 0;
+    }
+
+    public record TokenDetails(String token, String jti, Instant expiresAt, Duration ttl) {
     }
 }
