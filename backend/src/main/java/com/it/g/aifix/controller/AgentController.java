@@ -2,6 +2,8 @@ package com.it.g.aifix.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.common.ApiResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import com.it.g.aifix.dto.AgentRunCreateRequest;
 import com.it.g.aifix.dto.AgentRunDetailResponse;
 import com.it.g.aifix.dto.AgentRunStartResponse;
@@ -29,6 +31,8 @@ import java.util.concurrent.atomic.AtomicLong;
 @RequestMapping("/api/agent")
 @Tag(name = "Agent 工具确认", description = "Agent 运行与有副作用工具的人工确认接口")
 public class AgentController {
+
+    private static final Logger log = LoggerFactory.getLogger(AgentController.class);
 
     private final AgentOrchestratorService agentOrchestratorService;
     private final AgentToolConfirmationService confirmationService;
@@ -116,6 +120,13 @@ public class AgentController {
                 String eventId = appendEvent(eventName, payload);
                 emitter.send(SseEmitter.event().id(eventId).name(eventName).data(objectMapper.writeValueAsString(payload)));
             } catch (Exception exception) {
+                log.warn("SSE 事件发送失败 [eventName={}]: {}", eventName, exception.getMessage());
+                try {
+                    String errorEventId = appendEvent("error", Map.of("message", "事件发送失败"));
+                    emitter.send(SseEmitter.event().id(errorEventId).name("error")
+                            .data(objectMapper.writeValueAsString(Map.of("message", "事件发送失败"))));
+                } catch (Exception ignored) {
+                }
                 emitter.complete();
             }
         }

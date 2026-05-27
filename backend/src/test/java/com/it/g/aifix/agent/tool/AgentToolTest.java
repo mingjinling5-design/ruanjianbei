@@ -262,7 +262,7 @@ class AgentToolTest {
         private final BusinessException exception;
 
         StubSopService(SopTemplate template, BusinessException exception) {
-            super(null, null, new ObjectMapper());
+            super(null, null, new ObjectMapper(), null, null);
             this.template = template;
             this.exception = exception;
         }

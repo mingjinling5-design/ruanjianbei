@@ -16,6 +16,8 @@ import com.it.g.aifix.service.model.EmbeddingModelService;
 import com.it.g.aifix.service.vector.VectorSearchFilter;
 import com.it.g.aifix.service.vector.VectorSearchResult;
 import com.it.g.aifix.service.vector.VectorStoreService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -29,6 +31,8 @@ import java.util.UUID;
 
 @Service
 public class KnowledgeSearchService {
+
+    private static final Logger log = LoggerFactory.getLogger(KnowledgeSearchService.class);
 
     private final EmbeddingModelService embeddingModelService;
     private final ImageDescriptionService imageDescriptionService;
@@ -117,6 +121,7 @@ public class KnowledgeSearchService {
             String insight = imageDescriptionService.describe(imageUrl, null);
             return insight == null || insight.isBlank() ? null : insight;
         } catch (Exception exception) {
+            log.warn("图片洞察提取失败: {}", exception.getMessage());
             return null;
         }
     }
@@ -153,6 +158,7 @@ public class KnowledgeSearchService {
             List<Double> queryVector = embeddingModelService.embedText(queryText);
             return vectorStoreService.search(queryVector, filter, topK);
         } catch (Exception exception) {
+            log.warn("向量检索失败（embedding+search）: {}", exception.getMessage());
             return List.of();
         }
     }
@@ -208,6 +214,7 @@ public class KnowledgeSearchService {
         try {
             return Long.valueOf(String.valueOf(value));
         } catch (NumberFormatException exception) {
+            log.debug("Long 转换失败，输入值: {}", value);
             return null;
         }
     }

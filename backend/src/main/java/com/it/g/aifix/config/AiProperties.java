@@ -26,8 +26,18 @@ public record AiProperties(
 
     public record Providers(
             QwenProvider qwen,
+            MiMoProvider mimo,
             BaiduOcrProvider baiduOcr,
             OcrSpaceProvider ocrSpace
+    ) {
+    }
+
+    public record MiMoProvider(
+            String apiKey,
+            String baseUrl,
+            String model,
+            Integer timeout,
+            Integer maxRetries
     ) {
     }
 

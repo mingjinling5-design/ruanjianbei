@@ -2,6 +2,7 @@ package com.it.g.aifix.service.ai.rerank;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.it.g.aifix.util.CommonUtils;
 
 import java.net.URI;
 import java.net.http.HttpClient;

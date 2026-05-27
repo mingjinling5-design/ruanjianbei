@@ -23,9 +23,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
-@RequestMapping("/api/devices")
+@RequestMapping("/api")
 @Tag(name = "设备管理", description = "设备增删查基础接口")
 public class DeviceController {
 
@@ -35,13 +36,7 @@ public class DeviceController {
         this.deviceService = deviceService;
     }
 
-    /**
-     * 创建设备。
-     *
-     * @param request 设备创建请求
-     * @return 统一响应包装的设备实体
-     */
-    @PostMapping
+    @PostMapping("/devices")
     @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
     @Operation(
             summary = "创建设备",
@@ -57,13 +52,7 @@ public class DeviceController {
         return ApiResponse.success(deviceService.create(request));
     }
 
-    /**
-     * 查询设备列表。
-     *
-     * @param keyword 设备关键字
-     * @return 统一响应包装的设备列表
-     */
-    @GetMapping
+    @GetMapping("/devices")
     @Operation(
             summary = "查询设备列表",
             description = "根据关键字模糊匹配设备名称、型号、编码，返回真实数据库中的设备列表。"
@@ -80,13 +69,22 @@ public class DeviceController {
         return ApiResponse.success(deviceService.list(keyword));
     }
 
-    /**
-     * 查询设备详情。
-     *
-     * @param id 设备ID
-     * @return 统一响应包装的设备详情
-     */
-    @GetMapping("/{id}")
+    @GetMapping("/equipment/models")
+    @Operation(
+            summary = "获取设备型号列表",
+            description = "返回设备型号去重后的下拉选项列表。",
+            security = @SecurityRequirement(name = "Authorization")
+    )
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "查询成功",
+            content = @Content(schema = @Schema(implementation = ApiResponse.class))
+    )
+    public ApiResponse<List<Map<String, String>>> equipmentModels() {
+        return ApiResponse.success(deviceService.listEquipmentModels());
+    }
+
+    @GetMapping("/devices/{id}")
     @Operation(summary = "查询设备详情", description = "根据设备ID查询设备详情。")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "200",

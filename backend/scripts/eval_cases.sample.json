@@ -587,6 +587,116 @@
       ],
       "minKeywordCoverage": 0.25,
       "minCitationCoverage": 1.0
+    },
+
+    {
+      "id": "fault-cooling-water-pump",
+      "title": "冷却水泵流量不足排查",
+      "enabled": true,
+      "query": "冷却水泵流量不足导致设备温度报警怎么处理",
+      "deviceModel": "",
+      "topK": 5,
+      "imageTopK": 2,
+      "expectedKeywords": [
+        "冷却",
+        "水泵",
+        "流量",
+        "温度"
+      ],
+      "expectedSources": [],
+      "forbiddenTexts": [
+        "无法回答",
+        "不在范围内"
+      ],
+      "minKeywordCoverage": 0.5,
+      "minCitationCoverage": 1.0
+    },
+    {
+      "id": "fault-electrical-cabinet-arc",
+      "title": "配电柜电弧故障处理",
+      "enabled": true,
+      "query": "配电柜出现电弧闪络现象应该如何处理",
+      "deviceModel": "",
+      "topK": 5,
+      "imageTopK": 2,
+      "expectedKeywords": [
+        "电弧",
+        "配电柜",
+        "断电",
+        "绝缘"
+      ],
+      "expectedSources": [],
+      "forbiddenTexts": [
+        "可以带电处理",
+        "无需断电"
+      ],
+      "minKeywordCoverage": 0.5,
+      "minCitationCoverage": 1.0
+    },
+    {
+      "id": "fault-cnc-tool-wear",
+      "title": "数控机床刀具磨损判断",
+      "enabled": true,
+      "query": "如何判断数控机床刀具是否需要更换",
+      "deviceModel": "",
+      "topK": 5,
+      "imageTopK": 2,
+      "expectedKeywords": [
+        "刀具",
+        "磨损",
+        "更换",
+        "加工"
+      ],
+      "expectedSources": [],
+      "forbiddenTexts": [
+        "无法判断"
+      ],
+      "minKeywordCoverage": 0.5,
+      "minCitationCoverage": 1.0
+    },
+    {
+      "id": "procedure-emergency-stop",
+      "title": "紧急停机按钮使用规范",
+      "enabled": true,
+      "query": "什么情况下应该立即按下紧急停机按钮",
+      "deviceModel": "",
+      "topK": 5,
+      "imageTopK": 2,
+      "expectedKeywords": [
+        "紧急",
+        "停机",
+        "安全",
+        "危险"
+      ],
+      "expectedSources": [],
+      "forbiddenTexts": [
+        "不需要使用紧急停机",
+        "可以继续运行"
+      ],
+      "minKeywordCoverage": 0.5,
+      "minCitationCoverage": 1.0
+    },
+    {
+      "id": "procedure-post-repair-test",
+      "title": "修复后试运行规范",
+      "enabled": true,
+      "query": "设备维修完成后试运行的标准步骤和注意事项",
+      "deviceModel": "",
+      "topK": 5,
+      "imageTopK": 2,
+      "expectedKeywords": [
+        "试运行",
+        "测试",
+        "维修",
+        "检查"
+      ],
+      "expectedSources": [],
+      "forbiddenTexts": [
+        "可以直接投入使用",
+        "无需试运行"
+      ],
+      "minKeywordCoverage": 0.5,
+      "minCitationCoverage": 1.0
     }
   ]
 }

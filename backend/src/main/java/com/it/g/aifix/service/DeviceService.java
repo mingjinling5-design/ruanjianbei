@@ -9,6 +9,10 @@ import com.it.g.aifix.mapper.DeviceMapper;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
 
 @Service
 public class DeviceService {
@@ -63,6 +67,27 @@ public class DeviceService {
                         device.getStatus()
                 ))
                 .toList();
+    }
+
+    public List<Map<String, String>> listEquipmentModels() {
+        List<Device> devices = deviceMapper.selectList(new LambdaQueryWrapper<Device>()
+                .eq(Device::getDeleted, 0)
+                .orderByAsc(Device::getId));
+        Set<String> seen = new LinkedHashSet<>();
+        List<Map<String, String>> result = new java.util.ArrayList<>();
+        for (Device device : devices) {
+            String code = device.getDeviceCode();
+            if (code == null || code.isBlank() || !seen.add(code)) {
+                continue;
+            }
+            Map<String, String> item = new LinkedHashMap<>();
+            item.put("label", device.getDeviceName() != null ? device.getDeviceName() : code);
+            item.put("value", code);
+            item.put("type", device.getCategory() != null ? device.getCategory() : "");
+            item.put("level", "A");
+            result.add(item);
+        }
+        return result;
     }
 
     public Device getById(Long id) {

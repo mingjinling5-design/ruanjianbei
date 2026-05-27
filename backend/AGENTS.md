@@ -19,6 +19,8 @@
 - [2026-05-21] 阶段 8 rerank 必须走 DashScope 专用 `text-rerank` HTTP 接口，不走 OpenAI 兼容 `base-url`；`gte-rerank-v2` 使用 `input/parameters` 请求体，`qwen3-rerank` 使用 `query/documents/top_n` 请求体；`RagEvidence.score`/`metadata.retrievalScore` 保留召回融合分，`metadata.rerankScore` 只用于重排序展示，不能覆盖召回分。
 - [2026-05-21] rerank 默认模型统一使用 `qwen3-rerank`，但必须保留 `gte-rerank-v2` 请求体和响应解析兼容能力；测试只能用本地可控 HTTP，不允许真实调用 DashScope。
 - [2026-05-22] 质量回归评测必须可重复、默认不依赖真实大模型；`run-quality-regression.ps1` 的固定指标为 `answer_non_empty`、`expected_keyword_hit`、`source_hit`、`no_forbidden_text`，失败原因必须包含可定位的 `caseId`。
+- [2026-05-27] Mockito mock 接口的 `default` 方法时，如果 default 方法 A 内部调用了同接口的另一个方法 B，mock B 的签名必须与 B 的实际参数类型精确匹配；例如 `VectorStoreService.search(List<Double>, VectorSearchFilter, Integer)` 是 default 方法，它内部调用 `search(List<Double>, Long, Integer)`，测试中 mock `search(any(), (Long) any(), anyInt())` 不会拦截 default 方法的调用——必须 mock `search(any(), (VectorSearchFilter) any(), anyInt())` 才能匹配到服务层实际调用的签名。
+- [2026-05-27] 接入 OpenAI 兼容 Chat Provider（如 MiMo）时，`QwenModelService` 是 `@Service` 全局注册且同时实现 `LanguageModelService` + `EmbeddingModelService` + `VisionModelService`；新增的 `OpenAiCompatModelService` 只做 chat，必须通过 `@ConditionalOnProperty(prefix="aifix.ai.chat", name="provider", havingValue="mimo")` + `@Primary` 解决 bean 冲突——当 `aifix.ai.chat.provider=mimo` 时 MiMo bean 存在且为 Primary，否则它不注册，QwenModelService 继续独占。MiMo 是推理模型，回复中可能包含 `<think>...</think>` 思考标签，必须在返回给业务层前 strip 掉。`AiProperties.Providers` record 新增字段时，所有使用该 record 构造器的测试也必须同步更新参数列表。
 *(示例：时间处理必须统一使用 java.time.LocalDateTime，绝对禁止使用 java.util.Date。)*
 *(示例：工单实体类中，AI生成步骤的字段名已统一命名为 `ai_steps_json`，不可擅自改成其他名字。)*
 
@@ -47,3 +49,4 @@
 - [x] 任务 13：Agent run 已新增 MySQL 可查的异步启动与 SSE 输出；事件名固定为 `run`、`step_started`、`step_finished`、`confirmation_required`、`done`、`error`，事件只输出可审计字段，不输出底层堆栈。
 - [x] 任务 14：AI 反馈已扩展分类、严重级别、标签和期望来源字段，并通过 Flyway 增量迁移保持旧库平滑升级。
 - [x] 任务 15：质量回归已补齐 eval run/item 表结构、固定指标统计、run 级 PASS/FAIL 阈值判断和失败明细输出。
+- [x] 任务 16：已接入 MiMo v2.5 Pro 作为 Chat Provider（混合模型架构），chat 走 OpenAI 兼容 HTTP，embedding/rerank 继续走 DashScope；通过 `@ConditionalOnProperty` + `@Primary` 解决 bean 冲突。

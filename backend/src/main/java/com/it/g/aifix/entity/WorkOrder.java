@@ -1,12 +1,16 @@
 package com.it.g.aifix.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
 
-@TableName("work_order")
+@TableName(value = "work_order", autoResultMap = true)
 public class WorkOrder {
 
     @TableId(type = IdType.AUTO)
@@ -31,13 +35,17 @@ public class WorkOrder {
     private String manualFaultCause;
     private String diagnosisSource;
     private String replaceMaterials;
-    private String resultImagesJson;
-    private String knowledgeSourcesJson;
-    private String aiStepsJson;
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private List<String> resultImagesJson;
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private List<String> knowledgeSourcesJson;
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private List<GuideStep> aiStepsJson;
     private String finalResult;
     private String riskReminder;
     private String maintenanceAdvice;
-    private String metadataJson;
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private Map<String, Object> metadataJson;
     private LocalDateTime submitTime;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -211,27 +219,27 @@ public class WorkOrder {
         this.replaceMaterials = replaceMaterials;
     }
 
-    public String getResultImagesJson() {
+    public List<String> getResultImagesJson() {
         return resultImagesJson;
     }
 
-    public void setResultImagesJson(String resultImagesJson) {
+    public void setResultImagesJson(List<String> resultImagesJson) {
         this.resultImagesJson = resultImagesJson;
     }
 
-    public String getKnowledgeSourcesJson() {
+    public List<String> getKnowledgeSourcesJson() {
         return knowledgeSourcesJson;
     }
 
-    public void setKnowledgeSourcesJson(String knowledgeSourcesJson) {
+    public void setKnowledgeSourcesJson(List<String> knowledgeSourcesJson) {
         this.knowledgeSourcesJson = knowledgeSourcesJson;
     }
 
-    public String getAiStepsJson() {
+    public List<GuideStep> getAiStepsJson() {
         return aiStepsJson;
     }
 
-    public void setAiStepsJson(String aiStepsJson) {
+    public void setAiStepsJson(List<GuideStep> aiStepsJson) {
         this.aiStepsJson = aiStepsJson;
     }
 
@@ -259,11 +267,11 @@ public class WorkOrder {
         this.maintenanceAdvice = maintenanceAdvice;
     }
 
-    public String getMetadataJson() {
+    public Map<String, Object> getMetadataJson() {
         return metadataJson;
     }
 
-    public void setMetadataJson(String metadataJson) {
+    public void setMetadataJson(Map<String, Object> metadataJson) {
         this.metadataJson = metadataJson;
     }
 

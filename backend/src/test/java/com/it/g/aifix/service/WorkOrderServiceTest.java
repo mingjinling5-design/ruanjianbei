@@ -5,6 +5,7 @@ import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.entity.WorkOrder;
 import com.it.g.aifix.mapper.DeviceMapper;
 import com.it.g.aifix.mapper.WorkOrderMapper;
+import com.it.g.aifix.service.model.LanguageModelService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -25,13 +26,14 @@ class WorkOrderServiceTest {
     void createGeneratesWorkOrderNoAndPersistsRecord() {
         WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
         DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        LanguageModelService languageModelService = mock(LanguageModelService.class);
         when(workOrderMapper.insert(any(WorkOrder.class))).thenAnswer(invocation -> {
             WorkOrder workOrder = invocation.getArgument(0, WorkOrder.class);
             workOrder.setId(1L);
             return 1;
         });
 
-        WorkOrderService service = new WorkOrderService(workOrderMapper, deviceMapper, new ObjectMapper());
+        WorkOrderService service = new WorkOrderService(workOrderMapper, deviceMapper, new ObjectMapper(), PromptTemplateService.empty(), languageModelService);
 
         Map<String, Object> response = service.create(Map.of(
                 "deviceName", "DX-2025 电机控制柜",
@@ -53,6 +55,7 @@ class WorkOrderServiceTest {
     void listReturnsFrontendCompatibleFields() {
         WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
         DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        LanguageModelService languageModelService = mock(LanguageModelService.class);
         WorkOrder workOrder = new WorkOrder();
         workOrder.setId(7L);
         workOrder.setWorkOrderNo("WO202605220001");
@@ -66,7 +69,7 @@ class WorkOrderServiceTest {
         workOrder.setSource("人工创建");
         when(workOrderMapper.selectList(any())).thenReturn(List.of(workOrder));
 
-        WorkOrderService service = new WorkOrderService(workOrderMapper, deviceMapper, new ObjectMapper());
+        WorkOrderService service = new WorkOrderService(workOrderMapper, deviceMapper, new ObjectMapper(), PromptTemplateService.empty(), languageModelService);
 
         List<Map<String, Object>> rows = service.list("处理中", "DX-2025");
 
@@ -81,10 +84,11 @@ class WorkOrderServiceTest {
     void detailThrowsBusinessExceptionWhenWorkOrderNotFound() {
         WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
         DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        LanguageModelService languageModelService = mock(LanguageModelService.class);
         when(workOrderMapper.selectById(404L)).thenReturn(null);
         when(workOrderMapper.selectOne(any())).thenReturn(null);
 
-        WorkOrderService service = new WorkOrderService(workOrderMapper, deviceMapper, new ObjectMapper());
+        WorkOrderService service = new WorkOrderService(workOrderMapper, deviceMapper, new ObjectMapper(), PromptTemplateService.empty(), languageModelService);
 
         assertThatThrownBy(() -> service.detail("404"))
                 .isInstanceOf(BusinessException.class)
@@ -95,13 +99,14 @@ class WorkOrderServiceTest {
     void smartSubmitStoresAiStepsJson() {
         WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
         DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        LanguageModelService languageModelService = mock(LanguageModelService.class);
         when(workOrderMapper.insert(any(WorkOrder.class))).thenAnswer(invocation -> {
             WorkOrder workOrder = invocation.getArgument(0, WorkOrder.class);
             workOrder.setId(2L);
             return 1;
         });
 
-        WorkOrderService service = new WorkOrderService(workOrderMapper, deviceMapper, new ObjectMapper());
+        WorkOrderService service = new WorkOrderService(workOrderMapper, deviceMapper, new ObjectMapper(), PromptTemplateService.empty(), languageModelService);
 
         Map<String, Object> response = service.smartSubmit(Map.of(
                 "deviceName", "VF-800 变频器",
@@ -114,8 +119,10 @@ class WorkOrderServiceTest {
         ArgumentCaptor<WorkOrder> captor = ArgumentCaptor.forClass(WorkOrder.class);
         verify(workOrderMapper).insert(captor.capture());
         WorkOrder saved = captor.getValue();
-        assertThat(saved.getAiStepsJson()).contains("安全隔离");
+        assertThat(saved.getAiStepsJson()).isNotEmpty();
+        assertThat(saved.getAiStepsJson().get(0).getTitle()).isEqualTo("安全隔离");
         assertThat(saved.getSource()).isEqualTo("AI 生成");
-        assertThat(response.get("aiSteps").toString()).contains("安全隔离");
+        assertThat(response.get("aiSteps")).isInstanceOf(List.class);
+        assertThat(((List<?>) response.get("aiSteps"))).isNotEmpty();
     }
 }

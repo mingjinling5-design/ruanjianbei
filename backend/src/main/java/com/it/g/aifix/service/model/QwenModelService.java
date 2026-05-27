@@ -31,6 +31,7 @@ import com.it.g.aifix.security.AuthPrincipal;
 import com.it.g.aifix.security.UserContextHolder;
 import com.it.g.aifix.service.PromptTemplateService;
 import com.it.g.aifix.service.SseEventStoreService;
+import com.it.g.aifix.util.CommonUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;

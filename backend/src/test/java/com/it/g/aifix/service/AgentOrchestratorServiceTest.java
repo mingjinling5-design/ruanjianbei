@@ -224,12 +224,134 @@ class AgentOrchestratorServiceTest {
         assertThat(payloads).allSatisfy(payload -> assertThat(payload).asString().doesNotContain("Exception", "at com."));
     }
 
+    // ---- Dynamic planning tests ----
+
+    @Test
+    void dynamicPlanProducesStepsFromLlmJson() throws Exception {
+        MapperFixture fixture = new MapperFixture();
+        String llmJson = "[{\"tool\":\"knowledge_search\",\"reason\":\"需要检索维修知识\"}]";
+        LanguageModelService mockLlm = mock(LanguageModelService.class);
+        when(mockLlm.chat(any(), any())).thenReturn(llmJson);
+        AgentOrchestratorService service = newServiceWithLlm(fixture, mockLlm,
+                successTool(KnowledgeSearchAgentTool.TOOL_NAME, Map.of("evidences", List.of("manual-1"))),
+                successTool(DeviceLookupAgentTool.TOOL_NAME, Map.of(
+                        "devices", List.of(Map.of("deviceModel", "DX-2025"))
+                )),
+                successTool(SopLookupAgentTool.TOOL_NAME, Map.of("templateCode", "SOP-DX-A"))
+        );
+
+        AgentRunStartResponse response = service.createRun(request(), 7L, "user");
+
+        assertThat(response.runId()).startsWith("run-");
+        assertThat(fixture.insertedSteps).extracting(AgentRunStep::getToolName)
+                .containsExactly(KnowledgeSearchAgentTool.TOOL_NAME, null);
+        Map<String, Object> output = readMap(response.outputJson());
+        assertThat(output).containsEntry("planType", "dynamic_llm_plan");
+    }
+
+    @Test
+    void dynamicPlanFallsBackToFixedOnInvalidJson() throws Exception {
+        MapperFixture fixture = new MapperFixture();
+        LanguageModelService mockLlm = mock(LanguageModelService.class);
+        when(mockLlm.chat(any(), any())).thenReturn("这不是JSON，是LLM的废话");
+        AgentOrchestratorService service = newServiceWithLlm(fixture, mockLlm,
+                successTool(KnowledgeSearchAgentTool.TOOL_NAME, Map.of("evidences", List.of("manual-1"))),
+                successTool(DeviceLookupAgentTool.TOOL_NAME, Map.of(
+                        "devices", List.of(Map.of("deviceModel", "DX-2025"))
+                )),
+                successTool(SopLookupAgentTool.TOOL_NAME, Map.of("templateCode", "SOP-DX-A"))
+        );
+
+        AgentRunStartResponse response = service.createRun(request(), 7L, "user");
+
+        assertThat(fixture.insertedSteps).extracting(AgentRunStep::getToolName)
+                .containsExactly(
+                        KnowledgeSearchAgentTool.TOOL_NAME,
+                        DeviceLookupAgentTool.TOOL_NAME,
+                        SopLookupAgentTool.TOOL_NAME,
+                        WorkOrderSubmitAgentTool.TOOL_NAME,
+                        null
+                );
+        Map<String, Object> output = readMap(response.outputJson());
+        assertThat(output).containsEntry("planType", "fixed_backend_plan");
+    }
+
+    @Test
+    void dynamicPlanFallsBackToFixedOnEmptyArray() throws Exception {
+        MapperFixture fixture = new MapperFixture();
+        LanguageModelService mockLlm = mock(LanguageModelService.class);
+        when(mockLlm.chat(any(), any())).thenReturn("[]");
+        AgentOrchestratorService service = newServiceWithLlm(fixture, mockLlm,
+                successTool(KnowledgeSearchAgentTool.TOOL_NAME, Map.of("evidences", List.of("manual-1"))),
+                successTool(DeviceLookupAgentTool.TOOL_NAME, Map.of(
+                        "devices", List.of(Map.of("deviceModel", "DX-2025"))
+                )),
+                successTool(SopLookupAgentTool.TOOL_NAME, Map.of("templateCode", "SOP-DX-A"))
+        );
+
+        AgentRunStartResponse response = service.createRun(request(), 7L, "user");
+
+        Map<String, Object> output = readMap(response.outputJson());
+        assertThat(output).containsEntry("planType", "fixed_backend_plan");
+    }
+
+    @Test
+    void dynamicPlanSkipsUnknownToolsAndFallsBackIfAllUnknown() throws Exception {
+        MapperFixture fixture = new MapperFixture();
+        String llmJson = "[{\"tool\":\"nonexistent_tool\",\"reason\":\"不存在的工具\"}]";
+        LanguageModelService mockLlm = mock(LanguageModelService.class);
+        when(mockLlm.chat(any(), any())).thenReturn(llmJson);
+        AgentOrchestratorService service = newServiceWithLlm(fixture, mockLlm,
+                successTool(KnowledgeSearchAgentTool.TOOL_NAME, Map.of("evidences", List.of("manual-1"))),
+                successTool(DeviceLookupAgentTool.TOOL_NAME, Map.of(
+                        "devices", List.of(Map.of("deviceModel", "DX-2025"))
+                )),
+                successTool(SopLookupAgentTool.TOOL_NAME, Map.of("templateCode", "SOP-DX-A"))
+        );
+
+        AgentRunStartResponse response = service.createRun(request(), 7L, "user");
+
+        Map<String, Object> output = readMap(response.outputJson());
+        assertThat(output).containsEntry("planType", "fixed_backend_plan");
+        assertThat(fixture.insertedSteps).extracting(AgentRunStep::getToolName)
+                .containsExactly(
+                        KnowledgeSearchAgentTool.TOOL_NAME,
+                        DeviceLookupAgentTool.TOOL_NAME,
+                        SopLookupAgentTool.TOOL_NAME,
+                        WorkOrderSubmitAgentTool.TOOL_NAME,
+                        null
+                );
+    }
+
     private AgentOrchestratorService newService(MapperFixture fixture, AgentTool... tools) {
         return newService(fixture, false, tools);
     }
 
     private AgentOrchestratorService newServiceWithDirectExecutor(MapperFixture fixture, AgentTool... tools) {
         return newService(fixture, true, tools);
+    }
+
+    private AgentOrchestratorService newServiceWithLlm(MapperFixture fixture, LanguageModelService mockLlm, AgentTool... tools) {
+        List<AgentTool> registeredTools = new ArrayList<>(List.of(tools));
+        registeredTools.add(sideEffectTool(WorkOrderSubmitAgentTool.TOOL_NAME));
+        AgentToolRegistry registry = new AgentToolRegistry(registeredTools);
+        AgentToolConfirmationService confirmationService = new AgentToolConfirmationService(
+                fixture.confirmationMapper,
+                fixture.runMapper,
+                fixture.stepMapper,
+                registry,
+                objectMapper
+        );
+        return new AgentOrchestratorService(
+                fixture.runMapper,
+                fixture.stepMapper,
+                registry,
+                confirmationService,
+                mockLlm,
+                objectMapper,
+                Runnable::run,
+                PromptTemplateService.empty()
+        );
     }
 
     private AgentOrchestratorService newService(MapperFixture fixture, boolean directExecutor, AgentTool... tools) {
@@ -252,7 +374,8 @@ class AgentOrchestratorServiceTest {
                 confirmationService,
                 mockLlm,
                 objectMapper,
-                directExecutor ? Runnable::run : null
+                directExecutor ? Runnable::run : null,
+                PromptTemplateService.empty()
         );
     }
 

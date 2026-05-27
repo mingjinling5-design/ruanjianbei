@@ -5,6 +5,7 @@ import com.it.g.aifix.dto.RagSourceLocation;
 import com.it.g.aifix.entity.KnowledgeDocument;
 import com.it.g.aifix.entity.KnowledgeDocumentChunk;
 import com.it.g.aifix.entity.KnowledgeDocumentImage;
+import com.it.g.aifix.util.CommonUtils;
 import org.springframework.stereotype.Component;
 
 import java.net.URLEncoder;

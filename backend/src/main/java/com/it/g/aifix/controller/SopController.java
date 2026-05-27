@@ -18,9 +18,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+import java.util.Map;
+
 @RestController
-@RequestMapping("/api/sop")
-@Tag(name = "标准作业", description = "SOP 模板查询与执行记录接口")
+@RequestMapping("/api/workflow")
+@Tag(name = "标准作业", description = "SOP 模板查询、执行记录和检修步骤接口")
 public class SopController {
 
     private final SopService sopService;
@@ -36,6 +39,20 @@ public class SopController {
             @RequestParam @NotBlank String inspectionLevel
     ) {
         return ApiResponse.success(sopService.getTemplate(deviceModel, inspectionLevel));
+    }
+
+    @GetMapping("/repair-steps")
+    @RequireRoles({RoleCodes.USER, RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @Operation(summary = "获取检修步骤", description = "返回 SOP 模板解析后的检修步骤列表。")
+    public ApiResponse<List<Map<String, String>>> repairSteps() {
+        return ApiResponse.success(sopService.repairSteps());
+    }
+
+    @PostMapping("/generate-guide")
+    @RequireRoles({RoleCodes.USER, RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @Operation(summary = "生成检修指南", description = "根据检修依据生成结构化维修指南。")
+    public ApiResponse<List<Map<String, Object>>> generateGuide(@RequestBody(required = false) Map<String, Object> body) {
+        return ApiResponse.success(sopService.generateGuide(body));
     }
 
     @PostMapping("/record")

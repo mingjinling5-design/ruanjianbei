@@ -1,13 +1,14 @@
 package com.it.g.aifix.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.entity.Device;
+import com.it.g.aifix.entity.GuideStep;
 import com.it.g.aifix.entity.WorkOrder;
 import com.it.g.aifix.mapper.DeviceMapper;
 import com.it.g.aifix.mapper.WorkOrderMapper;
+import com.it.g.aifix.service.model.LanguageModelService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,11 +29,21 @@ public class WorkOrderService {
     private final WorkOrderMapper workOrderMapper;
     private final DeviceMapper deviceMapper;
     private final ObjectMapper objectMapper;
+    private final PromptTemplateService promptTemplateService;
+    private final LanguageModelService languageModelService;
 
-    public WorkOrderService(WorkOrderMapper workOrderMapper, DeviceMapper deviceMapper, ObjectMapper objectMapper) {
+    public WorkOrderService(
+            WorkOrderMapper workOrderMapper,
+            DeviceMapper deviceMapper,
+            ObjectMapper objectMapper,
+            PromptTemplateService promptTemplateService,
+            LanguageModelService languageModelService
+    ) {
         this.workOrderMapper = workOrderMapper;
         this.deviceMapper = deviceMapper;
         this.objectMapper = objectMapper;
+        this.promptTemplateService = promptTemplateService;
+        this.languageModelService = languageModelService;
     }
 
     @Transactional
@@ -125,6 +136,53 @@ public class WorkOrderService {
         return toDetailMap(workOrder);
     }
 
+    public Map<String, Object> summary(Map<String, Object> body) {
+        Map<String, Object> request = normalizeBody(body);
+        String deviceName = text(request, "deviceName", "未知设备");
+        String deviceModel = text(request, "deviceModel", "未知型号");
+        String faultPhenomenon = text(request, "faultPhenomenon", "待补充");
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("deviceName", deviceName);
+        result.put("deviceModel", deviceModel);
+        result.put("faultPhenomenon", faultPhenomenon);
+        result.put("knowledgeSources", request.getOrDefault("knowledgeSources", List.of()));
+        result.put("completedSteps", request.getOrDefault("completedSteps", List.of()));
+
+        String prompt = promptTemplateService.renderOrDefault("workorder_summary",
+                Map.of("device_name", deviceName, "device_model", deviceModel, "fault_phenomenon", faultPhenomenon),
+                "你是一名工业设备检修专家。请根据以下工单信息，生成维修总结，以JSON格式返回。\n"
+                        + "包含字段：aiJudgement、finalResult、riskReminder、maintenanceAdvice。\n"
+                        + "只返回JSON对象，不要其他文字。\n"
+                        + "设备名称：" + deviceName + "\n"
+                        + "设备型号：" + deviceModel + "\n"
+                        + "故障现象：" + faultPhenomenon);
+        try {
+            String llmResult = languageModelService.chat(null, prompt);
+            Map<String, String> parsed = parseSummaryFromLlm(llmResult);
+            result.put("aiJudgement", parsed.getOrDefault("aiJudgement", "AI判断待生成"));
+            result.put("finalResult", parsed.getOrDefault("finalResult", "已按标准流程完成排查，等待现场复核确认。"));
+            result.put("riskReminder", parsed.getOrDefault("riskReminder", "高温与带电环境存在风险，必须确认停机断电和挂牌上锁。"));
+            result.put("maintenanceAdvice", parsed.getOrDefault("maintenanceAdvice", "建议后续巡检重点关注风扇、滤网、轴承润滑与温度传感器。"));
+        } catch (Exception exception) {
+            result.put("aiJudgement", "AI 生成失败，请人工填写");
+            result.put("finalResult", "已按标准流程完成排查，等待现场复核确认。");
+            result.put("riskReminder", "高温与带电环境存在风险，必须确认停机断电和挂牌上锁。");
+            result.put("maintenanceAdvice", "建议后续巡检重点关注风扇、滤网、轴承润滑与温度传感器。");
+        }
+
+        result.put("handler", text(request, "handler", "当前用户"));
+        result.put("contactPhone", text(request, "contactPhone", ""));
+        result.put("submitTime", LocalDateTime.now().format(DATE_TIME_FORMATTER));
+        result.put("status", "待确认");
+        return result;
+    }
+
+    @Transactional
+    public Map<String, Object> smartSubmit(Map<String, Object> body, boolean ignored) {
+        return smartSubmit(body);
+    }
+
     private void fillCommonFields(WorkOrder workOrder, Map<String, Object> request, boolean smartSubmit) {
         Device device = resolveDevice(request);
         workOrder.setDeviceId(device == null ? parseLong(request.get("deviceId")) : device.getId());
@@ -137,17 +195,17 @@ public class WorkOrderService {
         workOrder.setContactEmail(text(request, "contactEmail", ""));
         workOrder.setFaultPath(text(request, "faultPath", workOrder.getDeviceModel()));
         workOrder.setFaultPhenomenon(text(request, "faultPhenomenon", workOrder.getProblemDesc()));
-        workOrder.setAiFaultCause(text(request, "aiFaultCause", text(request, "aiJudgement", "AI 初步判断需结合设备手册与现场继续分析。")));
+        workOrder.setAiFaultCause(text(request, "aiFaultCause", text(request, "aiJudgement", promptTemplateService.renderOrDefault("workorder_default_ai_judgement", null, "AI 初步判断需结合设备手册与现场继续分析。"))));
         workOrder.setManualFaultCause(text(request, "manualFaultCause", text(request, "finalResult", "待人工填写。")));
         workOrder.setDiagnosisSource(text(request, "diagnosisSource", "人工诊断"));
         workOrder.setReplaceMaterials(text(request, "replaceMaterials", text(request, "maintenanceAdvice", "待确认更换零件或耗材。")));
-        workOrder.setResultImagesJson(writeJson(valueOrDefault(request, "resultImages", List.of())));
-        workOrder.setKnowledgeSourcesJson(writeJson(valueOrDefault(request, "knowledgeSources", List.of())));
-        workOrder.setAiStepsJson(writeJson(valueOrDefault(request, "aiSteps", valueOrDefault(request, "completedSteps", List.of()))));
+        workOrder.setResultImagesJson(toListString(request.get("resultImages")));
+        workOrder.setKnowledgeSourcesJson(toListString(request.get("knowledgeSources")));
+        workOrder.setAiStepsJson(toGuideStepList(request.get("aiSteps"), request.get("completedSteps")));
         workOrder.setFinalResult(text(request, "finalResult", null));
         workOrder.setRiskReminder(text(request, "riskReminder", null));
         workOrder.setMaintenanceAdvice(text(request, "maintenanceAdvice", null));
-        workOrder.setMetadataJson(writeJson(valueOrDefault(request, "metadata", Map.of())));
+        workOrder.setMetadataJson(toMapStringObject(request.get("metadata")));
         workOrder.setSubmitTime(parseDateTime(request.get("submitTime"), LocalDateTime.now()));
         workOrder.setFinishTime(parseDateTime(request.get("finishTime"), null));
     }
@@ -213,13 +271,13 @@ public class WorkOrderService {
         result.put("manualFaultCause", emptyIfNull(workOrder.getManualFaultCause()));
         result.put("diagnosisSource", emptyIfNull(workOrder.getDiagnosisSource()));
         result.put("replaceMaterials", emptyIfNull(workOrder.getReplaceMaterials()));
-        result.put("resultImages", readJson(workOrder.getResultImagesJson(), List.of()));
-        result.put("knowledgeSources", readJson(workOrder.getKnowledgeSourcesJson(), List.of()));
-        result.put("aiSteps", readJson(workOrder.getAiStepsJson(), List.of()));
+        result.put("resultImages", workOrder.getResultImagesJson() == null ? List.of() : workOrder.getResultImagesJson());
+        result.put("knowledgeSources", workOrder.getKnowledgeSourcesJson() == null ? List.of() : workOrder.getKnowledgeSourcesJson());
+        result.put("aiSteps", workOrder.getAiStepsJson() == null ? List.of() : workOrder.getAiStepsJson());
         result.put("finalResult", emptyIfNull(workOrder.getFinalResult()));
         result.put("riskReminder", emptyIfNull(workOrder.getRiskReminder()));
         result.put("maintenanceAdvice", emptyIfNull(workOrder.getMaintenanceAdvice()));
-        result.put("metadata", readJson(workOrder.getMetadataJson(), Map.of()));
+        result.put("metadata", workOrder.getMetadataJson() == null ? Map.of() : workOrder.getMetadataJson());
         result.put("timeline", List.of(Map.of(
                 "time", workOrder.getSubmitTime() == null ? "刚刚" : workOrder.getSubmitTime().format(DateTimeFormatter.ofPattern("HH:mm")),
                 "title", "创建工单",
@@ -233,32 +291,41 @@ public class WorkOrderService {
         return "WO" + LocalDateTime.now().format(WORK_ORDER_NO_TIME_FORMAT) + suffix;
     }
 
-    private String writeJson(Object value) {
-        try {
-            return objectMapper.writeValueAsString(value);
-        } catch (JsonProcessingException exception) {
-            throw new BusinessException("工单JSON字段格式错误");
+    @SuppressWarnings("unchecked")
+    private List<String> toListString(Object value) {
+        if (value instanceof List<?> list) {
+            return list.stream().map(String::valueOf).toList();
         }
+        return List.of();
     }
 
-    private Object readJson(String json, Object fallback) {
-        if (json == null || json.isBlank()) {
-            return fallback;
+    @SuppressWarnings("unchecked")
+    private List<GuideStep> toGuideStepList(Object primary, Object fallback) {
+        Object value = primary instanceof List<?> p && !p.isEmpty() ? primary : fallback;
+        if (value instanceof List<?> list) {
+            try {
+                return list.stream()
+                        .map(item -> objectMapper.convertValue(item, GuideStep.class))
+                        .toList();
+            } catch (Exception e) {
+                throw new BusinessException("aiSteps JSON 字段结构异常: " + e.getMessage());
+            }
         }
-        try {
-            return objectMapper.readValue(json, Object.class);
-        } catch (JsonProcessingException exception) {
-            return fallback;
+        return List.of();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> toMapStringObject(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            map.forEach((k, v) -> result.put(String.valueOf(k), v));
+            return result;
         }
+        return Map.of();
     }
 
     private Map<String, Object> normalizeBody(Map<String, Object> body) {
         return body == null ? Map.of() : body;
-    }
-
-    private Object valueOrDefault(Map<String, Object> body, String key, Object defaultValue) {
-        Object value = body.get(key);
-        return value == null ? defaultValue : value;
     }
 
     private String text(Map<String, Object> body, String key, String defaultValue) {
@@ -310,5 +377,30 @@ public class WorkOrderService {
 
     private String emptyIfNull(String value) {
         return value == null ? "" : value;
+    }
+
+    private Map<String, String> parseSummaryFromLlm(String llmResult) {
+        Map<String, String> result = new LinkedHashMap<>();
+        if (llmResult == null || llmResult.isBlank()) {
+            return result;
+        }
+        try {
+            String json = extractJsonObject(llmResult);
+            Map<?, ?> parsed = objectMapper.readValue(json, Map.class);
+            for (Map.Entry<?, ?> entry : parsed.entrySet()) {
+                result.put(String.valueOf(entry.getKey()), String.valueOf(entry.getValue()));
+            }
+        } catch (Exception ignored) {
+        }
+        return result;
+    }
+
+    private String extractJsonObject(String text) {
+        int start = text.indexOf('{');
+        int end = text.lastIndexOf('}');
+        if (start >= 0 && end > start) {
+            return text.substring(start, end + 1);
+        }
+        return text;
     }
 }

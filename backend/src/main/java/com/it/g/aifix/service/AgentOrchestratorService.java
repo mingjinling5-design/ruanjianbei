@@ -45,6 +45,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 
 @Service
@@ -304,7 +306,17 @@ public class AgentOrchestratorService {
             String query = normalizedQuery(request);
             String deviceModel = firstNotBlank(request.deviceModel(), "");
             String planPrompt = renderPlanningPrompt(query, deviceModel);
-            String llmResponse = languageModelService.chat(null, planPrompt);
+            String llmResponse;
+            try {
+                llmResponse = CompletableFuture.supplyAsync(
+                        () -> languageModelService.chat(null, planPrompt),
+                        agentRunExecutor
+                ).get(10, TimeUnit.SECONDS);
+                log.info("动态规划 LLM 调用成功，响应长度: {}", llmResponse == null ? 0 : llmResponse.length());
+            } catch (TimeoutException e) {
+                log.warn("动态规划 LLM 调用超时(10s)，降级为固定计划");
+                return fixedPlan(request);
+            }
             if (llmResponse == null || llmResponse.isBlank()) {
                 log.warn("动态规划返回空响应，降级为固定计划");
                 return fixedPlan(request);
@@ -314,6 +326,7 @@ public class AgentOrchestratorService {
                 log.warn("动态规划未解析出有效工具步骤，降级为固定计划");
                 return fixedPlan(request);
             }
+            log.info("动态规划成功，生成 {} 个工具步骤", toolSteps.size());
             List<PlannedStep> fullPlan = new ArrayList<>(toolSteps);
             fullPlan.add(new PlannedStep(toolSteps.size() + 1, "RESULT_SUMMARY", null, Map.of("source", "dynamic_llm_plan")));
             return fullPlan;
@@ -335,7 +348,7 @@ public class AgentOrchestratorService {
             }
             toolList.append("\n");
         }
-        return "你是一个设备维修助手的规划器。根据用户的请求，从以下可用工具中选择需要执行的工具，并决定执行顺序。\n\n" +
+        String fallback = "你是一个设备维修助手的规划器。根据用户的请求，从以下可用工具中选择需要执行的工具，并决定执行顺序。\n\n" +
                 "可用工具：\n" + toolList + "\n" +
                 "规则：\n" +
                 "- 如果用户只是问问题，knowledge_search + device_lookup + sop_lookup 即可\n" +
@@ -347,6 +360,11 @@ public class AgentOrchestratorService {
                 "[{\"tool\":\"knowledge_search\",\"reason\":\"需要检索相关维修知识\"}]\n\n" +
                 "用户请求：" + query + "\n" +
                 "设备型号：" + (deviceModel == null || deviceModel.isBlank() ? "未指定" : deviceModel);
+        return promptTemplateService.renderOrDefault("planning_prompt",
+                Map.of("tool_list", toolList.toString().strip(),
+                       "query", query != null ? query : "",
+                       "device_model", deviceModel == null || deviceModel.isBlank() ? "未指定" : deviceModel),
+                fallback);
     }
 
     private List<PlannedStep> parsePlanFromLlm(AgentRunCreateRequest request, String llmResponse) {

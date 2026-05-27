@@ -417,6 +417,7 @@ public class HybridRetrievalService {
             });
             return chunkIds.isEmpty() ? null : chunkIds.get(0);
         } catch (Exception exception) {
+            log.debug("解析 relatedChunkIds JSON 失败: {}", exception.getMessage());
             return null;
         }
     }
@@ -680,6 +681,7 @@ public class HybridRetrievalService {
             return objectMapper.readValue(json, new TypeReference<>() {
             });
         } catch (Exception exception) {
+            log.debug("解析 chunk JSON 元数据失败: {}", exception.getMessage());
             return Map.of();
         }
     }
@@ -717,6 +719,7 @@ public class HybridRetrievalService {
         try {
             return objectMapper.readValue(json, Object.class);
         } catch (Exception exception) {
+            log.debug("JSON 解析失败，降级为纯文本: {}", exception.getMessage());
             return json;
         }
     }
@@ -731,6 +734,7 @@ public class HybridRetrievalService {
         try {
             return Long.valueOf(String.valueOf(value));
         } catch (NumberFormatException exception) {
+            log.debug("Long 转换失败，输入值: {}", value);
             return null;
         }
     }

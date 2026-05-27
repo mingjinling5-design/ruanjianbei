@@ -87,4 +87,11 @@ public class PromptTemplateService {
         String result = render(templateName, variables);
         return result != null ? result : fallback;
     }
+
+    /**
+     * 创建一个不加载任何模板的空实例，适用于测试场景。
+     */
+    public static PromptTemplateService empty() {
+        return new PromptTemplateService();
+    }
 }

@@ -131,6 +131,7 @@ class StartupSafetyCheckTest {
                 new AiProperties.Providers(
                         new AiProperties.QwenProvider(apiKey, "https://dashscope.aliyuncs.com/compatible-mode/v1", 5, 0),
                         null,
+                        null,
                         null
                 )
         );
@@ -147,7 +148,7 @@ class StartupSafetyCheckTest {
                 none,
                 none,
                 none,
-                new AiProperties.Providers(null, null, null)
+                new AiProperties.Providers(null, null, null, null)
         );
     }
 

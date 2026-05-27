@@ -19,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 @Component
-@ConditionalOnProperty(prefix = "aifix.demo-data", name = "enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(prefix = "aifix.demo-data", name = "enabled", havingValue = "true", matchIfMissing = false)
 public class DemoDataInitializer implements CommandLineRunner {
 
     private final RoleMapper roleMapper;

@@ -56,6 +56,14 @@ public class ConversationContextService {
         this.promptTemplateService = promptTemplateService;
     }
 
+    ConversationContextService(
+            ChatSessionMapper chatSessionMapper,
+            ChatMessageMapper chatMessageMapper,
+            ObjectMapper objectMapper
+    ) {
+        this(chatSessionMapper, chatMessageMapper, objectMapper, null);
+    }
+
     public List<Map<String, String>> buildMessages(String conversationId, String prompt) {
         String resolvedConversationId = requireConversationId(conversationId);
         String normalizedPrompt = normalizePrompt(prompt);
@@ -230,6 +238,17 @@ public class ConversationContextService {
                         item.put("chunkId", e.chunkId() != null ? e.chunkId() : "");
                         item.put("score", e.score() == null ? 0.0 : e.score());
                         item.put("source", e.sourceLocation() != null ? e.sourceLocation() : "");
+                        if (e.metadata() != null) {
+                            if (e.metadata().get("retrievalScore") != null) {
+                                item.put("retrievalScore", e.metadata().get("retrievalScore"));
+                            }
+                            if (e.metadata().get("rerankScore") != null) {
+                                item.put("rerankScore", e.metadata().get("rerankScore"));
+                            }
+                            if (e.metadata().get("rerankRank") != null) {
+                                item.put("rerankRank", e.metadata().get("rerankRank"));
+                            }
+                        }
                         return item;
                     }).toList());
             metadata.put("imageEvidence", imageEvidences.stream()
@@ -239,6 +258,14 @@ public class ConversationContextService {
                         item.put("description", img.content() != null
                                 ? img.content().substring(0, Math.min(100, img.content().length())) : "");
                         item.put("score", img.score() == null ? 0.0 : img.score());
+                        if (img.metadata() != null) {
+                            if (img.metadata().get("retrievalScore") != null) {
+                                item.put("retrievalScore", img.metadata().get("retrievalScore"));
+                            }
+                            if (img.metadata().get("rerankScore") != null) {
+                                item.put("rerankScore", img.metadata().get("rerankScore"));
+                            }
+                        }
                         return item;
                     }).toList());
             metadata.put("rerankProvider", "qwen3-rerank");
@@ -249,14 +276,18 @@ public class ConversationContextService {
     }
 
     private String resolveSystemPrompt() {
-        return promptTemplateService.renderOrDefault("conversation_system", null, FALLBACK_SYSTEM_PROMPT);
+        return promptTemplateService != null
+                ? promptTemplateService.renderOrDefault("conversation_system", null, FALLBACK_SYSTEM_PROMPT)
+                : FALLBACK_SYSTEM_PROMPT;
     }
 
     private String normalizePrompt(String prompt) {
         if (prompt != null && !prompt.isBlank()) {
             return prompt.strip();
         }
-        return promptTemplateService.renderOrDefault("conversation_default_prompt", null, FALLBACK_DEFAULT_PROMPT);
+        return promptTemplateService != null
+                ? promptTemplateService.renderOrDefault("conversation_default_prompt", null, FALLBACK_DEFAULT_PROMPT)
+                : FALLBACK_DEFAULT_PROMPT;
     }
 
     private String normalizeAnswer(String answer) {

@@ -1,6 +1,7 @@
 package com.it.g.aifix.config;
 
 import com.it.g.aifix.service.PromptTemplateService;
+import com.it.g.aifix.util.CommonUtils;
 import com.it.g.aifix.service.ai.image.ImageDescriptionService;
 import com.it.g.aifix.service.ai.image.NoopImageDescriptionService;
 import com.it.g.aifix.service.ai.image.QwenImageDescriptionService;
