@@ -135,6 +135,23 @@
     return payload;
   }
 
+  function toApiResponse(data, message = 'success') {
+    return { code: 200, message, data };
+  }
+
+  async function fetchJson(path, options = {}) {
+    const headers = { ...(options.headers || {}) };
+    const token = authToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await fetch(apiUrl(path), { ...options, headers });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      if (response.status === 401) localStorage.removeItem(AUTH_TOKEN_KEY);
+      throw new Error((payload && payload.message) || `接口请求失败：HTTP ${response.status}`);
+    }
+    return unwrapPayload(payload);
+  }
+
   function nextSseSeparator(buffer) {
     const lf = buffer.indexOf('\n\n');
     const crlf = buffer.indexOf('\r\n\r\n');
@@ -339,24 +356,84 @@
       return ok(created, 'created');
     },
 
-    listKnowledge(params = {}) {
+    async listKnowledge(params = {}) {
       const keyword = params.keyword ? String(params.keyword) : '';
-      return ok(keyword ? knowledge.filter(item => JSON.stringify(item).includes(keyword)) : knowledge);
+      try {
+        const query = keyword ? `?keyword=${encodeURIComponent(keyword)}` : '';
+        const rows = await fetchJson(`/knowledge${query}`);
+        return toApiResponse(Array.isArray(rows) ? rows : []);
+      } catch (error) {
+        console.warn('[MaintenanceApi] listKnowledge fallback:', error);
+        return ok(keyword ? knowledge.filter(item => JSON.stringify(item).includes(keyword)) : knowledge);
+      }
     },
 
-    getKnowledgeDetail(id) {
-      return ok(knowledge.find(item => item.id === id) || knowledge[0]);
+    async getKnowledgeDetail(id) {
+      try {
+        const viewer = await fetchJson(`/knowledge/documents/${encodeURIComponent(id)}/viewer`);
+        return toApiResponse(viewer);
+      } catch (error) {
+        console.warn('[MaintenanceApi] getKnowledgeDetail fallback:', error);
+        return ok(knowledge.find(item => String(item.id) === String(id)) || knowledge[0]);
+      }
     },
 
-    searchKnowledge(payload = {}) {
-      const keyword = payload.keyword || payload.text || payload.deviceModel || '';
-      const rows = knowledge.map((item, index) => ({
-        ...item,
-        matchScore: 0.96 - index * 0.08,
-        matchType: index === 0 ? '精准语义匹配' : index === 1 ? '跨模态相似案例' : '推荐作业流程',
-        query: keyword
-      }));
-      return ok(rows);
+    async searchKnowledge(payload = {}) {
+      const keyword = payload.keyword || payload.text || payload.query || payload.deviceModel || '';
+      try {
+        if (payload instanceof FormData) {
+          const rows = await fetchJson('/knowledge/search', { method: 'POST', body: payload });
+          return toApiResponse(rows);
+        }
+        const body = {
+          query: String(keyword || '设备检修'),
+          mode: payload.mode || 'hybrid',
+          searchTypes: payload.searchTypes || ['vector', 'keyword', 'exact'],
+          deviceModel: payload.deviceModel || undefined,
+          documentId: payload.documentId || undefined,
+          fileType: payload.fileType || undefined,
+          sourceType: payload.sourceType || undefined,
+          topK: Number(payload.topK || 10),
+          withHighlights: payload.withHighlights !== false
+        };
+        const rows = await fetchJson('/knowledge/search', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        return toApiResponse(rows);
+      } catch (error) {
+        console.warn('[MaintenanceApi] searchKnowledge fallback:', error);
+        const rows = knowledge.map((item, index) => ({
+          ...item,
+          matchScore: 0.96 - index * 0.08,
+          matchType: index === 0 ? '精准语义匹配' : index === 1 ? '跨模态相似案例' : '推荐作业流程',
+          query: keyword
+        }));
+        return ok(rows);
+      }
+    },
+
+    async uploadKnowledgeDocument({ title, sourceType, deviceId, file }) {
+      const form = new FormData();
+      form.append('title', title || (file && file.name) || '知识文档');
+      if (sourceType) form.append('sourceType', sourceType);
+      if (deviceId) form.append('deviceId', deviceId);
+      if (file) form.append('file', file);
+      try {
+        const token = await ensureAuthToken();
+        const response = await fetch(apiUrl('/knowledge/documents'), {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+          body: form
+        });
+        const payload = await response.json().catch(() => null);
+        if (!response.ok) throw new Error((payload && payload.message) || `上传失败：HTTP ${response.status}`);
+        return toApiResponse(unwrapPayload(payload), 'uploaded');
+      } catch (error) {
+        console.warn('[MaintenanceApi] uploadKnowledgeDocument fallback:', error);
+        return ok({ id: `LOCAL-${Date.now()}`, title: title || file?.name || '知识文档', status: 'PENDING' }, 'local-uploaded');
+      }
     },
 
     async sendChatMessage(payload, handlers) {

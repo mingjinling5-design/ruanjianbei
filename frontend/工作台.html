@@ -9,6 +9,8 @@
     <script src="./chart-data.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     
+    <script src="./knowledge-base-data.js"></script>
+    <script src="./knowledge-search-service.js"></script>
     <script>
         tailwind.config = {
             theme: {
@@ -81,7 +83,6 @@
             <a href="工作台.html" class="px-4 py-2 bg-white/20 rounded cursor-pointer border-b-2 border-white transition">工作台</a>
             <a href="任务中心.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">任务中心</a>
             <a href="ai知识库.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">AI知识库</a>
-            <a href="工单中心.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">工单中心</a>
             <a href="设备台账.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">设备台账</a>
         </div>
 
@@ -177,29 +178,6 @@
                     <button id="locateChatBtn" class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-gray-600 hover:border-blue-200 hover:text-blue-600">转到对话</button>
                 </div>
             </section>
-
-            <div class="flex space-x-3">
-                <a href="./工单中心.html" class="flex-1 bg-white rounded-xl shadow-sm p-3 flex items-center gap-3 hover:shadow-md transition border border-gray-100 hover:border-blue-200 no-underline" aria-label="发起工单">
-                    <div class="w-10 h-10 rounded-full bg-blue-50 text-blue-500 flex items-center justify-center text-lg"><i class="fa-solid fa-plus"></i></div>
-                    <div><div class="text-sm font-bold text-gray-800">发起工单</div><div class="text-[10px] text-gray-400">快速提交检修工单</div></div>
-                </a>
-                <a href="./任务中心.html#focus" class="flex-1 bg-white rounded-xl shadow-sm p-3 flex items-center gap-3 hover:shadow-md transition border border-gray-100 hover:border-blue-200 no-underline" aria-label="巡检上报">
-                    <div class="w-10 h-10 rounded-full bg-indigo-50 text-indigo-500 flex items-center justify-center text-lg"><i class="fa-solid fa-shield-halved"></i></div>
-                    <div><div class="text-sm font-bold text-gray-800">巡检上报</div><div class="text-[10px] text-gray-400">巡检记录快速上报</div></div>
-                </a>
-                <a href="./设备台账.html" class="flex-1 bg-white rounded-xl shadow-sm p-3 flex items-center gap-3 hover:shadow-md transition border border-gray-100 hover:border-blue-200 no-underline" aria-label="设备查询">
-                    <div class="w-10 h-10 rounded-full bg-cyan-50 text-cyan-500 flex items-center justify-center text-lg"><i class="fa-solid fa-magnifying-glass"></i></div>
-                    <div><div class="text-sm font-bold text-gray-800">设备查询</div><div class="text-[10px] text-gray-400">设备信息秒级查询</div></div>
-                </a>
-                <a href="./ai知识库.html" class="flex-1 bg-white rounded-xl shadow-sm p-3 flex items-center gap-3 hover:shadow-md transition border border-gray-100 hover:border-blue-200 no-underline" aria-label="知识检索">
-                    <div class="w-10 h-10 rounded-full bg-purple-50 text-purple-500 flex items-center justify-center text-lg"><i class="fa-solid fa-book"></i></div>
-                    <div><div class="text-sm font-bold text-gray-800">知识检索</div><div class="text-[10px] text-gray-400">检索设备知识与案例</div></div>
-                </a>
-                <a href="./设备台账.html#device-documents" class="flex-1 bg-white rounded-xl shadow-sm p-3 flex items-center gap-3 hover:shadow-md transition border border-gray-100 hover:border-blue-200 no-underline" aria-label="备件申请">
-                    <div class="w-10 h-10 rounded-full bg-teal-50 text-teal-500 flex items-center justify-center text-lg"><i class="fa-solid fa-box-open"></i></div>
-                    <div><div class="text-sm font-bold text-gray-800">备件申请</div><div class="text-[10px] text-gray-400">备件申请与库存查询</div></div>
-                </a>
-            </div>
 
             <div class="grid grid-cols-12 gap-4">
                 
@@ -326,7 +304,7 @@
                              <div class="text-teal-500 bg-teal-50 w-10 h-10 rounded-full flex items-center justify-center text-lg"><i class="fa-solid fa-heart-pulse"></i></div>
                              <div><div class="text-sm font-bold text-gray-800">设备健康评估</div><div class="text-[10px] text-gray-400">设备健康趋势分析</div></div>
                          </a>
-                         <a href="./工单中心.html" class="flex items-center gap-3 hover:opacity-80 transition no-underline" aria-label="检修绩效看板">
+                         <a href="./任务中心.html#orders" class="flex items-center gap-3 hover:opacity-80 transition no-underline" aria-label="检修绩效看板">
                              <div class="text-blue-500 bg-blue-50 w-10 h-10 rounded-full flex items-center justify-center text-lg"><i class="fa-solid fa-mobile-screen"></i></div>
                              <div><div class="text-sm font-bold text-gray-800">检修绩效看板</div><div class="text-[10px] text-gray-400">团队绩效/KPI</div></div>
                          </a>
@@ -546,6 +524,7 @@
             const fileList = document.getElementById('attachment-area');
             const DEVICE_STORAGE_KEY = 'workbench-chat-device-id';
             const DRAFT_STORAGE_KEY = 'workbench-chat-draft';
+            const WORKORDER_RETURN_KEY = 'workorder-detail-return';
             let selectedFiles = [];
             let streaming = false;
             let streamTimer = null;
@@ -557,6 +536,18 @@
                 } else {
                     location.hash = '#/' + route;
                 }
+            }
+
+            function rememberCurrentWorkorderReturn(orderId) {
+                const main = document.querySelector('main');
+                sessionStorage.setItem(WORKORDER_RETURN_KEY, JSON.stringify({
+                    page: '工作台.html',
+                    hash: 'current-workorder',
+                    scrollTop: main ? main.scrollTop : (document.scrollingElement ? document.scrollingElement.scrollTop : window.scrollY),
+                    rowId: 'current-workorder',
+                    orderId,
+                    savedAt: Date.now()
+                }));
             }
 
             function scrollToSection(id) {
@@ -826,6 +817,89 @@
                 return reply;
             }
 
+            function searchKnowledgeForQuestion(question) {
+                const keyword = `${question} ${currentDevice().name} ${currentDevice().model} ${currentOrder ? currentOrder.title || '' : ''}`;
+                if (window.KnowledgeSearchService && typeof window.KnowledgeSearchService.searchKnowledge === 'function') {
+                    return window.KnowledgeSearchService.searchKnowledge(keyword).results.slice(0, 4);
+                }
+                return references.map((item, index) => ({
+                    item: {
+                        id: `KB-00${index + 1}`,
+                        title: item.title,
+                        category: item.source,
+                        riskLevel: index === 0 ? 'medium' : 'high',
+                        keywords: [item.title],
+                        phenomenon: item.summary,
+                        causes: [item.summary],
+                        troubleshootingSteps: ['按知识条目要求复核现场数据。'],
+                        solutions: ['处理完成后记录复测结果并归档。']
+                    },
+                    scorePercent: 80 - index * 6,
+                    matchedKeywords: [item.title]
+                }));
+            }
+
+            function riskText(level) {
+                return { high: '高', medium: '中', low: '低' }[level] || level || '未知';
+            }
+
+            function buildKnowledgeGroundedReply(question) {
+                const device = currentDevice();
+                const intent = classifyQuestion(question);
+                const context = buildDeviceContext();
+                const matches = searchKnowledgeForQuestion(question);
+                const top = matches[0] && matches[0].item;
+                if (!top) {
+                    const fallback = buildReply(question);
+                    return { text: fallback, refs: references };
+                }
+                const causes = (top.causes || []).slice(0, 4);
+                const steps = (top.troubleshootingSteps || []).slice(0, 6);
+                const solutions = (top.solutions || []).slice(0, 5);
+                const matched = matches.map(result => result.item);
+                const intro = [
+                    `我已读取知识库并匹配到《${top.title}》。`,
+                    `当前设备上下文：${device.name}，型号 ${device.model}，区域 ${device.area}，状态 ${device.status}。`,
+                    `匹配分类：${top.category || '知识库条目'}，风险等级：${riskText(top.riskLevel)}，匹配度约 ${matches[0].scorePercent || 90}%。`
+                ];
+                const focusLine = intent === 'risk'
+                    ? `风险判断：按知识库内容，此类问题建议按“${riskText(top.riskLevel)}风险”处理，若现场出现持续升温、明显异响、保护报警或振动加剧，应先降载或停机隔离。`
+                    : `结论：建议优先围绕“${(matches[0].matchedKeywords || top.keywords || []).slice(0, 3).join('、') || top.title}”进行排查。`;
+                const text = [
+                    ...intro,
+                    '',
+                    focusLine,
+                    '',
+                    '知识库原文要点：',
+                    `故障现象：${top.phenomenon || '知识库暂未记录故障现象。'}`,
+                    '',
+                    '可能原因：',
+                    ...(causes.length ? causes : ['知识库暂未记录可能原因。']).map((item, index) => `${index + 1}. ${item}`),
+                    '',
+                    '建议排查步骤：',
+                    ...(steps.length ? steps : ['按设备规程复核现场状态。']).map((item, index) => `${index + 1}. ${item}`),
+                    '',
+                    '处理建议：',
+                    ...(solutions.length ? solutions : ['处理后记录复测结果并关闭工单。']).map((item, index) => `${index + 1}. ${item}`),
+                    '',
+                    matched.length > 1 ? `同时可参考：${matched.slice(1).map(item => `《${item.title}》`).join('、')}。` : '当前问题已命中最相关知识条目。',
+                    '你可以展开下方“引用知识库”，点击条目查看完整原文。'
+                ].join('\n');
+                conversationHistory.push({ role: 'user', content: question, intent, deviceId: device.id, time: Date.now() });
+                conversationHistory.push({ role: 'assistant', content: text, intent, deviceId: device.id, time: Date.now(), knowledgeIds: matched.map(item => item.id) });
+                return {
+                    text,
+                    refs: matches.map(result => ({
+                        id: result.item.id,
+                        title: result.item.title,
+                        source: result.item.category || '知识库',
+                        section: `匹配度 ${result.scorePercent || 90}%`,
+                        summary: result.item.phenomenon || (result.item.solutions || [])[0] || '点击查看完整知识原文。',
+                        raw: result.item
+                    }))
+                };
+            }
+
             function addAssistantMessage(fullText, streamOptions) {
                 const node = document.createElement('div');
                 node.className = 'flex items-start gap-3';
@@ -875,7 +949,7 @@
                     sendBtn.innerHTML = '<i class="fa-solid fa-paper-plane mr-1"></i>发送';
                     thinking.classList.add('hidden');
                     after.classList.remove('hidden');
-                    bindAssistantActions(node, content);
+                    bindAssistantActions(node, content, streamOptions && streamOptions.references);
                     updateSendState();
                     scrollToBottom();
                 }
@@ -917,14 +991,15 @@
                 return node;
             }
 
-            function bindAssistantActions(node, fullText) {
+            function bindAssistantActions(node, fullText, messageReferences) {
                 const refToggle = node.querySelector('.reference-toggle');
                 const refList = node.querySelector('.reference-list');
                 const refLabel = node.querySelector('.reference-label');
+                const refs = (messageReferences && messageReferences.length ? messageReferences : references);
                 refList.id = 'knowledge-references';
-                refList.innerHTML = references.map((item, index) => `
+                refList.innerHTML = refs.map((item, index) => `
                     <article class="rounded-lg border border-gray-100 bg-white p-3">
-                        <button class="knowledge-title text-left font-bold text-gray-800 hover:text-blue-600" data-kb="KB-00${index + 1}">《${item.title}》${item.section}</button>
+                        <button class="knowledge-title text-left font-bold text-gray-800 hover:text-blue-600" data-kb="${escapeHtml(item.id || `KB-00${index + 1}`)}">《${escapeHtml(item.title)}》${escapeHtml(item.section || '')}</button>
                         <div class="text-[11px] text-blue-600 mt-1">${item.source}</div>
                         <p class="text-xs text-gray-500 mt-1 leading-relaxed">${item.summary}</p>
                     </article>
@@ -937,6 +1012,22 @@
                 });
                 refList.querySelectorAll('.knowledge-title').forEach(button => {
                     button.addEventListener('click', function() {
+                        const ref = refs.find(item => String(item.id || '') === String(this.dataset.kb));
+                        if (ref && ref.raw) {
+                            sessionStorage.setItem(`aifix:knowledge-detail:${ref.raw.id}`, JSON.stringify({
+                                id: ref.raw.id,
+                                title: ref.raw.title,
+                                fileName: `${ref.raw.title}.html`,
+                                fileType: '知识条目',
+                                type: ref.raw.category,
+                                status: ref.raw.sourceType === 'LOCAL_ADDED' ? 'LOCAL_ADDED' : 'INDEXED',
+                                vectorStatus: 'INDEXED',
+                                snippet: ref.raw.phenomenon,
+                                summary: ref.raw.phenomenon,
+                                sourceType: ref.raw.category,
+                                highlights: ref.raw.keywords || []
+                            }));
+                        }
                         routeTo('knowledge/' + this.dataset.kb);
                     });
                 });
@@ -1005,20 +1096,8 @@
                 addUserMessage(finalQuestion);
                 chatInput.value = '';
                 updateSendState();
-                const device = currentDevice();
-                addAssistantMessage('', {
-                    request(handlers) {
-                        return window.MaintenanceApi.sendChatMessage({
-                            message: finalQuestion,
-                            deviceId: device.id,
-                            deviceName: device.name,
-                            deviceModel: device.model,
-                            deviceStatus: device.status,
-                            deviceArea: device.area,
-                            attachments: selectedFiles.map(file => ({ name: file.name, type: file.type || '', size: file.size || 0 }))
-                        }, handlers);
-                    }
-                });
+                const grounded = buildKnowledgeGroundedReply(finalQuestion);
+                addAssistantMessage(grounded.text, { references: grounded.refs });
             }
 
             attachBtn.addEventListener('click', () => fileInput.click());
@@ -1084,7 +1163,10 @@
                 restartWorkOrderTicker();
             });
             viewDeviceBtn.addEventListener('click', () => routeTo('devices/' + currentDevice().id));
-            viewWorkOrderBtn.addEventListener('click', () => routeTo('workorders/' + currentOrder.id));
+            viewWorkOrderBtn.addEventListener('click', () => {
+                rememberCurrentWorkorderReturn(currentOrder.id);
+                routeTo('workorders/' + currentOrder.id);
+            });
             locateChatBtn.addEventListener('click', () => scrollToSection('chat-assistant'));
 
             restoreChatState();

@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>知识分类 - 智能设备检修系统</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#16428c',
+            secondary: '#3b82f6',
+            bgGray: '#f0f2f5'
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { background:#f0f2f5; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 4px; }
+    .content-highlight { background:#dbeafe; color:#1d4ed8; border-radius:4px; padding:0 2px; font-weight:700; }
+  </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden text-gray-800">
+  <nav class="bg-primary text-white h-14 flex items-center justify-between px-6 shrink-0 z-50 shadow-md">
+    <div class="flex items-center space-x-3">
+      <i class="fa-solid fa-cube text-2xl"></i>
+      <span class="text-xl font-bold tracking-wide">智能设备检修系统</span>
+    </div>
+    <div class="flex space-x-1 text-sm font-medium">
+      <a href="1.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">首页</a>
+      <a href="工作台.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">工作台</a>
+      <a href="任务中心.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">任务中心</a>
+      <a href="ai知识库.html" class="px-4 py-2 bg-white/20 rounded cursor-pointer border-b-2 border-white transition">AI知识库</a>
+      <a href="设备台账.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">设备台账</a>
+    </div>
+    <div class="flex items-center gap-2">
+      <a href="ai知识库.html" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20 transition">
+        <i class="fa-solid fa-arrow-left mr-1"></i> 返回知识库
+      </a>
+    </div>
+  </nav>
+
+  <main class="flex-1 overflow-y-auto">
+    <div class="max-w-[1500px] mx-auto p-5 space-y-4">
+      <section class="rounded-2xl border border-blue-100 bg-white shadow-sm overflow-hidden">
+        <div class="bg-blue-50/70 px-6 py-5 border-b border-blue-100">
+          <div class="text-xs text-gray-500 mb-2">
+            <a href="1.html" class="hover:text-blue-600">首页</a>
+            <span class="mx-1">/</span>
+            <a href="ai知识库.html" class="hover:text-blue-600">知识库</a>
+            <span class="mx-1">/</span>
+            <span class="text-blue-600 font-semibold">知识分类</span>
+          </div>
+          <div class="flex items-start justify-between gap-4">
+            <div>
+              <h1 id="categoryTitle" class="text-2xl font-extrabold text-gray-900">知识分类</h1>
+              <p id="categoryDesc" class="mt-2 text-sm text-gray-500">按检修场景组织知识内容，点击条目可查看完整知识。</p>
+            </div>
+            <div class="rounded-xl bg-white border border-blue-100 px-4 py-3 text-right">
+              <div class="text-xs text-gray-500">当前分类条目</div>
+              <div class="mt-1 text-2xl font-extrabold text-blue-600"><span id="categoryCount">0</span><span class="text-xs ml-1">条</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-12 min-h-[650px]">
+          <aside class="col-span-12 lg:col-span-3 border-r border-gray-100 bg-slate-50/80 p-4">
+            <div class="text-xs font-bold text-gray-500 mb-3">分类目录</div>
+            <div id="categoryNav" class="space-y-2"></div>
+          </aside>
+
+          <section class="col-span-12 lg:col-span-4 border-r border-gray-100 p-4">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="font-bold text-gray-900">知识条目</h2>
+              <span id="selectedCategoryName" class="text-xs text-blue-600"></span>
+            </div>
+            <div id="knowledgeItemList" class="space-y-3"></div>
+          </section>
+
+          <article class="col-span-12 lg:col-span-5 p-5">
+            <div id="knowledgeContentPanel" class="h-full"></div>
+          </article>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="./knowledge-base-data.js"></script>
+  <script>
+    const params = new URLSearchParams(location.search);
+    let activeCategoryId = params.get('id') || 'manual';
+    let activeKnowledgeId = params.get('knowledgeId') || '';
+
+    function byId(id) {
+      return document.getElementById(id);
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, char => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      }[char]));
+    }
+
+    function riskText(level) {
+      return { high: '高', medium: '中', low: '低' }[level] || level || '未知';
+    }
+
+    function riskClass(level) {
+      if (level === 'high') return 'bg-red-50 text-red-600 border-red-100';
+      if (level === 'medium') return 'bg-amber-50 text-amber-600 border-amber-100';
+      return 'bg-green-50 text-green-600 border-green-100';
+    }
+
+    function allItems() {
+      return window.KnowledgeBaseData?.getItems ? window.KnowledgeBaseData.getItems() : (window.KnowledgeBaseData?.items || []);
+    }
+
+    function buckets() {
+      const rows = allItems();
+      const rowById = id => rows.find(item => item.id === id);
+      const localRows = rows.filter(item => item.sourceType === 'LOCAL_ADDED');
+      return [
+        {
+          id: 'manual',
+          name: '检修手册',
+          icon: 'fa-folder-open',
+          desc: '沉淀设备检修标准、常见故障诊断和处理手册。',
+          items: ['kb-transformer-temp', 'kb-pump-vibration'].map(rowById).filter(Boolean)
+        },
+        {
+          id: 'case',
+          name: '故障案例',
+          icon: 'fa-folder',
+          desc: '汇总已发生故障、工单关联经验和现场处置记录。',
+          items: ['kb-breaker-refusal', 'kb-order-gd-2026-0012'].map(rowById).filter(Boolean)
+        },
+        {
+          id: 'flow',
+          name: '标准流程',
+          icon: 'fa-folder',
+          desc: '面向巡检、检测、复核和闭环归档的标准化流程。',
+          items: ['kb-cable-insulation'].map(rowById).filter(Boolean)
+        },
+        {
+          id: 'experience',
+          name: '经验沉淀',
+          icon: 'fa-folder',
+          desc: '由现场新增、审核沉淀或本地补充形成的经验知识。',
+          items: localRows.length ? localRows : ['kb-order-gd-2026-0012'].map(rowById).filter(Boolean)
+        }
+      ].map(bucket => ({
+        ...bucket,
+        items: [...new Map(bucket.items.map(item => [item.id, item])).values()]
+      }));
+    }
+
+    function setRoute(categoryId, knowledgeId) {
+      const query = new URLSearchParams({ id: categoryId });
+      if (knowledgeId) query.set('knowledgeId', knowledgeId);
+      history.replaceState(null, '', `knowledge-category.html?${query.toString()}`);
+    }
+
+    function highlight(text, words) {
+      let html = escapeHtml(text);
+      [...new Set((words || []).filter(Boolean))].sort((a, b) => b.length - a.length).forEach(word => {
+        html = html.replace(new RegExp(escapeHtml(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), `<span class="content-highlight">${escapeHtml(word)}</span>`);
+      });
+      return html;
+    }
+
+    function renderNav() {
+      const rows = buckets();
+      byId('categoryNav').innerHTML = rows.map(bucket => {
+        const active = bucket.id === activeCategoryId;
+        return `
+          <button type="button" data-category-id="${escapeHtml(bucket.id)}" class="w-full rounded-xl border p-3 text-left transition ${active ? 'border-blue-200 bg-white text-blue-600 shadow-sm' : 'border-transparent bg-white/60 text-gray-600 hover:border-blue-100 hover:bg-white'}">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-bold text-sm"><i class="fa-solid ${bucket.icon} mr-2"></i>${escapeHtml(bucket.name)}</span>
+              <span class="text-xs">${bucket.items.length}</span>
+            </div>
+            <p class="mt-1 text-[11px] text-gray-400 leading-5">${escapeHtml(bucket.desc)}</p>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderList() {
+      const bucket = buckets().find(item => item.id === activeCategoryId) || buckets()[0];
+      if (!bucket) return;
+      if (!activeKnowledgeId || !bucket.items.some(item => item.id === activeKnowledgeId)) {
+        activeKnowledgeId = bucket.items[0]?.id || '';
+      }
+      byId('categoryTitle').textContent = bucket.name;
+      byId('categoryDesc').textContent = bucket.desc;
+      byId('categoryCount').textContent = bucket.items.length;
+      byId('selectedCategoryName').textContent = bucket.name;
+      byId('knowledgeItemList').innerHTML = bucket.items.map(item => {
+        const active = item.id === activeKnowledgeId;
+        return `
+          <button type="button" data-knowledge-id="${escapeHtml(item.id)}" class="w-full rounded-xl border p-4 text-left transition ${active ? 'border-blue-300 bg-blue-50/70 shadow-sm' : 'border-gray-100 bg-white hover:border-blue-200 hover:shadow-sm'}">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <h3 class="font-bold text-gray-900 text-sm leading-6">${escapeHtml(item.title)}</h3>
+                <p class="mt-1 text-xs text-gray-500">${escapeHtml(item.category)}</p>
+              </div>
+              <span class="shrink-0 rounded-full border px-2 py-0.5 text-[10px] ${riskClass(item.riskLevel)}">${riskText(item.riskLevel)}</span>
+            </div>
+            <p class="mt-3 text-xs text-gray-600 leading-5 line-clamp-2">${escapeHtml(item.phenomenon)}</p>
+            <div class="mt-3 flex flex-wrap gap-1">${(item.keywords || []).slice(0, 4).map(keyword => `<span class="rounded bg-white px-2 py-0.5 text-[10px] text-blue-600 border border-blue-100">${escapeHtml(keyword)}</span>`).join('')}</div>
+          </button>
+        `;
+      }).join('') || '<div class="rounded-xl border border-dashed border-gray-200 p-8 text-center text-sm text-gray-400">该分类暂无知识条目。</div>';
+      renderContent();
+    }
+
+    function renderContent() {
+      const item = allItems().find(row => row.id === activeKnowledgeId);
+      const panel = byId('knowledgeContentPanel');
+      if (!item) {
+        panel.innerHTML = '<div class="rounded-xl border border-dashed border-gray-200 p-8 text-center text-sm text-gray-400">请选择左侧知识条目。</div>';
+        return;
+      }
+      const words = item.keywords || [];
+      panel.innerHTML = `
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <div class="text-xs font-bold text-blue-600">KNOWLEDGE CONTENT</div>
+            <h2 class="mt-2 text-xl font-extrabold text-gray-900 leading-8">${highlight(item.title, words)}</h2>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <span class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-600">${escapeHtml(item.category)}</span>
+              <span class="rounded-full border px-3 py-1 text-xs font-semibold ${riskClass(item.riskLevel)}">风险等级：${riskText(item.riskLevel)}</span>
+            </div>
+          </div>
+          <a href="knowledge-detail.html?id=${encodeURIComponent(item.id)}" class="shrink-0 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 transition">详情页</a>
+        </div>
+        <div class="mt-6 space-y-5 text-sm leading-7 text-gray-700">
+          <section><h3 class="mb-2 font-bold text-gray-900">故障现象</h3><p>${highlight(item.phenomenon, words)}</p></section>
+          <section><h3 class="mb-2 font-bold text-gray-900">可能原因</h3><ul class="list-disc pl-5 space-y-1">${(item.causes || []).map(row => `<li>${highlight(row, words)}</li>`).join('')}</ul></section>
+          <section><h3 class="mb-2 font-bold text-gray-900">排查步骤</h3><ol class="list-decimal pl-5 space-y-1">${(item.troubleshootingSteps || []).map(row => `<li>${highlight(row, words)}</li>`).join('')}</ol></section>
+          <section><h3 class="mb-2 font-bold text-gray-900">处理建议</h3><ul class="list-disc pl-5 space-y-1">${(item.solutions || []).map(row => `<li>${highlight(row, words)}</li>`).join('')}</ul></section>
+          <section class="grid grid-cols-2 gap-3">
+            <div class="rounded-xl border border-gray-100 bg-slate-50 p-4"><h3 class="mb-2 font-bold text-gray-900">关联设备</h3><p>${(item.relatedEquipment || []).map(escapeHtml).join('、') || '暂无'}</p></div>
+            <div class="rounded-xl border border-gray-100 bg-slate-50 p-4"><h3 class="mb-2 font-bold text-gray-900">关联工单</h3><p>${(item.relatedOrders || []).map(escapeHtml).join('、') || '暂无'}</p></div>
+          </section>
+        </div>
+      `;
+    }
+
+    document.addEventListener('click', event => {
+      const categoryButton = event.target.closest('[data-category-id]');
+      const knowledgeButton = event.target.closest('[data-knowledge-id]');
+      if (categoryButton) {
+        activeCategoryId = categoryButton.dataset.categoryId;
+        activeKnowledgeId = '';
+        setRoute(activeCategoryId, '');
+        renderNav();
+        renderList();
+      }
+      if (knowledgeButton) {
+        activeKnowledgeId = knowledgeButton.dataset.knowledgeId;
+        setRoute(activeCategoryId, activeKnowledgeId);
+        renderList();
+        byId('knowledgeContentPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+
+    renderNav();
+    renderList();
+  </script>
+</body>
+</html>

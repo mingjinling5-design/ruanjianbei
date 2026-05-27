@@ -17,7 +17,7 @@
     <div class="flex items-center gap-3"><i class="fa-solid fa-cube text-2xl"></i><span class="font-bold text-xl">智能设备检修系统</span></div>
     <div class="flex items-center gap-2">
       <button id="taskCenterBtn" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20"><i class="fa-solid fa-layer-group mr-2"></i>任务中心</button>
-      <button id="backBtn" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20"><i class="fa-solid fa-arrow-left mr-2"></i>返回列表</button>
+      <button id="backBtn" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20"><i class="fa-solid fa-arrow-left mr-2"></i>返回来源</button>
     </div>
   </nav>
 
@@ -60,10 +60,29 @@
           <a href="knowledge-detail.html?id=KB-003" class="rounded-xl border border-blue-100 bg-blue-50/60 p-3 text-blue-700 hover:bg-blue-50">温升异常处理流程</a>
           <a href="knowledge-detail.html?id=KB-001" class="rounded-xl border border-blue-100 bg-blue-50/60 p-3 text-blue-700 hover:bg-blue-50">日常点检规范</a>
         </div>
+
+        <section class="mt-8 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-5">
+          <div class="flex items-start justify-between gap-4">
+            <div>
+              <h2 class="font-bold text-lg">提交审核</h2>
+              <p class="mt-1 text-sm text-gray-600">将本次处理记录提交到管理员端“经验审核”，审核通过后可沉淀为知识案例。</p>
+            </div>
+            <span id="auditStatusTag" class="rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-bold text-gray-500">未提交</span>
+          </div>
+          <label class="mt-4 block text-sm font-bold text-gray-700" for="auditNote">处理补充说明</label>
+          <textarea id="auditNote" class="mt-2 h-24 w-full rounded-xl border border-indigo-100 bg-white p-3 text-sm text-gray-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" placeholder="补充现场处理过程、检测数据、复测结论等"></textarea>
+          <div class="mt-3 flex items-center justify-between gap-3">
+            <p id="auditHint" class="text-xs text-gray-500">提交后管理员可在经验审核中查看、通过或驳回。</p>
+            <button id="submitAuditBtn" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-300">
+              <i class="fa-solid fa-paper-plane mr-1.5"></i>提交管理员审核
+            </button>
+          </div>
+        </section>
       </article>
       <aside class="rounded-2xl bg-white border border-gray-100 shadow-sm p-6">
         <h2 class="font-bold text-lg">处理进度</h2>
         <div id="timeline" class="mt-4 space-y-5 text-sm"></div>
+        <div id="stepActionPanel" class="mt-6 rounded-xl border border-blue-100 bg-blue-50/60 p-4"></div>
       </aside>
     </section>
   </main>
@@ -95,22 +114,110 @@
       else location.replace('任务中心.html#orders');
     }
     const allIds = queryId || '';
-    const order = orders.find(item => item.id === allIds) || orders[0];
+    const baseOrder = orders.find(item => item.id === allIds) || orders[0];
+    const progressStorageKey = `workorder-progress-${baseOrder.id}`;
+    const auditStorageKey = 'aifix:workorder-review-submissions';
+    function loadSavedProgress() {
+      try {
+        return JSON.parse(localStorage.getItem(progressStorageKey) || 'null');
+      } catch {
+        return null;
+      }
+    }
+    let order = { ...baseOrder, ...(loadSavedProgress() || {}) };
     const statusClass = { '待处理': 'text-orange-600 border-orange-200 bg-orange-50', '处理中': 'text-blue-600 border-blue-200 bg-blue-50', '待确认': 'text-purple-600 border-purple-200 bg-purple-50', '已关闭': 'text-green-600 border-green-200 bg-green-50' };
     const priorityClass = { '紧急': 'text-red-600 border-red-200 bg-red-50', '高': 'text-orange-600 border-orange-200 bg-orange-50', '中': 'text-yellow-700 border-yellow-200 bg-yellow-50', '低': 'text-green-600 border-green-200 bg-green-50' };
+    const statusFlow = {
+      '待处理': { progress: 20, nextStatus: '处理中', nextProgress: 45, nextButton: '确认开始现场复核', note: '确认后进入现场复核阶段，工单状态更新为处理中。' },
+      '处理中': { progress: 45, prevStatus: '待处理', prevProgress: 20, nextStatus: '待确认', nextProgress: 90, nextButton: '确认提交处理结果', prevButton: '回退到待处理', note: '当前正在现场处理，可提交处理结果，也可回退到待处理重新派工。' },
+      '待确认': { progress: 90, prevStatus: '处理中', prevProgress: 45, nextStatus: '已关闭', nextProgress: 100, nextButton: '确认闭环归档', prevButton: '回退到处理中', note: '当前等待结果确认，可闭环归档，也可退回继续处理。' },
+      '已关闭': { progress: 100, prevStatus: '待确认', prevProgress: 90, prevButton: '回退到待确认', note: '当前工单已闭环，如验收有误可回退到待确认。' }
+    };
     function byId(id) { return document.getElementById(id); }
-    byId('title').textContent = order.device + '：' + order.fault;
-    byId('code').textContent = order.id;
-    byId('deviceName').textContent = order.device;
-    byId('team').textContent = order.team;
-    byId('submittedAt').textContent = order.submittedAt;
-    byId('progressText').textContent = order.progress + '%';
-    byId('progressBar').style.width = order.progress + '%';
+    function saveProgress() {
+      localStorage.setItem(progressStorageKey, JSON.stringify({
+        status: order.status,
+        progress: order.progress,
+        updatedAt: new Date().toLocaleString('zh-CN')
+      }));
+    }
+    function renderHeader() {
+      byId('title').textContent = order.device + '：' + order.fault;
+      byId('code').textContent = order.id;
+      byId('deviceName').textContent = order.device;
+      byId('team').textContent = order.team;
+      byId('submittedAt').textContent = order.submittedAt;
+      byId('progressText').textContent = order.progress + '%';
+      byId('progressBar').style.width = order.progress + '%';
+      byId('priorityTag').textContent = order.priority;
+      byId('priorityTag').className = 'rounded-full border px-3 py-1 text-sm font-bold ' + priorityClass[order.priority];
+      byId('statusTag').textContent = order.status;
+      byId('statusTag').className = 'rounded-full border px-3 py-1 text-sm font-bold ' + statusClass[order.status];
+    }
+    function readAuditRows() {
+      try {
+        const rows = JSON.parse(localStorage.getItem(auditStorageKey) || '[]');
+        return Array.isArray(rows) ? rows : [];
+      } catch {
+        return [];
+      }
+    }
+    function writeAuditRows(rows) {
+      localStorage.setItem(auditStorageKey, JSON.stringify(rows));
+    }
+    function currentAuditRow() {
+      return readAuditRows().find(item => item.relatedOrder === order.id);
+    }
+    function renderAuditStatus() {
+      const row = currentAuditRow();
+      const tag = byId('auditStatusTag');
+      const button = byId('submitAuditBtn');
+      const hint = byId('auditHint');
+      if (!row) {
+        tag.textContent = '未提交';
+        tag.className = 'rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-bold text-gray-500';
+        button.innerHTML = '<i class="fa-solid fa-paper-plane mr-1.5"></i>提交管理员审核';
+        hint.textContent = '提交后管理员可在经验审核中查看、通过或驳回。';
+        return;
+      }
+      const styles = {
+        '待审核': 'border-orange-200 bg-orange-50 text-orange-600',
+        '已通过': 'border-green-200 bg-green-50 text-green-600',
+        '已驳回': 'border-red-200 bg-red-50 text-red-600'
+      };
+      tag.textContent = row.status;
+      tag.className = `rounded-full border px-3 py-1 text-xs font-bold ${styles[row.status] || styles['待审核']}`;
+      button.innerHTML = row.status === '待审核'
+        ? '<i class="fa-solid fa-rotate mr-1.5"></i>更新审核内容'
+        : '<i class="fa-solid fa-paper-plane mr-1.5"></i>重新提交审核';
+      hint.textContent = `最近提交：${row.submitTime}，管理员审核状态：${row.status}`;
+    }
+    function submitAudit() {
+      const note = byId('auditNote').value.trim();
+      const rows = readAuditRows();
+      const existingIndex = rows.findIndex(item => item.relatedOrder === order.id);
+      const row = {
+        id: existingIndex >= 0 ? rows[existingIndex].id : `audit-${order.id}`,
+        title: `${order.device} ${order.fault}处理复盘`,
+        deviceName: order.device,
+        faultPhenomenon: order.fault,
+        process: note || `当前处理进度 ${order.progress}%，状态为${order.status}。已按现场处理建议完成记录。`,
+        summary: `${order.fault}处理记录：按现场安全规程复核设备状态、关键检测值和处理结果。`,
+        aiOriginal: '来自工单详情页的现场处理建议与关联知识。',
+        manualCorrection: note || '现场人员确认后提交，等待管理员审核。',
+        submitter: order.team || '现场人员',
+        submitTime: new Date().toLocaleString('zh-CN', { hour12: false }),
+        status: '待审核',
+        relatedOrder: order.id
+      };
+      if (existingIndex >= 0) rows.splice(existingIndex, 1, row);
+      else rows.unshift(row);
+      writeAuditRows(rows);
+      localStorage.setItem('aifix:admin:active-page', 'experienceAudit');
+      renderAuditStatus();
+      byId('auditHint').textContent = '已提交到管理员端经验审核，可切换到管理员界面查看。';
+    }
     byId('fault').textContent = order.fault + '。请根据现场安全规程先确认停机、挂牌和隔离状态，再按设备类型逐项复核。';
-    byId('priorityTag').textContent = order.priority;
-    byId('priorityTag').className += ' ' + priorityClass[order.priority];
-    byId('statusTag').textContent = order.status;
-    byId('statusTag').className += ' ' + statusClass[order.status];
     byId('tags').innerHTML = order.fault.split('，').map(item => `<span class="rounded-full bg-blue-50 text-blue-600 border border-blue-100 px-3 py-1 text-xs">${item}</span>`).join('');
     byId('suggestion').innerHTML = `
       <ol class="list-decimal pl-5 space-y-2">
@@ -119,20 +226,78 @@
         <li>按班组职责补充处理记录，完成后提交待确认。</li>
         <li>若异常扩大，及时升级为紧急工单并通知值班负责人。</li>
       </ol>`;
-    const steps = [
-      ['工单创建', order.submittedAt, '现场员工提交故障信息，系统生成工单。'],
-      ['现场复核', '处理中', order.status === '待处理' ? '等待开始处理。' : '已进入现场排查阶段。'],
-      ['结果确认', '待确认', ['待确认', '已关闭'].includes(order.status) ? '处理结果等待确认或已确认。' : '完成处理后进入确认。'],
-      ['闭环归档', '已关闭', order.status === '已关闭' ? '工单已关闭归档。' : '确认后关闭工单。']
-    ];
-    byId('timeline').innerHTML = steps.map((step, index) => `
-      <div class="timeline relative pl-8">
-        <span class="absolute left-0 top-1 w-5 h-5 rounded-full ${index * 30 <= order.progress ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-500'} flex items-center justify-center text-[10px]">${index + 1}</span>
-        <b class="${index * 30 <= order.progress ? 'text-blue-700' : 'text-gray-500'}">${step[0]}</b>
-        <p class="text-xs text-gray-400 mt-1">${step[1]}</p>
-        <p class="text-gray-600 mt-1">${step[2]}</p>
-      </div>
-    `).join('');
+    function renderTimeline() {
+      const steps = [
+        ['工单创建', order.submittedAt, '现场员工提交故障信息，系统生成工单。', 0],
+        ['现场复核', '处理中', order.status === '待处理' ? '等待开始处理。' : '已进入现场排查阶段。', 30],
+        ['结果确认', '待确认', ['待确认', '已关闭'].includes(order.status) ? '处理结果等待确认或已确认。' : '完成处理后进入确认。', 70],
+        ['闭环归档', '已关闭', order.status === '已关闭' ? '工单已关闭归档。' : '确认后关闭工单。', 100]
+      ];
+      byId('timeline').innerHTML = steps.map((step, index) => {
+        const done = order.progress >= step[3];
+        return `
+          <div class="timeline relative pl-8">
+            <span class="absolute left-0 top-1 w-5 h-5 rounded-full ${done ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-500'} flex items-center justify-center text-[10px]">${index + 1}</span>
+            <b class="${done ? 'text-blue-700' : 'text-gray-500'}">${step[0]}</b>
+            <p class="text-xs text-gray-400 mt-1">${step[1]}</p>
+            <p class="text-gray-600 mt-1">${step[2]}</p>
+          </div>
+        `;
+      }).join('');
+    }
+    function renderStepAction() {
+      const action = statusFlow[order.status];
+      if (!action) {
+        byId('stepActionPanel').innerHTML = `
+          <div class="flex items-start gap-3 text-green-700">
+            <i class="fa-solid fa-circle-check mt-0.5"></i>
+            <div>
+              <div class="font-bold text-sm">工单已闭环</div>
+              <p class="mt-1 text-xs leading-5">当前工单已完成归档，无需继续推进。</p>
+            </div>
+          </div>
+        `;
+        return;
+      }
+      byId('stepActionPanel').innerHTML = `
+        <p class="text-xs leading-5 ${order.status === '已关闭' ? 'text-green-700' : 'text-blue-700'}">${action.note}</p>
+        <div class="mt-3 grid grid-cols-2 gap-2">
+          <button id="rollbackStepBtn" class="rounded-lg border px-3 py-2 text-sm font-bold ${action.prevStatus ? 'border-orange-200 bg-white text-orange-600 hover:bg-orange-50' : 'cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400'}" ${action.prevStatus ? '' : 'disabled'}>
+            <i class="fa-solid fa-arrow-rotate-left mr-1.5"></i>${action.prevButton || '不可回退'}
+          </button>
+          ${action.nextStatus ? `
+            <button id="confirmNextStepBtn" class="rounded-lg bg-blue-600 px-3 py-2 text-sm font-bold text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-300">
+              <i class="fa-solid fa-check mr-1.5"></i>${action.nextButton}
+            </button>
+          ` : `
+            <button class="cursor-not-allowed rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm font-bold text-gray-400" disabled>
+              <i class="fa-solid fa-check-double mr-1.5"></i>已到最后一步
+            </button>
+          `}
+        </div>
+      `;
+      const nextBtn = byId('confirmNextStepBtn');
+      const rollbackBtn = byId('rollbackStepBtn');
+      if (nextBtn) nextBtn.addEventListener('click', () => {
+        order = { ...order, status: action.nextStatus, progress: action.nextProgress };
+        saveProgress();
+        renderHeader();
+        renderTimeline();
+        renderStepAction();
+      });
+      if (rollbackBtn && action.prevStatus) rollbackBtn.addEventListener('click', () => {
+        order = { ...order, status: action.prevStatus, progress: action.prevProgress };
+        saveProgress();
+        renderHeader();
+        renderTimeline();
+        renderStepAction();
+      });
+    }
+    renderHeader();
+    renderTimeline();
+    renderStepAction();
+    renderAuditStatus();
+    byId('submitAuditBtn').addEventListener('click', submitAudit);
     const workorderReturnKey = 'workorder-detail-return';
     function goToPage(page) {
       if (parent && parent !== window) parent.location.hash = '#/' + encodeURIComponent(page);

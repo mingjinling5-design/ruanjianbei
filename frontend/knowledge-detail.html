@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
@@ -6,40 +6,231 @@
   <title>知识库详情 - 智能设备检修系统</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <style>body { background:#f0f2f5; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }</style>
+  <style>
+    body { background:#f0f2f5; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+    .detail-card { box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06); }
+  </style>
 </head>
 <body class="min-h-screen text-gray-800">
   <nav class="h-14 bg-[#16428c] text-white px-6 flex items-center justify-between shadow-md">
-    <div class="flex items-center gap-3"><i class="fa-solid fa-cube text-2xl"></i><span class="font-bold text-xl">智能设备检修系统</span></div>
-    <div class="flex gap-2"><button id="backWorkbench" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20">返回工作台</button><button id="backKnowledge" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20">返回 AI 知识库</button></div>
+    <div class="flex items-center gap-3">
+      <i class="fa-solid fa-cube text-2xl"></i>
+      <span class="font-bold text-xl">智能设备检修系统</span>
+    </div>
+    <div class="flex gap-2">
+      <button id="backPrevious" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20">
+        <i class="fa-solid fa-arrow-left mr-1"></i> 返回上一页
+      </button>
+      <a href="ai知识库.html" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20">
+        <i class="fa-solid fa-database mr-1"></i> 返回 AI 知识库
+      </a>
+    </div>
   </nav>
-  <main class="max-w-5xl mx-auto p-6">
-    <article class="rounded-2xl bg-white border border-gray-100 shadow-sm p-7">
-      <div class="text-xs font-bold text-blue-600">KNOWLEDGE DETAIL</div>
-      <h1 id="kbTitle" class="text-2xl font-extrabold mt-2">空压机日常点检规范</h1>
-      <div class="flex gap-2 mt-3 text-xs"><span id="source" class="rounded-full bg-blue-50 text-blue-600 border border-blue-100 px-3 py-1">企业设备检修知识库</span><span id="section" class="rounded-full bg-gray-50 text-gray-600 border border-gray-100 px-3 py-1">第 3.2 节</span></div>
-      <p id="summary" class="text-gray-600 leading-8 mt-5">针对空压机振动、温度、润滑状态、排气压力等关键指标进行点检说明。</p>
-      <div class="grid grid-cols-2 gap-5 mt-7">
-        <section class="rounded-xl border border-gray-100 bg-slate-50 p-5"><h2 class="font-bold">适用设备</h2><p class="text-sm text-gray-600 mt-2">1号空压机、2号空压机、动力车间压缩空气系统。</p></section>
-        <section class="rounded-xl border border-gray-100 bg-slate-50 p-5"><h2 class="font-bold">相关工单</h2><p class="text-sm text-gray-600 mt-2">WO-20260520-001、WO-20250516-0012。</p></section>
+
+  <main class="max-w-6xl mx-auto p-6 space-y-5">
+    <section class="detail-card rounded-2xl bg-white border border-gray-100 p-7">
+      <div class="flex items-start justify-between gap-6">
+        <div class="min-w-0">
+          <div class="text-xs font-bold text-blue-600">KNOWLEDGE DETAIL</div>
+          <h1 id="kbTitle" class="text-2xl font-extrabold mt-2 leading-tight">正在加载知识详情...</h1>
+          <p id="kbSubtitle" class="text-sm text-gray-500 mt-3">正在从后端知识库读取文档信息</p>
+        </div>
+        <div class="flex gap-2 shrink-0">
+          <span id="fileTypeTag" class="rounded-full bg-blue-50 text-blue-600 border border-blue-100 px-3 py-1 text-xs font-bold">--</span>
+          <span id="vectorTag" class="rounded-full bg-gray-50 text-gray-600 border border-gray-100 px-3 py-1 text-xs font-bold">--</span>
+        </div>
       </div>
-      <section class="mt-7"><h2 class="font-bold text-lg">检修步骤</h2><ol class="list-decimal pl-5 mt-3 space-y-2 text-sm text-gray-600 leading-7"><li>停机断电并挂牌。</li><li>复核振动、温度、压力数据。</li><li>检查轴承、联轴器、地脚螺栓。</li><li>检查油位、油质、冷却器和风道。</li><li>完成试运行并归档。</li></ol></section>
-      <section class="mt-7 rounded-xl border border-orange-100 bg-orange-50 p-5"><h2 class="font-bold text-orange-700">安全注意事项</h2><p class="text-sm text-orange-700 mt-2">必须确认设备停机、泄压、断电，避免高温、旋转部件和残余压力伤害。</p></section>
-    </article>
+
+      <div class="grid grid-cols-4 gap-3 mt-6">
+        <div class="rounded-xl border border-blue-100 bg-blue-50/60 p-4">
+          <div class="text-xs text-gray-500">文档 ID</div>
+          <div id="docId" class="font-bold text-gray-900 mt-1">--</div>
+        </div>
+        <div class="rounded-xl border border-gray-100 bg-slate-50 p-4">
+          <div class="text-xs text-gray-500">文件名称</div>
+          <div id="fileName" class="font-bold text-gray-900 mt-1 truncate">--</div>
+        </div>
+        <div class="rounded-xl border border-gray-100 bg-slate-50 p-4">
+          <div class="text-xs text-gray-500">解析状态</div>
+          <div id="parseStatus" class="font-bold text-gray-900 mt-1">--</div>
+        </div>
+        <div class="rounded-xl border border-gray-100 bg-slate-50 p-4">
+          <div class="text-xs text-gray-500">默认定位</div>
+          <div id="defaultLocator" class="font-bold text-gray-900 mt-1">--</div>
+        </div>
+      </div>
+
+      <div class="mt-6 flex flex-wrap gap-2">
+        <a id="openOriginal" href="#" target="_blank" class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+          <i class="fa-solid fa-file-arrow-up mr-1"></i> 打开原文
+        </a>
+        <a id="openViewer" href="#" target="_blank" class="rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-blue-600 hover:bg-blue-50">
+          <i class="fa-solid fa-up-right-from-square mr-1"></i> 打开预览
+        </a>
+      </div>
+    </section>
+
+    <div class="grid grid-cols-12 gap-5">
+      <section class="col-span-8 detail-card rounded-2xl bg-white border border-gray-100 p-6">
+        <h2 class="text-lg font-bold text-gray-900">命中内容</h2>
+        <p id="summary" class="text-gray-700 leading-8 mt-4">暂无命中片段。</p>
+        <div id="highlights" class="mt-4 flex flex-wrap gap-2"></div>
+      </section>
+
+      <aside class="col-span-4 detail-card rounded-2xl bg-white border border-gray-100 p-6">
+        <h2 class="text-lg font-bold text-gray-900">检索依据</h2>
+        <dl class="mt-4 space-y-3 text-sm">
+          <div class="flex justify-between gap-4">
+            <dt class="text-gray-500">来源接口</dt>
+            <dd id="sourceApi" class="font-semibold text-gray-800 text-right">/api/knowledge/documents/{id}/viewer</dd>
+          </div>
+          <div class="flex justify-between gap-4">
+            <dt class="text-gray-500">匹配分数</dt>
+            <dd id="matchScore" class="font-semibold text-gray-800">--</dd>
+          </div>
+          <div class="flex justify-between gap-4">
+            <dt class="text-gray-500">页码</dt>
+            <dd id="pageNumber" class="font-semibold text-gray-800">--</dd>
+          </div>
+          <div class="flex justify-between gap-4">
+            <dt class="text-gray-500">片段 ID</dt>
+            <dd id="chunkId" class="font-semibold text-gray-800">--</dd>
+          </div>
+          <div class="flex justify-between gap-4">
+            <dt class="text-gray-500">图片 ID</dt>
+            <dd id="imageId" class="font-semibold text-gray-800">--</dd>
+          </div>
+        </dl>
+      </aside>
+    </div>
+
+    <section id="errorBox" class="hidden rounded-xl border border-red-100 bg-red-50 p-5 text-sm text-red-600"></section>
   </main>
+
+  <script src="./api-interface.js"></script>
   <script>
-    const map = {
-      'KB-001': ['空压机日常点检规范', '企业设备检修知识库', '第 3.2 节', '针对空压机振动、温度、润滑状态、排气压力等关键指标进行点检说明。'],
-      'KB-002': ['旋转设备异常振动排查手册', '设备维护标准文档', '第 5 章', '说明轴承磨损、地脚螺栓松动、联轴器不对中等常见振动原因。'],
-      'KB-003': ['空压机高温报警处理流程', '安全操作规程', '第 2.4 节', '要求在温度异常时优先检查冷却系统、润滑系统和负载状态。']
+    const params = new URLSearchParams(location.search);
+    const documentId = params.get('id') || 'KB-001';
+    const fallbackMap = {
+      'KB-001': {
+        title: '空压机日常点检规范',
+        fileName: '空压机日常点检规范.pdf',
+        fileType: 'PDF',
+        parseStatus: 'PARSED',
+        vectorStatus: 'INDEXED',
+        snippet: '针对空压机振动、温度、润滑状态、排气压力等关键指标进行点检说明。',
+        sourceType: '企业设备检修知识库',
+        pageNumber: 3,
+        chunkId: 'KB-001-3'
+      },
+      'KB-002': {
+        title: '旋转设备异常振动排查手册',
+        fileName: '旋转设备异常振动排查手册.pdf',
+        fileType: 'PDF',
+        parseStatus: 'PARSED',
+        vectorStatus: 'INDEXED',
+        snippet: '说明轴承磨损、地脚螺栓松动、联轴器不对中等常见振动原因。',
+        sourceType: '设备维护标准文档',
+        pageNumber: 5,
+        chunkId: 'KB-002-5'
+      },
+      'KB-003': {
+        title: '空压机高温报警处理流程',
+        fileName: '空压机高温报警处理流程.pdf',
+        fileType: 'PDF',
+        parseStatus: 'PARSED',
+        vectorStatus: 'INDEXED',
+        snippet: '要求在温度异常时优先检查冷却系统、润滑系统和负载状态。',
+        sourceType: '安全操作规程',
+        pageNumber: 2,
+        chunkId: 'KB-003-2'
+      }
     };
-    const id = new URLSearchParams(location.search).get('id') || 'KB-001';
-    const row = map[id] || map['KB-001'];
-    kbTitle.textContent = row[0]; source.textContent = row[1]; section.textContent = row[2]; summary.textContent = row[3];
-    backWorkbench.onclick = () => { parent && parent !== window ? parent.location.hash = '#/' + encodeURIComponent('工作台.html') : location.href = '工作台.html'; };
-    backKnowledge.onclick = () => { parent && parent !== window ? parent.location.hash = '#/' + encodeURIComponent('ai知识库.html') : location.href = 'ai知识库.html'; };
+
+    function byId(id) {
+      return document.getElementById(id);
+    }
+
+    function unwrap(response) {
+      return response && typeof response === 'object' && 'data' in response ? response.data : response;
+    }
+
+    function safeText(value, fallback = '--') {
+      return value === undefined || value === null || value === '' ? fallback : String(value);
+    }
+
+    function normalizeDetail(viewer = {}, cached = {}) {
+      return {
+        documentId: viewer.documentId ?? viewer.id ?? cached.id ?? documentId,
+        title: viewer.title || cached.title || viewer.fileName || cached.fileName || '未命名知识文档',
+        fileName: viewer.fileName || cached.fileName || cached.title || '未返回文件名',
+        fileType: viewer.fileType || cached.fileType || cached.type || cached.sourceType || '知识文档',
+        parseStatus: viewer.parseStatus || cached.parseStatus || 'UNKNOWN',
+        vectorStatus: viewer.vectorStatus || cached.vectorStatus || cached.status || 'UNKNOWN',
+        sourceUrl: viewer.sourceUrl || viewer.originalFileUrl || cached.sourceUrl || cached.fileUrl || `/api/knowledge/documents/${encodeURIComponent(documentId)}/file`,
+        viewerUrl: viewer.viewerUrl || cached.viewerUrl || `/api/knowledge/documents/${encodeURIComponent(documentId)}/viewer`,
+        defaultPageNumber: viewer.defaultPageNumber ?? cached.pageNumber,
+        defaultChunkId: viewer.defaultChunkId ?? cached.chunkId,
+        imageId: cached.imageId,
+        snippet: cached.snippet || cached.summary || viewer.summary || '后端已返回该知识文档的预览元信息，点击“打开原文”可查看完整文件。',
+        score: cached.score ?? cached.matchScore ?? cached.retrievalScore,
+        sourceType: cached.sourceType || viewer.sourceType || '知识库文档',
+        highlights: Array.isArray(cached.highlights) ? cached.highlights : []
+      };
+    }
+
+    function render(detail, sourceApi = '/api/knowledge/documents/{id}/viewer') {
+      byId('kbTitle').textContent = detail.title;
+      byId('kbSubtitle').textContent = `${detail.sourceType} / ${detail.fileName}`;
+      byId('fileTypeTag').textContent = detail.fileType;
+      byId('vectorTag').textContent = detail.vectorStatus;
+      byId('docId').textContent = detail.documentId;
+      byId('fileName').textContent = detail.fileName;
+      byId('parseStatus').textContent = detail.parseStatus;
+      byId('defaultLocator').textContent = detail.defaultPageNumber ? `第 ${detail.defaultPageNumber} 页` : safeText(detail.defaultChunkId);
+      byId('summary').textContent = detail.snippet;
+      byId('sourceApi').textContent = sourceApi;
+      byId('matchScore').textContent = detail.score ? `${Math.round(Number(detail.score) * 100)}%` : '--';
+      byId('pageNumber').textContent = safeText(detail.defaultPageNumber);
+      byId('chunkId').textContent = safeText(detail.defaultChunkId);
+      byId('imageId').textContent = safeText(detail.imageId);
+      byId('openOriginal').href = detail.sourceUrl || `/api/knowledge/documents/${encodeURIComponent(detail.documentId)}/file`;
+      byId('openViewer').href = detail.viewerUrl || detail.sourceUrl || '#';
+      byId('highlights').innerHTML = detail.highlights.map(item => {
+        const text = typeof item === 'string' ? item : item.text || item.keyword || item.value || '';
+        return text ? `<span class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-600">${text}</span>` : '';
+      }).join('');
+    }
+
+    async function loadDetail() {
+      const cached = (() => {
+        try {
+          return JSON.parse(sessionStorage.getItem(`aifix:knowledge-detail:${documentId}`) || 'null');
+        } catch {
+          return null;
+        }
+      })();
+      if (cached || fallbackMap[documentId]) {
+        render(normalizeDetail(fallbackMap[documentId] || {}, cached || {}), cached ? '检索结果缓存 + viewer 接口' : '本地示例兜底');
+      }
+
+      if (!window.MaintenanceApi || !window.MaintenanceApi.getKnowledgeDetail || !/^\d+$/.test(String(documentId))) return;
+      try {
+        const response = await window.MaintenanceApi.getKnowledgeDetail(documentId);
+        const viewer = unwrap(response) || {};
+        render(normalizeDetail(viewer, cached || fallbackMap[documentId] || {}));
+      } catch (error) {
+        byId('errorBox').textContent = `知识详情接口加载失败：${error.message || error}`;
+        byId('errorBox').classList.remove('hidden');
+      }
+    }
+
+    byId('backPrevious').onclick = () => {
+      if (history.length > 1) history.back();
+      else location.href = 'ai知识库.html';
+    };
+
+    loadDetail();
   </script>
-    <script src="./api-interface.js"></script>
 </body>
 </html>
-

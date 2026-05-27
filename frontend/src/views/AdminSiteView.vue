@@ -86,6 +86,7 @@
           <div class="panel-head">
             <div><div class="section-label">EXPERIENCE AUDIT</div><h2>经验审核</h2></div>
             <div class="filters">
+              <el-tag v-if="localAuditPendingCount" type="warning" effect="plain">工单提交 {{ localAuditPendingCount }} 条待审核</el-tag>
               <el-segmented v-model="experienceStatus" :options="experienceStatusOptions" @change="loadExperiences" />
               <el-input v-model="experienceKeyword" placeholder="搜索标题 / 设备 / 提交人" clearable @change="loadExperiences" />
             </div>
@@ -163,7 +164,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/modules'
@@ -195,6 +196,8 @@ const fileInput = ref<HTMLInputElement>()
 const experienceStatus = ref('全部')
 const experienceStatusOptions = ['全部', '待审核', '已通过', '已驳回']
 const experienceKeyword = ref('')
+const workorderAuditStorageKey = 'aifix:workorder-review-submissions'
+const localAuditPendingCount = ref(0)
 
 const pageTitle = computed(() => ({
   overview: '管理总览',
@@ -210,19 +213,74 @@ async function loadOrders() {
 }
 
 async function loadExperiences() {
-  experiences.value = await api.getExperienceSubmissions({ status: experienceStatus.value, keyword: experienceKeyword.value })
+  const localRowsAll = readLocalAuditRows()
+  localAuditPendingCount.value = localRowsAll.filter((item) => item.status === '待审核').length
+  const [apiRows, localRows] = await Promise.all([
+    api.getExperienceSubmissions({ status: experienceStatus.value, keyword: experienceKeyword.value }),
+    Promise.resolve(filterExperienceRows(localRowsAll))
+  ])
+  experiences.value = [...localRows, ...apiRows]
 }
 
 async function approveExperience(id: string) {
+  if (updateLocalAuditStatus(id, '已通过')) {
+    const row = readLocalAuditRows().find((item) => item.id === id)
+    if (row) {
+      knowledge.value = [{
+        id: `kb-${Date.now()}`,
+        title: row.title,
+        device: row.deviceName,
+        type: '工单复盘',
+        status: '已入库'
+      }, ...knowledge.value]
+    }
+    ElMessage.success('审核通过，已纳入知识库')
+    await loadExperiences()
+    return
+  }
   await api.approveExperience(id)
   ElMessage.success('审核通过，已纳入知识库')
   await Promise.all([loadExperiences(), api.getKnowledgeList().then((data) => { knowledge.value = data })])
 }
 
 async function rejectExperience(id: string) {
+  if (updateLocalAuditStatus(id, '已驳回')) {
+    ElMessage.warning('已驳回该经验')
+    await loadExperiences()
+    return
+  }
   await api.rejectExperience(id)
   ElMessage.warning('已驳回该经验')
   await loadExperiences()
+}
+
+function readLocalAuditRows(): ExperienceSubmission[] {
+  try {
+    const rows = JSON.parse(localStorage.getItem(workorderAuditStorageKey) || '[]')
+    return Array.isArray(rows) ? rows as ExperienceSubmission[] : []
+  } catch {
+    return []
+  }
+}
+
+function writeLocalAuditRows(rows: ExperienceSubmission[]) {
+  localStorage.setItem(workorderAuditStorageKey, JSON.stringify(rows))
+}
+
+function filterExperienceRows(rows: ExperienceSubmission[]) {
+  const statusHit = (item: ExperienceSubmission) => experienceStatus.value === '全部' || item.status === experienceStatus.value
+  const keyword = experienceKeyword.value.trim()
+  const keywordHit = (item: ExperienceSubmission) => !keyword || `${item.title}${item.deviceName}${item.faultPhenomenon}${item.submitter}${item.relatedOrder || ''}`.includes(keyword)
+  return rows.filter((item) => statusHit(item) && keywordHit(item))
+}
+
+function updateLocalAuditStatus(id: string, status: ExperienceSubmission['status']) {
+  const rows = readLocalAuditRows()
+  const index = rows.findIndex((item) => item.id === id)
+  if (index === -1) return false
+  rows[index] = { ...rows[index], status }
+  writeLocalAuditRows(rows)
+  return true
 }
 
 async function uploadKnowledge(event: Event) {
@@ -259,6 +317,11 @@ onMounted(async () => {
     api.getDevices().then((data) => { devices.value = data }),
     api.getKnowledgeList().then((data) => { knowledge.value = data })
   ])
+  window.addEventListener('storage', loadExperiences)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('storage', loadExperiences)
 })
 </script>
 

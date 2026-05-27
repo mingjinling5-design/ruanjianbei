@@ -240,6 +240,7 @@ export interface ExperienceSubmission {
   submitter: string
   submitTime: string
   status: ExperienceStatus
+  relatedOrder?: string
 }
 
 export type ExperienceSubmit = ExperienceSubmission

@@ -28,7 +28,7 @@
   <iframe id="pageFrame" title="智能设备检修系统"></iframe>
 
   <script>
-    const pageFiles = ["1.html", "工作台.html", "任务中心.html", "ai知识库.html", "工单中心.html", "设备台账.html"];
+    const pageFiles = ["1.html", "工作台.html", "任务中心.html", "ai知识库.html", "knowledge-category.html", "工单中心.html", "设备台账.html"];
     const detailRoutes = [
       { pattern: /^workorders\/([^/]+)$/i, route: "workorders", page: "workorder-detail.html", param: "id" },
       { pattern: /^devices\/([^/]+)$/i, route: "devices", page: "device-detail.html", param: "id" },
@@ -52,7 +52,9 @@
       const route = decodeURIComponent(location.hash.replace(/^#\//, ""));
       const [routePage, ...innerParts] = route.split("#");
       const innerHash = innerParts.join("#");
-      if (pageFiles.includes(routePage)) return { page: routePage, innerHash };
+      const [pageOnly, queryPart = ""] = routePage.split("?");
+      if (pageOnly === "knowledge-base" || pageOnly === "knowledge-base.html") return { page: "ai知识库.html", query: queryPart, innerHash };
+      if (pageFiles.includes(pageOnly)) return { page: pageOnly, query: queryPart, innerHash };
       for (const item of detailRoutes) {
         const match = route.match(item.pattern);
         if (match) return { page: item.page, query: `${item.param}=${encodeURIComponent(match[1])}` };
@@ -94,7 +96,8 @@
       frame.src = target.query ? `${page}?${target.query}${innerHash}` : `${page}${innerHash}`;
       if (updateHash) {
         const route = routeForTarget(target) || (page + innerHash);
-        const nextHash = `#/${encodeURIComponent(route)}`;
+        const routeWithQuery = !routeForTarget(target) && target.query ? `${page}?${target.query}${innerHash}` : route;
+        const nextHash = `#/${encodeURIComponent(routeWithQuery)}`;
         if (location.hash !== nextHash) history.pushState(null, "", nextHash);
       }
     }

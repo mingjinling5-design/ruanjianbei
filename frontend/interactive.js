@@ -4,7 +4,7 @@
     '工作台': '工作台.html',
     '任务中心': '任务中心.html',
     'AI知识库': 'ai知识库.html',
-    '工单中心': '工单中心.html',
+    '工单中心': '任务中心.html#orders',
     '设备台账': '设备台账.html'
   };
   const workorderReturnKey = 'workorder-detail-return';
