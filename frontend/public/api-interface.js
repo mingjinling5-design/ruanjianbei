@@ -8,10 +8,11 @@
   };
 
   const devices = [
-    { id: 'AC-001', name: '1号空压机', model: 'GA75', status: '运行中', area: '动力车间', risk: '中' },
-    { id: 'AC-002', name: '2号空压机', model: 'GA90', status: '待检修', area: '动力车间', risk: '高' },
+    { id: 'P-101A', name: '高压水泵 P-101A', model: 'ISG125-250', status: '异常', area: '循环水系统一区', risk: '高' },
+    { id: 'CT-202', name: '冷却塔 CT-202', model: 'CT-500', status: '检修中', area: '冷却站', risk: '高' },
+    { id: 'AC-301', name: '空压机 AC-301', model: 'GA75', status: '运行中', area: '动力车间', risk: '中' },
     { id: 'MOTOR-A03', name: '输送带电机 A-03', model: 'YE3-160M', status: '异常', area: '包装产线', risk: '高' },
-    { id: 'PUMP-P02', name: '冷却水泵 P-02', model: 'ISG80-160', status: '运行中', area: '冷却站', risk: '中' },
+    { id: 'P-02', name: '冷却水泵 P-02', model: 'ISG80-160', status: '运行中', area: '冷却站', risk: '中' },
     { id: 'GGD-01', name: '配电柜 GGD-01', model: 'GGD-01', status: '运行中', area: '配电室', risk: '中' },
     { id: 'CNC-06', name: '数控机床 CNC-06', model: 'CNC-06', status: '待点检', area: '机加车间', risk: '低' }
   ];
@@ -19,11 +20,11 @@
   const knowledge = [
     {
       id: 'KB-001',
-      title: '空压机日常点检规范',
+      title: '旋转设备异常振动排查手册',
       source: '企业设备检修知识库',
       section: '第 3.2 节',
-      summary: '针对空压机振动、温度、润滑状态、排气压力等关键指标进行点检说明。',
-      applicableDevices: ['AC-001', 'AC-002']
+      summary: '针对水泵、风机、电机的振动、轴承温度、联轴器对中和润滑状态进行排查说明。',
+      applicableDevices: ['P-101A', 'P-02', 'MOTOR-A03']
     },
     {
       id: 'KB-002',
@@ -31,7 +32,7 @@
       source: '设备维护标准文档',
       section: '第 5 章',
       summary: '说明轴承磨损、地脚螺栓松动、联轴器不对中等常见振动原因。',
-      applicableDevices: ['AC-001', 'MOTOR-A03', 'PUMP-P02']
+      applicableDevices: ['P-101A', 'MOTOR-A03', 'P-02']
     },
     {
       id: 'KB-003',
@@ -39,38 +40,111 @@
       source: '安全操作规程',
       section: '第 2.4 节',
       summary: '要求在温度异常时优先检查冷却系统、润滑系统和负载状态。',
-      applicableDevices: ['AC-001', 'AC-002']
+      applicableDevices: ['AC-301']
     }
   ];
 
   const defaultWorkOrder = {
-    id: 'WO-20260520-001',
-    title: '1号空压机异常振动与排气温度偏高',
-    deviceId: 'AC-001',
-    deviceName: '1号空压机',
+    id: 'WO-20260529-0026',
+    title: '高压水泵 P-101A 轴承振动异常',
+    deviceId: 'P-101A',
+    deviceName: '高压水泵 P-101A',
     priority: '紧急',
-    status: '处理中',
-    description: '设备运行过程中出现明显振动，排气温度持续升高，现场人员已进行初步停机检查。',
-    symptoms: ['异常振动', '排气温度偏高', '运行噪声增大'],
+    status: '待处理',
+    description: '设备运行过程中轴承振动值连续 2 小时超限，驱动端温度升至 82℃，需要优先安排现场复核。',
+    symptoms: ['轴承振动超限', '驱动端温度偏高', '运行噪声增大'],
     requirement: '请分析可能原因，并给出安全、规范、可执行的检修处理步骤。',
-    createdAt: '2026-05-20 09:10'
+    createdAt: '2026-05-29 08:42'
   };
 
-  const endpoints = {
-    listDevices: 'GET /api/devices',
-    getDeviceDetail: 'GET /api/devices/{id}',
-    listWorkOrders: 'GET /api/work-orders',
-    getWorkOrderDetail: 'GET /api/work-orders/{id}',
-    createWorkOrder: 'POST /api/work-orders',
-    listKnowledge: 'GET /api/knowledge',
-    getKnowledgeDetail: 'GET /api/knowledge/{id}',
-    searchKnowledge: 'POST /api/knowledge/search',
-    sendChatMessage: 'POST /api/ai/chat',
-    createAttachmentRecord: 'POST /api/attachments',
-    getAttachmentDetail: 'GET /api/attachments/{id}',
-    submitAiFeedback: 'POST /api/ai-feedback',
-    submitExperience: 'POST /api/experiences'
+  const endpointGroups = {
+    auth: {
+      login: 'POST /api/auth/login',
+      register: 'POST /api/auth/register',
+      resetPassword: 'POST /api/auth/reset-password',
+      logout: 'POST /api/auth/logout',
+      currentUser: 'GET /api/auth/me'
+    },
+    dashboard: {
+      getDashboard: 'GET /api/dashboard',
+      getAdminOverview: 'GET /api/admin/overview',
+      getUserOverview: 'GET /api/user/overview',
+      getChartData: 'GET /api/dashboard/charts'
+    },
+    workOrders: {
+      listWorkOrders: 'GET /api/work-orders',
+      listMyWorkOrders: 'GET /api/work-orders/my',
+      getWorkOrderDetail: 'GET /api/work-orders/{id}',
+      createWorkOrder: 'POST /api/work-orders',
+      updateWorkOrder: 'PUT /api/work-orders/{id}',
+      closeWorkOrder: 'POST /api/work-orders/{id}/close',
+      generateWorkOrderSummary: 'POST /api/work-orders/summary',
+      submitSmartWorkOrder: 'POST /api/work-orders/smart-submit'
+    },
+    knowledge: {
+      listKnowledge: 'GET /api/knowledge',
+      getKnowledgeDetail: 'GET /api/knowledge/{id}',
+      searchKnowledge: 'POST /api/knowledge/search',
+      listKnowledgeLibraries: 'GET /api/knowledge/libraries',
+      createKnowledgeLibrary: 'POST /api/knowledge/libraries',
+      updateKnowledgeLibrary: 'PUT /api/knowledge/libraries/{id}',
+      createKnowledgeItem: 'POST /api/knowledge/items',
+      updateKnowledgeItem: 'PUT /api/knowledge/items/{id}',
+      deleteKnowledgeItem: 'DELETE /api/knowledge/items/{id}',
+      uploadKnowledgeDocument: 'POST /api/knowledge/documents',
+      getKnowledgeDocumentViewer: 'GET /api/knowledge/documents/{id}/viewer',
+      getKnowledgeDocumentFile: 'GET /api/knowledge/documents/{id}/file'
+    },
+    ai: {
+      sendChatMessage: 'POST /api/ai/chat',
+      streamChat: 'POST /api/ai/chat',
+      submitAiFeedback: 'POST /api/ai-feedback',
+      recognizeImage: 'POST /api/ai/image-recognition'
+    },
+    search: {
+      multimodalSearch: 'POST /api/search/multimodal',
+      generateGuideFromSearch: 'POST /api/workflow/generate-guide'
+    },
+    workflow: {
+      getRepairSteps: 'GET /api/workflow/repair-steps',
+      generateGuideFromSearch: 'POST /api/workflow/generate-guide'
+    },
+    devices: {
+      listDevices: 'GET /api/devices',
+      getDeviceDetail: 'GET /api/devices/{id}',
+      createDevice: 'POST /api/devices',
+      updateDevice: 'PUT /api/devices/{id}',
+      listEquipmentModels: 'GET /api/equipment/models',
+      getDeviceHealth: 'GET /api/devices/{id}/health'
+    },
+    attachments: {
+      createAttachmentRecord: 'POST /api/attachments',
+      getAttachmentDetail: 'GET /api/attachments/{id}',
+      uploadAttachment: 'POST /api/attachments/upload',
+      deleteAttachment: 'DELETE /api/attachments/{id}'
+    },
+    experiences: {
+      submitExperience: 'POST /api/experiences',
+      listExperienceSubmissions: 'GET /api/experiences',
+      approveExperience: 'POST /api/experiences/{id}/approve',
+      rejectExperience: 'POST /api/experiences/{id}/reject'
+    },
+    admin: {
+      listUsers: 'GET /api/users',
+      updateUserStatus: 'PATCH /api/users/{id}/status',
+      listAdminLogs: 'GET /api/admin/logs',
+      createAdminLog: 'POST /api/admin/logs',
+      exportData: 'POST /api/admin/export'
+    },
+    notifications: {
+      listNotifications: 'GET /api/notifications',
+      markNotificationRead: 'POST /api/notifications/{id}/read'
+    }
   };
+
+  const endpoints = Object.fromEntries(
+    Object.values(endpointGroups).flatMap(group => Object.entries(group))
+  );
 
   function ok(data, message = 'success') {
     return Promise.resolve({ code: 200, message, data });
@@ -83,6 +157,39 @@
 
   function apiUrl(path) {
     return API_BASE_URL + (path.startsWith('/') ? path : `/${path}`);
+  }
+
+  function routeDefinition(key) {
+    if (typeof key === 'object' && key) return key;
+    for (const group of Object.values(endpointGroups)) {
+      if (group[key]) {
+        const [method, path] = group[key].split(' ');
+        return { method, path };
+      }
+    }
+    throw new Error(`未预留接口：${key}`);
+  }
+
+  function fillPath(path, params = {}) {
+    return path.replace(/\{([^}]+)\}/g, (_, name) => encodeURIComponent(params[name] ?? ''));
+  }
+
+  function queryString(params = {}) {
+    const search = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value === undefined || value === null || value === '') return;
+      search.append(key, String(value));
+    });
+    const value = search.toString();
+    return value ? `?${value}` : '';
+  }
+
+  function mockReserved(name, data = {}, message = 'reserved') {
+    return ok({
+      reserved: true,
+      endpoint: endpoints[name] || name,
+      request: data
+    }, message);
   }
 
   function authToken() {
@@ -150,6 +257,28 @@
       throw new Error((payload && payload.message) || `接口请求失败：HTTP ${response.status}`);
     }
     return unwrapPayload(payload);
+  }
+
+  async function requestEndpoint(name, options = {}) {
+    const route = routeDefinition(name);
+    const method = String(options.method || route.method || 'GET').toUpperCase();
+    const params = options.params || {};
+    const pathParams = options.pathParams || {};
+    const body = options.body ?? options.data ?? {};
+    const path = fillPath(route.path.replace(/^\/api/, ''), pathParams);
+    const url = method === 'GET' ? `${path}${queryString(params)}` : path;
+    if (options.mockOnly || window.AIFIX_USE_MOCK_API === true) {
+      return mockReserved(name, { params, pathParams, body });
+    }
+    try {
+      if (method === 'GET') return toApiResponse(await fetchJson(url));
+      const headers = body instanceof FormData ? {} : { 'Content-Type': 'application/json' };
+      const payload = body instanceof FormData ? body : JSON.stringify(body);
+      return toApiResponse(await fetchJson(url, { method, headers, body: payload }));
+    } catch (error) {
+      console.warn(`[MaintenanceApi] ${name} fallback:`, error);
+      return mockReserved(name, { params, pathParams, body }, 'fallback-reserved');
+    }
   }
 
   function nextSseSeparator(buffer) {
@@ -321,9 +450,63 @@
 
   const MaintenanceApi = {
     endpoints,
+    endpointGroups,
+
+    getEndpoint(name) {
+      return endpoints[name] || '';
+    },
+
+    requestEndpoint,
+
+    login(payload) {
+      return requestEndpoint('login', { data: payload });
+    },
+
+    register(payload) {
+      return requestEndpoint('register', { data: payload });
+    },
+
+    resetPassword(payload) {
+      return requestEndpoint('resetPassword', { data: payload });
+    },
+
+    logout() {
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+      localStorage.removeItem('username');
+      localStorage.removeItem('role');
+      return requestEndpoint('logout', { mockOnly: true });
+    },
+
+    getCurrentUser() {
+      return ok({
+        username: localStorage.getItem('username') || '系统用户',
+        role: localStorage.getItem('role') || 'user',
+        token: authToken()
+      });
+    },
+
+    getDashboard(params = {}) {
+      return requestEndpoint('getDashboard', { params });
+    },
+
+    getAdminOverview(params = {}) {
+      return requestEndpoint('getAdminOverview', { params });
+    },
+
+    getUserOverview(params = {}) {
+      return requestEndpoint('getUserOverview', { params });
+    },
+
+    getChartData(params = {}) {
+      return ok(window.MaintenanceChartData || {}, 'reserved');
+    },
 
     listDevices() {
       return ok(devices);
+    },
+
+    getDevices() {
+      return this.listDevices();
     },
 
     getDeviceDetail(id) {
@@ -356,6 +539,30 @@
       return ok(created, 'created');
     },
 
+    listMyWorkOrders(params) {
+      return this.listWorkOrders(params);
+    },
+
+    updateWorkOrder(id, payload) {
+      const rows = listWorkOrders();
+      const index = rows.findIndex(item => String(item.id) === String(id));
+      if (index >= 0) rows[index] = { ...rows[index], ...payload, id: rows[index].id };
+      writeList(STORAGE_KEYS.workOrders, rows);
+      return ok(index >= 0 ? rows[index] : { id, ...payload }, 'updated');
+    },
+
+    closeWorkOrder(id, payload = {}) {
+      return this.updateWorkOrder(id, { ...payload, status: '已关闭', closedAt: payload.closedAt || new Date().toLocaleString('zh-CN') });
+    },
+
+    generateWorkOrderSummary(payload = {}) {
+      return requestEndpoint('generateWorkOrderSummary', { data: payload, mockOnly: true });
+    },
+
+    submitSmartWorkOrder(payload = {}) {
+      return requestEndpoint('submitSmartWorkOrder', { data: payload, mockOnly: true });
+    },
+
     async listKnowledge(params = {}) {
       const keyword = params.keyword ? String(params.keyword) : '';
       try {
@@ -366,6 +573,10 @@
         console.warn('[MaintenanceApi] listKnowledge fallback:', error);
         return ok(keyword ? knowledge.filter(item => JSON.stringify(item).includes(keyword)) : knowledge);
       }
+    },
+
+    getKnowledgeList(params = {}) {
+      return this.listKnowledge(params);
     },
 
     async getKnowledgeDetail(id) {
@@ -436,6 +647,64 @@
       }
     },
 
+    listKnowledgeLibraries() {
+      const rows = window.KnowledgeBaseData && typeof window.KnowledgeBaseData.getLibraries === 'function'
+        ? window.KnowledgeBaseData.getLibraries()
+        : [];
+      return ok(rows);
+    },
+
+    createKnowledgeLibrary(payload = {}) {
+      if (window.KnowledgeBaseData && typeof window.KnowledgeBaseData.addLibrary === 'function') {
+        return ok(window.KnowledgeBaseData.addLibrary(payload), 'created');
+      }
+      return requestEndpoint('createKnowledgeLibrary', { data: payload, mockOnly: true });
+    },
+
+    updateKnowledgeLibrary(id, payload = {}) {
+      return requestEndpoint('updateKnowledgeLibrary', { pathParams: { id }, data: payload, mockOnly: true });
+    },
+
+    createKnowledgeItem(payload = {}) {
+      if (window.KnowledgeBaseData && typeof window.KnowledgeBaseData.addItem === 'function') {
+        return ok(window.KnowledgeBaseData.addItem(payload), 'created');
+      }
+      return requestEndpoint('createKnowledgeItem', { data: payload, mockOnly: true });
+    },
+
+    updateKnowledgeItem(id, payload = {}) {
+      return requestEndpoint('updateKnowledgeItem', { pathParams: { id }, data: payload, mockOnly: true });
+    },
+
+    deleteKnowledgeItem(id) {
+      return requestEndpoint('deleteKnowledgeItem', { pathParams: { id }, mockOnly: true });
+    },
+
+    getKnowledgeDocumentViewer(id) {
+      return requestEndpoint('getKnowledgeDocumentViewer', { pathParams: { id } });
+    },
+
+    getKnowledgeDocumentFileUrl(id) {
+      const route = routeDefinition('getKnowledgeDocumentFile');
+      return apiUrl(fillPath(route.path.replace(/^\/api/, ''), { id }));
+    },
+
+    multimodalSearch(payload = {}) {
+      return requestEndpoint('multimodalSearch', { data: payload });
+    },
+
+    recognizeImage(payload = {}) {
+      return requestEndpoint('recognizeImage', { data: payload, mockOnly: true });
+    },
+
+    getRepairSteps(params = {}) {
+      return requestEndpoint('getRepairSteps', { params, mockOnly: true });
+    },
+
+    generateGuideFromSearch(payload = {}) {
+      return requestEndpoint('generateGuideFromSearch', { data: payload, mockOnly: true });
+    },
+
     async sendChatMessage(payload, handlers) {
       const reply = await streamChat(payload || {}, handlers || {});
       const sessions = readList(STORAGE_KEYS.chatSessions, []);
@@ -448,6 +717,14 @@
       });
       writeList(STORAGE_KEYS.chatSessions, sessions.slice(0, 100));
       return ok(reply);
+    },
+
+    chat(payload, handlers) {
+      return this.sendChatMessage(payload, handlers);
+    },
+
+    streamChat(payload, handlers) {
+      return this.sendChatMessage(payload, handlers);
     },
 
     createAttachmentRecord(fileLike) {
@@ -468,6 +745,14 @@
     getAttachmentDetail(id) {
       const rows = readList(STORAGE_KEYS.attachments, []);
       return ok(rows.find(item => item.id === id) || rows[0] || { id, name: 'local-file', type: '未知类型', size: 0, status: '已选择' });
+    },
+
+    uploadAttachment(payload = {}) {
+      return requestEndpoint('uploadAttachment', { data: payload, mockOnly: true });
+    },
+
+    deleteAttachment(id) {
+      return requestEndpoint('deleteAttachment', { pathParams: { id }, mockOnly: true });
     },
 
     submitAiFeedback(payload) {
@@ -495,6 +780,85 @@
       rows.unshift(created);
       writeList(STORAGE_KEYS.experiences, rows.slice(0, 100));
       return ok(created, 'submitted');
+    },
+
+    listExperienceSubmissions(params = {}) {
+      const rows = readList(STORAGE_KEYS.experiences, []);
+      const status = params.status ? String(params.status) : '';
+      const keyword = params.keyword ? String(params.keyword) : '';
+      return ok(rows.filter(item => {
+        const matchesStatus = !status || status === '全部' || item.status === status;
+        const matchesKeyword = !keyword || JSON.stringify(item).includes(keyword);
+        return matchesStatus && matchesKeyword;
+      }));
+    },
+
+    getExperienceSubmissions(params = {}) {
+      return this.listExperienceSubmissions(params);
+    },
+
+    approveExperience(id) {
+      return requestEndpoint('approveExperience', { pathParams: { id }, mockOnly: true });
+    },
+
+    rejectExperience(id) {
+      return requestEndpoint('rejectExperience', { pathParams: { id }, mockOnly: true });
+    },
+
+    getUsers(params = {}) {
+      return requestEndpoint('listUsers', { params, mockOnly: true });
+    },
+
+    updateUserStatus(id, status) {
+      return requestEndpoint('updateUserStatus', { pathParams: { id }, data: { status }, mockOnly: true });
+    },
+
+    createDevice(payload = {}) {
+      return requestEndpoint('createDevice', { data: payload, mockOnly: true });
+    },
+
+    updateDevice(id, payload = {}) {
+      return requestEndpoint('updateDevice', { pathParams: { id }, data: payload, mockOnly: true });
+    },
+
+    listEquipmentModels(params = {}) {
+      return requestEndpoint('listEquipmentModels', { params, mockOnly: true });
+    },
+
+    getEquipmentModels(params = {}) {
+      return this.listEquipmentModels(params);
+    },
+
+    getDeviceHealth(id, params = {}) {
+      return requestEndpoint('getDeviceHealth', { pathParams: { id }, params, mockOnly: true });
+    },
+
+    listAdminLogs(params = {}) {
+      return requestEndpoint('listAdminLogs', { params, mockOnly: true });
+    },
+
+    getAdminLogs(params = {}) {
+      return this.listAdminLogs(params);
+    },
+
+    createAdminLog(payload = {}) {
+      return requestEndpoint('createAdminLog', { data: payload, mockOnly: true });
+    },
+
+    exportData(payload = {}) {
+      return requestEndpoint('exportData', { data: payload, mockOnly: true });
+    },
+
+    listNotifications(params = {}) {
+      return requestEndpoint('listNotifications', { params, mockOnly: true });
+    },
+
+    getNotifications(params = {}) {
+      return this.listNotifications(params);
+    },
+
+    markNotificationRead(id) {
+      return requestEndpoint('markNotificationRead', { pathParams: { id }, mockOnly: true });
     }
   };
 

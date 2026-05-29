@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>新增知识 - 智能设备检修系统</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#16428c',
+            secondary: '#3b82f6',
+            bgGray: '#f0f2f5'
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { background: #f0f2f5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    .field-error { border-color: #fca5a5 !important; box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.12); }
+  </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden text-gray-800">
+  <nav class="bg-primary text-white h-14 flex items-center justify-between px-6 shrink-0 z-50 shadow-md">
+    <div class="flex items-center space-x-3">
+      <i class="fa-solid fa-cube text-2xl"></i>
+      <span class="text-xl font-bold tracking-wide">智能设备检修系统</span>
+    </div>
+    <div class="flex space-x-1 text-sm font-medium">
+      <a href="1.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">首页</a>
+      <a href="工作台.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">工作台</a>
+      <a href="任务中心.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">任务中心</a>
+      <a href="ai知识库.html" class="px-4 py-2 bg-white/20 rounded cursor-pointer border-b-2 border-white transition">AI知识库</a>
+      <a href="设备台账.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">设备台账</a>
+    </div>
+    <div class="flex items-center gap-2">
+      <a href="ai知识库.html" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20 transition">
+        <i class="fa-solid fa-arrow-left mr-1"></i> 返回知识库
+      </a>
+    </div>
+  </nav>
+
+  <main class="flex-1 overflow-y-auto">
+    <div class="max-w-[1320px] mx-auto p-5 space-y-5">
+      <section class="rounded-2xl border border-blue-100 bg-white shadow-sm overflow-hidden">
+        <div class="bg-blue-50/70 px-6 py-5 border-b border-blue-100">
+          <div class="text-xs text-gray-500 mb-2">
+            <a href="1.html" class="hover:text-blue-600">首页</a>
+            <span class="mx-1">/</span>
+            <a href="ai知识库.html" class="hover:text-blue-600">AI知识库</a>
+            <span class="mx-1">/</span>
+            <span class="text-blue-600 font-semibold">新增知识</span>
+          </div>
+          <div class="flex items-start justify-between gap-4">
+            <div>
+              <h1 class="text-2xl font-extrabold text-gray-900">新增知识条目</h1>
+              <p class="mt-2 text-sm text-gray-500">把现场经验、故障处置、检修步骤保存到指定知识库，保存后可被检索和 AI 对话引用。</p>
+            </div>
+            <div class="flex gap-2 shrink-0">
+              <a href="knowledge-library-create.html" class="rounded-xl border border-blue-100 bg-white px-4 py-3 text-sm font-semibold text-blue-600 hover:bg-blue-50 transition">
+                <i class="fa-solid fa-folder-plus mr-1"></i> 创建知识库
+              </a>
+              <button id="refreshLibrariesBtn" type="button" class="rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700 transition">
+                <i class="fa-solid fa-rotate-right mr-1"></i> 刷新知识库
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-12 min-h-[680px]">
+          <aside class="col-span-12 lg:col-span-4 border-r border-gray-100 bg-slate-50/80 p-5">
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h2 class="font-bold text-gray-900">可选知识库</h2>
+                <p class="text-xs text-gray-400 mt-1">点击刷新可读取刚创建的知识库</p>
+              </div>
+              <div class="rounded-full bg-white px-3 py-1 text-xs text-gray-500 border border-gray-100">
+                <span id="libraryCount">0</span> 个
+              </div>
+            </div>
+            <div id="libraryList" class="space-y-3"></div>
+          </aside>
+
+          <section class="col-span-12 lg:col-span-8 p-6">
+            <div class="max-w-4xl">
+              <form id="createKnowledgeForm" class="space-y-4">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <label class="block md:col-span-2">
+                    <span class="block text-xs font-bold text-gray-500 mb-1">所属知识库 <span class="text-red-500">*</span></span>
+                    <div class="flex gap-2">
+                      <select id="knowledgeLibrary" class="flex-1 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"></select>
+                      <button id="refreshSelectBtn" type="button" class="rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-600 hover:bg-gray-50 transition">
+                        <i class="fa-solid fa-rotate-right mr-1"></i> 刷新
+                      </button>
+                    </div>
+                  </label>
+
+                  <label class="block md:col-span-2">
+                    <span class="block text-xs font-bold text-gray-500 mb-1">知识标题 <span class="text-red-500">*</span></span>
+                    <input id="knowledgeTitle" class="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" placeholder="例如：高压水泵轴承振动异常处理经验">
+                  </label>
+
+                  <label class="block">
+                    <span class="block text-xs font-bold text-gray-500 mb-1">设备类型</span>
+                    <select id="knowledgeDeviceType" class="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
+                      <option value="泵类设备">泵类设备</option>
+                      <option value="冷却设备">冷却设备</option>
+                      <option value="压缩设备">压缩设备</option>
+                      <option value="配电设备">配电设备</option>
+                      <option value="电机设备">电机设备</option>
+                      <option value="通风设备">通风设备</option>
+                      <option value="通用设备">通用设备</option>
+                    </select>
+                  </label>
+
+                  <label class="block">
+                    <span class="block text-xs font-bold text-gray-500 mb-1">故障分类</span>
+                    <select id="knowledgeFaultType" class="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
+                      <option value="温度异常">温度异常</option>
+                      <option value="动作异常">动作异常</option>
+                      <option value="振动异常">振动异常</option>
+                      <option value="绝缘问题">绝缘问题</option>
+                      <option value="经验知识">经验知识</option>
+                    </select>
+                  </label>
+
+                  <label class="block">
+                    <span class="block text-xs font-bold text-gray-500 mb-1">风险等级</span>
+                    <select id="knowledgeRiskLevel" class="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
+                      <option value="high">高风险</option>
+                      <option value="medium" selected>中风险</option>
+                      <option value="low">低风险</option>
+                    </select>
+                  </label>
+
+                  <label class="block">
+                    <span class="block text-xs font-bold text-gray-500 mb-1">关联工单</span>
+                    <input id="knowledgeRelatedOrders" class="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" placeholder="例如：WO-20260529-0026，可选">
+                  </label>
+
+                  <label class="block md:col-span-2">
+                    <span class="block text-xs font-bold text-gray-500 mb-1">关键词 <span class="text-red-500">*</span></span>
+                    <input id="knowledgeKeywords" class="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" placeholder="用逗号分隔，例如：P-101A,振动,轴承,联轴器">
+                  </label>
+
+                  <label class="block md:col-span-2">
+                    <span class="block text-xs font-bold text-gray-500 mb-1">故障现象</span>
+                    <textarea id="knowledgePhenomenon" rows="3" class="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" placeholder="描述现场现象、告警、测量值或异常状态"></textarea>
+                  </label>
+
+                  <label class="block">
+                    <span class="block text-xs font-bold text-gray-500 mb-1">可能原因</span>
+                    <textarea id="knowledgeCauses" rows="5" class="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" placeholder="每行一条"></textarea>
+                  </label>
+
+                  <label class="block">
+                    <span class="block text-xs font-bold text-gray-500 mb-1">排查步骤</span>
+                    <textarea id="knowledgeSteps" rows="5" class="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" placeholder="每行一条"></textarea>
+                  </label>
+
+                  <label class="block md:col-span-2">
+                    <span class="block text-xs font-bold text-gray-500 mb-1">处理建议</span>
+                    <textarea id="knowledgeSolutions" rows="4" class="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" placeholder="每行一条，保存后会进入知识库正文"></textarea>
+                  </label>
+                </div>
+
+                <div id="formFeedback" class="hidden rounded-xl px-4 py-3 text-sm"></div>
+
+                <div class="flex flex-wrap items-center gap-3 pt-2">
+                  <button id="submitKnowledgeBtn" type="submit" class="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white hover:bg-blue-700 transition shadow-sm">
+                    <i class="fa-solid fa-floppy-disk mr-1"></i> 保存知识
+                  </button>
+                  <button id="resetFormBtn" type="button" class="rounded-xl border border-gray-200 bg-white px-5 py-3 text-sm text-gray-600 hover:bg-gray-50 transition">清空</button>
+                  <a href="ai知识库.html" class="rounded-xl border border-blue-100 bg-blue-50 px-5 py-3 text-sm font-semibold text-blue-600 hover:bg-blue-100 transition">返回 AI 知识库</a>
+                </div>
+              </form>
+
+              <div id="successPanel" class="hidden mt-6 rounded-2xl border border-green-100 bg-green-50 p-5">
+                <div class="flex items-start gap-3">
+                  <div class="h-10 w-10 rounded-full bg-green-100 text-green-600 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-check"></i>
+                  </div>
+                  <div class="min-w-0">
+                    <div class="font-bold text-green-800">知识已保存</div>
+                    <p id="successText" class="mt-1 text-sm text-green-700"></p>
+                    <div class="mt-4 flex flex-wrap gap-3">
+                      <button id="viewCreatedBtn" type="button" class="rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700 transition">查看知识详情</button>
+                      <button id="createAnotherBtn" type="button" class="rounded-lg border border-green-200 bg-white px-4 py-2 text-sm font-semibold text-green-700 hover:bg-green-50 transition">继续新增</button>
+                      <a href="ai知识库.html" class="rounded-lg border border-green-200 bg-white px-4 py-2 text-sm font-semibold text-green-700 hover:bg-green-50 transition">返回 AI 知识库</a>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="./api-interface.js"></script>
+  <script src="./knowledge-base-data.js"></script>
+  <script>
+    const params = new URLSearchParams(location.search);
+    let lastCreatedKnowledge = null;
+
+    function byId(id) {
+      return document.getElementById(id);
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, char => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      }[char]));
+    }
+
+    function setFeedback(message, type = 'info') {
+      const el = byId('formFeedback');
+      el.textContent = message || '';
+      el.classList.toggle('hidden', !message);
+      el.className = `rounded-xl px-4 py-3 text-sm ${message ? '' : 'hidden'} ${
+        type === 'error'
+          ? 'border border-red-100 bg-red-50 text-red-600'
+          : 'border border-blue-100 bg-blue-50 text-blue-700'
+      }`;
+    }
+
+    function libraries() {
+      return window.KnowledgeBaseData?.getLibraries ? window.KnowledgeBaseData.getLibraries() : [];
+    }
+
+    function items() {
+      return window.KnowledgeBaseData?.getItems ? window.KnowledgeBaseData.getItems() : [];
+    }
+
+    function selectedLibrary() {
+      return libraries().find(item => item.id === byId('knowledgeLibrary').value);
+    }
+
+    function renderLibraries(selectedId = '') {
+      const rows = libraries();
+      const knowledgeRows = items();
+      byId('libraryCount').textContent = rows.length;
+      const preferredId = selectedId || byId('knowledgeLibrary').value || params.get('libraryId') || 'lib-experience';
+      byId('knowledgeLibrary').innerHTML = rows.map(item => `
+        <option value="${escapeHtml(item.id)}"${item.id === preferredId ? ' selected' : ''}>${escapeHtml(item.name)} · ${escapeHtml(item.deviceType || '通用设备')}</option>
+      `).join('');
+      const active = selectedLibrary();
+      if (active?.deviceType) byId('knowledgeDeviceType').value = active.deviceType;
+
+      byId('libraryList').innerHTML = rows.map(item => {
+        const count = knowledgeRows.filter(row => row.knowledgeBaseId === item.id || row.knowledgeBaseName === item.name || row.deviceType === item.deviceType).length;
+        const isActive = item.id === byId('knowledgeLibrary').value;
+        return `
+          <button type="button" data-select-library="${escapeHtml(item.id)}" class="w-full rounded-xl border ${isActive ? 'border-blue-200 bg-blue-50' : 'border-gray-100 bg-white hover:border-blue-100 hover:bg-blue-50/40'} p-4 text-left transition">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <i class="fa-solid ${item.sourceType === 'LOCAL' ? 'fa-folder-plus text-blue-500' : 'fa-hard-drive text-blue-500'}"></i>
+                  <div class="font-bold ${isActive ? 'text-blue-700' : 'text-gray-900'} truncate">${escapeHtml(item.name)}</div>
+                </div>
+                <div class="mt-1 text-xs text-gray-400">${escapeHtml(item.deviceType || '通用设备')} / ${escapeHtml(item.owner || '系统维护')}</div>
+              </div>
+              <span class="shrink-0 rounded-full ${isActive ? 'bg-white text-blue-600' : 'bg-gray-100 text-gray-500'} px-2 py-1 text-[10px] font-semibold">${count} 条</span>
+            </div>
+            <p class="mt-3 line-clamp-2 text-xs leading-5 text-gray-500">${escapeHtml(item.desc || '暂无说明')}</p>
+          </button>
+        `;
+      }).join('') || '<div class="rounded-xl border border-dashed border-gray-200 bg-white p-8 text-center text-sm text-gray-400">暂无知识库，请先创建。</div>';
+    }
+
+    function splitLines(value) {
+      return String(value || '').split(/\n+/).map(item => item.trim()).filter(Boolean);
+    }
+
+    function collectPayload() {
+      const library = selectedLibrary();
+      return {
+        title: byId('knowledgeTitle').value.trim(),
+        deviceType: byId('knowledgeDeviceType').value,
+        faultType: byId('knowledgeFaultType').value,
+        riskLevel: byId('knowledgeRiskLevel').value,
+        keywords: byId('knowledgeKeywords').value,
+        phenomenon: byId('knowledgePhenomenon').value,
+        causes: splitLines(byId('knowledgeCauses').value),
+        troubleshootingSteps: splitLines(byId('knowledgeSteps').value),
+        solutions: splitLines(byId('knowledgeSolutions').value),
+        relatedOrders: byId('knowledgeRelatedOrders').value,
+        relatedEquipment: byId('knowledgeDeviceType').value,
+        knowledgeBaseId: library?.id || 'lib-experience',
+        knowledgeBaseName: library?.name || '现场经验知识库'
+      };
+    }
+
+    function cacheDetail(item) {
+      try {
+        sessionStorage.setItem(`aifix:knowledge-detail:${item.id}`, JSON.stringify({
+          id: item.id,
+          title: item.title,
+          fileName: `${item.title}.html`,
+          fileType: '知识条目',
+          type: item.knowledgeBaseName || item.category,
+          status: 'LOCAL_ADDED',
+          vectorStatus: 'INDEXED',
+          snippet: item.phenomenon,
+          summary: item.phenomenon,
+          sourceType: item.category,
+          highlights: item.keywords || [],
+          item
+        }));
+      } catch {
+        // sessionStorage is best-effort for local demo details.
+      }
+    }
+
+    function navigateToDetail(id) {
+      const target = `knowledge-detail.html?id=${encodeURIComponent(id)}`;
+      if (window.parent && window.parent !== window) {
+        window.parent.location.hash = `#/knowledge/${encodeURIComponent(id)}`;
+      } else {
+        window.location.href = target;
+      }
+    }
+
+    function resetForm(keepLibrary = true) {
+      const libraryId = keepLibrary ? byId('knowledgeLibrary').value : '';
+      byId('createKnowledgeForm').reset();
+      byId('knowledgeTitle').classList.remove('field-error');
+      byId('knowledgeKeywords').classList.remove('field-error');
+      setFeedback('');
+      byId('successPanel').classList.add('hidden');
+      lastCreatedKnowledge = null;
+      renderLibraries(libraryId);
+      byId('knowledgeTitle').focus();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      renderLibraries(params.get('libraryId') || 'lib-experience');
+
+      byId('knowledgeLibrary').addEventListener('change', () => renderLibraries(byId('knowledgeLibrary').value));
+      byId('refreshLibrariesBtn').addEventListener('click', () => renderLibraries(byId('knowledgeLibrary').value));
+      byId('refreshSelectBtn').addEventListener('click', () => renderLibraries(byId('knowledgeLibrary').value));
+      byId('resetFormBtn').addEventListener('click', () => resetForm(true));
+      byId('createAnotherBtn').addEventListener('click', () => resetForm(true));
+
+      document.addEventListener('click', event => {
+        const button = event.target.closest('[data-select-library]');
+        if (!button) return;
+        byId('knowledgeLibrary').value = button.dataset.selectLibrary;
+        renderLibraries(button.dataset.selectLibrary);
+      });
+
+      byId('createKnowledgeForm').addEventListener('submit', event => {
+        event.preventDefault();
+        const payload = collectPayload();
+        byId('knowledgeTitle').classList.toggle('field-error', !payload.title);
+        byId('knowledgeKeywords').classList.toggle('field-error', !payload.keywords);
+        if (!payload.title) {
+          setFeedback('请填写知识标题', 'error');
+          byId('knowledgeTitle').focus();
+          return;
+        }
+        if (!payload.keywords) {
+          setFeedback('请至少填写一个关键词，方便后续检索', 'error');
+          byId('knowledgeKeywords').focus();
+          return;
+        }
+        const created = window.KnowledgeBaseData.addItem(payload);
+        lastCreatedKnowledge = created;
+        cacheDetail(created);
+        setFeedback('');
+        byId('successText').textContent = `「${created.title}」已保存到「${created.knowledgeBaseName}」，现在可以在知识库检索和 AI 对话中引用。`;
+        byId('successPanel').classList.remove('hidden');
+        renderLibraries(created.knowledgeBaseId);
+      });
+
+      byId('viewCreatedBtn').addEventListener('click', () => {
+        if (lastCreatedKnowledge) navigateToDetail(lastCreatedKnowledge.id);
+      });
+    });
+  </script>
+</body>
+</html>

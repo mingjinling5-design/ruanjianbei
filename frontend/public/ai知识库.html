@@ -78,10 +78,6 @@
             <a href="设备台账.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">设备台账</a>
         </div>
         <div class="flex items-center space-x-5">
-            <div class="relative">
-                <input type="text" placeholder="搜索设备、工单、知识..." class="bg-white/10 border border-white/20 rounded-full py-1.5 pl-4 pr-8 text-sm text-white placeholder-white/60 focus:outline-none focus:bg-white/20 transition w-64">
-                <i class="fa-solid fa-search absolute right-3 top-2 text-white/70 text-sm"></i>
-            </div>
             <div class="relative cursor-pointer hover:text-gray-200">
                 <i class="fa-regular fa-bell text-xl"></i>
                 <span class="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] w-4 h-4 flex items-center justify-center rounded-full border-2 border-primary">8</span>
@@ -167,58 +163,15 @@
                     <div id="knowledge-spaces" class="bg-white rounded-xl shadow-sm p-4 border border-gray-100">
                         <div class="flex justify-between items-center mb-3">
                             <h3 class="font-bold text-gray-800 text-sm">知识空间</h3>
-                            <button id="toggleAddKnowledgeBtn" class="text-blue-500 border border-blue-500 rounded px-2 py-0.5 text-xs hover:bg-blue-50 transition"><i class="fa-solid fa-plus"></i> 添加知识</button>
+                            <div class="flex items-center gap-1">
+                                <a href="knowledge-library-create.html" class="text-blue-500 border border-blue-500 rounded px-2 py-0.5 text-xs hover:bg-blue-50 transition"><i class="fa-solid fa-folder-plus"></i> 创建知识库</a>
+                                <a href="knowledge-item-create.html" class="text-white bg-blue-600 border border-blue-600 rounded px-2 py-0.5 text-xs hover:bg-blue-700 transition"><i class="fa-solid fa-plus"></i> 加知识</a>
+                            </div>
                         </div>
                         <ul id="knowledge-space-list" class="space-y-1 text-sm text-gray-600"></ul>
                         <div class="mt-2 text-center"><a href="#knowledge-spaces" class="text-blue-500 text-xs hover:underline">查看全部空间 <i class="fa-solid fa-angle-right"></i></a></div>
                     </div>
 
-                    <div id="addKnowledgePanel" class="hidden bg-white rounded-xl shadow-sm p-4 border border-blue-100">
-                        <div class="flex items-center justify-between mb-3">
-                            <div>
-                                <h3 class="font-bold text-gray-800 text-sm">新增知识条目</h3>
-                                <p class="text-[11px] text-gray-400 mt-1">保存后立即进入本地知识库，可被文本检索命中</p>
-                            </div>
-                            <button id="closeAddKnowledgeBtn" class="text-gray-400 hover:text-gray-600"><i class="fa-solid fa-xmark"></i></button>
-                        </div>
-                        <form id="addKnowledgeForm" class="space-y-2">
-                            <input id="newKnowledgeTitle" class="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs outline-none focus:border-blue-400" placeholder="知识标题，例如：变压器油位异常处置经验">
-                            <div class="grid grid-cols-2 gap-2">
-                                <select id="newKnowledgeDeviceType" class="rounded-lg border border-gray-200 px-2 py-2 text-xs outline-none focus:border-blue-400">
-                                    <option value="变压器">变压器</option>
-                                    <option value="断路器">断路器</option>
-                                    <option value="水泵">水泵</option>
-                                    <option value="电缆">电缆</option>
-                                    <option value="通用设备">通用设备</option>
-                                </select>
-                                <select id="newKnowledgeFaultType" class="rounded-lg border border-gray-200 px-2 py-2 text-xs outline-none focus:border-blue-400">
-                                    <option value="温度异常">温度异常</option>
-                                    <option value="动作异常">动作异常</option>
-                                    <option value="振动异常">振动异常</option>
-                                    <option value="绝缘问题">绝缘问题</option>
-                                    <option value="经验知识">经验知识</option>
-                                </select>
-                            </div>
-                            <div class="grid grid-cols-2 gap-2">
-                                <select id="newKnowledgeRiskLevel" class="rounded-lg border border-gray-200 px-2 py-2 text-xs outline-none focus:border-blue-400">
-                                    <option value="high">高风险</option>
-                                    <option value="medium" selected>中风险</option>
-                                    <option value="low">低风险</option>
-                                </select>
-                                <input id="newKnowledgeRelatedOrders" class="rounded-lg border border-gray-200 px-3 py-2 text-xs outline-none focus:border-blue-400" placeholder="关联工单，可选">
-                            </div>
-                            <input id="newKnowledgeKeywords" class="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs outline-none focus:border-blue-400" placeholder="关键词，用逗号分隔">
-                            <textarea id="newKnowledgePhenomenon" rows="2" class="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs outline-none focus:border-blue-400" placeholder="故障现象"></textarea>
-                            <textarea id="newKnowledgeCauses" rows="2" class="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs outline-none focus:border-blue-400" placeholder="可能原因，每行一条"></textarea>
-                            <textarea id="newKnowledgeSteps" rows="2" class="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs outline-none focus:border-blue-400" placeholder="排查步骤，每行一条"></textarea>
-                            <textarea id="newKnowledgeSolutions" rows="2" class="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs outline-none focus:border-blue-400" placeholder="处理建议，每行一条"></textarea>
-                            <div id="addKnowledgeFeedback" class="hidden rounded-lg px-3 py-2 text-xs"></div>
-                            <div class="flex gap-2">
-                                <button id="submitAddKnowledgeBtn" type="submit" class="flex-1 rounded-lg bg-blue-600 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition">保存到知识库</button>
-                                <button id="resetAddKnowledgeBtn" type="button" class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-600 hover:bg-gray-50 transition">清空</button>
-                            </div>
-                        </form>
-                    </div>
                 </div>
 
                 <div class="col-span-9 flex flex-col space-y-4">
@@ -666,6 +619,20 @@
                 };
             }
 
+            function normalizeLocalKnowledgeItem(item) {
+                return {
+                    id: item.id,
+                    title: item.title || '本地知识条目',
+                    device: item.deviceType || item.relatedEquipment?.[0] || '通用设备',
+                    type: item.knowledgeBaseName || item.category || '本地知识库',
+                    status: 'APPROVED',
+                    parseStatus: 'FORM',
+                    vectorStatus: 'INDEXED',
+                    createdAt: item.createdAt || item.updatedAt || '',
+                    snippet: item.phenomenon || ''
+                };
+            }
+
             function normalizeSearchResults(payload) {
                 const raw = payload && Array.isArray(payload.results) ? payload.results : Array.isArray(payload) ? payload : [];
                 return raw.map((item, index) => ({
@@ -689,8 +656,25 @@
 
             function cacheKnowledgeDetail(id, source) {
                 if (!id || !source) return;
+                const localItem = window.KnowledgeBaseData?.getItems
+                    ? window.KnowledgeBaseData.getItems().find(item => String(item.id) === String(id))
+                    : null;
+                const cacheSource = localItem ? {
+                    id: localItem.id,
+                    title: localItem.title,
+                    fileName: `${localItem.title}.html`,
+                    fileType: '知识条目',
+                    type: localItem.knowledgeBaseName || localItem.category,
+                    status: 'LOCAL_ADDED',
+                    vectorStatus: 'INDEXED',
+                    snippet: localItem.phenomenon,
+                    summary: localItem.phenomenon,
+                    sourceType: localItem.category,
+                    highlights: localItem.keywords || [],
+                    item: localItem
+                } : source;
                 try {
-                    sessionStorage.setItem(`aifix:knowledge-detail:${id}`, JSON.stringify(source));
+                    sessionStorage.setItem(`aifix:knowledge-detail:${id}`, JSON.stringify(cacheSource));
                 } catch (error) {
                     console.warn('[AI知识库] 缓存知识详情失败:', error);
                 }
@@ -730,21 +714,46 @@
                     </li>
                 `).join('') || '<li class="p-2 text-xs text-gray-400">暂无知识分类</li>';
 
-                const deviceCount = docs.reduce((acc, item) => {
-                    const key = item.device || '通用设备';
-                    acc[key] = (acc[key] || 0) + 1;
-                    return acc;
-                }, {});
-                byId('knowledge-space-list').innerHTML = Object.entries(deviceCount).map(([name, value]) => `
-                    <li class="flex justify-between items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
-                        <span class="flex items-center gap-2"><i class="fa-solid fa-hard-drive text-blue-500"></i> ${escapeHtml(name)}</span>
-                        <div class="flex items-center gap-2">
-                            <span class="text-xs text-gray-400">${formatNumber(value)}</span>
-                            <span class="w-1.5 h-1.5 rounded-full bg-green-500"></span>
-                            <span class="text-[10px] text-gray-400">后端</span>
-                        </div>
-                    </li>
-                `).join('') || '<li class="p-2 text-xs text-gray-400">暂无知识空间</li>';
+                const localKnowledgeItems = window.KnowledgeBaseData?.getItems
+                    ? window.KnowledgeBaseData.getItems().filter(item => item.sourceType === 'LOCAL_ADDED')
+                    : [];
+                const libraries = window.KnowledgeBaseData?.getLibraries ? window.KnowledgeBaseData.getLibraries() : [];
+                if (libraries.length) {
+                    byId('knowledge-space-list').innerHTML = libraries.map(library => {
+                        const localCount = localKnowledgeItems.filter(item => item.knowledgeBaseId === library.id || item.knowledgeBaseName === library.name).length;
+                        const remoteCount = docs.filter(item => item.device === library.deviceType || item.type === library.deviceType).length;
+                        const count = localCount + remoteCount;
+                        const isLocal = library.sourceType === 'LOCAL';
+                        return `
+                            <li class="rounded-lg border ${isLocal ? 'border-blue-100 bg-blue-50/70' : 'border-transparent hover:bg-gray-50'} p-2 transition">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="flex min-w-0 items-center gap-2">
+                                        <i class="fa-solid ${isLocal ? 'fa-folder-plus text-blue-500' : 'fa-hard-drive text-blue-500'}"></i>
+                                        <span class="truncate font-medium ${isLocal ? 'text-blue-700' : 'text-gray-700'}">${escapeHtml(library.name)}</span>
+                                    </span>
+                                    <span class="shrink-0 text-xs ${isLocal ? 'text-blue-500' : 'text-gray-400'}">${formatNumber(count)}</span>
+                                </div>
+                                <div class="mt-1 line-clamp-2 text-[10px] leading-4 text-gray-400">${escapeHtml(library.desc || library.deviceType || '')}</div>
+                            </li>
+                        `;
+                    }).join('');
+                } else {
+                    const deviceCount = docs.reduce((acc, item) => {
+                        const key = item.device || '通用设备';
+                        acc[key] = (acc[key] || 0) + 1;
+                        return acc;
+                    }, {});
+                    byId('knowledge-space-list').innerHTML = Object.entries(deviceCount).map(([name, value]) => `
+                        <li class="flex justify-between items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                            <span class="flex items-center gap-2"><i class="fa-solid fa-hard-drive text-blue-500"></i> ${escapeHtml(name)}</span>
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs text-gray-400">${formatNumber(value)}</span>
+                                <span class="w-1.5 h-1.5 rounded-full bg-green-500"></span>
+                                <span class="text-[10px] text-gray-400">后端</span>
+                            </div>
+                        </li>
+                    `).join('') || '<li class="p-2 text-xs text-gray-400">暂无知识空间</li>';
+                }
 
                 byId('knowledge-contribution-list').innerHTML = docs.slice(0, 5).map((item, index) => `
                     <li class="flex items-center justify-between">
@@ -816,7 +825,11 @@
             async function loadKnowledge(keyword = '') {
                 byId('recommendedKnowledgeList').innerHTML = '<div class="p-8 text-center text-sm text-gray-400">正在从 /api/knowledge 加载知识库...</div>';
                 const response = await api.listKnowledge({ keyword });
-                const docs = (unwrap(response) || []).map(normalizeDocument);
+                const remoteDocs = (unwrap(response) || []).map(normalizeDocument);
+                const localDocs = window.KnowledgeBaseData?.getItems
+                    ? window.KnowledgeBaseData.getItems().filter(item => item.sourceType === 'LOCAL_ADDED').map(normalizeLocalKnowledgeItem)
+                    : [];
+                const docs = localDocs.concat(remoteDocs);
                 state.documents = docs;
                 renderStats(docs);
                 renderSideLists(docs);

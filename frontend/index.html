@@ -27,8 +27,9 @@
 <body>
   <iframe id="pageFrame" title="智能设备检修系统"></iframe>
 
+  <script type="module" src="./api-interface.js"></script>
   <script>
-    const pageFiles = ["1.html", "工作台.html", "任务中心.html", "ai知识库.html", "knowledge-category.html", "工单中心.html", "设备台账.html"];
+    const pageFiles = ["1.html", "工作台.html", "任务中心.html", "ai知识库.html", "knowledge-category.html", "knowledge-library-create.html", "knowledge-item-create.html", "工单中心.html", "设备台账.html"];
     const detailRoutes = [
       { pattern: /^workorders\/([^/]+)$/i, route: "workorders", page: "workorder-detail.html", param: "id" },
       { pattern: /^devices\/([^/]+)$/i, route: "devices", page: "device-detail.html", param: "id" },

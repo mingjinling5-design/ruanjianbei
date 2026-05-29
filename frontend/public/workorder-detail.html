@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>工单详情 - 智能设备检修系统</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="./chart-data.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <style>
     body { background: #f0f2f5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -88,25 +89,9 @@
   </main>
 
   <script>
-    const orders = [
-      { id: 'WO-20260522-0018', device: '高压水泵 P-101A', fault: '轴承振动异常，温度偏高', priority: '紧急', status: '待处理', team: '机修班组', submittedAt: '2026-05-22 08:42', hours: null, progress: 20 },
-      { id: 'WO-20260522-0015', device: '冷却塔 CT-202', fault: '风机电流偏高，运行噪声增大', priority: '高', status: '处理中', team: '电气班组', submittedAt: '2026-05-22 07:35', hours: 1.4, progress: 55 },
-      { id: 'WO-20260521-0023', device: '空压机 AC-301', fault: '排气温度过高，油位偏低', priority: '中', status: '待确认', team: '动力班组', submittedAt: '2026-05-21 16:10', hours: 17.3, progress: 90 },
-      { id: 'WO-20260521-0018', device: '1#锅炉给水泵', fault: '机械密封轻微泄漏', priority: '高', status: '已关闭', team: '机修班组', submittedAt: '2026-05-21 14:26', hours: 3.8, progress: 100 },
-      { id: 'WO-20260520-0031', device: '变压器 T-02', fault: '油温升高，红外点检异常', priority: '中', status: '处理中', team: '电气班组', submittedAt: '2026-05-20 11:08', hours: 5.2, progress: 65 },
-      { id: 'WO-20260520-0014', device: '循环水泵 P-203B', fault: '润滑不足，轴承座异响', priority: '低', status: '已关闭', team: '机修班组', submittedAt: '2026-05-20 09:15', hours: 1.8, progress: 100 },
-      { id: 'WO-20260519-0027', device: '引风机 F-110', fault: '联轴器偏移，振动超限', priority: '中', status: '待处理', team: '风机班组', submittedAt: '2026-05-19 18:20', hours: null, progress: 15 },
-      { id: 'WO-20260519-0019', device: '配电柜 GGD-01', fault: '分路开关温升异常', priority: '高', status: '待确认', team: '电气班组', submittedAt: '2026-05-19 13:40', hours: 3.7, progress: 92 },
-      { id: 'WO-20260518-0035', device: '输送带电机 A-03', fault: '启动后电流冲击偏大', priority: '高', status: '处理中', team: '电气班组', submittedAt: '2026-05-18 15:05', hours: 6.1, progress: 70 },
-      { id: 'WO-20260518-0022', device: '冷却水泵 P-02', fault: '出口压力波动', priority: '中', status: '已关闭', team: '动力班组', submittedAt: '2026-05-18 10:35', hours: 2.8, progress: 100 },
-      { id: 'WO-20260517-0021', device: '数控机床 CNC-06', fault: '主轴温度报警 E03', priority: '中', status: '已关闭', team: '机加班组', submittedAt: '2026-05-17 16:45', hours: 3.4, progress: 100 },
-      { id: 'WO-20260517-0012', device: '空压机 AC-302', fault: '排气压力低，疑似滤芯堵塞', priority: '低', status: '已关闭', team: '动力班组', submittedAt: '2026-05-17 09:18', hours: 1.7, progress: 100 },
-      { id: 'WO-20260516-0032', device: '提升机 E-07', fault: '制动器间隙偏大', priority: '高', status: '已关闭', team: '机修班组', submittedAt: '2026-05-16 15:10', hours: 4.5, progress: 100 },
-      { id: 'WO-20260516-0016', device: '仪表气源阀 V-12', fault: '阀位反馈不稳定', priority: '中', status: '已关闭', team: '仪表班组', submittedAt: '2026-05-16 09:30', hours: 2.6, progress: 100 },
-      { id: 'WO-20260515-0040', device: '包装线传感器 S-08', fault: '误触发频繁', priority: '低', status: '已关闭', team: '仪表班组', submittedAt: '2026-05-15 17:20', hours: 1.2, progress: 100 },
-      { id: 'WO-20260515-0029', device: '除尘风机 DF-04', fault: '皮带磨损，风量不足', priority: '中', status: '已关闭', team: '风机班组', submittedAt: '2026-05-15 11:15', hours: 4.5, progress: 100 },
-      { id: 'WO-20260514-0036', device: '液压控制单元 QY-300', fault: '压力保持不稳定', priority: '高', status: '已关闭', team: '机修班组', submittedAt: '2026-05-14 14:10', hours: 3.8, progress: 100 },
-      { id: 'WO-20260514-0011', device: '低压配电柜 MNS-02', fault: '母排接头温升', priority: '紧急', status: '已关闭', team: '电气班组', submittedAt: '2026-05-14 08:55', hours: 3.8, progress: 100 }
+    const orders = window.MaintenanceChartData?.workOrders || [
+      { id: 'WO-20260529-0026', device: '高压水泵 P-101A', fault: '轴承振动值连续 2 小时超限，驱动端温度升至 82℃', priority: '紧急', status: '待处理', team: '机修班组', submittedAt: '2026-05-29 08:42', closedAt: '', hours: null, progress: 18 },
+      { id: 'WO-20260529-0024', device: '冷却塔 CT-202', fault: '风机电流高于额定值 14%，运行噪声增大', priority: '高', status: '处理中', team: '电气班组', submittedAt: '2026-05-29 07:35', closedAt: '', hours: null, progress: 52 }
     ];
     const queryId = new URLSearchParams(location.search).get('id');
     if (!queryId) {

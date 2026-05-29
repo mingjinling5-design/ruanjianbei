@@ -36,6 +36,8 @@ type Role = "user" | "admin"
 
 ## 接口清单
 
+完整前端预留接口以 `API_INTERFACE.md`、`src/api/modules.ts` 的 `apiRoutes` 和静态页 `window.MaintenanceApi.endpointGroups` 为准。下面是 Vue 页面当前已经直接调用的核心方法。
+
 | 前端方法 | 请求路径 | 方法 | 说明 |
 | --- | --- | --- | --- |
 | `api.login` | `/auth/login` | POST | 登录，按 `portal` 返回普通用户或管理员 |

@@ -53,6 +53,60 @@
     };
   }
 
+  function allKnowledgeItems() {
+    return window.KnowledgeBaseData?.getItems ? window.KnowledgeBaseData.getItems() : (window.KnowledgeBaseData?.items || []);
+  }
+
+  function knowledgeLibraries() {
+    return window.KnowledgeBaseData?.getLibraries ? window.KnowledgeBaseData.getLibraries() : [];
+  }
+
+  function libraryFor(id) {
+    return knowledgeLibraries().find(item => String(item.id) === String(id));
+  }
+
+  function libraryItemCount(library) {
+    if (!library) return 0;
+    return allKnowledgeItems().filter(item => {
+      if (String(item.knowledgeBaseId || '') === String(library.id)) return true;
+      if (library.deviceType && item.deviceType === library.deviceType) return true;
+      if (library.name && item.knowledgeBaseName === library.name) return true;
+      return false;
+    }).length;
+  }
+
+  function populateKnowledgeLibraryOptions(selectedId = '') {
+    const select = byId('newKnowledgeLibrary');
+    if (!select) return;
+    const libraries = knowledgeLibraries();
+    select.innerHTML = libraries.map(item => `
+      <option value="${escapeHtml(item.id)}"${String(item.id) === String(selectedId) ? ' selected' : ''}>${escapeHtml(item.name)} · ${escapeHtml(item.deviceType || '通用设备')}</option>
+    `).join('');
+  }
+
+  function renderKnowledgeSpaces() {
+    const list = byId('knowledge-space-list');
+    if (!list) return;
+    const libraries = knowledgeLibraries();
+    list.innerHTML = libraries.map(item => {
+      const count = libraryItemCount(item);
+      const isLocal = item.sourceType === 'LOCAL';
+      return `
+        <li class="group rounded-lg border ${isLocal ? 'border-blue-100 bg-blue-50/70' : 'border-transparent hover:bg-gray-50'} p-2 transition">
+          <div class="flex items-center justify-between gap-2">
+            <span class="flex min-w-0 items-center gap-2">
+              <i class="fa-solid ${isLocal ? 'fa-folder-plus text-blue-500' : 'fa-hard-drive text-blue-500'}"></i>
+              <span class="truncate font-medium ${isLocal ? 'text-blue-700' : 'text-gray-700'}">${escapeHtml(item.name)}</span>
+            </span>
+            <span class="shrink-0 text-xs ${isLocal ? 'text-blue-500' : 'text-gray-400'}">${count}</span>
+          </div>
+          <div class="mt-1 line-clamp-2 text-[10px] leading-4 text-gray-400">${escapeHtml(item.desc || item.deviceType || '')}</div>
+        </li>
+      `;
+    }).join('') || '<li class="p-2 text-xs text-gray-400">暂无知识库，请先新建。</li>';
+    populateKnowledgeLibraryOptions(byId('newKnowledgeLibrary')?.value || libraries[0]?.id || '');
+  }
+
   function setSearchError(message) {
     const feedback = byId('searchFeedback');
     const wrap = byId('searchInputWrap');
@@ -367,10 +421,6 @@
     setTimeout(() => byId('knowledgeSearchResultSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
   }
 
-  function allKnowledgeItems() {
-    return window.KnowledgeBaseData?.getItems ? window.KnowledgeBaseData.getItems() : (window.KnowledgeBaseData?.items || []);
-  }
-
   function categoryBuckets() {
     const rows = allKnowledgeItems();
     const byId = id => rows.find(item => item.id === id);
@@ -388,7 +438,7 @@
         name: '故障案例',
         icon: 'fa-folder',
         tone: 'text-sky-500',
-        items: ['kb-breaker-refusal', 'kb-order-gd-2026-0012'].map(byId).filter(Boolean)
+        items: ['kb-breaker-refusal', 'kb-order-wo-20260528-0019'].map(byId).filter(Boolean)
       },
       {
         id: 'flow',
@@ -402,7 +452,7 @@
         name: '经验沉淀',
         icon: 'fa-folder',
         tone: 'text-violet-500',
-        items: localRows.length ? localRows : ['kb-order-gd-2026-0012'].map(byId).filter(Boolean)
+        items: localRows.length ? localRows : ['kb-order-wo-20260528-0019'].map(byId).filter(Boolean)
       }
     ];
     return buckets.map(bucket => ({
@@ -609,9 +659,29 @@
   function resetAddKnowledgeForm() {
     byId('addKnowledgeForm')?.reset();
     setAddKnowledgeFeedback('');
+    populateKnowledgeLibraryOptions('lib-experience');
+  }
+
+  function setAddLibraryFeedback(message, type = 'info') {
+    const el = byId('addLibraryFeedback');
+    if (!el) return;
+    el.textContent = message || '';
+    el.classList.toggle('hidden', !message);
+    el.className = `rounded-lg px-3 py-2 text-xs ${message ? '' : 'hidden'} ${
+      type === 'error'
+        ? 'bg-red-50 text-red-600 border border-red-100'
+        : 'bg-blue-50 text-blue-600 border border-blue-100'
+    }`;
+  }
+
+  function resetAddLibraryForm() {
+    byId('addLibraryForm')?.reset();
+    setAddLibraryFeedback('');
   }
 
   function collectAddKnowledgePayload() {
+    const libraryId = byId('newKnowledgeLibrary')?.value || 'lib-experience';
+    const library = libraryFor(libraryId);
     return {
       title: byId('newKnowledgeTitle')?.value.trim(),
       deviceType: byId('newKnowledgeDeviceType')?.value || '通用设备',
@@ -623,7 +693,18 @@
       troubleshootingSteps: byId('newKnowledgeSteps')?.value || '',
       solutions: byId('newKnowledgeSolutions')?.value || '',
       relatedOrders: byId('newKnowledgeRelatedOrders')?.value || '',
-      relatedEquipment: byId('newKnowledgeDeviceType')?.value || ''
+      relatedEquipment: byId('newKnowledgeDeviceType')?.value || '',
+      knowledgeBaseId: libraryId,
+      knowledgeBaseName: library?.name || ''
+    };
+  }
+
+  function collectAddLibraryPayload() {
+    return {
+      name: byId('newLibraryName')?.value.trim(),
+      deviceType: byId('newLibraryDeviceType')?.value || '通用设备',
+      owner: byId('newLibraryOwner')?.value.trim() || '设备管理部',
+      desc: byId('newLibraryDesc')?.value.trim()
     };
   }
 
@@ -639,7 +720,7 @@
           <button type="button" data-select-created-knowledge="${escapeHtml(item.id)}" class="font-bold text-gray-800 text-sm truncate group-hover:text-blue-600 transition">${escapeHtml(item.title)}</button>
           <span class="bg-blue-100 text-blue-600 text-[10px] px-1 rounded border border-blue-200">新增</span>
         </div>
-        <p class="text-xs text-gray-500 truncate mb-2">${escapeHtml(item.category)} / ${escapeHtml(item.phenomenon)}</p>
+        <p class="text-xs text-gray-500 truncate mb-2">${escapeHtml(item.knowledgeBaseName || item.category)} / ${escapeHtml(item.phenomenon)}</p>
         <div class="flex gap-2">${(item.keywords || []).slice(0, 3).map(keyword => `<span class="bg-white text-gray-500 text-[10px] px-2 py-0.5 rounded">${escapeHtml(keyword)}</span>`).join('')}</div>
       </div>
       <div class="shrink-0 text-xs">
@@ -682,12 +763,32 @@
     setAddKnowledgeFeedback(`已保存「${created.title}」，现在可以直接检索命中。`);
     prependRecommendedKnowledge(created);
     renderCreatedKnowledge(created);
+    renderKnowledgeSpaces();
+    populateKnowledgeLibraryOptions(created.knowledgeBaseId);
+  }
+
+  function submitAddLibrary(event) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const payload = collectAddLibraryPayload();
+    if (!payload.name) {
+      setAddLibraryFeedback('请填写知识库名称', 'error');
+      byId('newLibraryName')?.focus();
+      return;
+    }
+    const created = window.KnowledgeBaseData.addLibrary(payload);
+    setAddLibraryFeedback(`已创建「${created.name}」，可以继续在下方添加知识条目。`);
+    renderKnowledgeSpaces();
+    populateKnowledgeLibraryOptions(created.id);
+    byId('addKnowledgePanel')?.classList.remove('hidden');
+    const knowledgeDevice = byId('newKnowledgeDeviceType');
+    if (knowledgeDevice && created.deviceType) knowledgeDevice.value = created.deviceType;
   }
 
   function bindEvents() {
     document.addEventListener('click', event => {
       const target = event.target;
-      const handled = target.closest('#knowledgeSearchBtn, #textSearchModeBtn, #imageSearchModeBtn, #semanticExpandBtn, #advancedFilterBtn, #openKnowledgeCategoryHome, [data-semantic-keyword], #removeImageBtn, #viewRecognizedKnowledgeBtn, [data-select-knowledge], #toggleAddKnowledgeBtn, #closeAddKnowledgeBtn, #resetAddKnowledgeBtn, [data-select-created-knowledge], [data-knowledge-category], [data-category-knowledge-id], [data-category-open-full]');
+      const handled = target.closest('#knowledgeSearchBtn, #textSearchModeBtn, #imageSearchModeBtn, #semanticExpandBtn, #advancedFilterBtn, #openKnowledgeCategoryHome, [data-semantic-keyword], #removeImageBtn, #viewRecognizedKnowledgeBtn, [data-select-knowledge], #toggleAddLibraryBtn, #closeAddLibraryBtn, #resetAddLibraryBtn, #toggleAddKnowledgeBtn, #closeAddKnowledgeBtn, #resetAddKnowledgeBtn, [data-select-created-knowledge], [data-knowledge-category], [data-category-knowledge-id], [data-category-open-full]');
       if (!handled) return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -697,6 +798,9 @@
       else if (handled.id === 'semanticExpandBtn') renderSemanticSuggestions();
       else if (handled.id === 'advancedFilterBtn') byId('advancedFilterPanel')?.classList.toggle('hidden');
       else if (handled.id === 'openKnowledgeCategoryHome') openKnowledgeCategoryPage(state.categoryOpenId || 'manual');
+      else if (handled.id === 'toggleAddLibraryBtn') byId('addLibraryPanel')?.classList.toggle('hidden');
+      else if (handled.id === 'closeAddLibraryBtn') byId('addLibraryPanel')?.classList.add('hidden');
+      else if (handled.id === 'resetAddLibraryBtn') resetAddLibraryForm();
       else if (handled.id === 'toggleAddKnowledgeBtn') byId('addKnowledgePanel')?.classList.toggle('hidden');
       else if (handled.id === 'closeAddKnowledgeBtn') byId('addKnowledgePanel')?.classList.add('hidden');
       else if (handled.id === 'resetAddKnowledgeBtn') resetAddKnowledgeForm();
@@ -755,16 +859,35 @@
     });
 
     byId('addKnowledgeForm')?.addEventListener('submit', submitAddKnowledge, true);
+    byId('addLibraryForm')?.addEventListener('submit', submitAddLibrary, true);
   }
 
   document.addEventListener('DOMContentLoaded', () => {
     if (!window.KnowledgeSearchService || !window.ImageRecognitionService) return;
     bindEvents();
     setMode('text');
+    renderKnowledgeSpaces();
+    const pageParams = new URLSearchParams(location.search);
+    const selectedLibraryId = pageParams.get('libraryId') || 'lib-experience';
+    populateKnowledgeLibraryOptions(selectedLibraryId);
+    if (pageParams.get('openAddKnowledge') === '1') {
+      byId('addKnowledgePanel')?.classList.remove('hidden');
+      const library = libraryFor(selectedLibraryId);
+      const deviceSelect = byId('newKnowledgeDeviceType');
+      if (library?.deviceType && deviceSelect) deviceSelect.value = library.deviceType;
+      setTimeout(() => byId('newKnowledgeTitle')?.focus(), 80);
+    }
     renderCategoryList('manual', { open: true });
     setTimeout(() => renderCategoryList(state.categoryOpenId || 'manual', { open: Boolean(state.categoryOpenId) }), 800);
     setTimeout(() => renderCategoryList(state.categoryOpenId || 'manual', { open: Boolean(state.categoryOpenId) }), 1600);
     renderKnowledgeResultsFromUrl();
-    window.addEventListener('aifix:knowledge-added', () => renderCategoryList('experience', { open: true }));
+    window.addEventListener('aifix:knowledge-added', () => {
+      renderCategoryList('experience', { open: true });
+      renderKnowledgeSpaces();
+    });
+    window.addEventListener('aifix:knowledge-library-added', event => {
+      renderKnowledgeSpaces();
+      populateKnowledgeLibraryOptions(event.detail?.id || '');
+    });
   });
 })();
