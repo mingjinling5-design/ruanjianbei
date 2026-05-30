@@ -1,231 +1,113 @@
-# ruanjianbei 最小系统启动说明
+# 智能设备检修系统
 
-## 项目概览
+面向设备检修场景的前后端分离系统，包含知识检索、AI 问答、工单、SOP、审核闭环和管理员治理页面。
 
-本仓库采用前后端分离结构：
-
-- `frontend/`：Vue 3 + Vite 前端
-- `backend/`：Spring Boot 3 + MyBatis-Plus 后端
-
-当前交付目标是让用户从仓库根目录直接启动最小可运行系统，并完成前后端联调验证。
-
-## 最小系统组成
-
-最小系统启动后会包含以下服务：
-
-- `frontend`：前端静态站点，由 Nginx 提供访问入口
-- `backend`：Spring Boot 后端服务
-- `mysql`：业务数据库
-- `redis`：预留缓存依赖
-
-默认不启动 `Milvus / MinIO / Etcd`。这些服务仍保留在 `backend/docker-compose.yml` 中，但仅在需要向量基础设施时再启用。
-
-## 目录说明
+## 目录
 
 ```text
 ruanjianbei/
-├─ frontend/
-├─ backend/
-├─ start-minimal.ps1
-└─ verify-minimal.ps1
+├─ frontend/           前端页面、Vue 模块和接口预留层
+├─ backend/            Spring Boot 后端、Docker 编排和运维脚本
+├─ start-minimal.ps1   一键启动最小联调环境
+└─ verify-minimal.ps1  一键验证最小联调环境
 ```
 
-## 环境准备
+## 快速启动
 
-### 必需软件
+### Docker 联调环境
 
-- Windows PowerShell 5.1 或 PowerShell 7+
+前置条件：
+
 - Docker Desktop
 - Docker Compose V2
+- `backend/.env.local`
 
-### 建议软件
-
-- Git
-- Java 17
-- Node.js 20+
-
-说明：
-
-- 最小系统正常启动不依赖宿主机本地安装 Maven、MySQL、Redis。
-- Java 和 Node.js 主要用于本地二次开发或脱离 Docker 调试，不是本次一键启动的前置条件。
-
-## 关键环境变量
-
-启动脚本会优先读取 `backend/.env.local`，如果不存在，再回退到 `backend/.env`。
-
-至少必须配置：
-
-- `DASHSCOPE_API_KEY`
-
-强烈建议检查：
-
-- `AIFIX_JWT_SECRET`
-- `BACKEND_PORT`
-- `FRONTEND_PORT`
-- `MYSQL_PORT`
-- `REDIS_PORT`
-- `MYSQL_DATABASE`
-- `MYSQL_USER`
-- `MYSQL_PASSWORD`
-- `QWEN_CHAT_MODEL`
-
-建议新建 `backend/.env.local`，示例：
+至少配置：
 
 ```env
 DASHSCOPE_API_KEY=sk-your-dashscope-key
-AIFIX_JWT_SECRET=replace-with-your-jwt-secret
-BACKEND_PORT=8080
-FRONTEND_PORT=5173
-MYSQL_PORT=3306
-REDIS_PORT=6379
-MYSQL_ROOT_PASSWORD=root
-MYSQL_DATABASE=aifix
-MYSQL_USER=aifix
-MYSQL_PASSWORD=aifix123
-QWEN_CHAT_MODEL=qwen3.6-flash
-QWEN_VISION_MODEL=qwen-vl-plus
-QWEN_EMBEDDING_MODEL=text-embedding-v4
-QWEN_TIMEOUT_SECONDS=60
-QWEN_MAX_RETRIES=2
-AIFIX_UPLOAD_DIR=/app/storage/uploads
-AIFIX_FILE_PUBLIC_PREFIX=/files
-AIFIX_DEMO_DATA_ENABLED=true
+AIFIX_JWT_SECRET=replace-with-a-strong-random-secret
 ```
 
-## 启动方式
-
-在仓库根目录执行：
+启动：
 
 ```powershell
 .\start-minimal.ps1
 ```
 
-脚本会按以下顺序执行：
-
-1. 读取 `backend/.env.local` 或 `backend/.env`
-2. 展示关键环境变量状态
-3. 要求用户确认后继续
-4. 使用 Docker Compose 构建并启动最小系统
-5. 自动执行联调验证
-
-只有当你在提示中输入 `YES`，脚本才会继续启动。
-
-## 联调验证内容
-
-启动后会自动验证：
-
-- 后端健康检查 `/api/health`
-- 前端 `/api` 反向代理
-- 默认账号登录
-- `/api/devices` 真实数据返回
-- `/api/chat` 的 Qwen 模型调用
-
-如果只需要重复执行验证，可在根目录运行：
+验证：
 
 ```powershell
 .\verify-minimal.ps1
 ```
 
-## 默认访问地址
+停止：
+
+```powershell
+.\stop.ps1
+```
+
+### 仅启动前端
+
+```powershell
+cd .\frontend
+npm install
+npm run dev
+```
+
+默认地址：
 
 - 前端：`http://localhost:5173`
+- 管理员页：`http://localhost:5173/admin/index.html`
 - 后端：`http://localhost:8080`
-- 后端健康检查：`http://localhost:8080/api/health`
-- 前端反代健康检查：`http://localhost:5173/api/health`
+- 健康检查：`http://localhost:8080/api/health`
 - Knife4j：`http://localhost:8080/doc.html`
 
-## 默认测试账号
+## 默认账号
 
 - `admin / 123456`
 - `auditor / 123456`
 - `worker / 123456`
 
+仅用于本地演示。生产环境必须关闭演示数据并更换密码。
+
+## 文档入口
+
+- 前端开发：[frontend/README.md](frontend/README.md)
+- 前端接口预留：[frontend/API_INTERFACE.md](frontend/API_INTERFACE.md)
+- 后端开发：[backend/README.md](backend/README.md)
+- 后端专题文档：[backend/doc/README.md](backend/doc/README.md)
+
+在线接口以 Knife4j 和当前 Controller 实现为准。
+
 ## 常见问题
 
-### 1. 启动时报 `Missing DASHSCOPE_API_KEY`
+### 缺少 DashScope Key
 
-原因：
-
-- 没有在 `backend/.env.local` 配置 DashScope API Key
-- 或当前 PowerShell 进程没有注入该环境变量
-
-处理：
-
-```powershell
-notepad .\backend\.env.local
-```
-
-补上：
+在 `backend/.env.local` 中配置：
 
 ```env
 DASHSCOPE_API_KEY=sk-your-dashscope-key
 ```
 
-### 2. 启动时报 Docker API 连接失败
+### 端口占用
 
-原因：
+在 `backend/.env.local` 中修改：
 
-- Docker Desktop 未启动
-- Docker Engine 未就绪
-
-处理：
-
-1. 启动 Docker Desktop
-2. 等待状态变为 Running
-3. 重新执行 `.\start-minimal.ps1`
-
-### 3. 端口被占用
-
-可在 `backend/.env.local` 中修改：
-
-- `BACKEND_PORT`
-- `FRONTEND_PORT`
-- `MYSQL_PORT`
-- `REDIS_PORT`
-
-修改后重新启动。
-
-### 4. 前端页面能打开，但接口请求异常
-
-先检查：
-
-- `http://localhost:8080/api/health`
-- `http://localhost:5173/api/health`
-
-如果前者正常、后者异常，通常是前端容器或 Nginx 反代未正常启动。
-
-### 5. `/api/chat` 验证失败
-
-常见原因：
-
-- `DASHSCOPE_API_KEY` 无效
-- 账户额度不足
-- DashScope 网络不可达
-- 模型名配置错误
-
-建议优先检查：
-
-- `DASHSCOPE_API_KEY`
-- `QWEN_CHAT_MODEL`
-
-## 停止系统
-
-在仓库根目录执行：
-
-```powershell
-cd .\backend
-docker compose down
+```env
+BACKEND_PORT=8080
+FRONTEND_PORT=5173
+MYSQL_PORT=3306
+REDIS_PORT=6379
 ```
 
-如果还需要清理数据卷：
+### 前端可访问但接口失败
 
-```powershell
-cd .\backend
-docker compose down -v
+依次检查：
+
+```text
+http://localhost:8080/api/health
+http://localhost:5173/api/health
 ```
 
-## 补充说明
-
-- 后端容器化启动方案位于 `backend/docker-compose.yml`
-- 后端子模块说明位于 `backend/README.md`
-- 本次改动优先保证可运行移植适配，不包含无关重构
+前者异常时检查后端容器；只有后者异常时检查前端反向代理。
