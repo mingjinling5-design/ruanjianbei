@@ -21,8 +21,9 @@
 - [2026-05-22] 质量回归评测必须可重复、默认不依赖真实大模型；`run-quality-regression.ps1` 的固定指标为 `answer_non_empty`、`expected_keyword_hit`、`source_hit`、`no_forbidden_text`，失败原因必须包含可定位的 `caseId`。
 - [2026-05-30] **不要自作主张改变功能实现方式**。用户要求"打开原文"应该在页面中直接显示PDF内容，而不是下载文件或打开新窗口。实现功能前必须先理解用户的实际需求，不要擅自改成下载、弹窗等其他方式。如果不确定，应该先问用户期望的行为是什么。
 - [2026-05-30] **前端详情页必须显示真实内容，不能显示占位文本**。知识详情页的"命中内容"区域必须显示从后端获取的真实chunk内容，不能显示"后端已返回该知识文档的预览元信息，点击'打开原文'可查看完整文件"这种占位文本。如果viewer API没有返回snippet，应该调用chunk API获取文档内容。
-- [2026-05-30] 前端静态脚本改动后必须对 `frontend/` 根文件和 `frontend/public/` 副本同时做 `node --check`/构建验证；`api-interface.js` 的通用请求函数必须在受保护 API 前自动 `ensureAuthToken()`，401 时清理 `token` 和 `aifix-token` 后最多重试一次，避免新浏览器或历史旧 token 直接报未授权。
-- [2026-05-30] MiMo v2.5 本次前端改动暴露出 3 个直接问题：1）`frontend/public/multimodal-search-panel.js` 在新增 API 结果详情分支后残留旧模板代码，形成语法错误，浏览器实际加载新文件时会因 `Unexpected token 'else'` 导致脚本中断；2）只改了局部调用点，没有让 `api-interface.js` 的通用请求链路自动补鉴权，导致新浏览器访问 `/api/knowledge` 等受保护接口时先裸请求并稳定返回 401；3）修改静态页体系时没有同时校验 `frontend/` 根文件与 `frontend/public/` 副本，容易出现源码、构建产物和 Docker/nginx 实际加载内容不一致。以后再发生这类被人类纠正的问题，必须第一时间把原因、影响和约束补写进 `AGENTS.md`，不能只改代码不记忆。
+- [2026-05-30] **修改JS文件后必须检查语法正确性**。在 `multimodal-search-panel.js` 新增搜索结果详情分支后，没有删干净旧模板，留下了一段残余代码，形成 `Unexpected token 'else'` 语法错误，浏览器加载时直接中断执行，导致页面表现成"文件更新了但还是旧UI"。修改JS文件后必须用 `node --check` 或浏览器控制台验证无语法错误。
+- [2026-05-30] **鉴权必须收口到通用请求链路**。只在个别调用点补 `ensureAuthToken()` 是不够的，新浏览器首次访问受保护接口时会先裸请求，稳定触发401。必须把鉴权逻辑统一到 `api-interface.js` 的通用请求函数（如 `fetchJson`）中，确保所有请求都自动携带token。
+- [2026-05-30] **修改静态页面后必须校验所有副本一致性**。前端有两套文件：`frontend/` 根目录和 `frontend/public/` 目录，Docker构建时会从 `public/` 复制到nginx。修改后必须同时更新两处副本，并用 `node --check` 或构建验证确保源码、Docker构建产物、nginx实际加载文件一致。
 *(示例：时间处理必须统一使用 java.time.LocalDateTime，绝对禁止使用 java.util.Date。)*
 *(示例：工单实体类中，AI生成步骤的字段名已统一命名为 `ai_steps_json`，不可擅自改成其他名字。)*
 
