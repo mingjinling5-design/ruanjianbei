@@ -10,6 +10,7 @@ import com.it.g.aifix.mapper.ChatMessageMapper;
 import com.it.g.aifix.mapper.ChatSessionMapper;
 import com.it.g.aifix.security.AuthPrincipal;
 import com.it.g.aifix.security.UserContextHolder;
+import com.it.g.aifix.service.PromptTemplateService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -127,7 +128,10 @@ class QwenModelServiceMessagesTest {
             return 1;
         }).when(messageMapper).insert(any(ChatMessage.class));
 
-        return new ConversationContextService(sessionMapper, messageMapper, new ObjectMapper());
+        PromptTemplateService promptTemplateService = mock(PromptTemplateService.class);
+        when(promptTemplateService.renderOrDefault(any(), any(), any())).thenAnswer(invocation -> invocation.getArgument(2));
+
+        return new ConversationContextService(sessionMapper, messageMapper, new ObjectMapper(), promptTemplateService);
     }
 
     private ChatMessage historyMessage(String role, String content) {

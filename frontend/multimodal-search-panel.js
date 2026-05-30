@@ -17,12 +17,24 @@
 
   function escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, char => ({
-      '&': '&amp;',
-      '<': '&lt;',
-      '>': '&gt;',
-      '"': '&quot;',
-      "'": '&#39;'
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     }[char]));
+  }
+
+  function extractTitleFromSnippet(snippet) {
+    if (!snippet) return '';
+    // 尝试提取有意义的标题
+    // 1. 如果snippet包含"描述:"或"description:"，提取后面的内容作为标题
+    const descMatch = snippet.match(/(?:描述|description)[:：]\s*(.{10,50})/i);
+    if (descMatch) return descMatch[1].trim();
+
+    // 2. 提取第一行或前50个字符作为标题
+    const firstLine = snippet.split('\n')[0].trim();
+    if (firstLine.length > 10 && firstLine.length < 80) return firstLine;
+
+    // 3. 截取前50个字符
+    if (snippet.length > 50) return snippet.substring(0, 50) + '...';
+    return snippet;
   }
 
   function wait(ms) {
@@ -173,7 +185,7 @@
     state.isSearching = true;
     setButtonLoading(true);
     await wait(560);
-    const search = window.KnowledgeSearchService.searchKnowledge(keyword, filterState());
+    const search = await window.KnowledgeSearchService.searchKnowledge(keyword, filterState());
     sessionStorage.setItem('aifix:last-knowledge-search', JSON.stringify(search));
     const top = search.results[0];
     setButtonLoading(false);
@@ -352,43 +364,148 @@
     }).join('');
   }
 
-  function renderDetail(queryWords = []) {
+  async function renderDetail(queryWords = []) {
     const panel = byId('knowledgeDetailPanel');
     const result = state.results.find(item => item.item.id === state.selectedId) || state.results[0];
-    if (!panel || !result) return;
+    if (!panel || !result) {
+      if (panel) panel.innerHTML = '<div class="p-8 text-center text-sm text-gray-400">请选择一个知识条目查看详情。</div>';
+      return;
+    }
     const item = result.item;
     const words = [...queryWords, ...result.matchedKeywords];
-    panel.innerHTML = `
-      <div class="flex items-start justify-between gap-4">
-        <div>
-          <h2 class="text-xl font-extrabold text-gray-900">${highlightHtml(item.title, words)}</h2>
-          <div class="mt-3 flex flex-wrap gap-2">
-            <span class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-600">${escapeHtml(item.category)}</span>
-            <span class="rounded-full border px-3 py-1 text-xs font-semibold ${riskClass(item.riskLevel)}">风险等级：${riskText(item.riskLevel)}</span>
-            ${result.matchedKeywords.map(keyword => `<span class="rounded-full border border-gray-100 bg-gray-50 px-3 py-1 text-xs text-gray-600">${escapeHtml(keyword)}</span>`).join('')}
+
+    // 判断是否为后端API返回的结果（有viewerUrl或sourceUrl）
+    const isApiResult = item.viewerUrl || item.sourceUrl;
+
+    if (isApiResult) {
+      // 后端API返回的结果
+      const docId = item.documentId || item.id;
+      const detailUrl = item.pageNumber
+        ? `knowledge-detail.html?id=${encodeURIComponent(docId)}&page=${item.pageNumber}`
+        : `knowledge-detail.html?id=${encodeURIComponent(docId)}`;
+      const pageLabel = item.pageNumber ? `第 ${item.pageNumber} 页` : '查看原文';
+
+      // 获取chunk上下文
+      let contextHtml = '';
+      let contextLoaded = false;
+      if (item.chunkId && item.documentId) {
+        try {
+          const token = window.MaintenanceApi ? await window.MaintenanceApi.ensureAuthToken() : (localStorage.getItem('token') || localStorage.getItem('aifix-token'));
+          const contextUrl = `/api/knowledge/documents/${item.documentId}/chunks/${item.chunkId}/context?before=2&after=2`;
+          const contextResponse = await fetch(contextUrl, {
+            headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+          });
+          if (contextResponse.ok) {
+            const contextData = await contextResponse.json();
+            const context = contextData.data || contextData;
+            if (context.chunks && context.chunks.length > 0) {
+              contextLoaded = true;
+              contextHtml = `
+                <div id="contextPanel" class="mt-4 bg-gray-50 rounded-lg p-4 max-h-[500px] overflow-y-auto">
+                  <div class="text-xs font-bold text-gray-500 mb-3">完整上下文（目标段落高亮）</div>
+                  ${context.chunks.map(chunk => {
+                    const isTarget = chunk.chunkId === item.chunkId || chunk.id === item.chunkId;
+                    const chunkText = chunk.chunkText || chunk.text || '';
+                    return `<div class="${isTarget ? 'bg-blue-50 border-l-4 border-blue-500 pl-3 py-2 mb-2' : 'py-1 mb-1 text-gray-600'} text-sm leading-6">${escapeHtml(chunkText)}</div>`;
+                  }).join('')}
+                </div>
+              `;
+            }
+          }
+        } catch (error) {
+          console.warn('获取chunk上下文失败:', error);
+        }
+      }
+
+      // 标题：从snippet中提取有意义的标题，或者使用文档标题
+      const snippetTitle = extractTitleFromSnippet(item.phenomenon) || item.title || '知识文档';
+
+      panel.innerHTML = `
+        <div class="space-y-4">
+          <!-- 标题区域 -->
+          <div>
+            <h2 class="text-lg font-extrabold text-gray-900">${escapeHtml(snippetTitle)}</h2>
+            <div class="mt-2 flex flex-wrap gap-2">
+              <span class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-600">${escapeHtml(item.category || '知识库')}</span>
+              ${item.pageNumber ? `<span class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-600"><i class="fa-solid fa-file-pdf mr-1"></i>第 ${item.pageNumber} 页</span>` : ''}
+              <span class="rounded-full border px-3 py-1 text-xs font-semibold bg-green-50 text-green-600 border-green-100">匹配度 ${result.scorePercent || 0}%</span>
+            </div>
           </div>
+
+          <!-- 命中内容 -->
+          <div class="bg-white border border-gray-100 rounded-lg p-4">
+            <div class="text-xs font-bold text-gray-500 mb-2">命中内容</div>
+            <p class="text-sm leading-7 text-gray-700 whitespace-pre-line">${escapeHtml(item.phenomenon || '暂无摘要')}</p>
+          </div>
+
+          <!-- 操作按钮 -->
+          <div class="flex gap-2">
+            <button id="toggleContextBtn" class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 transition" ${!contextLoaded ? 'disabled' : ''}>
+              <i class="fa-solid fa-expand mr-1"></i> ${contextLoaded ? '查看详细' : '无上下文'}
+            </button>
+            <a href="${detailUrl}" class="rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-blue-600 hover:bg-blue-50 transition">
+              <i class="fa-solid fa-file-pdf mr-1"></i> 原文（${pageLabel}）
+            </a>
+          </div>
+
+          <!-- 上下文面板（默认隐藏） -->
+          <div id="contextContainer" class="hidden">
+            ${contextHtml}
+          </div>
+
+          <!-- 匹配关键词 -->
+          ${result.matchedKeywords.length ? `
+          <div>
+            <div class="text-xs font-bold text-gray-500 mb-2">匹配关键词</div>
+            <div class="flex flex-wrap gap-2">
+              ${result.matchedKeywords.map(keyword => `<span class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs text-blue-600">${escapeHtml(keyword)}</span>`).join('')}
+            </div>
+          </div>
+          ` : ''}
         </div>
-        <div class="rounded-lg bg-blue-50 px-3 py-2 text-sm font-bold text-blue-600">已为你定位</div>
-      </div>
-      <div class="mt-5 space-y-5 text-sm leading-7 text-gray-700">
-        <section><h3 class="mb-2 font-bold text-gray-900">故障现象</h3><p>${highlightHtml(item.phenomenon, words)}</p></section>
-        <section><h3 class="mb-2 font-bold text-gray-900">可能原因</h3><ul class="list-disc pl-5 space-y-1">${item.causes.map(row => `<li>${highlightHtml(row, words)}</li>`).join('')}</ul></section>
-        <section><h3 class="mb-2 font-bold text-gray-900">排查步骤</h3><ol class="list-decimal pl-5 space-y-1">${item.troubleshootingSteps.map(row => `<li>${highlightHtml(row, words)}</li>`).join('')}</ol></section>
-        <section><h3 class="mb-2 font-bold text-gray-900">处理建议</h3><ul class="list-disc pl-5 space-y-1">${item.solutions.map(row => `<li>${highlightHtml(row, words)}</li>`).join('')}</ul></section>
-        <section class="grid grid-cols-2 gap-3">
-          <div class="rounded-xl border border-gray-100 bg-slate-50 p-4"><h3 class="mb-2 font-bold text-gray-900">关联设备</h3><p>${(item.relatedEquipment || []).map(escapeHtml).join('、') || '暂无'}</p></div>
-          <div class="rounded-xl border border-gray-100 bg-slate-50 p-4"><h3 class="mb-2 font-bold text-gray-900">关联工单</h3><p>${(item.relatedOrders || []).map(escapeHtml).join('、') || '暂无'}</p></div>
-        </section>
-        ${(item.relatedKnowledgeIds || []).length ? `<section><h3 class="mb-2 font-bold text-gray-900">可继续查看</h3>${item.relatedKnowledgeIds.map(id => {
-          const relatedItems = window.KnowledgeBaseData.getItems ? window.KnowledgeBaseData.getItems() : window.KnowledgeBaseData.items;
-          const related = relatedItems.find(row => row.id === id);
-          return related ? `<button type="button" data-select-knowledge="${escapeHtml(id)}" class="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-600 hover:bg-blue-100">${escapeHtml(related.title)}</button>` : '';
-        }).join('')}</section>` : ''}
-      </div>
-    `;
+      `;
+
+      // 绑定"查看详细"按钮事件
+      const toggleBtn = byId('toggleContextBtn');
+      const contextContainer = byId('contextContainer');
+      if (toggleBtn && contextContainer && contextLoaded) {
+        toggleBtn.addEventListener('click', () => {
+          const isHidden = contextContainer.classList.contains('hidden');
+          contextContainer.classList.toggle('hidden');
+          toggleBtn.innerHTML = isHidden
+            ? '<i class="fa-solid fa-compress mr-1"></i> 收起详细'
+            : '<i class="fa-solid fa-expand mr-1"></i> 查看详细';
+        });
+      }
+    } else {
+      // 本地数据的结果，显示详细信息
+      panel.innerHTML = `
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <h2 class="text-xl font-extrabold text-gray-900">${highlightHtml(item.title, words)}</h2>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <span class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-600">${escapeHtml(item.category)}</span>
+              <span class="rounded-full border px-3 py-1 text-xs font-semibold ${riskClass(item.riskLevel)}">风险等级：${riskText(item.riskLevel)}</span>
+              ${result.matchedKeywords.map(keyword => `<span class="rounded-full border border-gray-100 bg-gray-50 px-3 py-1 text-xs text-gray-600">${escapeHtml(keyword)}</span>`).join('')}
+            </div>
+          </div>
+          <div class="rounded-lg bg-blue-50 px-3 py-2 text-sm font-bold text-blue-600">已为你定位</div>
+        </div>
+        <div class="mt-5 space-y-5 text-sm leading-7 text-gray-700">
+          <section><h3 class="mb-2 font-bold text-gray-900">故障现象</h3><p>${highlightHtml(item.phenomenon || '', words)}</p></section>
+          <section><h3 class="mb-2 font-bold text-gray-900">可能原因</h3><ul class="list-disc pl-5 space-y-1">${(item.causes || []).map(row => `<li>${highlightHtml(row, words)}</li>`).join('')}</ul></section>
+          <section><h3 class="mb-2 font-bold text-gray-900">排查步骤</h3><ol class="list-decimal pl-5 space-y-1">${(item.troubleshootingSteps || []).map(row => `<li>${highlightHtml(row, words)}</li>`).join('')}</ol></section>
+          <section><h3 class="mb-2 font-bold text-gray-900">处理建议</h3><ul class="list-disc pl-5 space-y-1">${(item.solutions || []).map(row => `<li>${highlightHtml(row, words)}</li>`).join('')}</ul></section>
+          <section class="grid grid-cols-2 gap-3">
+            <div class="rounded-xl border border-gray-100 bg-slate-50 p-4"><h3 class="mb-2 font-bold text-gray-900">关联设备</h3><p>${(item.relatedEquipment || []).map(escapeHtml).join('、') || '暂无'}</p></div>
+            <div class="rounded-xl border border-gray-100 bg-slate-50 p-4"><h3 class="mb-2 font-bold text-gray-900">关联工单</h3><p>${(item.relatedOrders || []).map(escapeHtml).join('、') || '暂无'}</p></div>
+          </section>
+        </div>
+      `;
+    }
   }
 
-  function renderKnowledgeResultsFromUrl() {
+  async function renderKnowledgeResultsFromUrl() {
     const params = new URLSearchParams(window.location.search);
     const source = params.get('source');
     if (!source) return;
@@ -398,7 +515,7 @@
       faultType: params.get('faultType') || '',
       riskLevel: params.get('riskLevel') || ''
     };
-    const search = window.KnowledgeSearchService.searchKnowledge(keyword, filters);
+    const search = await window.KnowledgeSearchService.searchKnowledge(keyword, filters);
     state.results = search.results;
     state.selectedId = params.get('matchedId') || search.matchedId || search.results[0]?.item.id || '';
     if (!state.results.some(result => result.item.id === state.selectedId)) {
@@ -730,8 +847,8 @@
     list.prepend(row);
   }
 
-  function renderCreatedKnowledge(item) {
-    const search = window.KnowledgeSearchService.searchKnowledge(item.title);
+  async function renderCreatedKnowledge(item) {
+    const search = await window.KnowledgeSearchService.searchKnowledge(item.title);
     state.results = search.results;
     state.selectedId = item.id;
     byId('knowledgeSearchResultSection')?.classList.remove('hidden');

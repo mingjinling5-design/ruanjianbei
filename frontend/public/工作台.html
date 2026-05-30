@@ -362,7 +362,9 @@
                         <button id="attachBtn" class="h-9 w-9 rounded-lg border border-gray-200 bg-white text-gray-500 hover:text-blue-600 hover:border-blue-200 hover:bg-blue-50 transition" title="选择附件"><i class="fa-solid fa-paperclip"></i></button>
                         <button id="quoteOrderBtn" class="h-9 rounded-lg border border-blue-100 bg-blue-50 px-3 text-xs font-medium text-blue-700 hover:bg-blue-100 transition"><i class="fa-solid fa-file-lines mr-1"></i>引用当前工单</button>
                     </div>
-                    <button id="sendBtn" class="h-9 rounded-lg bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700 transition shadow-sm"><i class="fa-solid fa-paper-plane mr-1"></i>发送</button>
+                    <div class="flex items-center gap-2">
+                        <button id="sendBtn" class="h-9 rounded-lg bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700 transition shadow-sm"><i class="fa-solid fa-paper-plane mr-1"></i>发送</button>
+                    </div>
                 </div>
             </div>
         </aside>
@@ -477,7 +479,7 @@
     </script>
     <script>
         document.addEventListener('DOMContentLoaded', function() {
-            const devices = [
+            const defaultDevices = [
                 { id: 'AC-001', name: '1号空压机', model: 'GA75', status: '运行中', area: '动力车间', risk: '中' },
                 { id: 'AC-002', name: '2号空压机', model: 'GA90', status: '待检修', area: '动力车间', risk: '高' },
                 { id: 'MOTOR-A03', name: '输送带电机 A-03', model: 'YE3-160M', status: '异常', area: '包装产线', risk: '高' },
@@ -485,6 +487,32 @@
                 { id: 'GGD-01', name: '配电柜 GGD-01', model: 'GGD-01', status: '运行中', area: '配电室', risk: '中' },
                 { id: 'CNC-06', name: '数控机床 CNC-06', model: 'CNC-06', status: '待点检', area: '机加车间', risk: '低' }
             ];
+            let devices = defaultDevices;
+
+            async function loadDevicesFromApi() {
+                try {
+                    const result = await window.MaintenanceApi.listDevices();
+                    const rows = result && result.data ? result.data : result;
+                    if (Array.isArray(rows) && rows.length > 0) {
+                        devices = rows.map(item => ({
+                            id: String(item.id || item.deviceCode || ''),
+                            name: item.deviceName || item.name || '',
+                            model: item.deviceModel || item.model || '',
+                            status: item.status === 1 ? '运行中' : '异常',
+                            area: item.category || item.area || '',
+                            risk: item.level || '中'
+                        }));
+                        deviceSelect.innerHTML = devices.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+                        const storedDeviceId = localStorage.getItem(DEVICE_STORAGE_KEY);
+                        if (storedDeviceId && devices.some(d => d.id === storedDeviceId)) {
+                            deviceSelect.value = storedDeviceId;
+                        }
+                        updateDeviceMeta(false);
+                    }
+                } catch (error) {
+                    console.warn('Failed to load devices from API:', error);
+                }
+            }
             const pendingOrders = window.MaintenanceChartData.workOrders
                 .filter(order => !order.closedAt)
                 .sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
@@ -1092,8 +1120,20 @@
                 addUserMessage(finalQuestion);
                 chatInput.value = '';
                 updateSendState();
-                const grounded = buildKnowledgeGroundedReply(finalQuestion);
-                addAssistantMessage(grounded.text, { references: grounded.refs });
+
+                const device = currentDevice();
+                const payload = {
+                    message: finalQuestion,
+                    deviceId: device.id,
+                    deviceName: device.name,
+                    deviceModel: device.model,
+                    deviceStatus: device.status,
+                    deviceArea: device.area
+                };
+
+                addAssistantMessage('', {
+                    request: (handlers) => window.MaintenanceApi.sendChatMessage(payload, handlers)
+                });
             }
 
             attachBtn.addEventListener('click', () => fileInput.click());
@@ -1105,6 +1145,7 @@
                 scrollToSection('attachment-area');
             });
             sendBtn.addEventListener('click', sendQuestion);
+
             chatInput.addEventListener('keydown', function(event) {
                 if (event.key === 'Enter' && !event.shiftKey) {
                     event.preventDefault();
@@ -1165,6 +1206,7 @@
             });
             locateChatBtn.addEventListener('click', () => scrollToSection('chat-assistant'));
 
+            loadDevicesFromApi();
             restoreChatState();
             renderCurrentOrder(false);
             restartWorkOrderTicker();

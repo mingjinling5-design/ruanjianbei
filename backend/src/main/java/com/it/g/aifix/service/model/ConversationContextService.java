@@ -57,12 +57,25 @@ public class ConversationContextService {
     }
 
     public List<Map<String, String>> buildMessages(String conversationId, String prompt) {
+        return buildMessages(conversationId, prompt, null, false);
+    }
+
+    public List<Map<String, String>> buildMessages(String conversationId, String prompt, String customSystemPrompt) {
+        return buildMessages(conversationId, prompt, customSystemPrompt, false);
+    }
+
+    public List<Map<String, String>> buildMessages(String conversationId, String prompt, String customSystemPrompt, boolean skipHistory) {
         String resolvedConversationId = requireConversationId(conversationId);
         String normalizedPrompt = normalizePrompt(prompt);
         List<Map<String, String>> messages = new ArrayList<>();
-        messages.add(Map.of("role", "system", "content", resolveSystemPrompt()));
-        for (ChatMessage message : loadRecentMessages(resolvedConversationId)) {
-            messages.add(Map.of("role", message.getRole(), "content", message.getContent()));
+        String systemPrompt = (customSystemPrompt != null && !customSystemPrompt.isBlank())
+                ? customSystemPrompt
+                : resolveSystemPrompt();
+        messages.add(Map.of("role", "system", "content", systemPrompt));
+        if (!skipHistory) {
+            for (ChatMessage message : loadRecentMessages(resolvedConversationId)) {
+                messages.add(Map.of("role", message.getRole(), "content", message.getContent()));
+            }
         }
         messages.add(Map.of("role", ROLE_USER, "content", normalizedPrompt));
         return messages;
@@ -80,7 +93,12 @@ public class ConversationContextService {
         String normalizedModelPrompt = normalizePrompt(modelPrompt);
         String resolvedConversationId = resolveConversationId(conversationId);
         ChatSession session = ensureSession(resolvedConversationId, userId, normalizedPrompt);
-        List<Map<String, String>> messages = buildMessages(resolvedConversationId, normalizedModelPrompt);
+        // 判断modelPrompt是否与prompt不同，如果是则作为自定义系统提示
+        String customSystemPrompt = null;
+        if (modelPrompt != null && !modelPrompt.equals(prompt) && !modelPrompt.isBlank()) {
+            customSystemPrompt = modelPrompt;
+        }
+        List<Map<String, String>> messages = buildMessages(resolvedConversationId, normalizedPrompt, customSystemPrompt);
         String userMessageId = nextMessageId("u");
         String assistantMessageId = nextMessageId("a");
         persistMessage(session.getConversationId(), userId, userMessageId, ROLE_USER, normalizedPrompt, CONTENT_TYPE_TEXT, modelName, null, buildMetadata("user", modelName, false));

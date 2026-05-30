@@ -97,6 +97,24 @@ class StartupSafetyCheckTest {
     }
 
     @Test
+    void prodRejectsDevAuthEndpoint() {
+        StartupSafetyCheck check = new StartupSafetyCheck(
+                prodEnvironment()
+                        .withProperty("spring.datasource.password", "prod-db-password")
+                        .withProperty("aifix.demo-data.enabled", "false")
+                        .withProperty("aifix.dev-auth.enabled", "true"),
+                new JwtProperties("safe-jwt-secret-for-prod-tests", 24L),
+                qwenAiProperties("dashscope-test-key"),
+                safeQwenProperties(),
+                safeMilvusProperties()
+        );
+
+        assertThatThrownBy(check::validate)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("AIFIX_DEV_AUTH_ENABLED");
+    }
+
+    @Test
     void prodAllowsMissingAiKeysWhenCapabilitiesAreDisabled() {
         StartupSafetyCheck check = new StartupSafetyCheck(
                 prodEnvironment()
@@ -131,6 +149,7 @@ class StartupSafetyCheckTest {
                 new AiProperties.Providers(
                         new AiProperties.QwenProvider(apiKey, "https://dashscope.aliyuncs.com/compatible-mode/v1", 5, 0),
                         null,
+                        null,
                         null
                 )
         );
@@ -147,7 +166,7 @@ class StartupSafetyCheckTest {
                 none,
                 none,
                 none,
-                new AiProperties.Providers(null, null, null)
+                new AiProperties.Providers(null, null, null, null)
         );
     }
 

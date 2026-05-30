@@ -15,6 +15,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
@@ -52,6 +53,46 @@ public class RagOrchestratorService {
             %s
             """;
 
+    // 简单问候和闲聊的模式
+    private static final Pattern SIMPLE_GREETING_PATTERN = Pattern.compile(
+            "^(你好|您好|嗨|hi|hello|hey|早上好|下午好|晚上好|在吗|在不在|你是谁|你是啥|你能做什么|你能干啥|帮助|help|谢谢|感谢|好的|明白|知道了|嗯|哦|ok|OK)$",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    // 设备相关问题的关键词
+    private static final Pattern DEVICE_KEYWORD_PATTERN = Pattern.compile(
+            "(故障|异常|报警|维修|检修|维护|保养|振动|温度|压力|泄漏|噪音|磨损|更换|拆装|安装|参数|设置|调整|检查|排查|处理|解决|诊断|原因|分析|步骤|流程|方案|工单|SOP|手册)",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    // 简单回复的prompt
+    private static final String SIMPLE_CHAT_PROMPT = """
+            【重要指令】你是一个友好的设备检修助手。用户刚刚发送了一条简单的问候或闲聊消息。
+
+            【严格要求】
+            1. 绝对禁止使用"一、二、三"等分章节格式
+            2. 绝对禁止使用表格、列表等结构化格式
+            3. 绝对禁止包含"结论"、"依据"、"操作步骤"、"风险提示"、"参考图片"等章节标题
+            4. 用1-2句简短、自然的口语回复即可
+            5. 如果是问候，简单回应，可以问用户需要什么帮助
+
+            用户消息：%s
+            """;
+
+    // 无证据时的简洁prompt
+    private static final String NO_EVIDENCE_CONCISE_PROMPT = """
+            【重要指令】用户询问了设备问题，但知识库中没有找到相关证据。
+
+            【严格要求】
+            1. 用2-3句简洁的语言回复
+            2. 简要说明未找到相关证据
+            3. 建议用户提供更多细节
+            4. 绝对禁止使用"一、二、三"等分章节格式
+            5. 绝对禁止使用表格格式
+
+            用户问题：%s
+            """;
+
     private final HybridRetrievalService hybridRetrievalService;
     private final LanguageModelService languageModelService;
     private final ImageDescriptionService imageDescriptionService;
@@ -79,6 +120,19 @@ public class RagOrchestratorService {
                                  List<String> imageUrls) {
         List<String> safeImageUrls = sanitizeImageUrls(imageUrls);
         String imageInsight = extractImageInsights(safeImageUrls);
+
+        // 判断是否为简单问题，如果是则跳过RAG检索
+        String normalizedQuery = query == null || query.isBlank() ? "" : query.strip();
+        if (isSimpleQuestion(normalizedQuery)) {
+            log.info("检测到简单问题，跳过RAG检索: {}", normalizedQuery);
+            String simplePrompt = String.format(SIMPLE_CHAT_PROMPT, normalizedQuery);
+            return languageModelService.streamChat(
+                    conversationId,
+                    query,
+                    new ChatGenerationOptions(simplePrompt, List.of(), null, safeImageUrls)
+            );
+        }
+
         String retrievalQuery = buildRetrievalQuery(query, imageInsight);
         HybridRetrievalResponse retrieval = retrieve(retrievalQuery, deviceId, useKnowledge, topK, imageTopK);
         String modelPrompt = buildPrompt(query, imageInsight, retrieval);
@@ -99,6 +153,20 @@ public class RagOrchestratorService {
                               List<String> imageUrls) {
         List<String> safeImageUrls = sanitizeImageUrls(imageUrls);
         String imageInsight = extractImageInsights(safeImageUrls);
+
+        // 判断是否为简单问题，如果是则跳过RAG检索
+        String normalizedQuery = query == null || query.isBlank() ? "" : query.strip();
+        if (isSimpleQuestion(normalizedQuery)) {
+            log.info("检测到简单问题，跳过RAG检索: {}", normalizedQuery);
+            String simplePrompt = String.format(SIMPLE_CHAT_PROMPT, normalizedQuery);
+            String answer = languageModelService.chat(
+                    conversationId,
+                    query,
+                    new ChatGenerationOptions(simplePrompt, List.of(), null, safeImageUrls)
+            );
+            return new RagChatResult(answer, List.of(), null);
+        }
+
         String retrievalQuery = buildRetrievalQuery(query, imageInsight);
         HybridRetrievalResponse retrieval = retrieve(retrievalQuery, deviceId, useKnowledge, topK, imageTopK);
         String modelPrompt = buildPrompt(query, imageInsight, retrieval);
@@ -177,15 +245,19 @@ public class RagOrchestratorService {
         String normalizedQuery = query == null || query.isBlank()
                 ? promptTemplateService.renderOrDefault("rag_default_query", null, FALLBACK_DEFAULT_QUERY)
                 : query.strip();
+
+        // 判断是否为简单问题
+        if (isSimpleQuestion(normalizedQuery)) {
+            log.info("检测到简单问题，使用简单回复prompt: {}", normalizedQuery);
+            return String.format(SIMPLE_CHAT_PROMPT, normalizedQuery);
+        }
+
         String imageInsightBlock = (imageInsight != null && !imageInsight.isBlank())
                 ? "\n\n现场图片识别：\n" + imageInsight
                 : "";
         if (retrieval == null || !retrieval.hasEvidence()) {
-            String noEvidencePrompt = promptTemplateService.renderOrDefault(
-                    "rag_no_evidence",
-                    Map.of("image_insight_block", imageInsightBlock, "query", normalizedQuery),
-                    FALLBACK_NO_EVIDENCE_PREFIX + imageInsightBlock + "\n\n用户问题：\n" + normalizedQuery);
-            return noEvidencePrompt;
+            // 没有找到证据时，使用简洁prompt
+            return String.format(NO_EVIDENCE_CONCISE_PROMPT, normalizedQuery);
         }
         String textEvidence = formatEvidences(retrieval.textEvidences(), MAX_TEXT_CHARS);
         String imageEvidence = formatEvidences(retrieval.imageEvidences(), MAX_IMAGE_CHARS);
@@ -199,6 +271,25 @@ public class RagOrchestratorService {
             return templateResult;
         }
         return FALLBACK_RAG_SYSTEM.formatted(textEvidence, imageEvidence, imageInsightBlock, normalizedQuery);
+    }
+
+    /**
+     * 判断是否为简单问题（问候、闲聊等）
+     */
+    private boolean isSimpleQuestion(String query) {
+        if (query == null || query.isBlank()) {
+            return true;
+        }
+        String trimmed = query.trim();
+        // 短文本且匹配问候模式
+        if (trimmed.length() <= 10 && SIMPLE_GREETING_PATTERN.matcher(trimmed).matches()) {
+            return true;
+        }
+        // 不包含设备相关关键词的短文本（长度限制改为10个字符）
+        if (trimmed.length() <= 10 && !DEVICE_KEYWORD_PATTERN.matcher(trimmed).find()) {
+            return true;
+        }
+        return false;
     }
 
     private String formatEvidences(List<RagEvidence> evidences, int maxContentChars) {

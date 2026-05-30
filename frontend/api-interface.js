@@ -98,7 +98,7 @@
     ai: {
       sendChatMessage: 'POST /api/ai/chat',
       streamChat: 'POST /api/ai/chat',
-      submitAiFeedback: 'POST /api/ai-feedback',
+      submitAiFeedback: 'POST /api/ai/feedback',
       recognizeImage: 'POST /api/ai/image-recognition'
     },
     search: {
@@ -139,6 +139,15 @@
     notifications: {
       listNotifications: 'GET /api/notifications',
       markNotificationRead: 'POST /api/notifications/{id}/read'
+    },
+    agent: {
+      createAgentRun: 'POST /api/agent/work-orders/draft',
+      streamAgentRun: 'POST /api/agent/work-orders/draft/stream',
+      getAgentRun: 'GET /api/agent/runs/{runId}',
+      streamAgentRunById: 'GET /api/agent/runs/{runId}/stream',
+      listPendingConfirmations: 'GET /api/agent/tool-confirmations/pending',
+      confirmTool: 'POST /api/agent/tool-confirmations/{confirmationId}/confirm',
+      rejectTool: 'POST /api/agent/tool-confirmations/{confirmationId}/reject'
     }
   };
 
@@ -206,6 +215,11 @@
     return token;
   }
 
+  function clearAuthToken() {
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+    localStorage.removeItem('aifix-token');
+  }
+
   async function ensureAuthToken() {
     const existing = authToken();
     if (existing) return existing;
@@ -248,12 +262,18 @@
 
   async function fetchJson(path, options = {}) {
     const headers = { ...(options.headers || {}) };
-    const token = authToken();
+    const skipAuth = options.skipAuth === true || /^\/?auth\//.test(String(path || ''));
+    const token = authToken() || (skipAuth ? '' : await ensureAuthToken());
     if (token) headers.Authorization = `Bearer ${token}`;
     const response = await fetch(apiUrl(path), { ...options, headers });
     const payload = await response.json().catch(() => null);
     if (!response.ok) {
-      if (response.status === 401) localStorage.removeItem(AUTH_TOKEN_KEY);
+      if (response.status === 401 && !skipAuth && !options.__retriedAuth) {
+        clearAuthToken();
+        const freshToken = await ensureAuthToken();
+        return fetchJson(path, { ...options, __retriedAuth: true, headers: { ...(options.headers || {}), Authorization: `Bearer ${freshToken}` } });
+      }
+      if (response.status === 401) clearAuthToken();
       throw new Error((payload && payload.message) || `接口请求失败：HTTP ${response.status}`);
     }
     return unwrapPayload(payload);
@@ -340,7 +360,7 @@
     if (!response.ok || !response.body || !contentType.includes('text/event-stream')) {
       const text = await response.text();
       const data = text ? parsePayload(text) : null;
-      if (response.status === 401) localStorage.removeItem(AUTH_TOKEN_KEY);
+      if (response.status === 401) clearAuthToken();
       unwrapPayload(data);
       throw new Error(text || `聊天接口请求失败：HTTP ${response.status}`);
     }
@@ -471,10 +491,14 @@
     },
 
     logout() {
-      localStorage.removeItem(AUTH_TOKEN_KEY);
+      clearAuthToken();
       localStorage.removeItem('username');
       localStorage.removeItem('role');
       return requestEndpoint('logout', { mockOnly: true });
+    },
+
+    async ensureAuthToken() {
+      return await ensureAuthToken();
     },
 
     getCurrentUser() {
@@ -501,8 +525,14 @@
       return ok(window.MaintenanceChartData || {}, 'reserved');
     },
 
-    listDevices() {
-      return ok(devices);
+    async listDevices() {
+      try {
+        const rows = await fetchJson('/devices');
+        return toApiResponse(Array.isArray(rows) ? rows : []);
+      } catch (error) {
+        console.warn('[MaintenanceApi] listDevices fallback:', error);
+        return ok(devices);
+      }
     },
 
     getDevices() {
@@ -698,11 +728,11 @@
     },
 
     getRepairSteps(params = {}) {
-      return requestEndpoint('getRepairSteps', { params, mockOnly: true });
+      return requestEndpoint('getRepairSteps', { params });
     },
 
     generateGuideFromSearch(payload = {}) {
-      return requestEndpoint('generateGuideFromSearch', { data: payload, mockOnly: true });
+      return requestEndpoint('generateGuideFromSearch', { data: payload });
     },
 
     async sendChatMessage(payload, handlers) {
@@ -756,17 +786,7 @@
     },
 
     submitAiFeedback(payload) {
-      const rows = readList(STORAGE_KEYS.feedback, []);
-      const created = {
-        id: `FB-${Date.now()}`,
-        messageId: payload.messageId,
-        type: payload.type,
-        reasons: payload.reasons || [],
-        createdAt: new Date().toISOString()
-      };
-      rows.unshift(created);
-      writeList(STORAGE_KEYS.feedback, rows.slice(0, 100));
-      return ok(created, 'submitted');
+      return requestEndpoint('submitAiFeedback', { data: payload });
     },
 
     submitExperience(payload) {
@@ -806,7 +826,7 @@
     },
 
     getUsers(params = {}) {
-      return requestEndpoint('listUsers', { params, mockOnly: true });
+      return requestEndpoint('listUsers', { params });
     },
 
     updateUserStatus(id, status) {
@@ -814,7 +834,7 @@
     },
 
     createDevice(payload = {}) {
-      return requestEndpoint('createDevice', { data: payload, mockOnly: true });
+      return requestEndpoint('createDevice', { data: payload });
     },
 
     updateDevice(id, payload = {}) {
@@ -822,7 +842,7 @@
     },
 
     listEquipmentModels(params = {}) {
-      return requestEndpoint('listEquipmentModels', { params, mockOnly: true });
+      return requestEndpoint('listEquipmentModels', { params });
     },
 
     getEquipmentModels(params = {}) {
@@ -859,6 +879,100 @@
 
     markNotificationRead(id) {
       return requestEndpoint('markNotificationRead', { pathParams: { id }, mockOnly: true });
+    },
+
+    async startAgentRun(payload = {}, handlers = {}) {
+      const token = await ensureAuthToken();
+      const response = await fetch(apiUrl('/agent/work-orders/draft/stream'), {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'Accept': 'text/event-stream'
+        },
+        body: JSON.stringify(payload)
+      });
+
+      const contentType = response.headers.get('content-type') || '';
+      if (!response.ok || !response.body || !contentType.includes('text/event-stream')) {
+        const text = await response.text();
+        const data = text ? parsePayload(text) : null;
+        if (response.status === 401) clearAuthToken();
+        unwrapPayload(data);
+        throw new Error(text || `Agent接口请求失败：HTTP ${response.status}`);
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let runId = '';
+      let result = null;
+
+      function consume(block) {
+        const item = parseSseBlock(block);
+        if (!item.data) return;
+        const data = normalizeSseData(item.data, item.event).record;
+
+        if (item.event === 'run') {
+          runId = data.runId || runId;
+          if (handlers.onRun) handlers.onRun(data);
+          return;
+        }
+        if (item.event === 'step_started') {
+          if (handlers.onStepStarted) handlers.onStepStarted(data);
+          return;
+        }
+        if (item.event === 'step_finished') {
+          if (handlers.onStepFinished) handlers.onStepFinished(data);
+          return;
+        }
+        if (item.event === 'confirmation_required') {
+          if (handlers.onConfirmationRequired) handlers.onConfirmationRequired(data);
+          return;
+        }
+        if (item.event === 'done') {
+          result = data;
+          if (handlers.onDone) handlers.onDone(data);
+          return;
+        }
+        if (item.event === 'error') {
+          throw new Error(data.error || data.message || 'Agent执行失败');
+        }
+      }
+
+      while (true) {
+        const readResult = await reader.read();
+        if (readResult.done) break;
+        buffer += decoder.decode(readResult.value, { stream: true });
+        let separator = nextSseSeparator(buffer);
+        while (separator !== -1) {
+          const block = buffer.slice(0, separator).trim();
+          buffer = buffer.slice(separator + sseSeparatorLength(buffer, separator));
+          if (block) consume(block);
+          separator = nextSseSeparator(buffer);
+        }
+      }
+
+      buffer += decoder.decode();
+      if (buffer.trim()) consume(buffer.trim());
+      return { runId, result };
+    },
+
+    getAgentRun(runId) {
+      return requestEndpoint('getAgentRun', { pathParams: { runId } });
+    },
+
+    listPendingConfirmations(runId) {
+      const params = runId ? { runId } : {};
+      return requestEndpoint('listPendingConfirmations', { params });
+    },
+
+    confirmTool(confirmationId) {
+      return requestEndpoint('confirmTool', { pathParams: { confirmationId } });
+    },
+
+    rejectTool(confirmationId, reason) {
+      return requestEndpoint('rejectTool', { pathParams: { confirmationId }, data: { reason } });
     }
   };
 

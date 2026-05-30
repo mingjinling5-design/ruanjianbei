@@ -245,6 +245,8 @@ class AgentOrchestratorServiceTest {
         );
         LanguageModelService mockLlm = mock(LanguageModelService.class);
         when(mockLlm.chat(any(), any())).thenThrow(new RuntimeException("LLM unavailable in test"));
+        PromptTemplateService promptTemplateService = mock(PromptTemplateService.class);
+        when(promptTemplateService.renderOrDefault(any(), any(), any())).thenAnswer(invocation -> invocation.getArgument(2));
         return new AgentOrchestratorService(
                 fixture.runMapper,
                 fixture.stepMapper,
@@ -252,7 +254,8 @@ class AgentOrchestratorServiceTest {
                 confirmationService,
                 mockLlm,
                 objectMapper,
-                directExecutor ? Runnable::run : null
+                directExecutor ? Runnable::run : null,
+                promptTemplateService
         );
     }
 

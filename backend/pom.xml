@@ -35,6 +35,8 @@
         <milvus-sdk.version>2.6.18</milvus-sdk.version>
         <pdfbox.version>3.0.7</pdfbox.version>
         <poi.version>5.4.1</poi.version>
+        <mockito.version>5.18.0</mockito.version>
+        <byte-buddy.version>1.17.5</byte-buddy.version>
     </properties>
     <dependencies>
         <dependency>

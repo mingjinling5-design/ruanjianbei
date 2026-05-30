@@ -26,6 +26,7 @@ public record AiProperties(
 
     public record Providers(
             QwenProvider qwen,
+            MimoProvider mimo,
             BaiduOcrProvider baiduOcr,
             OcrSpaceProvider ocrSpace
     ) {
@@ -36,6 +37,14 @@ public record AiProperties(
             String baseUrl,
             Integer timeout,
             Integer maxRetries
+    ) {
+    }
+
+    public record MimoProvider(
+            String apiKey,
+            String baseUrl,
+            String model,
+            Integer timeout
     ) {
     }
 

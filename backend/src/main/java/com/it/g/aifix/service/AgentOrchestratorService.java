@@ -633,8 +633,58 @@ public class AgentOrchestratorService {
                 .filter(StepExecution::confirmationRequired)
                 .map(execution -> extractData(execution.response()))
                 .toList());
-        output.put("summary", promptTemplateService.renderOrDefault("agent_summary", null, "固定规划已生成待确认写操作。请人工复核证据、设备信息和 SOP 后再确认提交正式工单。"));
+        output.put("summary", buildDynamicSummary(request, executions, degraded));
         return output;
+    }
+
+    private String buildDynamicSummary(AgentRunCreateRequest request, List<StepExecution> executions, boolean degraded) {
+        StringBuilder summary = new StringBuilder();
+        String query = normalizedQuery(request);
+        
+        // 统计执行结果
+        long successCount = executions.stream().filter(StepExecution::success).count();
+        long failCount = executions.stream().filter(e -> !e.success()).count();
+        boolean hasKnowledge = executions.stream()
+                .filter(e -> "knowledge_search".equals(e.plannedStep().toolName()))
+                .anyMatch(e -> e.success() && e.response() instanceof AgentToolResult result 
+                        && result.data() instanceof Map<?, ?> map 
+                        && Boolean.TRUE.equals(map.get("hasEvidence")));
+        
+        // 根据查询内容和执行结果生成摘要
+        if (query != null && !query.isBlank()) {
+            summary.append("针对您的问题「").append(query).append("」，");
+        }
+        
+        summary.append("Agent已完成智能分析。");
+        
+        // 描述执行情况
+        if (successCount > 0) {
+            summary.append("成功执行了").append(successCount).append("个工具");
+            if (failCount > 0) {
+                summary.append("，").append(failCount).append("个工具执行失败");
+            }
+            summary.append("。");
+        }
+        
+        // 描述知识库检索结果
+        if (hasKnowledge) {
+            summary.append("已从知识库找到相关证据，建议参考知识库内容进行检修。");
+        } else {
+            summary.append("未在知识库中找到直接匹配的证据，建议结合现场情况和设备手册进行判断。");
+        }
+        
+        // 如果有待确认的操作
+        boolean hasPendingConfirmations = executions.stream().anyMatch(StepExecution::confirmationRequired);
+        if (hasPendingConfirmations) {
+            summary.append("有工具执行需要人工确认，请复核后确认执行。");
+        }
+        
+        // 如果执行成功且无待确认操作
+        if (!degraded && !hasPendingConfirmations) {
+            summary.append("检修方案已生成，请复核后提交工单。");
+        }
+        
+        return summary.toString();
     }
 
     private Map<String, Object> toToolResultSummary(StepExecution execution) {

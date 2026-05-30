@@ -72,7 +72,7 @@ export const apiRoutes = {
   ai: {
     chat: { method: 'POST', path: '/ai/chat' },
     sendChatMessage: { method: 'POST', path: '/ai/chat' },
-    submitAiFeedback: { method: 'POST', path: '/ai-feedback' },
+    submitAiFeedback: { method: 'POST', path: '/ai/feedback' },
     recognizeImage: { method: 'POST', path: '/ai/image-recognition' }
   },
   search: {

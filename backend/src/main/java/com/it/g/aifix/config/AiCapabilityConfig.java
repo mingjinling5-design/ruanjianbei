@@ -1,6 +1,8 @@
 package com.it.g.aifix.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.service.PromptTemplateService;
+import com.it.g.aifix.service.SseEventStoreService;
 import com.it.g.aifix.service.ai.image.ImageDescriptionService;
 import com.it.g.aifix.service.ai.image.NoopImageDescriptionService;
 import com.it.g.aifix.service.ai.image.QwenImageDescriptionService;
@@ -13,13 +15,79 @@ import com.it.g.aifix.service.ai.ocr.QwenOcrService;
 import com.it.g.aifix.service.ai.rerank.NoopRerankService;
 import com.it.g.aifix.service.ai.rerank.QwenRerankService;
 import com.it.g.aifix.service.ai.rerank.RerankService;
+import com.it.g.aifix.service.model.ConversationContextService;
+import com.it.g.aifix.service.model.EmbeddingModelService;
+import com.it.g.aifix.service.model.LanguageModelService;
+import com.it.g.aifix.service.model.OpenAiCompatibleModelService;
 import com.it.g.aifix.service.model.QwenModelService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.it.g.aifix.service.model.VisionModelService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
 public class AiCapabilityConfig {
+
+    @Bean
+    public QwenModelService qwenModelService(
+            AiProperties aiProperties,
+            QwenProperties qwenProperties,
+            ConversationContextService conversationContextService,
+            ObjectMapper objectMapper,
+            SseEventStoreService sseEventStoreService,
+            PromptTemplateService promptTemplateService
+    ) {
+        return new QwenModelService(aiProperties, qwenProperties, conversationContextService, objectMapper, sseEventStoreService, promptTemplateService);
+    }
+
+    @Bean
+    public OpenAiCompatibleModelService openAiCompatibleModelService(
+            AiProperties aiProperties,
+            ConversationContextService conversationContextService,
+            ObjectMapper objectMapper,
+            SseEventStoreService sseEventStoreService,
+            PromptTemplateService promptTemplateService
+    ) {
+        return new OpenAiCompatibleModelService(aiProperties, conversationContextService, objectMapper, sseEventStoreService, promptTemplateService);
+    }
+
+    @Bean
+    public LanguageModelService languageModelService(
+            QwenModelService qwenModelService,
+            OpenAiCompatibleModelService openAiCompatibleModelService,
+            AiProperties aiProperties
+    ) {
+        String provider = chatProvider(aiProperties);
+        if ("mimo".equalsIgnoreCase(provider)) {
+            return openAiCompatibleModelService;
+        }
+        return qwenModelService;
+    }
+
+    @Bean
+    public EmbeddingModelService embeddingModelService(
+            QwenModelService qwenModelService,
+            OpenAiCompatibleModelService openAiCompatibleModelService,
+            AiProperties aiProperties
+    ) {
+        String provider = embeddingProvider(aiProperties);
+        if ("mimo".equalsIgnoreCase(provider)) {
+            return openAiCompatibleModelService;
+        }
+        return qwenModelService;
+    }
+
+    @Bean
+    public VisionModelService visionModelService(
+            QwenModelService qwenModelService,
+            OpenAiCompatibleModelService openAiCompatibleModelService,
+            AiProperties aiProperties
+    ) {
+        String provider = visionProvider(aiProperties);
+        if ("mimo".equalsIgnoreCase(provider)) {
+            return openAiCompatibleModelService;
+        }
+        return qwenModelService;
+    }
 
     @Bean
     public OcrService ocrService(AiProperties aiProperties, QwenProperties qwenProperties, QwenModelService qwenModelService, ObjectMapper objectMapper) {
@@ -125,5 +193,29 @@ public class AiCapabilityConfig {
 
     private <T> T firstNonNull(T first, T second) {
         return first == null ? second : first;
+    }
+
+    private String chatProvider(AiProperties aiProperties) {
+        return firstNonBlank(
+                aiProperties == null ? null : provider(aiProperties.chat()),
+                aiProperties == null ? null : aiProperties.defaultProvider(),
+                "qwen"
+        );
+    }
+
+    private String embeddingProvider(AiProperties aiProperties) {
+        return firstNonBlank(
+                aiProperties == null ? null : provider(aiProperties.embedding()),
+                aiProperties == null ? null : aiProperties.defaultProvider(),
+                "qwen"
+        );
+    }
+
+    private String visionProvider(AiProperties aiProperties) {
+        return firstNonBlank(
+                aiProperties == null ? null : provider(aiProperties.vision()),
+                aiProperties == null ? null : aiProperties.defaultProvider(),
+                "qwen"
+        );
     }
 }

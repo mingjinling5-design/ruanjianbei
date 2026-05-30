@@ -129,17 +129,22 @@ public class KnowledgeDocumentService {
         List<KnowledgeDocument> documents = documentMapper.selectList(wrapper);
         Map<Long, String> deviceModelMap = buildDeviceModelMap(documents);
         return documents.stream()
-                .map(document -> new KnowledgeListItemResponse(
-                        document.getId(),
-                        document.getTitle(),
-                        deviceModelMap.getOrDefault(document.getDeviceId(), "通用设备"),
-                        document.getFileType(),
-                        document.getReviewStatus(),
-                        document.getParseStatus(),
-                        document.getVectorStatus(),
-                        document.getFileUrl(),
-                        document.getCreatedAt()
-                ))
+                .map(document -> {
+                    String deviceModel = document.getDeviceId() != null
+                            ? deviceModelMap.getOrDefault(document.getDeviceId(), "通用设备")
+                            : "通用设备";
+                    return new KnowledgeListItemResponse(
+                            document.getId(),
+                            document.getTitle(),
+                            deviceModel,
+                            document.getFileType(),
+                            document.getReviewStatus(),
+                            document.getParseStatus(),
+                            document.getVectorStatus(),
+                            document.getFileUrl(),
+                            document.getCreatedAt()
+                    );
+                })
                 .toList();
     }
 

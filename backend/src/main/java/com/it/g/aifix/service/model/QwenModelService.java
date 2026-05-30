@@ -31,8 +31,8 @@ import com.it.g.aifix.security.AuthPrincipal;
 import com.it.g.aifix.security.UserContextHolder;
 import com.it.g.aifix.service.PromptTemplateService;
 import com.it.g.aifix.service.SseEventStoreService;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.ArrayList;
@@ -44,9 +44,9 @@ import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
-@Service
 public class QwenModelService implements LanguageModelService, EmbeddingModelService, VisionModelService {
 
+    private static final Logger log = LoggerFactory.getLogger(QwenModelService.class);
     private static final String FALLBACK_VISION_PROMPT = "请识别图片中的设备信息、铭牌文字、故障现象和可见风险点。";
 
     private final AiProperties aiProperties;
@@ -58,7 +58,6 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
     private final PromptTemplateService promptTemplateService;
     private final AtomicLong localSseSequence = new AtomicLong(System.currentTimeMillis() * 1000L);
 
-    @Autowired
     public QwenModelService(
             AiProperties aiProperties,
             QwenProperties qwenProperties,
@@ -225,8 +224,10 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
             ));
             emitter.complete();
         } catch (BusinessException exception) {
+            log.warn("Qwen stream chat failed: conversationId={}, error={}", conversationId, exception.getMessage());
             sendError(emitter, context, conversationId, exception.getMessage());
         } catch (Exception exception) {
+            log.warn("Qwen stream chat interrupted: conversationId={}", conversationId, exception);
             sendError(emitter, context, conversationId, "模型连接中断，请稍后重试。");
         }
     }
@@ -425,19 +426,7 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
     }
 
     private String resolveQwenCapabilityModel(String capabilityName, AiProperties.Capability capability, String fallbackModel) {
-        ensureQwenCapability(capabilityName, capability);
         return firstNonBlank(capability == null ? null : capability.model(), fallbackModel);
-    }
-
-    private void ensureQwenCapability(String capabilityName, AiProperties.Capability capability) {
-        String provider = firstNonBlank(
-                capability == null ? null : capability.provider(),
-                aiProperties == null ? null : aiProperties.defaultProvider(),
-                "qwen"
-        );
-        if (!"qwen".equalsIgnoreCase(provider)) {
-            throw new BusinessException(500, "AI capability " + capabilityName + " is configured for provider " + provider + ", but QwenModelService only supports qwen.");
-        }
     }
 
     private AiProperties.QwenProvider qwenProvider() {

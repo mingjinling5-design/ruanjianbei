@@ -1,5 +1,26 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+if ($PSVersionTable.PSVersion.Major -ge 7) {
+    $PSNativeCommandUseErrorActionPreference = $true
+}
+
+$startupScriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+$startupLogFile = Join-Path $startupScriptRoot "start-minimal.last.log"
+
+trap {
+    Write-Host ""
+    Write-Host "Startup failed." -ForegroundColor Red
+    Write-Host ("Full log: {0}" -f $startupLogFile) -ForegroundColor Yellow
+    Write-Host $_.Exception.Message -ForegroundColor Red
+    try {
+        Stop-Transcript | Out-Null
+    } catch {
+    }
+    Read-Host "Press Enter to exit"
+    exit 1
+}
+
+Start-Transcript -Path $startupLogFile -Force | Out-Null
 
 function Get-EnvMap {
     param([string]$EnvFile)
@@ -56,6 +77,44 @@ function Get-MaskedValue {
     return "{0}***{1}" -f $Value.Substring(0, 4), $Value.Substring($Value.Length - 4)
 }
 
+function Invoke-BackendPackage {
+    param([string]$BackendRoot)
+
+    $isWindows = [System.IO.Path]::DirectorySeparatorChar -eq "\"
+    $wrapperName = if ($isWindows) { "mvnw.cmd" } else { "mvnw" }
+    $wrapperPath = Join-Path $BackendRoot $wrapperName
+    $hasJava = $null -ne (Get-Command java -ErrorAction SilentlyContinue)
+
+    if ((Test-Path -LiteralPath $wrapperPath) -and $hasJava) {
+        Push-Location $BackendRoot
+        try {
+            if ($isWindows) {
+                & $wrapperPath -q -DskipTests package
+            } else {
+                & sh $wrapperPath -q -DskipTests package
+            }
+            if ($LASTEXITCODE -ne 0) {
+                throw "Backend Maven package failed."
+            }
+            return
+        } finally {
+            Pop-Location
+        }
+    }
+
+    Write-Host "Local Java was not found. Packaging backend jar with Docker Maven builder..."
+    $workspaceMount = "{0}:/workspace" -f $BackendRoot
+    docker run --rm `
+        -v $workspaceMount `
+        -v "aifix_maven_cache:/root/.m2" `
+        -w /workspace `
+        maven:3.9.11-eclipse-temurin-17 `
+        mvn -q -DskipTests package
+    if ($LASTEXITCODE -ne 0) {
+        throw "Backend Maven package failed."
+    }
+}
+
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRoot = Join-Path $repoRoot "backend"
 $envFile = Join-Path $backendRoot ".env"
@@ -106,12 +165,22 @@ if ($confirmation -ne "YES") {
 Write-Host ""
 Write-Host "Checking Docker availability..."
 docker version | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    throw "Docker is not available. Start Docker Desktop and retry."
+}
+
+Write-Host "Packaging backend jar..."
+Invoke-BackendPackage -BackendRoot $backendRoot
 
 Push-Location $backendRoot
 try {
     docker compose --env-file $effectiveEnvFile up -d --build --remove-orphans
+    if ($LASTEXITCODE -ne 0) {
+        throw "Docker Compose startup failed."
+    }
 } finally {
     Pop-Location
 }
 
 & (Join-Path $repoRoot "verify-minimal.ps1")
+Stop-Transcript | Out-Null

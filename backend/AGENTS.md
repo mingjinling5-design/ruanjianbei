@@ -19,6 +19,10 @@
 - [2026-05-21] 阶段 8 rerank 必须走 DashScope 专用 `text-rerank` HTTP 接口，不走 OpenAI 兼容 `base-url`；`gte-rerank-v2` 使用 `input/parameters` 请求体，`qwen3-rerank` 使用 `query/documents/top_n` 请求体；`RagEvidence.score`/`metadata.retrievalScore` 保留召回融合分，`metadata.rerankScore` 只用于重排序展示，不能覆盖召回分。
 - [2026-05-21] rerank 默认模型统一使用 `qwen3-rerank`，但必须保留 `gte-rerank-v2` 请求体和响应解析兼容能力；测试只能用本地可控 HTTP，不允许真实调用 DashScope。
 - [2026-05-22] 质量回归评测必须可重复、默认不依赖真实大模型；`run-quality-regression.ps1` 的固定指标为 `answer_non_empty`、`expected_keyword_hit`、`source_hit`、`no_forbidden_text`，失败原因必须包含可定位的 `caseId`。
+- [2026-05-30] **不要自作主张改变功能实现方式**。用户要求"打开原文"应该在页面中直接显示PDF内容，而不是下载文件或打开新窗口。实现功能前必须先理解用户的实际需求，不要擅自改成下载、弹窗等其他方式。如果不确定，应该先问用户期望的行为是什么。
+- [2026-05-30] **前端详情页必须显示真实内容，不能显示占位文本**。知识详情页的"命中内容"区域必须显示从后端获取的真实chunk内容，不能显示"后端已返回该知识文档的预览元信息，点击'打开原文'可查看完整文件"这种占位文本。如果viewer API没有返回snippet，应该调用chunk API获取文档内容。
+- [2026-05-30] 前端静态脚本改动后必须对 `frontend/` 根文件和 `frontend/public/` 副本同时做 `node --check`/构建验证；`api-interface.js` 的通用请求函数必须在受保护 API 前自动 `ensureAuthToken()`，401 时清理 `token` 和 `aifix-token` 后最多重试一次，避免新浏览器或历史旧 token 直接报未授权。
+- [2026-05-30] MiMo v2.5 本次前端改动暴露出 3 个直接问题：1）`frontend/public/multimodal-search-panel.js` 在新增 API 结果详情分支后残留旧模板代码，形成语法错误，浏览器实际加载新文件时会因 `Unexpected token 'else'` 导致脚本中断；2）只改了局部调用点，没有让 `api-interface.js` 的通用请求链路自动补鉴权，导致新浏览器访问 `/api/knowledge` 等受保护接口时先裸请求并稳定返回 401；3）修改静态页体系时没有同时校验 `frontend/` 根文件与 `frontend/public/` 副本，容易出现源码、构建产物和 Docker/nginx 实际加载内容不一致。以后再发生这类被人类纠正的问题，必须第一时间把原因、影响和约束补写进 `AGENTS.md`，不能只改代码不记忆。
 *(示例：时间处理必须统一使用 java.time.LocalDateTime，绝对禁止使用 java.util.Date。)*
 *(示例：工单实体类中，AI生成步骤的字段名已统一命名为 `ai_steps_json`，不可擅自改成其他名字。)*
 

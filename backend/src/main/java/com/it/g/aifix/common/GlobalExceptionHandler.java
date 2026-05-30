@@ -5,6 +5,8 @@ import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
@@ -34,9 +36,11 @@ public class GlobalExceptionHandler {
      * @return 统一错误响应
      */
     @ExceptionHandler(BusinessException.class)
-    @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<Void> handleBusinessException(BusinessException exception) {
-        return ApiResponse.error(exception.getCode(), exception.getMessage());
+    public ResponseEntity<ApiResponse<Void>> handleBusinessException(BusinessException exception) {
+        return ResponseEntity
+                .status(resolveHttpStatus(exception.getCode()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(ApiResponse.error(exception.getCode(), exception.getMessage()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -103,5 +107,12 @@ public class GlobalExceptionHandler {
                 .findFirst()
                 .map(FieldError::getDefaultMessage)
                 .orElse("请求参数校验失败");
+    }
+
+    private HttpStatus resolveHttpStatus(Integer code) {
+        if (code != null && (code == ApiErrorCode.UNAUTHORIZED.getCode() || code == ApiErrorCode.FORBIDDEN.getCode())) {
+            return HttpStatus.valueOf(code);
+        }
+        return HttpStatus.OK;
     }
 }

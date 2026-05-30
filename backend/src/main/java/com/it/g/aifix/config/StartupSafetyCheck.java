@@ -70,6 +70,7 @@ public class StartupSafetyCheck implements ApplicationRunner {
         validateJwtSecret(failures);
         validateDatabasePassword(failures);
         validateDemoData(failures);
+        validateDevAuth(failures);
         validateQwenApiKey(failures);
         validateMilvus(failures);
 
@@ -113,6 +114,13 @@ public class StartupSafetyCheck implements ApplicationRunner {
         boolean demoDataEnabled = environment.getProperty("aifix.demo-data.enabled", Boolean.class, true);
         if (demoDataEnabled) {
             failures.add("AIFIX_DEMO_DATA_ENABLED must be false");
+        }
+    }
+
+    private void validateDevAuth(List<String> failures) {
+        boolean devAuthEnabled = environment.getProperty("aifix.dev-auth.enabled", Boolean.class, false);
+        if (devAuthEnabled) {
+            failures.add("AIFIX_DEV_AUTH_ENABLED must be false");
         }
     }
 
