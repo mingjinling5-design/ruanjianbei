@@ -1,70 +1,76 @@
-# 国企设备检修知识检索与作业系统前端
+# 前端说明
 
-一个从零搭建的 Vue3 + Vite + Element Plus 前端项目，面向“中国软件杯 A1 基于多模态大模型技术的设备检修知识检索与作业系统”。
+设备检修系统前端，包含员工端、管理员端、知识库页面和 Vue 业务模块。
 
 ## 技术栈
 
 - Vue 3
 - Vite
 - TypeScript
-- Vue Router
-- Pinia
 - Element Plus
 - Axios
 - ECharts
 
-## 页面
+## 目录
 
-1. 登录页
-2. 首页仪表盘
-3. 智能检修助手
-4. 多模态检索
-5. 标准化作业指引
-6. 知识库管理
-7. 检修案例上传
-8. 审核管理
-9. 模型反馈修正
-10. 用户与设备管理
+```text
+frontend/
+├─ index.html              静态页面入口
+├─ admin/index.html        管理员页面
+├─ api-interface.js        静态页面接口预留层
+├─ public/                 Vite 静态资源镜像
+├─ src/api/modules.ts      Vue 接口层
+└─ src/                    Vue 业务模块
+```
 
-## 运行
+`frontend/` 根目录下的静态页面和 `public/` 镜像需要保持一致。修改静态页面后，应同步对应的 `public/` 文件。
 
-```bash
+## 本地开发
+
+```powershell
 npm install
 npm run dev
 ```
 
-浏览器打开：
+默认地址：
 
-```text
-http://localhost:5173
-```
+- 普通入口：`http://localhost:5173`
+- 管理员页：`http://localhost:5173/admin/index.html`
 
-## 打包
+构建：
 
-```bash
+```powershell
 npm run build
 ```
 
-生成 `dist/`，可上传到银河麒麟服务器，用 Nginx 部署。
-
 ## 后端对接
 
-开发环境默认通过 Vite 代理：
+开发环境通过 Vite 代理访问后端：
 
-```ts
+```text
 /api -> http://localhost:8080
 ```
 
-后端建议统一返回：
+环境变量：
 
-```json
-{
-  "code": 200,
-  "message": "success",
-  "data": {}
-}
+```env
+VITE_API_BASE_URL=/api
+VITE_USE_MOCK=false
 ```
 
-## 账号说明
+接口说明见 [API_INTERFACE.md](API_INTERFACE.md)。
 
-当前使用前端 Mock 登录，任意账号密码可进入。进入后可在左侧底部切换角色：维修人员、审核员、管理员。
+## 页面入口
+
+- 首页与工作台：`index.html`
+- 管理员端：`admin/index.html`
+- AI 知识库：`ai知识库.html`
+- 工单详情：`workorder-detail.html`
+- 设备详情：`device-detail.html`
+
+## 约束
+
+- 静态页面统一通过 `api-interface.js` 预留接口。
+- Vue 页面统一通过 `src/api/modules.ts` 调用接口。
+- 不在页面中新增分散的 `fetch('/api/...')`。
+- 生产构建前执行 `npm run build`。
