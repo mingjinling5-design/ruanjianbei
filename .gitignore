@@ -5,3 +5,7 @@ dist
 *.local
 *.log
 .env.local
+e2e-browser-test/playwright-report/
+e2e-browser-test/test-results/
+e2e-browser-test/screenshots/*
+!e2e-browser-test/screenshots/.gitkeep

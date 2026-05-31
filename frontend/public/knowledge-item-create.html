@@ -345,12 +345,19 @@
       byId('knowledgeTitle').focus();
     }
 
-    document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('DOMContentLoaded', async () => {
+      await window.KnowledgeBaseData.refresh();
       renderLibraries(params.get('libraryId') || 'lib-experience');
 
       byId('knowledgeLibrary').addEventListener('change', () => renderLibraries(byId('knowledgeLibrary').value));
-      byId('refreshLibrariesBtn').addEventListener('click', () => renderLibraries(byId('knowledgeLibrary').value));
-      byId('refreshSelectBtn').addEventListener('click', () => renderLibraries(byId('knowledgeLibrary').value));
+      byId('refreshLibrariesBtn').addEventListener('click', async () => {
+        await window.KnowledgeBaseData.refresh();
+        renderLibraries(byId('knowledgeLibrary').value);
+      });
+      byId('refreshSelectBtn').addEventListener('click', async () => {
+        await window.KnowledgeBaseData.refresh();
+        renderLibraries(byId('knowledgeLibrary').value);
+      });
       byId('resetFormBtn').addEventListener('click', () => resetForm(true));
       byId('createAnotherBtn').addEventListener('click', () => resetForm(true));
 
@@ -361,7 +368,7 @@
         renderLibraries(button.dataset.selectLibrary);
       });
 
-      byId('createKnowledgeForm').addEventListener('submit', event => {
+      byId('createKnowledgeForm').addEventListener('submit', async event => {
         event.preventDefault();
         const payload = collectPayload();
         byId('knowledgeTitle').classList.toggle('field-error', !payload.title);
@@ -376,7 +383,13 @@
           byId('knowledgeKeywords').focus();
           return;
         }
-        const created = window.KnowledgeBaseData.addItem(payload);
+        let created;
+        try {
+          created = await window.KnowledgeBaseData.addItem(payload);
+        } catch (error) {
+          setFeedback(error.message || '知识保存失败', 'error');
+          return;
+        }
         lastCreatedKnowledge = created;
         cacheDetail(created);
         setFeedback('');

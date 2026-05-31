@@ -225,10 +225,11 @@
       byId('libraryName').focus();
     }
 
-    document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('DOMContentLoaded', async () => {
+      await window.KnowledgeBaseData.refresh();
       renderLibraries();
 
-      byId('createLibraryForm').addEventListener('submit', event => {
+      byId('createLibraryForm').addEventListener('submit', async event => {
         event.preventDefault();
         const name = byId('libraryName').value.trim();
         if (!name) {
@@ -238,12 +239,18 @@
           return;
         }
         byId('libraryName').classList.remove('field-error');
-        const created = window.KnowledgeBaseData.addLibrary({
-          name,
-          deviceType: byId('libraryDeviceType').value,
-          owner: byId('libraryOwner').value.trim() || '设备管理部',
-          desc: byId('libraryDesc').value.trim()
-        });
+        let created;
+        try {
+          created = await window.KnowledgeBaseData.addLibrary({
+            name,
+            deviceType: byId('libraryDeviceType').value,
+            owner: byId('libraryOwner').value.trim() || '设备管理部',
+            desc: byId('libraryDesc').value.trim()
+          });
+        } catch (error) {
+          setFeedback(error.message || '知识库创建失败', 'error');
+          return;
+        }
         lastCreatedLibrary = created;
         setFeedback('');
         byId('successText').textContent = `「${created.name}」已保存，返回 AI 知识库后会出现在知识空间列表中。`;
@@ -252,7 +259,10 @@
       });
 
       byId('resetFormBtn').addEventListener('click', resetForm);
-      byId('refreshLibrariesBtn').addEventListener('click', renderLibraries);
+      byId('refreshLibrariesBtn').addEventListener('click', async () => {
+        await window.KnowledgeBaseData.refresh();
+        renderLibraries();
+      });
       byId('createAnotherBtn').addEventListener('click', resetForm);
       byId('goAddKnowledgeBtn').addEventListener('click', () => {
         navigateToAddKnowledge(lastCreatedLibrary?.id || 'lib-experience');

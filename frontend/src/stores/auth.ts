@@ -24,7 +24,7 @@ export const useAuthStore = defineStore('auth', {
       const roleList = Array.isArray(authData.roles) ? authData.roles : []
       const primaryRole = roleList.length > 0 ? String(roleList[0]) : ''
       const roleValue = String(authData.role ?? primaryRole ?? portal).toLowerCase()
-      const normalizedRole: Role = roleValue === 'admin' ? 'admin' : 'user'
+      const normalizedRole: Role = ['admin', 'administrator'].includes(roleValue) ? 'admin' : 'user'
       const resolvedUsername = String(authData.username ?? '')
 
       this.token = token

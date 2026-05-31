@@ -13,7 +13,7 @@
 当前约定是后端必须通过 Docker Compose 启动。若只在 `backend/` 目录内调试脚本，可直接执行：
 
 ```powershell
-.\scripts\start-minimal.ps1
+..\start-minimal.ps1
 ```
 
 真实模型联调前必须通过 `backend/.env.local` 或当前进程环境变量提供：

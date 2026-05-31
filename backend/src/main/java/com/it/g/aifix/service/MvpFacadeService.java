@@ -223,6 +223,14 @@ public class MvpFacadeService extends MvpFacadeSupport {
         return workOrderService.create(body);
     }
 
+    public Map<String, Object> updateWorkOrder(String id, Map<String, Object> body) {
+        return workOrderService.update(id, body);
+    }
+
+    public Map<String, Object> closeWorkOrder(String id, Map<String, Object> body) {
+        return workOrderService.close(id, body);
+    }
+
     public List<Map<String, String>> equipmentModels() {
         List<Device> devices = deviceMapper.selectList(
                 new LambdaQueryWrapper<Device>()

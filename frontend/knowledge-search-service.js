@@ -104,7 +104,57 @@
     });
   }
 
-  function searchKnowledge(query, filters = {}) {
+  async function searchKnowledge(query, filters = {}) {
+    const queryText = String(query || '').trim();
+    if (!queryText) {
+      return { query: '', filters, results: [], hasExactMatch: false, matchedId: '', highlight: '' };
+    }
+
+    // 尝试调用后端API
+    try {
+      if (window.MaintenanceApi && window.MaintenanceApi.searchKnowledge) {
+        const result = await window.MaintenanceApi.searchKnowledge({
+          query: queryText,
+          mode: 'hybrid',
+          topK: 10,
+          withHighlights: true
+        });
+        const data = result && result.data ? result.data : result;
+        if (data && Array.isArray(data.results)) {
+          const results = data.results.map((item, index) => ({
+            item: {
+              id: `${item.documentId || 'doc'}-${item.chunkId || item.imageId || index}`,
+              documentId: item.documentId,
+              chunkId: item.chunkId,
+              pageNumber: item.pageNumber,
+              title: item.title || '',
+              category: item.sourceType || '知识库',
+              phenomenon: item.snippet || '',
+              keywords: item.highlights || [],
+              sourceUrl: item.sourceUrl || '',
+              viewerUrl: item.viewerUrl || '',
+              imageId: item.imageId
+            },
+            score: Math.round((item.score || 0) * 100),
+            scorePercent: Math.round((item.score || 0) * 100),
+            matchedKeywords: item.highlights || [],
+            exact: (item.score || 0) > 0.8
+          }));
+          return {
+            query: data.query || queryText,
+            filters,
+            results,
+            hasExactMatch: results.some(r => r.exact),
+            matchedId: results[0] ? results[0].item.id : '',
+            highlight: queryText
+          };
+        }
+      }
+    } catch (error) {
+      console.warn('后端搜索失败，降级为本地搜索:', error);
+    }
+
+    // 降级为本地搜索
     const allItems = window.KnowledgeBaseData?.getItems
       ? window.KnowledgeBaseData.getItems()
       : ((window.KnowledgeBaseData && window.KnowledgeBaseData.items) || []);
@@ -120,12 +170,12 @@
       scorePercent: Math.max(35, Math.min(99, Math.round((result.score / maxScore) * 96)))
     }));
     return {
-      query: String(query || '').trim(),
+      query: queryText,
       filters,
       results,
       hasExactMatch,
       matchedId: results[0] ? results[0].item.id : '',
-      highlight: results[0] && results[0].matchedKeywords[0] ? results[0].matchedKeywords[0] : String(query || '').trim()
+      highlight: results[0] && results[0].matchedKeywords[0] ? results[0].matchedKeywords[0] : queryText
     };
   }
 

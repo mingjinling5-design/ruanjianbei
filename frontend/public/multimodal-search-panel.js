@@ -862,7 +862,7 @@
     setTimeout(() => byId('knowledgeSearchResultSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
   }
 
-  function submitAddKnowledge(event) {
+  async function submitAddKnowledge(event) {
     event.preventDefault();
     event.stopImmediatePropagation();
     const payload = collectAddKnowledgePayload();
@@ -876,7 +876,13 @@
       byId('newKnowledgeKeywords')?.focus();
       return;
     }
-    const created = window.KnowledgeBaseData.addItem(payload);
+    let created;
+    try {
+      created = await window.KnowledgeBaseData.addItem(payload);
+    } catch (error) {
+      setAddKnowledgeFeedback(error.message || '知识保存失败', 'error');
+      return;
+    }
     setAddKnowledgeFeedback(`已保存「${created.title}」，现在可以直接检索命中。`);
     prependRecommendedKnowledge(created);
     renderCreatedKnowledge(created);
@@ -884,7 +890,7 @@
     populateKnowledgeLibraryOptions(created.knowledgeBaseId);
   }
 
-  function submitAddLibrary(event) {
+  async function submitAddLibrary(event) {
     event.preventDefault();
     event.stopImmediatePropagation();
     const payload = collectAddLibraryPayload();
@@ -893,7 +899,13 @@
       byId('newLibraryName')?.focus();
       return;
     }
-    const created = window.KnowledgeBaseData.addLibrary(payload);
+    let created;
+    try {
+      created = await window.KnowledgeBaseData.addLibrary(payload);
+    } catch (error) {
+      setAddLibraryFeedback(error.message || '知识库创建失败', 'error');
+      return;
+    }
     setAddLibraryFeedback(`已创建「${created.name}」，可以继续在下方添加知识条目。`);
     renderKnowledgeSpaces();
     populateKnowledgeLibraryOptions(created.id);
@@ -979,9 +991,10 @@
     byId('addLibraryForm')?.addEventListener('submit', submitAddLibrary, true);
   }
 
-  document.addEventListener('DOMContentLoaded', () => {
+  document.addEventListener('DOMContentLoaded', async () => {
     if (!window.KnowledgeSearchService || !window.ImageRecognitionService) return;
     bindEvents();
+    await window.KnowledgeBaseData?.refresh?.();
     setMode('text');
     renderKnowledgeSpaces();
     const pageParams = new URLSearchParams(location.search);

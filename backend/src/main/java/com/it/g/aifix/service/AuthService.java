@@ -51,6 +51,41 @@ public class AuthService {
 
     @Transactional
     public LoginResponse register(RegisterRequest request) {
+        User user = createUser(request);
+        return buildLoginResponse(user, List.of(RoleCodes.USER));
+    }
+
+    @Transactional
+    public LoginResponse ensureDevelopmentUser(RegisterRequest request) {
+        User user = userMapper.selectOne(new LambdaQueryWrapper<User>()
+                .eq(User::getUsername, request.username()));
+        if (user == null) {
+            return register(request);
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(request.password()));
+        user.setRealName(request.realName());
+        user.setPhone(request.phone());
+        user.setEmail(request.email());
+        user.setStatus(1);
+        user.setDeleted(0);
+        userMapper.updateById(user);
+
+        Role userRole = findRoleByCodeOrCreate(RoleCodes.USER, "Maintenance User", "Default maintenance user role");
+        Long relations = userRoleMapper.selectCount(new LambdaQueryWrapper<UserRole>()
+                .eq(UserRole::getUserId, user.getId())
+                .eq(UserRole::getRoleId, userRole.getId()));
+        if (relations == 0) {
+            UserRole relation = new UserRole();
+            relation.setUserId(user.getId());
+            relation.setRoleId(userRole.getId());
+            userRoleMapper.insert(relation);
+        }
+        return buildLoginResponse(user, findRoleCodesByUserId(user.getId()));
+    }
+
+    @Transactional
+    public User createUser(RegisterRequest request) {
         User exists = userMapper.selectOne(new LambdaQueryWrapper<User>()
                 .eq(User::getUsername, request.username())
                 .eq(User::getDeleted, 0));
@@ -74,7 +109,7 @@ public class AuthService {
         relation.setRoleId(userRole.getId());
         userRoleMapper.insert(relation);
 
-        return buildLoginResponse(user, List.of(RoleCodes.USER));
+        return user;
     }
 
     public LoginResponse login(LoginRequest request) {

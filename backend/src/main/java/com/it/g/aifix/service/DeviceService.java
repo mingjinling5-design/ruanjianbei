@@ -7,8 +7,11 @@ import com.it.g.aifix.dto.response.DeviceListItemResponse;
 import com.it.g.aifix.entity.Device;
 import com.it.g.aifix.mapper.DeviceMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class DeviceService {
@@ -71,5 +74,41 @@ public class DeviceService {
             throw new BusinessException("设备不存在");
         }
         return device;
+    }
+
+    @Transactional
+    public Device update(Long id, Map<String, Object> body) {
+        Device device = getById(id);
+        if (body.containsKey("deviceCode")) device.setDeviceCode(text(body.get("deviceCode"), device.getDeviceCode()));
+        if (body.containsKey("deviceName")) device.setDeviceName(text(body.get("deviceName"), device.getDeviceName()));
+        if (body.containsKey("deviceModel")) device.setDeviceModel(text(body.get("deviceModel"), device.getDeviceModel()));
+        if (body.containsKey("model")) device.setDeviceModel(text(body.get("model"), device.getDeviceModel()));
+        if (body.containsKey("category")) device.setCategory(text(body.get("category"), device.getCategory()));
+        if (body.containsKey("manufacturer")) device.setManufacturer(text(body.get("manufacturer"), device.getManufacturer()));
+        if (body.containsKey("description")) device.setDescription(text(body.get("description"), device.getDescription()));
+        if (body.containsKey("status")) device.setStatus(parseStatus(body.get("status")));
+        deviceMapper.updateById(device);
+        return device;
+    }
+
+    public Map<String, Object> health(Long id) {
+        Device device = getById(id);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("deviceId", device.getId());
+        result.put("deviceName", device.getDeviceName());
+        result.put("status", Integer.valueOf(1).equals(device.getStatus()) ? "启用" : "停用");
+        result.put("score", null);
+        result.put("trend", List.of());
+        return result;
+    }
+
+    private String text(Object value, String fallback) {
+        if (value == null || String.valueOf(value).isBlank()) return fallback;
+        return String.valueOf(value).strip();
+    }
+
+    private Integer parseStatus(Object value) {
+        String status = String.valueOf(value);
+        return "1".equals(status) || "启用".equals(status) || "ACTIVE".equalsIgnoreCase(status) ? 1 : 0;
     }
 }

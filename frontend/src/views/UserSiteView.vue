@@ -243,9 +243,9 @@
             <el-button type="primary" @click="setActive('knowledgeSearch')">进入多模态检索</el-button>
           </div>
           <div class="metric-grid">
-            <article><span>检修手册数量</span><strong>42</strong></article>
-            <article><span>历史案例数量</span><strong>368</strong></article>
-            <article><span>标准流程数量</span><strong>18</strong></article>
+            <article><span>知识文档数量</span><strong>{{ knowledge.length }}</strong></article>
+            <article><span>已审核入库</span><strong>{{ approvedKnowledgeCount }}</strong></article>
+            <article><span>待审核资料</span><strong>{{ pendingKnowledgeCount }}</strong></article>
             <article><span>经验沉淀数量</span><strong>{{ knowledge.length }}</strong></article>
           </div>
           <div class="overview-grid">
@@ -509,44 +509,18 @@ const bottomPrimaryNavItems: GooeyNavItem[] = [
   { id: 'orders', label: '我的工单', icon: Tickets },
   { id: 'experience', label: '提交个人经验', icon: EditPen }
 ]
-const deviceOptions: WorkbenchDeviceOption[] = [
-  { id: 'AC-001', name: '1号空压机', model: 'GA75', status: '运行中', area: '动力车间', risk: '中', models: ['GA75'] },
-  { id: 'AC-002', name: '2号空压机', model: 'GA90', status: '待检修', area: '动力车间', risk: '高', models: ['GA90'] },
-  { id: 'MOTOR-A03', name: '输送带电机 A-03', model: 'YE3-160M', status: '异常', area: '包装产线', risk: '高', models: ['YE3-160M'] },
-  { id: 'PUMP-P02', name: '冷却水泵 P-02', model: 'ISG80-160', status: '运行中', area: '冷却站', risk: '中', models: ['ISG80-160'] },
-  { id: 'GGD-01', name: '配电柜 GGD-01', model: 'GGD-01', status: '运行中', area: '配电室', risk: '中', models: ['GGD-01'] },
-  { id: 'CNC-06', name: '数控机床 CNC-06', model: 'CNC-06', status: '待点检', area: '机加车间', risk: '低', models: ['CNC-06'] }
-]
+const deviceOptions = ref<WorkbenchDeviceOption[]>([])
 const negativeReasonOptions = ['答非所问', '步骤不清晰', '引用资料不准确', '缺少安全提醒']
-const currentWorkOrder = {
-  id: 'WO-20260520-001',
-  title: '1号空压机异常振动与排气温度偏高',
-  deviceName: '1号空压机',
-  level: '紧急',
-  description: '设备运行过程中出现明显振动，排气温度持续升高，现场人员已进行初步停机检查。',
-  symptoms: ['异常振动', '排气温度偏高', '运行噪声增大'],
-  requirement: '请分析可能原因，并给出安全、规范、可执行的检修处理步骤。'
-}
-const knowledgeReferences: KnowledgeReference[] = [
-  {
-    title: '空压机日常点检规范',
-    source: '企业设备检修知识库',
-    section: '第 3.2 节',
-    summary: '针对空压机振动、温度、润滑状态、排气压力等关键指标进行点检说明。'
-  },
-  {
-    title: '旋转设备异常振动排查手册',
-    source: '设备维护标准文档',
-    section: '第 5 章',
-    summary: '说明轴承磨损、地脚螺栓松动、联轴器不对中等常见振动原因。'
-  },
-  {
-    title: '空压机高温报警处理流程',
-    source: '安全操作规程',
-    section: '第 2.4 节',
-    summary: '要求在温度异常时优先检查冷却系统、润滑系统和负载状态。'
-  }
-]
+const currentWorkOrder = computed(() => ({
+  id: detail.value?.code || '暂无工单',
+  title: detail.value?.title || '请选择或新建工单',
+  deviceName: detail.value?.deviceName || '',
+  level: detail.value?.priority || '待确认',
+  description: detail.value?.problemDesc || '当前没有可引用的工单内容。',
+  symptoms: detail.value?.problemDesc ? [detail.value.problemDesc] : [],
+  requirement: detail.value?.record || ''
+}))
+const knowledgeReferences: KnowledgeReference[] = []
 const pageTitle = computed(() => ({
   create: '新建工单',
   chat: '智能对话',
@@ -558,27 +532,29 @@ const pageTitle = computed(() => ({
 const guideComplete = computed(() => guideSteps.value.length > 0 && guideSteps.value.every((step) => step.status === 'done'))
 const primaryActiveId = computed(() => (active.value.startsWith('knowledge') ? 'knowledge' : active.value))
 const deviceTypes = computed(() => Array.from(new Set(knowledge.value.map((item) => item.device))))
+const approvedKnowledgeCount = computed(() => knowledge.value.filter((item) => /APPROVED|已入库/.test(item.status)).length)
+const pendingKnowledgeCount = computed(() => knowledge.value.filter((item) => /PENDING|待审核/.test(item.status)).length)
 const searchCategories: Array<NonNullable<SearchResult['category']>> = ['精准语义匹配', '跨模态相似案例', '推荐作业流程']
 
 const manualOrder = reactive({
-  deviceName: 'DX-2025 电机控制柜',
-  deviceModel: 'DX-2025',
-  problemDesc: '运行后温升异常，报警 E03。',
-  priority: '高' as WorkOrderPriority,
-  contact: '张工',
-  contactPhone: '13800001111'
+  deviceName: '',
+  deviceModel: '',
+  problemDesc: '',
+  priority: '中' as WorkOrderPriority,
+  contact: '',
+  contactPhone: ''
 })
 
 const faultInfo = reactive({
-  deviceName: '1号空压机',
-  deviceModel: 'GA75',
-  faultPhenomenon: '运行时出现异常振动、排气温度偏高，现场噪声增大。'
+  deviceName: '',
+  deviceModel: '',
+  faultPhenomenon: ''
 })
-const selectedDevice = computed(() => deviceOptions.find((item) => item.name === faultInfo.deviceName))
+const selectedDevice = computed(() => deviceOptions.value.find((item) => item.name === faultInfo.deviceName))
 const currentDeviceModels = computed(() => selectedDevice.value?.models || [])
 
-const searchForm = reactive({ model: 'DX-2025', text: '报警 E03，温度升高，风扇异响', imageName: '' })
-const chatInput = ref('请根据当前工单：1号空压机运行时出现异常振动、排气温度偏高，帮我分析可能原因并给出检修处理步骤。')
+const searchForm = reactive({ model: '', text: '', imageName: '' })
+const chatInput = ref('')
 const chatMessages = ref<ChatUiMessage[]>([
   makeMessage('system', '选择设备或引用当前工单后，可直接描述现场问题。AI 会结合设备台账、知识库和工单信息给出检修对话建议。')
 ])
@@ -590,14 +566,14 @@ const regeneratingId = ref('')
 const lastUserQuestion = ref('')
 const aiFeedbackRecords = ref<AiMessageFeedback[]>(loadAiFeedbackRecords())
 const experienceForm = reactive<SubmitExperienceRequest>({
-  title: 'DX-2025 E03 温升异常处理经验',
-  deviceName: 'DX-2025 电机控制柜',
-  deviceModel: 'DX-2025',
-  faultPhenomenon: '运行后温度升高，面板报警 E03，风扇有异响。',
-  process: '停机断电，清理滤网，检查风扇与轴承润滑，复测温度。',
-  summary: '不要直接判断传感器损坏，先查散热和机械部件。',
-  aiOriginal: 'AI 判断可能是温度传感器损坏。',
-  manualCorrection: '应优先排查散热通道、风扇和轴承润滑，传感器作为复核项。',
+  title: '',
+  deviceName: '',
+  deviceModel: '',
+  faultPhenomenon: '',
+  process: '',
+  summary: '',
+  aiOriginal: '',
+  manualCorrection: '',
   relatedOrder: ''
 })
 
@@ -619,7 +595,7 @@ function persistAiFeedbackRecords() {
 }
 
 function handleDeviceNameChange(value: string) {
-  const device = deviceOptions.find((item) => item.name === value)
+  const device = deviceOptions.value.find((item) => item.name === value)
   faultInfo.deviceModel = device?.model || device?.models[0] || ''
   if (device) {
     chatMessages.value.push(makeMessage('system', `已切换当前设备：${device.name}，型号 ${device.model}，区域 ${device.area}，状态 ${device.status}。`))
@@ -753,19 +729,20 @@ function clearChat() {
 }
 
 function quoteCurrentOrder() {
-  const device = deviceOptions.find((item) => item.name === currentWorkOrder.deviceName)
+  const order = currentWorkOrder.value
+  const device = deviceOptions.value.find((item) => item.name === order.deviceName)
   if (device) {
     faultInfo.deviceName = device.name
     faultInfo.deviceModel = device.model
   }
-  faultInfo.faultPhenomenon = currentWorkOrder.description
-  chatInput.value = `请根据当前工单：${currentWorkOrder.deviceName}运行时出现${currentWorkOrder.symptoms.join('、')}，帮我分析可能原因并给出检修处理步骤。`
+  faultInfo.faultPhenomenon = order.description
+  chatInput.value = `请根据当前工单：${order.deviceName || '当前设备'}运行时出现${order.symptoms.join('、') || order.description}，帮我分析可能原因并给出检修处理步骤。`
   ElMessage.success('已引用当前工单，可直接发送')
 }
 
 function buildMockAssistantReply(question: string) {
   const device = selectedDevice.value
-  const deviceName = device?.name || faultInfo.deviceName || currentWorkOrder.deviceName || '当前设备'
+  const deviceName = device?.name || faultInfo.deviceName || currentWorkOrder.value.deviceName || '当前设备'
   const model = device?.model || faultInfo.deviceModel || '未选择型号'
   const risk = device?.risk || (question.includes('温度') || question.includes('异常') ? '高' : '中')
   return [
@@ -1078,6 +1055,19 @@ async function loadKnowledge() {
   knowledge.value = await api.getKnowledgeList()
 }
 
+async function loadDevices() {
+  const rows = await api.getDevices()
+  deviceOptions.value = rows.map((item) => ({
+    id: item.id,
+    name: item.name || item.code || item.model,
+    model: item.model,
+    status: item.status || '待确认',
+    area: item.area || '未分配',
+    risk: item.level === 'A' ? '中' : '低',
+    models: [item.model].filter(Boolean)
+  }))
+}
+
 async function submitExperience() {
   if (!experienceForm.title.trim() || !experienceForm.summary.trim()) {
     ElMessage.warning('请至少填写经验标题和经验总结')
@@ -1113,7 +1103,7 @@ onMounted(async () => {
   } catch (error) {
     ElMessage.warning('首页概览加载失败，已进入系统，可继续使用其他功能')
   }
-  await Promise.allSettled([loadOrders(), loadKnowledge(), runKnowledgeSearch()])
+  await Promise.allSettled([loadOrders(), loadKnowledge(), loadDevices()])
 })
 </script>
 

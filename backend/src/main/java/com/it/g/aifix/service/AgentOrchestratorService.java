@@ -676,7 +676,7 @@ public class AgentOrchestratorService {
         // 如果有待确认的操作
         boolean hasPendingConfirmations = executions.stream().anyMatch(StepExecution::confirmationRequired);
         if (hasPendingConfirmations) {
-            summary.append("有工具执行需要人工确认，请复核后确认执行。");
+            summary.append("有工具执行待确认，请复核后确认执行。");
         }
         
         // 如果执行成功且无待确认操作

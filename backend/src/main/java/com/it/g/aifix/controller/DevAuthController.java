@@ -1,9 +1,11 @@
 package com.it.g.aifix.controller;
 
 import com.it.g.aifix.common.ApiResponse;
+import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.config.DevAuthProperties;
 import com.it.g.aifix.dto.LoginRequest;
 import com.it.g.aifix.dto.LoginResponse;
+import com.it.g.aifix.dto.RegisterRequest;
 import com.it.g.aifix.service.AuthService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -39,7 +41,19 @@ public class DevAuthController {
         boolean admin = "admin".equalsIgnoreCase(role);
         String username = admin ? properties.adminUsername() : properties.userUsername();
         String password = admin ? properties.adminPassword() : properties.userPassword();
-        LoginResponse response = authService.login(new LoginRequest(username, password));
+        LoginResponse response;
+        try {
+            response = authService.login(new LoginRequest(username, password));
+        } catch (BusinessException loginFailure) {
+            if (admin) {
+                throw loginFailure;
+            }
+            try {
+                response = authService.ensureDevelopmentUser(new RegisterRequest(username, password, "Local maintenance user", null, null));
+            } catch (BusinessException registerFailure) {
+                throw loginFailure;
+            }
+        }
         return ApiResponse.success(response);
     }
 }

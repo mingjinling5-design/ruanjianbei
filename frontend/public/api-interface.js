@@ -1,60 +1,6 @@
 (function () {
   const STORAGE_KEYS = {
-    workOrders: 'demo-work-orders',
-    attachments: 'demo-attachments',
-    chatSessions: 'demo-chat-sessions',
-    feedback: 'demo-ai-feedback',
-    experiences: 'demo-experiences'
-  };
-
-  const devices = [
-    { id: 'P-101A', name: '高压水泵 P-101A', model: 'ISG125-250', status: '异常', area: '循环水系统一区', risk: '高' },
-    { id: 'CT-202', name: '冷却塔 CT-202', model: 'CT-500', status: '检修中', area: '冷却站', risk: '高' },
-    { id: 'AC-301', name: '空压机 AC-301', model: 'GA75', status: '运行中', area: '动力车间', risk: '中' },
-    { id: 'MOTOR-A03', name: '输送带电机 A-03', model: 'YE3-160M', status: '异常', area: '包装产线', risk: '高' },
-    { id: 'P-02', name: '冷却水泵 P-02', model: 'ISG80-160', status: '运行中', area: '冷却站', risk: '中' },
-    { id: 'GGD-01', name: '配电柜 GGD-01', model: 'GGD-01', status: '运行中', area: '配电室', risk: '中' },
-    { id: 'CNC-06', name: '数控机床 CNC-06', model: 'CNC-06', status: '待点检', area: '机加车间', risk: '低' }
-  ];
-
-  const knowledge = [
-    {
-      id: 'KB-001',
-      title: '旋转设备异常振动排查手册',
-      source: '企业设备检修知识库',
-      section: '第 3.2 节',
-      summary: '针对水泵、风机、电机的振动、轴承温度、联轴器对中和润滑状态进行排查说明。',
-      applicableDevices: ['P-101A', 'P-02', 'MOTOR-A03']
-    },
-    {
-      id: 'KB-002',
-      title: '旋转设备异常振动排查手册',
-      source: '设备维护标准文档',
-      section: '第 5 章',
-      summary: '说明轴承磨损、地脚螺栓松动、联轴器不对中等常见振动原因。',
-      applicableDevices: ['P-101A', 'MOTOR-A03', 'P-02']
-    },
-    {
-      id: 'KB-003',
-      title: '空压机高温报警处理流程',
-      source: '安全操作规程',
-      section: '第 2.4 节',
-      summary: '要求在温度异常时优先检查冷却系统、润滑系统和负载状态。',
-      applicableDevices: ['AC-301']
-    }
-  ];
-
-  const defaultWorkOrder = {
-    id: 'WO-20260529-0026',
-    title: '高压水泵 P-101A 轴承振动异常',
-    deviceId: 'P-101A',
-    deviceName: '高压水泵 P-101A',
-    priority: '紧急',
-    status: '待处理',
-    description: '设备运行过程中轴承振动值连续 2 小时超限，驱动端温度升至 82℃，需要优先安排现场复核。',
-    symptoms: ['轴承振动超限', '驱动端温度偏高', '运行噪声增大'],
-    requirement: '请分析可能原因，并给出安全、规范、可执行的检修处理步骤。',
-    createdAt: '2026-05-29 08:42'
+    chatSessions: 'aifix-chat-sessions'
   };
 
   const endpointGroups = {
@@ -82,7 +28,7 @@
       submitSmartWorkOrder: 'POST /api/work-orders/smart-submit'
     },
     knowledge: {
-      listKnowledge: 'GET /api/knowledge',
+      listKnowledge: 'GET /api/knowledge/documents',
       getKnowledgeDetail: 'GET /api/knowledge/{id}',
       searchKnowledge: 'POST /api/knowledge/search',
       listKnowledgeLibraries: 'GET /api/knowledge/libraries',
@@ -127,10 +73,12 @@
       submitExperience: 'POST /api/experiences',
       listExperienceSubmissions: 'GET /api/experiences',
       approveExperience: 'POST /api/experiences/{id}/approve',
-      rejectExperience: 'POST /api/experiences/{id}/reject'
+      rejectExperience: 'POST /api/experiences/{id}/reject',
+      deleteExperience: 'DELETE /api/experiences/{id}'
     },
     admin: {
       listUsers: 'GET /api/users',
+      createUser: 'POST /api/admin/users',
       updateUserStatus: 'PATCH /api/users/{id}/status',
       listAdminLogs: 'GET /api/admin/logs',
       createAdminLog: 'POST /api/admin/logs',
@@ -162,7 +110,6 @@
   const API_BASE_URL = (window.AIFIX_API_BASE_URL || '/api').replace(/\/$/, '');
   const AUTH_TOKEN_KEY = 'token';
   const CHAT_ENDPOINT = '/ai/chat';
-  const DEMO_LOGIN = { username: 'worker', password: '123456' };
 
   function apiUrl(path) {
     return API_BASE_URL + (path.startsWith('/') ? path : `/${path}`);
@@ -193,14 +140,6 @@
     return value ? `?${value}` : '';
   }
 
-  function mockReserved(name, data = {}, message = 'reserved') {
-    return ok({
-      reserved: true,
-      endpoint: endpoints[name] || name,
-      request: data
-    }, message);
-  }
-
   function authToken() {
     return localStorage.getItem(AUTH_TOKEN_KEY) || localStorage.getItem('aifix-token') || '';
   }
@@ -220,22 +159,41 @@
     localStorage.removeItem('aifix-token');
   }
 
+  let devAuthPromise = null;
+
+  function isLocalDevelopment() {
+    return ['localhost', '127.0.0.1'].includes(window.location.hostname);
+  }
+
+  function expectedDevRole() {
+    return /\/admin(?:\/|$)/.test(window.location.pathname) ? 'admin' : 'user';
+  }
+
+  async function requestDevAuthToken() {
+    const role = expectedDevRole();
+    const response = await fetch(apiUrl(`/dev/auth/token?role=${encodeURIComponent(role)}`));
+    if (!response.ok) throw new Error('Local development authentication is unavailable');
+    return saveAuthToken(await response.json());
+  }
+
   async function ensureAuthToken() {
     const existing = authToken();
-    if (existing) return existing;
-    const response = await fetch(apiUrl('/auth/login'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(DEMO_LOGIN)
-    });
-    const payload = await response.json().catch(() => null);
-    if (!response.ok) {
-      throw new Error((payload && payload.message) || `登录失败：HTTP ${response.status}`);
+    const roleMismatch = isLocalDevelopment() && existing && localStorage.getItem('role') !== expectedDevRole();
+    if (existing && !roleMismatch) return existing;
+    if (roleMismatch) clearAuthToken();
+    if (isLocalDevelopment()) {
+      if (!devAuthPromise) {
+        devAuthPromise = requestDevAuthToken().finally(() => {
+          devAuthPromise = null;
+        });
+      }
+      try {
+        return await devAuthPromise;
+      } catch {
+        // Use the normal login prompt when local development auth is disabled.
+      }
     }
-    if (payload && Number(payload.code) !== 200) {
-      throw new Error(payload.message || '登录失败');
-    }
-    return saveAuthToken(payload);
+    throw new Error('请先登录后再访问系统数据');
   }
 
   function parsePayload(value) {
@@ -263,7 +221,7 @@
   async function fetchJson(path, options = {}) {
     const headers = { ...(options.headers || {}) };
     const skipAuth = options.skipAuth === true || /^\/?auth\//.test(String(path || ''));
-    const token = authToken() || (skipAuth ? '' : await ensureAuthToken());
+    const token = skipAuth ? authToken() : await ensureAuthToken();
     if (token) headers.Authorization = `Bearer ${token}`;
     const response = await fetch(apiUrl(path), { ...options, headers });
     const payload = await response.json().catch(() => null);
@@ -287,17 +245,14 @@
     const body = options.body ?? options.data ?? {};
     const path = fillPath(route.path.replace(/^\/api/, ''), pathParams);
     const url = method === 'GET' ? `${path}${queryString(params)}` : path;
-    if (options.mockOnly || window.AIFIX_USE_MOCK_API === true) {
-      return mockReserved(name, { params, pathParams, body });
-    }
     try {
       if (method === 'GET') return toApiResponse(await fetchJson(url));
       const headers = body instanceof FormData ? {} : { 'Content-Type': 'application/json' };
       const payload = body instanceof FormData ? body : JSON.stringify(body);
       return toApiResponse(await fetchJson(url, { method, headers, body: payload }));
     } catch (error) {
-      console.warn(`[MaintenanceApi] ${name} fallback:`, error);
-      return mockReserved(name, { params, pathParams, body }, 'fallback-reserved');
+      console.warn(`[MaintenanceApi] ${name} failed:`, error);
+      throw error;
     }
   }
 
@@ -351,7 +306,7 @@
         'Accept': 'text/event-stream'
       },
       body: JSON.stringify({
-        conversationId: payload.conversationId || localStorage.getItem('demo-chat-conversation-id') || undefined,
+        conversationId: payload.conversationId || localStorage.getItem('aifix-chat-conversation-id') || undefined,
         prompt: buildPrompt(payload) || payload.message || '请结合当前设备故障给出检修建议。'
       })
     });
@@ -369,7 +324,7 @@
     const decoder = new TextDecoder();
     let buffer = '';
     let answer = '';
-    let conversationId = payload.conversationId || localStorage.getItem('demo-chat-conversation-id') || '';
+    let conversationId = payload.conversationId || localStorage.getItem('aifix-chat-conversation-id') || '';
     let messageId = '';
 
     function consume(block) {
@@ -379,7 +334,7 @@
         const data = normalizeSseData(item.data, item.event).record;
         conversationId = data.conversationId || conversationId;
         messageId = data.messageId || messageId;
-        if (conversationId) localStorage.setItem('demo-chat-conversation-id', conversationId);
+        if (conversationId) localStorage.setItem('aifix-chat-conversation-id', conversationId);
         if (handlers.onSession) handlers.onSession(data);
         return;
       }
@@ -388,7 +343,7 @@
         conversationId = data.conversationId || conversationId;
         messageId = data.messageId || messageId;
         if (data.answer) answer = data.answer;
-        if (conversationId) localStorage.setItem('demo-chat-conversation-id', conversationId);
+        if (conversationId) localStorage.setItem('aifix-chat-conversation-id', conversationId);
         if (handlers.onDone) handlers.onDone(data);
         return;
       }
@@ -435,39 +390,6 @@
     return rows;
   }
 
-  function listWorkOrders(params = {}) {
-    const rows = readList(STORAGE_KEYS.workOrders, [defaultWorkOrder]);
-    const keyword = params.keyword ? String(params.keyword) : '';
-    const status = params.status ? String(params.status) : '';
-    return rows.filter(row => {
-      const matchKeyword = !keyword || JSON.stringify(row).includes(keyword);
-      const matchStatus = !status || status === '全部' || row.status === status;
-      return matchKeyword && matchStatus;
-    });
-  }
-
-  function buildChatReply(payload) {
-    const device = devices.find(item => item.id === payload.deviceId) || devices.find(item => item.name === payload.deviceName) || devices[0];
-    const text = payload.message || '';
-    const risk = device.risk === '高' || /温度|振动|报警|异常|停机/.test(text) ? '高' : '中';
-    const intent = /原因|为什么|根因/.test(text) ? 'cause' : /工单|记录|总结/.test(text) ? 'record' : /风险|危险|停机/.test(text) ? 'risk' : 'steps';
-    const replyMap = {
-      cause: `结合${device.name}当前状态，优先考虑地脚螺栓松动、联轴器不对中、轴承润滑不足或冷却系统效率下降。建议补充振动值、轴承温度、负载和润滑油状态。`,
-      risk: `${device.name}当前按${risk}风险处理。若温度继续上升、振动加剧或出现保护报警，应停止带负荷运行，先做停机隔离和现场复核。`,
-      record: `工单记录建议写明设备、故障现象、检测值、已执行动作、处理结论和复测结果。当前设备为${device.name}，型号${device.model}，建议关联知识库条目 KB-001、KB-002、KB-003。`,
-      steps: `建议按以下顺序处理：1. 安全确认，停机断电挂牌；2. 现象复核，记录振动、温度和报警；3. 检查地脚螺栓、联轴器和轴承；4. 检查润滑油、油路和过滤器；5. 检查冷却器、风道和风扇；6. 处理后低负载试运行并补充工单记录。`
-    };
-    return {
-      id: `MSG-${Date.now()}`,
-      role: 'assistant',
-      content: replyMap[intent],
-      intent,
-      riskLevel: risk,
-      references: knowledge,
-      createdAt: new Date().toISOString()
-    };
-  }
-
   const MaintenanceApi = {
     endpoints,
     endpointGroups,
@@ -478,8 +400,10 @@
 
     requestEndpoint,
 
-    login(payload) {
-      return requestEndpoint('login', { data: payload });
+    async login(payload) {
+      const response = await requestEndpoint('login', { data: payload });
+      saveAuthToken(response);
+      return response;
     },
 
     register(payload) {
@@ -494,7 +418,7 @@
       clearAuthToken();
       localStorage.removeItem('username');
       localStorage.removeItem('role');
-      return requestEndpoint('logout', { mockOnly: true });
+      return requestEndpoint('logout');
     },
 
     async ensureAuthToken() {
@@ -522,17 +446,11 @@
     },
 
     getChartData(params = {}) {
-      return ok(window.MaintenanceChartData || {}, 'reserved');
+      return requestEndpoint('getChartData', { params });
     },
 
-    async listDevices() {
-      try {
-        const rows = await fetchJson('/devices');
-        return toApiResponse(Array.isArray(rows) ? rows : []);
-      } catch (error) {
-        console.warn('[MaintenanceApi] listDevices fallback:', error);
-        return ok(devices);
-      }
+    async listDevices(params = {}) {
+      return requestEndpoint('listDevices', { params });
     },
 
     getDevices() {
@@ -540,69 +458,43 @@
     },
 
     getDeviceDetail(id) {
-      return ok(devices.find(item => item.id === id) || devices[0]);
+      return requestEndpoint('getDeviceDetail', { pathParams: { id } });
     },
 
-    listWorkOrders(params) {
-      return ok(listWorkOrders(params));
+    listWorkOrders(params = {}) {
+      return requestEndpoint('listWorkOrders', { params });
     },
 
     getWorkOrderDetail(id) {
-      return ok(listWorkOrders().find(item => item.id === id) || defaultWorkOrder);
+      return requestEndpoint('getWorkOrderDetail', { pathParams: { id } });
     },
 
-    createWorkOrder(payload) {
-      const rows = listWorkOrders();
-      const created = {
-        id: payload.id || `WO-${Date.now()}`,
-        title: payload.title || payload.description || '现场新增工单',
-        deviceId: payload.deviceId || 'AC-001',
-        deviceName: payload.deviceName || '1号空压机',
-        priority: payload.priority || '普通',
-        status: payload.status || '处理中',
-        description: payload.description || '',
-        symptoms: payload.symptoms || [],
-        createdAt: new Date().toLocaleString('zh-CN')
-      };
-      rows.unshift(created);
-      writeList(STORAGE_KEYS.workOrders, rows.slice(0, 50));
-      return ok(created, 'created');
+    createWorkOrder(payload = {}) {
+      return requestEndpoint('createWorkOrder', { data: payload });
     },
 
-    listMyWorkOrders(params) {
-      return this.listWorkOrders(params);
+    listMyWorkOrders(params = {}) {
+      return requestEndpoint('listMyWorkOrders', { params });
     },
 
     updateWorkOrder(id, payload) {
-      const rows = listWorkOrders();
-      const index = rows.findIndex(item => String(item.id) === String(id));
-      if (index >= 0) rows[index] = { ...rows[index], ...payload, id: rows[index].id };
-      writeList(STORAGE_KEYS.workOrders, rows);
-      return ok(index >= 0 ? rows[index] : { id, ...payload }, 'updated');
+      return requestEndpoint('updateWorkOrder', { pathParams: { id }, data: payload });
     },
 
     closeWorkOrder(id, payload = {}) {
-      return this.updateWorkOrder(id, { ...payload, status: '已关闭', closedAt: payload.closedAt || new Date().toLocaleString('zh-CN') });
+      return requestEndpoint('closeWorkOrder', { pathParams: { id }, data: payload });
     },
 
     generateWorkOrderSummary(payload = {}) {
-      return requestEndpoint('generateWorkOrderSummary', { data: payload, mockOnly: true });
+      return requestEndpoint('generateWorkOrderSummary', { data: payload });
     },
 
     submitSmartWorkOrder(payload = {}) {
-      return requestEndpoint('submitSmartWorkOrder', { data: payload, mockOnly: true });
+      return requestEndpoint('submitSmartWorkOrder', { data: payload });
     },
 
     async listKnowledge(params = {}) {
-      const keyword = params.keyword ? String(params.keyword) : '';
-      try {
-        const query = keyword ? `?keyword=${encodeURIComponent(keyword)}` : '';
-        const rows = await fetchJson(`/knowledge${query}`);
-        return toApiResponse(Array.isArray(rows) ? rows : []);
-      } catch (error) {
-        console.warn('[MaintenanceApi] listKnowledge fallback:', error);
-        return ok(keyword ? knowledge.filter(item => JSON.stringify(item).includes(keyword)) : knowledge);
-      }
+      return requestEndpoint({ method: 'GET', path: '/api/knowledge/documents' }, { params });
     },
 
     getKnowledgeList(params = {}) {
@@ -610,49 +502,30 @@
     },
 
     async getKnowledgeDetail(id) {
-      try {
-        const viewer = await fetchJson(`/knowledge/documents/${encodeURIComponent(id)}/viewer`);
-        return toApiResponse(viewer);
-      } catch (error) {
-        console.warn('[MaintenanceApi] getKnowledgeDetail fallback:', error);
-        return ok(knowledge.find(item => String(item.id) === String(id)) || knowledge[0]);
-      }
+      return requestEndpoint('getKnowledgeDetail', { pathParams: { id } });
     },
 
     async searchKnowledge(payload = {}) {
       const keyword = payload.keyword || payload.text || payload.query || payload.deviceModel || '';
-      try {
-        if (payload instanceof FormData) {
-          const rows = await fetchJson('/knowledge/search', { method: 'POST', body: payload });
-          return toApiResponse(rows);
-        }
-        const body = {
-          query: String(keyword || '设备检修'),
-          mode: payload.mode || 'hybrid',
-          searchTypes: payload.searchTypes || ['vector', 'keyword', 'exact'],
-          deviceModel: payload.deviceModel || undefined,
-          documentId: payload.documentId || undefined,
-          fileType: payload.fileType || undefined,
-          sourceType: payload.sourceType || undefined,
-          topK: Number(payload.topK || 10),
-          withHighlights: payload.withHighlights !== false
-        };
-        const rows = await fetchJson('/knowledge/search', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body)
-        });
-        return toApiResponse(rows);
-      } catch (error) {
-        console.warn('[MaintenanceApi] searchKnowledge fallback:', error);
-        const rows = knowledge.map((item, index) => ({
-          ...item,
-          matchScore: 0.96 - index * 0.08,
-          matchType: index === 0 ? '精准语义匹配' : index === 1 ? '跨模态相似案例' : '推荐作业流程',
-          query: keyword
-        }));
-        return ok(rows);
+      if (payload instanceof FormData) {
+        return toApiResponse(await fetchJson('/knowledge/search', { method: 'POST', body: payload }));
       }
+      const body = {
+        query: String(keyword || ''),
+        mode: payload.mode || 'hybrid',
+        searchTypes: payload.searchTypes || ['vector', 'keyword', 'exact'],
+        deviceModel: payload.deviceModel || undefined,
+        documentId: payload.documentId || undefined,
+        fileType: payload.fileType || undefined,
+        sourceType: payload.sourceType || undefined,
+        topK: Number(payload.topK || 10),
+        withHighlights: payload.withHighlights !== false
+      };
+      return toApiResponse(await fetchJson('/knowledge/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      }));
     },
 
     async uploadKnowledgeDocument({ title, sourceType, deviceId, file }) {
@@ -661,53 +534,39 @@
       if (sourceType) form.append('sourceType', sourceType);
       if (deviceId) form.append('deviceId', deviceId);
       if (file) form.append('file', file);
-      try {
-        const token = await ensureAuthToken();
-        const response = await fetch(apiUrl('/knowledge/documents'), {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-          body: form
-        });
-        const payload = await response.json().catch(() => null);
-        if (!response.ok) throw new Error((payload && payload.message) || `上传失败：HTTP ${response.status}`);
-        return toApiResponse(unwrapPayload(payload), 'uploaded');
-      } catch (error) {
-        console.warn('[MaintenanceApi] uploadKnowledgeDocument fallback:', error);
-        return ok({ id: `LOCAL-${Date.now()}`, title: title || file?.name || '知识文档', status: 'PENDING' }, 'local-uploaded');
-      }
+      const token = await ensureAuthToken();
+      const response = await fetch(apiUrl('/knowledge/documents'), {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: form
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error((payload && payload.message) || `上传失败：HTTP ${response.status}`);
+      return toApiResponse(unwrapPayload(payload), 'uploaded');
     },
 
     listKnowledgeLibraries() {
-      const rows = window.KnowledgeBaseData && typeof window.KnowledgeBaseData.getLibraries === 'function'
-        ? window.KnowledgeBaseData.getLibraries()
-        : [];
-      return ok(rows);
+      return requestEndpoint('listKnowledgeLibraries');
     },
 
     createKnowledgeLibrary(payload = {}) {
-      if (window.KnowledgeBaseData && typeof window.KnowledgeBaseData.addLibrary === 'function') {
-        return ok(window.KnowledgeBaseData.addLibrary(payload), 'created');
-      }
-      return requestEndpoint('createKnowledgeLibrary', { data: payload, mockOnly: true });
+      return requestEndpoint('createKnowledgeLibrary', { data: payload });
     },
 
     updateKnowledgeLibrary(id, payload = {}) {
-      return requestEndpoint('updateKnowledgeLibrary', { pathParams: { id }, data: payload, mockOnly: true });
+      return requestEndpoint('updateKnowledgeLibrary', { pathParams: { id }, data: payload });
     },
 
     createKnowledgeItem(payload = {}) {
-      if (window.KnowledgeBaseData && typeof window.KnowledgeBaseData.addItem === 'function') {
-        return ok(window.KnowledgeBaseData.addItem(payload), 'created');
-      }
-      return requestEndpoint('createKnowledgeItem', { data: payload, mockOnly: true });
+      return requestEndpoint('createKnowledgeItem', { data: payload });
     },
 
     updateKnowledgeItem(id, payload = {}) {
-      return requestEndpoint('updateKnowledgeItem', { pathParams: { id }, data: payload, mockOnly: true });
+      return requestEndpoint('updateKnowledgeItem', { pathParams: { id }, data: payload });
     },
 
     deleteKnowledgeItem(id) {
-      return requestEndpoint('deleteKnowledgeItem', { pathParams: { id }, mockOnly: true });
+      return requestEndpoint('deleteKnowledgeItem', { pathParams: { id } });
     },
 
     getKnowledgeDocumentViewer(id) {
@@ -724,7 +583,7 @@
     },
 
     recognizeImage(payload = {}) {
-      return requestEndpoint('recognizeImage', { data: payload, mockOnly: true });
+      return requestEndpoint('recognizeImage', { data: payload });
     },
 
     getRepairSteps(params = {}) {
@@ -757,32 +616,22 @@
       return this.sendChatMessage(payload, handlers);
     },
 
-    createAttachmentRecord(fileLike) {
-      const rows = readList(STORAGE_KEYS.attachments, []);
-      const created = {
-        id: fileLike.id || `ATT-${Date.now()}`,
-        name: fileLike.name || 'local-file',
-        type: fileLike.type || '未知类型',
-        size: fileLike.size || 0,
-        status: '已选择',
-        selectedAt: new Date().toLocaleString('zh-CN')
-      };
-      rows.unshift(created);
-      writeList(STORAGE_KEYS.attachments, rows.slice(0, 100));
-      return ok(created, 'created');
+    createAttachmentRecord(fileLike = {}) {
+      return requestEndpoint('createAttachmentRecord', { data: fileLike });
     },
 
     getAttachmentDetail(id) {
-      const rows = readList(STORAGE_KEYS.attachments, []);
-      return ok(rows.find(item => item.id === id) || rows[0] || { id, name: 'local-file', type: '未知类型', size: 0, status: '已选择' });
+      return requestEndpoint('getAttachmentDetail', { pathParams: { id } });
     },
 
     uploadAttachment(payload = {}) {
-      return requestEndpoint('uploadAttachment', { data: payload, mockOnly: true });
+      const form = payload instanceof FormData ? payload : new FormData();
+      if (!(payload instanceof FormData) && payload.file) form.append('file', payload.file);
+      return requestEndpoint('uploadAttachment', { data: form });
     },
 
     deleteAttachment(id) {
-      return requestEndpoint('deleteAttachment', { pathParams: { id }, mockOnly: true });
+      return requestEndpoint('deleteAttachment', { pathParams: { id } });
     },
 
     submitAiFeedback(payload) {
@@ -790,27 +639,11 @@
     },
 
     submitExperience(payload) {
-      const rows = readList(STORAGE_KEYS.experiences, []);
-      const created = {
-        id: `EXP-${Date.now()}`,
-        ...payload,
-        status: '待审核',
-        createdAt: new Date().toLocaleString('zh-CN')
-      };
-      rows.unshift(created);
-      writeList(STORAGE_KEYS.experiences, rows.slice(0, 100));
-      return ok(created, 'submitted');
+      return requestEndpoint('submitExperience', { data: payload });
     },
 
     listExperienceSubmissions(params = {}) {
-      const rows = readList(STORAGE_KEYS.experiences, []);
-      const status = params.status ? String(params.status) : '';
-      const keyword = params.keyword ? String(params.keyword) : '';
-      return ok(rows.filter(item => {
-        const matchesStatus = !status || status === '全部' || item.status === status;
-        const matchesKeyword = !keyword || JSON.stringify(item).includes(keyword);
-        return matchesStatus && matchesKeyword;
-      }));
+      return requestEndpoint('listExperienceSubmissions', { params });
     },
 
     getExperienceSubmissions(params = {}) {
@@ -818,19 +651,27 @@
     },
 
     approveExperience(id) {
-      return requestEndpoint('approveExperience', { pathParams: { id }, mockOnly: true });
+      return requestEndpoint('approveExperience', { pathParams: { id } });
     },
 
     rejectExperience(id) {
-      return requestEndpoint('rejectExperience', { pathParams: { id }, mockOnly: true });
+      return requestEndpoint('rejectExperience', { pathParams: { id } });
+    },
+
+    deleteExperience(id) {
+      return requestEndpoint('deleteExperience', { pathParams: { id } });
     },
 
     getUsers(params = {}) {
       return requestEndpoint('listUsers', { params });
     },
 
+    createUser(payload = {}) {
+      return requestEndpoint('createUser', { data: payload });
+    },
+
     updateUserStatus(id, status) {
-      return requestEndpoint('updateUserStatus', { pathParams: { id }, data: { status }, mockOnly: true });
+      return requestEndpoint('updateUserStatus', { pathParams: { id }, data: { status } });
     },
 
     createDevice(payload = {}) {
@@ -838,7 +679,7 @@
     },
 
     updateDevice(id, payload = {}) {
-      return requestEndpoint('updateDevice', { pathParams: { id }, data: payload, mockOnly: true });
+      return requestEndpoint('updateDevice', { pathParams: { id }, data: payload });
     },
 
     listEquipmentModels(params = {}) {
@@ -850,11 +691,11 @@
     },
 
     getDeviceHealth(id, params = {}) {
-      return requestEndpoint('getDeviceHealth', { pathParams: { id }, params, mockOnly: true });
+      return requestEndpoint('getDeviceHealth', { pathParams: { id }, params });
     },
 
     listAdminLogs(params = {}) {
-      return requestEndpoint('listAdminLogs', { params, mockOnly: true });
+      return requestEndpoint('listAdminLogs', { params });
     },
 
     getAdminLogs(params = {}) {
@@ -862,15 +703,15 @@
     },
 
     createAdminLog(payload = {}) {
-      return requestEndpoint('createAdminLog', { data: payload, mockOnly: true });
+      return requestEndpoint('createAdminLog', { data: payload });
     },
 
     exportData(payload = {}) {
-      return requestEndpoint('exportData', { data: payload, mockOnly: true });
+      return requestEndpoint('exportData', { data: payload });
     },
 
     listNotifications(params = {}) {
-      return requestEndpoint('listNotifications', { params, mockOnly: true });
+      return requestEndpoint('listNotifications', { params });
     },
 
     getNotifications(params = {}) {
@@ -878,7 +719,7 @@
     },
 
     markNotificationRead(id) {
-      return requestEndpoint('markNotificationRead', { pathParams: { id }, mockOnly: true });
+      return requestEndpoint('markNotificationRead', { pathParams: { id } });
     },
 
     async startAgentRun(payload = {}, handlers = {}) {

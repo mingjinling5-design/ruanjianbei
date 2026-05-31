@@ -152,8 +152,12 @@ export interface UserRow {
 
 export interface DeviceRow {
   id: string
+  code?: string
+  name?: string
   model: string
   type: string
+  area?: string
+  status?: string
   level: string
 }
 

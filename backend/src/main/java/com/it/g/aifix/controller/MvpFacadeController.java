@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -62,6 +63,21 @@ public class MvpFacadeController {
     @Operation(summary = "创建工单", description = "根据提交的故障信息创建工单。")
     public ApiResponse<Map<String, Object>> createWorkOrder(@RequestBody Map<String, Object> body) {
         return ApiResponse.success(mvpFacadeService.createWorkOrder(body));
+    }
+
+    @PutMapping("/work-orders/{id}")
+    @Operation(summary = "更新工单", description = "更新工单状态、优先级和处理记录。")
+    public ApiResponse<Map<String, Object>> updateWorkOrder(@PathVariable String id, @RequestBody Map<String, Object> body) {
+        return ApiResponse.success(mvpFacadeService.updateWorkOrder(id, body));
+    }
+
+    @PostMapping("/work-orders/{id}/close")
+    @Operation(summary = "关闭工单", description = "关闭工单并记录完成时间。")
+    public ApiResponse<Map<String, Object>> closeWorkOrder(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> body
+    ) {
+        return ApiResponse.success(mvpFacadeService.closeWorkOrder(id, body == null ? Map.of() : body));
     }
 
     @PostMapping("/work-orders/summary")

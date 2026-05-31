@@ -406,33 +406,7 @@
             </div>
 
             <div class="grid grid-cols-12 gap-4 pb-4">
-                <div class="col-span-4 bg-white rounded-xl shadow-sm p-4 border border-gray-100 flex h-48">
-                    <div class="w-1/2 pr-2 border-r border-gray-100 flex flex-col">
-                        <div class="flex justify-between items-center mb-2">
-                            <h3 class="font-bold text-gray-800 text-sm">最近检索</h3>
-                            <span class="text-blue-500 text-[10px] cursor-pointer hover:underline">清空记录</span>
-                        </div>
-                        <ul class="text-xs text-gray-600 space-y-2 flex-1">
-                            <li class="flex justify-between"><span class="truncate text-gray-500">1 高压水泵振动升高</span> <span class="text-gray-400">08:53</span></li>
-                            <li class="flex justify-between"><span class="truncate text-gray-500">2 电机过热原因</span> <span class="text-gray-400">08:42</span></li>
-                            <li class="flex justify-between"><span class="truncate text-gray-500">3 联轴器对中标准</span> <span class="text-gray-400">08:31</span></li>
-                            <li class="flex justify-between"><span class="truncate text-gray-500">4 轴承温度底端处理</span> <span class="text-gray-400">05-16</span></li>
-                            <li class="flex justify-between"><span class="truncate text-gray-500">5 冷却塔风机异响</span> <span class="text-gray-400">05-16</span></li>
-                        </ul>
-                    </div>
-                    <div class="w-1/2 pl-4 flex flex-col">
-                        <h3 class="font-bold text-gray-800 text-sm mb-2">热门搜索词</h3>
-                        <ul class="text-xs text-gray-600 space-y-2 flex-1">
-                            <li class="flex items-center justify-between"><span class="text-gray-500 w-4">1</span> <span class="truncate flex-1">振动故障</span> <div class="w-12 bg-gray-100 h-1.5 rounded-full overflow-hidden ml-2"><div class="bg-red-500 h-full w-[90%]"></div></div> <span class="text-gray-400 ml-2 w-8 text-right">2,856 次</span></li>
-                            <li class="flex items-center justify-between"><span class="text-gray-500 w-4">2</span> <span class="truncate flex-1">轴承温度</span> <div class="w-12 bg-gray-100 h-1.5 rounded-full overflow-hidden ml-2"><div class="bg-red-400 h-full w-[70%]"></div></div> <span class="text-gray-400 ml-2 w-8 text-right">2,134 次</span></li>
-                            <li class="flex items-center justify-between"><span class="text-gray-500 w-4">3</span> <span class="truncate flex-1">电机过热</span> <div class="w-12 bg-gray-100 h-1.5 rounded-full overflow-hidden ml-2"><div class="bg-orange-400 h-full w-[50%]"></div></div> <span class="text-gray-400 ml-2 w-8 text-right">1,968 次</span></li>
-                            <li class="flex items-center justify-between"><span class="text-gray-500 w-4">4</span> <span class="truncate flex-1">联轴器对中</span> <div class="w-12 bg-gray-100 h-1.5 rounded-full overflow-hidden ml-2"><div class="bg-blue-400 h-full w-[40%]"></div></div> <span class="text-gray-400 ml-2 w-8 text-right">1,742 次</span></li>
-                            <li class="flex items-center justify-between"><span class="text-gray-500 w-4">5</span> <span class="truncate flex-1">泵漏水</span> <div class="w-12 bg-gray-100 h-1.5 rounded-full overflow-hidden ml-2"><div class="bg-blue-300 h-full w-[30%]"></div></div> <span class="text-gray-400 ml-2 w-8 text-right">1,326 次</span></li>
-                        </ul>
-                    </div>
-                </div>
-
-                <div class="col-span-8 bg-white rounded-xl shadow-sm p-4 border border-gray-100 flex flex-col h-48">
+                <div class="col-span-12 bg-white rounded-xl shadow-sm p-4 border border-gray-100 flex flex-col h-48">
                     <div class="flex justify-between items-center mb-1">
                         <h3 class="font-bold text-gray-800 text-sm">知识命中趋势 (最近7天)</h3>
                         <div class="flex items-center gap-3 text-xs text-gray-500">
@@ -488,16 +462,6 @@
                 </div>
             </div>
 
-            <div class="flex gap-4 h-[190px] shrink-0">
-                <div id="knowledge-contribution-card" class="bg-white rounded-xl shadow-sm p-3 border border-gray-100 w-full flex flex-col">
-                    <div class="flex justify-between items-center mb-3">
-                        <h3 class="font-bold text-gray-800 text-sm">知识贡献排行 <span class="text-gray-400 font-normal text-xs">(本月)</span></h3>
-                        <a href="#knowledge-contribution-card" class="text-blue-500 text-[10px] hover:underline">更多 <i class="fa-solid fa-angle-right"></i></a>
-                    </div>
-                    <ul id="knowledge-contribution-list" class="space-y-3 flex-1 overflow-y-auto pr-1"></ul>
-                </div>
-            </div>
-
         </div>
     </main>
 
@@ -549,21 +513,6 @@
                         <span class="w-1.5 h-1.5 rounded-full bg-green-500"></span>
                         <span class="text-[10px] text-gray-400">数据内</span>
                     </div>
-                </li>
-            `).join(''));
-
-            const contributionItems = [...knowledgeItems]
-                .sort((a, b) => b.citations - a.citations)
-                .slice(0, 5);
-            const rankColors = ['text-orange-500', 'text-yellow-500', 'text-blue-400', 'text-gray-400', 'text-gray-400'];
-            setHtml('knowledge-contribution-list', contributionItems.map((item, index) => `
-                <li class="flex items-center justify-between">
-                    <div class="flex items-center gap-2 min-w-0">
-                        <span class="${rankColors[index]} font-bold w-3 text-center text-sm">${index + 1}</span>
-                        <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(item.id)}" class="w-6 h-6 rounded-full bg-gray-100">
-                        <div class="min-w-0"><div class="text-xs font-bold text-gray-800 truncate">${escapeHtml(item.title)}</div><div class="text-[9px] text-gray-400 truncate">${escapeHtml(item.source)}</div></div>
-                    </div>
-                    <span class="text-gray-500 text-[10px] shrink-0">引用 <span class="font-bold text-gray-700">${formatNumber(item.citations)}</span> 次</span>
                 </li>
             `).join(''));
 
@@ -755,16 +704,6 @@
                     `).join('') || '<li class="p-2 text-xs text-gray-400">暂无知识空间</li>';
                 }
 
-                byId('knowledge-contribution-list').innerHTML = docs.slice(0, 5).map((item, index) => `
-                    <li class="flex items-center justify-between">
-                        <div class="flex items-center gap-2 min-w-0">
-                            <span class="${index < 2 ? 'text-orange-500' : 'text-blue-400'} font-bold w-3 text-center text-sm">${index + 1}</span>
-                            <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(item.id || item.title)}" class="w-6 h-6 rounded-full bg-gray-100">
-                            <div class="min-w-0"><div class="text-xs font-bold text-gray-800 truncate">${escapeHtml(item.title)}</div><div class="text-[9px] text-gray-400 truncate">${escapeHtml(item.device)} · ${statusLabel(item.status)}</div></div>
-                        </div>
-                        <span class="text-gray-500 text-[10px] shrink-0">${escapeHtml(item.type)}</span>
-                    </li>
-                `).join('') || '<li class="text-xs text-gray-400">暂无排行数据</li>';
             }
 
             function renderDocuments(docs) {
@@ -824,6 +763,7 @@
 
             async function loadKnowledge(keyword = '') {
                 byId('recommendedKnowledgeList').innerHTML = '<div class="p-8 text-center text-sm text-gray-400">正在从 /api/knowledge 加载知识库...</div>';
+                await window.KnowledgeBaseData?.refresh?.();
                 const response = await api.listKnowledge({ keyword });
                 const remoteDocs = (unwrap(response) || []).map(normalizeDocument);
                 const localDocs = window.KnowledgeBaseData?.getItems

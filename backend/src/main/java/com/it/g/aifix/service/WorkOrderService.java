@@ -46,6 +46,7 @@ public class WorkOrderService {
         workOrder.setSource(text(request, "source", "人工创建"));
         workOrder.setRecord(text(request, "record", "新建工单，等待处理。"));
         workOrder.setDeleted(0);
+        workOrder.setStatus(normalizeStatus(workOrder.getStatus(), "待处理"));
         workOrderMapper.insert(workOrder);
         return toDetailMap(workOrder);
     }
@@ -109,6 +110,36 @@ public class WorkOrderService {
     }
 
     @Transactional
+    public Map<String, Object> update(String idOrNo, Map<String, Object> body) {
+        Map<String, Object> request = normalizeBody(body);
+        WorkOrder workOrder = findByIdOrNo(idOrNo);
+        if (request.containsKey("title")) workOrder.setTitle(text(request, "title", workOrder.getTitle()));
+        if (request.containsKey("status")) workOrder.setStatus(normalizeStatus(text(request, "status", workOrder.getStatus()), workOrder.getStatus()));
+        if (request.containsKey("priority")) workOrder.setPriority(text(request, "priority", workOrder.getPriority()));
+        if (request.containsKey("problemDesc")) workOrder.setProblemDesc(text(request, "problemDesc", workOrder.getProblemDesc()));
+        if (request.containsKey("description")) workOrder.setProblemDesc(text(request, "description", workOrder.getProblemDesc()));
+        if (request.containsKey("contact")) workOrder.setContact(text(request, "contact", workOrder.getContact()));
+        if (request.containsKey("team")) workOrder.setContact(text(request, "team", workOrder.getContact()));
+        if (request.containsKey("record")) workOrder.setRecord(text(request, "record", workOrder.getRecord()));
+        if (request.containsKey("finalResult")) workOrder.setFinalResult(text(request, "finalResult", workOrder.getFinalResult()));
+        if (request.containsKey("riskReminder")) workOrder.setRiskReminder(text(request, "riskReminder", workOrder.getRiskReminder()));
+        if (request.containsKey("maintenanceAdvice")) workOrder.setMaintenanceAdvice(text(request, "maintenanceAdvice", workOrder.getMaintenanceAdvice()));
+        workOrderMapper.updateById(workOrder);
+        return toDetailMap(workOrder);
+    }
+
+    @Transactional
+    public Map<String, Object> close(String idOrNo, Map<String, Object> body) {
+        Map<String, Object> request = new LinkedHashMap<>(normalizeBody(body));
+        request.put("status", "已关闭");
+        WorkOrder workOrder = findByIdOrNo(idOrNo);
+        request.put("status", "已关闭");
+        workOrder.setFinishTime(LocalDateTime.now());
+        workOrderMapper.updateById(workOrder);
+        return update(idOrNo, request);
+    }
+
+    @Transactional
     public Map<String, Object> smartSubmit(Map<String, Object> body) {
         Map<String, Object> request = normalizeBody(body);
         WorkOrder workOrder = new WorkOrder();
@@ -121,6 +152,7 @@ public class WorkOrderService {
         workOrder.setRecord(text(request, "record", text(request, "finalResult", "已生成智能工单")));
         workOrder.setDiagnosisSource(text(request, "diagnosisSource", "大模型知识库查询"));
         workOrder.setDeleted(0);
+        workOrder.setStatus(normalizeStatus(workOrder.getStatus(), "待确认"));
         workOrderMapper.insert(workOrder);
         return toDetailMap(workOrder);
     }
@@ -197,6 +229,9 @@ public class WorkOrderService {
         result.put("status", workOrder.getStatus());
         result.put("priority", workOrder.getPriority());
         result.put("source", workOrder.getSource());
+        result.put("contact", emptyIfNull(workOrder.getContact()));
+        result.put("record", emptyIfNull(workOrder.getRecord()));
+        result.put("finishTime", formatDateTime(workOrder.getFinishTime()));
         return result;
     }
 
@@ -254,6 +289,10 @@ public class WorkOrderService {
 
     private Map<String, Object> normalizeBody(Map<String, Object> body) {
         return body == null ? Map.of() : body;
+    }
+
+    private String normalizeStatus(String status, String fallback) {
+        return List.of("待处理", "处理中", "待确认", "已关闭").contains(status) ? status : fallback;
     }
 
     private Object valueOrDefault(Map<String, Object> body, String key, Object defaultValue) {

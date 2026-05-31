@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -7,6 +7,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
     <script src="./chart-data.js"></script>
+    <script src="./api-interface.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     
     <script>
@@ -239,90 +240,6 @@
                             <th>下次保养</th>
                             <th>操作</th>
                         </tr>
-                        <tr class="bg-blue-50/30">
-                            <td class="text-brandBlue cursor-pointer hover:underline">EQ-20250518-0012</td>
-                            <td class="font-medium text-gray-800">高压水泵 P-101A</td>
-                            <td>泵类设备</td>
-                            <td>P-101A</td>
-                            <td>循环水系统一区</td>
-                            <td>动力车间</td>
-                            <td><span class="text-green-600 border border-green-200 bg-green-50 px-2 py-0.5 rounded text-xs">运行中</span></td>
-                            <td class="text-gray-500 text-xs">2025-05-18</td>
-                            <td class="text-gray-500 text-xs">2025-06-18</td>
-                            <td class="text-brandBlue text-xs space-x-2"><button class="bg-blue-50 border border-blue-100 px-2 py-1 rounded hover:bg-blue-100 transition">查看</button><button class="bg-blue-50 border border-blue-100 px-2 py-1 rounded hover:bg-blue-100 transition">编辑</button><button class="bg-blue-50 border border-blue-100 px-2 py-1 rounded hover:bg-blue-100 transition">履历</button></td>
-                        </tr>
-                        <tr>
-                            <td class="text-brandBlue cursor-pointer hover:underline">EQ-20250518-0021</td>
-                            <td class="font-medium text-gray-800">冷却塔 CT-202</td>
-                            <td>冷却设备</td>
-                            <td>CT-202</td>
-                            <td>循环水系统二区</td>
-                            <td>动力车间</td>
-                            <td><span class="text-green-600 border border-green-200 bg-green-50 px-2 py-0.5 rounded text-xs">运行中</span></td>
-                            <td class="text-gray-500 text-xs">2025-05-15</td>
-                            <td class="text-gray-500 text-xs">2025-06-15</td>
-                            <td class="text-brandBlue text-xs space-x-2"><button class="text-blue-500 hover:underline px-1">查看</button><button class="text-blue-500 hover:underline px-1">编辑</button><button class="text-blue-500 hover:underline px-1">履历</button></td>
-                        </tr>
-                        <tr>
-                            <td class="text-brandBlue cursor-pointer hover:underline">EQ-20250517-0033</td>
-                            <td class="font-medium text-gray-800">空压机 AC-301</td>
-                            <td>压缩设备</td>
-                            <td>AC-301</td>
-                            <td>生产区B栋</td>
-                            <td>机修班组</td>
-                            <td><span class="text-orange-500 border border-orange-200 bg-orange-50 px-2 py-0.5 rounded text-xs">检修中</span></td>
-                            <td class="text-gray-500 text-xs">2025-05-17</td>
-                            <td class="text-gray-500 text-xs">2025-06-17</td>
-                            <td class="text-brandBlue text-xs space-x-2"><button class="text-blue-500 hover:underline px-1">查看</button><button class="text-blue-500 hover:underline px-1">编辑</button><button class="text-blue-500 hover:underline px-1">履历</button></td>
-                        </tr>
-                        <tr>
-                            <td class="text-brandBlue cursor-pointer hover:underline">EQ-20250516-0014</td>
-                            <td class="font-medium text-gray-800">循环水泵 P-203B</td>
-                            <td>泵类设备</td>
-                            <td>P-203B</td>
-                            <td>循环水系统一区</td>
-                            <td>动力车间</td>
-                            <td><span class="text-green-600 border border-green-200 bg-green-50 px-2 py-0.5 rounded text-xs">运行中</span></td>
-                            <td class="text-gray-500 text-xs">2025-05-16</td>
-                            <td class="text-gray-500 text-xs">2025-06-16</td>
-                            <td class="text-brandBlue text-xs space-x-2"><button class="text-blue-500 hover:underline px-1">查看</button><button class="text-blue-500 hover:underline px-1">编辑</button><button class="text-blue-500 hover:underline px-1">履历</button></td>
-                        </tr>
-                        <tr>
-                            <td class="text-brandBlue cursor-pointer hover:underline">EQ-20250515-0027</td>
-                            <td class="font-medium text-gray-800">风机 F-109</td>
-                            <td>通风设备</td>
-                            <td>F-109</td>
-                            <td>生产区C栋</td>
-                            <td>动力车间</td>
-                            <td><span class="text-green-600 border border-green-200 bg-green-50 px-2 py-0.5 rounded text-xs">运行中</span></td>
-                            <td class="text-gray-500 text-xs">2025-05-15</td>
-                            <td class="text-gray-500 text-xs">2025-06-15</td>
-                            <td class="text-brandBlue text-xs space-x-2"><button class="text-blue-500 hover:underline px-1">查看</button><button class="text-blue-500 hover:underline px-1">编辑</button><button class="text-blue-500 hover:underline px-1">履历</button></td>
-                        </tr>
-                        <tr>
-                            <td class="text-brandBlue cursor-pointer hover:underline">EQ-20250514-0045</td>
-                            <td class="font-medium text-gray-800">配电柜 PD-018</td>
-                            <td>配电设备</td>
-                            <td>PD-018</td>
-                            <td>配电房-1</td>
-                            <td>电气车间</td>
-                            <td><span class="text-green-600 border border-green-200 bg-green-50 px-2 py-0.5 rounded text-xs">运行中</span></td>
-                            <td class="text-gray-500 text-xs">2025-05-14</td>
-                            <td class="text-gray-500 text-xs">2025-06-14</td>
-                            <td class="text-brandBlue text-xs space-x-2"><button class="text-blue-500 hover:underline px-1">查看</button><button class="text-blue-500 hover:underline px-1">编辑</button><button class="text-blue-500 hover:underline px-1">履历</button></td>
-                        </tr>
-                        <tr>
-                            <td class="text-brandBlue cursor-pointer hover:underline">EQ-20250513-0066</td>
-                            <td class="font-medium text-gray-800">换热器 HE-015</td>
-                            <td>换热设备</td>
-                            <td>HE-015</td>
-                            <td>蒸汽系统</td>
-                            <td>动力车间</td>
-                            <td><span class="text-gray-500 border border-gray-200 bg-gray-50 px-2 py-0.5 rounded text-xs">停用</span></td>
-                            <td class="text-gray-500 text-xs">2025-05-10</td>
-                            <td class="text-gray-500 text-xs">--</td>
-                            <td class="text-brandBlue text-xs space-x-2"><button class="text-blue-500 hover:underline px-1">查看</button><button class="text-blue-500 hover:underline px-1">编辑</button><button class="text-blue-500 hover:underline px-1">履历</button></td>
-                        </tr>
                     </table>
                 </div>
 
@@ -348,7 +265,7 @@
             <div class="grid grid-cols-3 gap-4 h-64 shrink-0">
                 <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col relative">
                     <div class="flex justify-between items-center mb-1">
-                        <h3 class="font-bold text-gray-800 text-sm">设备状态趋势 <span class="text-gray-400 font-normal text-xs">(近7天)</span></h3>
+                        <h3 class="font-bold text-gray-800 text-sm">设备状态概览 <span class="text-gray-400 font-normal text-xs">(当前)</span></h3>
                         <span id="device-status-trend-basis" class="text-[10px] text-gray-400">依据台账状态</span>
                     </div>
                     <div id="chart-status-trend" class="flex-1 w-full mt-2"></div>
@@ -372,166 +289,26 @@
         </div>
 
         <div class="w-[450px] bg-white rounded-xl shadow-sm border border-gray-100 flex flex-col shrink-0 overflow-hidden relative">
-            
-            <div class="absolute right-4 top-4 border border-green-200 bg-green-50 text-green-600 px-3 py-1 rounded-full text-xs font-bold z-10">运行中</div>
-
             <div class="flex border-b border-gray-100 shrink-0 bg-white">
-                <div class="text-center py-3.5 px-6 text-sm font-bold text-brandBlue border-b-2 border-brandBlue cursor-pointer bg-white">设备详情</div>
+                <div class="text-center py-3.5 px-6 text-sm font-bold text-brandBlue border-b-2 border-brandBlue bg-white">设备详情</div>
             </div>
-
-            <div class="flex-1 overflow-y-auto p-5 flex flex-col gap-6">
-                
-                <div>
-                    <h2 class="text-xl font-bold text-gray-800 mb-4">高压水泵 P-101A</h2>
-                    <div class="flex gap-4">
-                        <div class="w-32 h-28 bg-gray-50 rounded-lg border border-gray-200 flex items-center justify-center shrink-0 overflow-hidden p-1">
-                            <img src="https://images.unsplash.com/photo-1581092160562-40aa08e78837?ixlib=rb-4.0.3&auto=format&fit=crop&w=200&q=80" alt="Pump" class="object-cover w-full h-full rounded mix-blend-multiply">
-                        </div>
-                        <div class="flex-1 grid grid-cols-2 gap-y-2 text-xs">
-                            <div><span class="text-gray-400">设备编号</span><div class="text-gray-800 mt-0.5">EQ-20250518-0012</div></div>
-                            <div><span class="text-gray-400">所属区域</span><div class="text-gray-800 mt-0.5">循环水系统一区</div></div>
-                            <div><span class="text-gray-400">设备类型</span><div class="text-gray-800 mt-0.5">泵类设备</div></div>
-                            <div><span class="text-gray-400">使用部门</span><div class="text-gray-800 mt-0.5">动力车间</div></div>
-                            <div><span class="text-gray-400">投运日期</span><div class="text-gray-800 mt-0.5">2023-01-15</div></div>
-                            <div><span class="text-gray-400">责任人</span><div class="text-gray-800 mt-0.5">张工程师</div></div>
-                            <div><span class="text-gray-400">当前状态</span><div class="text-green-600 mt-0.5 font-medium">运行中</div></div>
-                        </div>
-                    </div>
-                </div>
-
-                <div>
-                    <h3 class="font-bold text-gray-800 text-sm mb-3">生命周期阶段</h3>
-                    <div class="flex justify-between relative px-2">
-                        <div class="lifecycle-line active" style="left: 0; width: 25%;"></div>
-                        <div class="lifecycle-line active" style="left: 25%; width: 25%;"></div>
-                        <div class="lifecycle-line" style="left: 50%; width: 25%;"></div>
-                        <div class="lifecycle-line" style="left: 75%; width: 25%;"></div>
-                        
-                        <div class="flex flex-col items-center z-10 w-16">
-                            <div class="w-6 h-6 rounded-full bg-brandBlue text-white flex items-center justify-center text-[10px] mb-1.5 ring-4 ring-white"><i class="fa-solid fa-check"></i></div>
-                            <span class="text-[11px] text-gray-700">采购建档</span>
-                        </div>
-                        <div class="flex flex-col items-center z-10 w-16">
-                            <div class="w-6 h-6 rounded-full bg-brandBlue text-white flex items-center justify-center text-[10px] mb-1.5 ring-4 ring-white"><i class="fa-solid fa-check"></i></div>
-                            <span class="text-[11px] text-gray-700">安装投运</span>
-                        </div>
-                        <div class="flex flex-col items-center z-10 w-16">
-                            <div class="w-6 h-6 rounded-full bg-brandBlue text-white flex items-center justify-center text-[10px] mb-1.5 ring-4 ring-white font-bold shadow-[0_0_0_2px_rgba(37,99,235,0.2)]">3</div>
-                            <span class="text-[11px] text-brandBlue font-bold">巡检保养</span>
-                        </div>
-                        <div class="flex flex-col items-center z-10 w-16">
-                            <div class="w-6 h-6 rounded-full bg-gray-100 border border-gray-300 text-gray-500 flex items-center justify-center text-[10px] mb-1.5 ring-4 ring-white">4</div>
-                            <span class="text-[11px] text-gray-400">维修记录</span>
-                        </div>
-                        <div class="flex flex-col items-center z-10 w-16">
-                            <div class="w-6 h-6 rounded-full bg-gray-100 border border-gray-300 text-gray-500 flex items-center justify-center text-[10px] mb-1.5 ring-4 ring-white">5</div>
-                            <span class="text-[11px] text-gray-400">报废处置</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div>
-                    <h3 class="font-bold text-gray-800 text-sm mb-3 border-l-2 border-brandBlue pl-2">设备参数</h3>
-                    <div class="bg-gray-50 rounded-lg p-3 grid grid-cols-2 gap-y-2 text-xs border border-gray-100">
-                        <div class="flex"><span class="text-gray-500 w-16">功率</span><span class="text-gray-800">75kW</span></div>
-                        <div class="flex"><span class="text-gray-500 w-16">规格型号</span><span class="text-gray-800">P-101A</span></div>
-                        <div class="flex"><span class="text-gray-500 w-16">压力</span><span class="text-gray-800">1.6MPa</span></div>
-                        <div class="flex"><span class="text-gray-500 w-16">流量</span><span class="text-gray-800">120m³/h</span></div>
-                        <div class="flex col-span-2"><span class="text-gray-500 w-16">制造商</span><span class="text-gray-800">上海凯泉泵业有限公司</span></div>
-                        <div class="flex col-span-2"><span class="text-gray-500 w-16">出厂编号</span><span class="text-gray-800">SN20230115001</span></div>
-                    </div>
-                </div>
-
-                <div id="device-maintenance-history">
-                    <div class="flex justify-between items-center mb-3">
-                        <h3 class="font-bold text-gray-800 text-sm border-l-2 border-brandBlue pl-2">最近检修记录</h3>
-                        <a href="#device-maintenance-history" class="text-xs text-brandBlue hover:underline">更多 <i class="fa-solid fa-angle-right"></i></a>
-                    </div>
-                    <div class="space-y-4 relative ml-1.5">
-                        <div class="record-item relative pl-5">
-                            <div class="record-line"></div>
-                            <div class="absolute left-0 top-1 w-2 h-2 rounded-full bg-brandBlue z-10 shadow-[0_0_0_2px_rgba(37,99,235,0.2)]"></div>
-                            <div class="flex flex-col text-xs gap-1">
-                                <span class="text-gray-500 font-medium">2025-05-18 08:42</span>
-                                <span class="text-gray-700">更换机械密封，检查轴承状态，清理过滤器。</span>
-                            </div>
-                        </div>
-                        <div class="record-item relative pl-5">
-                            <div class="record-line"></div>
-                            <div class="absolute left-0 top-1 w-2 h-2 rounded-full bg-gray-300 z-10"></div>
-                            <div class="flex flex-col text-xs gap-1">
-                                <span class="text-gray-400">2025-04-15 13:20</span>
-                                <span class="text-gray-600">定期保养，润滑更换，性能检测正常。</span>
-                            </div>
-                        </div>
-                        <div class="record-item relative pl-5">
-                            <div class="record-line"></div>
-                            <div class="absolute left-0 top-1 w-2 h-2 rounded-full bg-gray-300 z-10"></div>
-                            <div class="flex flex-col text-xs gap-1">
-                                <span class="text-gray-400">2025-03-10 09:35</span>
-                                <span class="text-gray-600">处理轻微振动，紧固地脚螺栓，运行正常。</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div id="device-maintenance-alerts">
-                    <div class="flex justify-between items-center mb-3">
-                        <h3 class="font-bold text-gray-800 text-sm border-l-2 border-brandBlue pl-2">保养提醒 / 预警</h3>
-                        <a href="./任务中心.html#warnings" class="text-xs text-brandBlue hover:underline">更多 <i class="fa-solid fa-angle-right"></i></a>
-                    </div>
-                    <ul class="space-y-2 text-xs">
-                        <li class="flex items-center justify-between bg-red-50/50 border border-red-100 p-2 rounded">
-                            <span class="text-gray-700 flex items-center gap-2"><i class="fa-solid fa-triangle-exclamation text-red-500"></i> 机械密封建议更换</span>
-                            <div class="flex gap-4"><span class="text-red-500 font-bold">剩余 3 天</span> <span class="text-gray-400 w-24 text-right">预计到期: 2025-05-21</span></div>
-                        </li>
-                        <li class="flex items-center justify-between bg-orange-50/50 border border-orange-100 p-2 rounded">
-                            <span class="text-gray-700 flex items-center gap-2"><i class="fa-solid fa-bell text-orange-500"></i> 轴承润滑脂更换</span>
-                            <div class="flex gap-4"><span class="text-orange-500 font-bold">剩余 12 天</span> <span class="text-gray-400 w-24 text-right">预计到期: 2025-05-30</span></div>
-                        </li>
-                        <li class="flex items-center justify-between bg-gray-50 border border-gray-200 p-2 rounded">
-                            <span class="text-gray-700 flex items-center gap-2"><i class="fa-solid fa-circle-info text-gray-400"></i> 定期保养计划</span>
-                            <div class="flex gap-4"><span class="text-gray-600 font-bold">剩余 27 天</span> <span class="text-gray-400 w-24 text-right">预计到期: 2025-06-14</span></div>
-                        </li>
-                    </ul>
-                </div>
-
-                <div id="device-documents">
-                    <div class="flex justify-between items-center mb-3">
-                        <h3 class="font-bold text-gray-800 text-sm border-l-2 border-brandBlue pl-2">关联文档 / 附件</h3>
-                        <a href="#device-documents" class="text-xs text-brandBlue hover:underline">更多 <i class="fa-solid fa-angle-right"></i></a>
-                    </div>
-                    <div class="flex gap-3">
-                        <div class="flex items-center gap-1.5 bg-blue-50/50 border border-blue-100 text-blue-600 px-3 py-1.5 rounded cursor-pointer hover:bg-blue-100 transition text-xs">
-                            <i class="fa-regular fa-file-pdf"></i> 使用说明书.pdf
-                        </div>
-                        <div class="flex items-center gap-1.5 bg-blue-50/50 border border-blue-100 text-blue-600 px-3 py-1.5 rounded cursor-pointer hover:bg-blue-100 transition text-xs">
-                            <i class="fa-regular fa-file-pdf"></i> 点检SOP.pdf
-                        </div>
-                        <div class="flex items-center gap-1.5 bg-blue-50/50 border border-blue-100 text-blue-600 px-3 py-1.5 rounded cursor-pointer hover:bg-blue-100 transition text-xs">
-                            <i class="fa-regular fa-file-excel text-green-600"></i> 维修记录表.xlsx
-                        </div>
-                    </div>
-                </div>
-
+            <div id="deviceDetailPanel" class="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-gray-400">
+                <i class="fa-solid fa-server text-4xl text-gray-300"></i>
+                <h2 class="text-base font-bold text-gray-600">暂未选择设备</h2>
+                <p class="text-xs leading-5">从左侧真实设备台账中选择一条记录后，可查看已登记的基础档案。</p>
             </div>
-
-            <div class="mt-auto border-t border-gray-100 p-4 bg-gray-50/50 shrink-0">
-                <div class="flex gap-2">
-                    <button class="flex-1 bg-white border border-blue-200 text-brandBlue hover:bg-blue-50 py-2 rounded text-xs font-bold transition flex justify-center items-center gap-1.5"><i class="fa-solid fa-clock-rotate-left"></i> 查看履历</button>
-                    <button class="flex-1 bg-brandBlue border border-brandBlue text-white hover:bg-blue-700 py-2 rounded text-xs font-bold transition flex justify-center items-center gap-1.5"><i class="fa-solid fa-screwdriver-wrench"></i> 发起检修</button>
-                    <button class="flex-1 bg-white border border-blue-200 text-brandBlue hover:bg-blue-50 py-2 rounded text-xs font-bold transition flex justify-center items-center gap-1.5"><i class="fa-solid fa-pen"></i> 编辑设备</button>
-                    <button class="flex-1 bg-white border border-blue-200 text-brandBlue hover:bg-blue-50 py-2 rounded text-xs font-bold transition flex justify-center items-center gap-1.5"><i class="fa-solid fa-download"></i> 导出档案</button>
-                </div>
-            </div>
-
         </div>
 
     </main>
 
     <script>
-        document.addEventListener('DOMContentLoaded', function() {
+        document.addEventListener('DOMContentLoaded', async function() {
             const chartData = window.MaintenanceChartData;
+            try {
+                await chartData.refresh();
+            } catch (error) {
+                console.warn('Failed to refresh device ledger:', error);
+            }
             const statusTrend = chartData.deviceStatusTrend();
             const typeDistribution = chartData.deviceTypeDistribution();
             const maintenance = chartData.maintenanceBuckets();
@@ -594,7 +371,6 @@
             });
             applyDeviceFilter('全部');
 
-            const LOCAL_DEVICE_KEY = 'aifix:local-device-ledger';
             const filterState = { tab: '全部' };
             const feedback = byId('deviceActionFeedback');
             const keywordInput = byId('deviceKeywordInput');
@@ -638,19 +414,6 @@
                 }`;
             }
 
-            function readLocalDevices() {
-                try {
-                    const rows = JSON.parse(localStorage.getItem(LOCAL_DEVICE_KEY) || '[]');
-                    return Array.isArray(rows) ? rows : [];
-                } catch {
-                    return [];
-                }
-            }
-
-            function writeLocalDevices(rows) {
-                localStorage.setItem(LOCAL_DEVICE_KEY, JSON.stringify(rows.slice(0, 100)));
-            }
-
             function statusBadge(status) {
                 if (String(status).includes('检修')) return 'text-orange-500 border-orange-200 bg-orange-50';
                 if (String(status).includes('异常')) return 'text-red-600 border-red-200 bg-red-50';
@@ -678,6 +441,47 @@
                     </td>
                 `;
                 return row;
+            }
+
+            function renderRemoteDevices() {
+                getRows().forEach(row => row.remove());
+                chartData.devices.forEach(device => {
+                    table.tBodies[0]?.appendChild(buildDeviceRow(device));
+                });
+            }
+
+            function renderDeviceDetail(device) {
+                const panel = byId('deviceDetailPanel');
+                if (!panel) return;
+                if (!device) {
+                    panel.className = 'flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-gray-400';
+                    panel.innerHTML = `
+                        <i class="fa-solid fa-server text-4xl text-gray-300"></i>
+                        <h2 class="text-base font-bold text-gray-600">暂未选择设备</h2>
+                        <p class="text-xs leading-5">从左侧真实设备台账中选择一条记录后，可查看已登记的基础档案。</p>
+                    `;
+                    return;
+                }
+                panel.className = 'flex-1 overflow-y-auto p-5';
+                panel.innerHTML = `
+                    <div class="flex items-start justify-between gap-3">
+                        <div>
+                            <p class="text-xs font-bold text-blue-600">DEVICE PROFILE</p>
+                            <h2 class="mt-2 text-xl font-bold text-gray-800">${escapeHtml(device.name)}</h2>
+                            <p class="mt-1 text-xs text-gray-400">${escapeHtml(device.code)}</p>
+                        </div>
+                        <span class="${statusBadge(device.status)} rounded-full border px-3 py-1 text-xs font-bold">${escapeHtml(device.status)}</span>
+                    </div>
+                    <div class="mt-5 grid grid-cols-2 gap-3 text-xs">
+                        <div class="rounded-lg border border-gray-100 bg-gray-50 p-3"><span class="text-gray-400">设备类型</span><b class="mt-1 block text-gray-700">${escapeHtml(device.type)}</b></div>
+                        <div class="rounded-lg border border-gray-100 bg-gray-50 p-3"><span class="text-gray-400">规格型号</span><b class="mt-1 block text-gray-700">${escapeHtml(device.model)}</b></div>
+                        <div class="rounded-lg border border-gray-100 bg-gray-50 p-3"><span class="text-gray-400">所属区域</span><b class="mt-1 block text-gray-700">${escapeHtml(device.area)}</b></div>
+                        <div class="rounded-lg border border-gray-100 bg-gray-50 p-3"><span class="text-gray-400">使用部门</span><b class="mt-1 block text-gray-700">${escapeHtml(device.dept)}</b></div>
+                    </div>
+                    <div class="mt-5 rounded-lg border border-dashed border-gray-200 p-4 text-xs leading-5 text-gray-400">
+                        当前接口仅返回设备基础档案。检修履历、保养计划和附件将在对应后端数据可用后显示。
+                    </div>
+                `;
             }
 
             function normalizeText(value) {
@@ -742,7 +546,7 @@
                 setText('device-repairing-count', repairing.toLocaleString('zh-CN'));
                 setText('device-abnormal-count', abnormal.toLocaleString('zh-CN'));
                 setText('device-maintenance-count', due.toLocaleString('zh-CN'));
-                setText('device-total-basis', `设备档案共 ${rows.length} 台，含本地新增`);
+                setText('device-total-basis', `设备档案共 ${rows.length} 台，数据来自后端`);
                 setText('device-running-basis', `状态包含“运行”共 ${running} 台`);
                 setText('device-repairing-basis', `状态包含“检修”共 ${repairing} 台`);
                 setText('device-abnormal-basis', `异常/停用状态共 ${abnormal} 台`);
@@ -788,12 +592,6 @@
                 showFeedback(visibleCount ? `已筛选出 ${visibleCount} 台设备。` : '未找到符合条件的设备。', visibleCount ? 'info' : 'error');
             }
 
-            function appendLocalDevices() {
-                readLocalDevices().reverse().forEach(device => {
-                    table.tBodies[0]?.appendChild(buildDeviceRow({ ...device, local: true }));
-                });
-            }
-
             function collectNewDevice() {
                 return {
                     code: byId('newDeviceCode').value.trim() || `EQ-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(Date.now()).slice(-4)}`,
@@ -835,10 +633,13 @@
                 showFeedback(`已导出 ${visibleRows.length} 条设备台账。`, 'success');
             }
 
-            appendLocalDevices();
+            renderRemoteDevices();
+            renderDeviceDetail(null);
             refreshFilterOptions();
             updateSummaryFromRows();
             applyAdvancedFilter();
+            addBtn?.classList.add('hidden');
+            addPanel?.classList.add('hidden');
 
             deviceTabs.forEach(tab => {
                 tab.addEventListener('click', () => {
@@ -869,7 +670,7 @@
             });
             byId('closeAddDevicePanel')?.addEventListener('click', () => addPanel.classList.add('hidden'));
             byId('clearAddDeviceForm')?.addEventListener('click', clearAddForm);
-            addForm?.addEventListener('submit', event => {
+            addForm?.addEventListener('submit', async event => {
                 event.preventDefault();
                 const device = collectNewDevice();
                 const required = [
@@ -885,17 +686,27 @@
                     byId(missing[0][0]).focus();
                     return;
                 }
-                const rows = readLocalDevices();
-                rows.unshift(device);
-                writeLocalDevices(rows);
-                table.tBodies[0]?.appendChild(buildDeviceRow({ ...device, local: true }));
-                refreshFilterOptions();
-                updateSummaryFromRows();
-                clearAddForm();
-                addPanel.classList.add('hidden');
-                filterState.tab = '全部';
-                showFeedback(`已新增设备「${device.name}」。`, 'success');
-                applyAdvancedFilter();
+                try {
+                    await window.MaintenanceApi.createDevice({
+                        deviceCode: device.code,
+                        deviceName: device.name,
+                        deviceModel: device.model,
+                        category: device.type,
+                        manufacturer: device.area,
+                        description: `使用部门：${device.dept}`
+                    });
+                    await chartData.refresh();
+                    renderRemoteDevices();
+                    refreshFilterOptions();
+                    updateSummaryFromRows();
+                    clearAddForm();
+                    addPanel.classList.add('hidden');
+                    filterState.tab = '全部';
+                    showFeedback(`已新增设备「${device.name}」。`, 'success');
+                    applyAdvancedFilter();
+                } catch (error) {
+                    showFeedback(error.message || '新增失败，请在管理员端新增设备。', 'error');
+                }
             });
             exportBtn?.addEventListener('click', exportVisibleRows);
 
@@ -908,6 +719,7 @@
                 showFeedback(`已选择设备：${data.name}（${data.code}）。`, 'info');
                 getRows().forEach(item => item.classList.remove('bg-blue-50/30'));
                 row.classList.add('bg-blue-50/30');
+                renderDeviceDetail(chartData.devices.find(device => device.code === data.code) || null);
             });
 
             // ---- 1. 设备状态趋势 (折线图) ----
@@ -936,7 +748,7 @@
                     labelLine: { show: false },
                     data: typeDistribution.map((item, index) => ({
                         value: item.value,
-                        name: `${item.name}      ${item.value} (${Math.round((item.value / totalDevices) * 100)}%)`,
+                        name: `${item.name}      ${item.value} (${Math.round((item.value / Math.max(totalDevices, 1)) * 100)}%)`,
                         itemStyle: { color: typeColors[index % typeColors.length] }
                     }))
                 }]
@@ -964,7 +776,6 @@
             });
         });
     </script>
-    <script src="./api-interface.js"></script>
     <script src="./interactive.js"></script>
 </body>
 </html>

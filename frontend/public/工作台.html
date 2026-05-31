@@ -7,6 +7,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
     <script src="./chart-data.js"></script>
+    <script src="./api-interface.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     
     <script src="./knowledge-base-data.js"></script>
@@ -372,8 +373,13 @@
     </main>
 
     <script>
-        document.addEventListener('DOMContentLoaded', function() {
+        document.addEventListener('DOMContentLoaded', async function() {
             const chartData = window.MaintenanceChartData;
+            try {
+                await chartData.refresh();
+            } catch (error) {
+                console.warn('Failed to refresh workbench charts:', error);
+            }
             const trend = chartData.orderTrend();
             const statusItems = chartData.statusDistribution();
             const alertStats = chartData.alertTypes();
@@ -478,37 +484,35 @@
         });
     </script>
     <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            const defaultDevices = [
-                { id: 'AC-001', name: '1号空压机', model: 'GA75', status: '运行中', area: '动力车间', risk: '中' },
-                { id: 'AC-002', name: '2号空压机', model: 'GA90', status: '待检修', area: '动力车间', risk: '高' },
-                { id: 'MOTOR-A03', name: '输送带电机 A-03', model: 'YE3-160M', status: '异常', area: '包装产线', risk: '高' },
-                { id: 'PUMP-P02', name: '冷却水泵 P-02', model: 'ISG80-160', status: '运行中', area: '冷却站', risk: '中' },
-                { id: 'GGD-01', name: '配电柜 GGD-01', model: 'GGD-01', status: '运行中', area: '配电室', risk: '中' },
-                { id: 'CNC-06', name: '数控机床 CNC-06', model: 'CNC-06', status: '待点检', area: '机加车间', risk: '低' }
-            ];
-            let devices = defaultDevices;
+        document.addEventListener('DOMContentLoaded', async function() {
+            try {
+                await window.MaintenanceChartData.refresh();
+            } catch (error) {
+                console.warn('Failed to refresh workbench context:', error);
+            }
+            const emptyDevice = { id: '', name: '暂无可用设备', model: '--', status: '未登记', area: '--', risk: '--' };
+            const mapDevice = item => ({
+                id: String(item.id || item.deviceCode || ''),
+                name: item.name || item.deviceName || '未命名设备',
+                model: item.model || item.deviceModel || '--',
+                status: item.status || '未登记',
+                area: item.area || item.category || '--',
+                risk: item.risk || (String(item.status).includes('停用') ? '高' : '低')
+            });
+            let devices = window.MaintenanceChartData.devices.map(mapDevice);
+            if (!devices.length) devices = [emptyDevice];
 
             async function loadDevicesFromApi() {
                 try {
-                    const result = await window.MaintenanceApi.listDevices();
-                    const rows = result && result.data ? result.data : result;
-                    if (Array.isArray(rows) && rows.length > 0) {
-                        devices = rows.map(item => ({
-                            id: String(item.id || item.deviceCode || ''),
-                            name: item.deviceName || item.name || '',
-                            model: item.deviceModel || item.model || '',
-                            status: item.status === 1 ? '运行中' : '异常',
-                            area: item.category || item.area || '',
-                            risk: item.level || '中'
-                        }));
-                        deviceSelect.innerHTML = devices.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
-                        const storedDeviceId = localStorage.getItem(DEVICE_STORAGE_KEY);
-                        if (storedDeviceId && devices.some(d => d.id === storedDeviceId)) {
-                            deviceSelect.value = storedDeviceId;
-                        }
-                        updateDeviceMeta(false);
+                    await window.MaintenanceChartData.refresh();
+                    devices = window.MaintenanceChartData.devices.map(mapDevice);
+                    if (!devices.length) devices = [emptyDevice];
+                    deviceSelect.innerHTML = devices.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+                    const storedDeviceId = localStorage.getItem(DEVICE_STORAGE_KEY);
+                    if (storedDeviceId && devices.some(d => d.id === storedDeviceId)) {
+                        deviceSelect.value = storedDeviceId;
                     }
+                    updateDeviceMeta(false);
                 } catch (error) {
                     console.warn('Failed to load devices from API:', error);
                 }
@@ -517,12 +521,8 @@
                 .filter(order => !order.closedAt)
                 .sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
             let currentOrderIndex = 0;
-            let currentOrder = pendingOrders[0] || window.MaintenanceChartData.workOrders[0];
-            const references = [
-                { title: '空压机日常点检规范', source: '企业设备检修知识库', section: '第 3.2 节', summary: '针对空压机振动、温度、润滑状态、排气压力等关键指标进行点检说明。' },
-                { title: '旋转设备异常振动排查手册', source: '设备维护标准文档', section: '第 5 章', summary: '说明轴承磨损、地脚螺栓松动、联轴器不对中等常见振动原因。' },
-                { title: '空压机高温报警处理流程', source: '安全操作规程', section: '第 2.4 节', summary: '要求在温度异常时优先检查冷却系统、润滑系统和负载状态。' }
-            ];
+            let currentOrder = pendingOrders[0] || window.MaintenanceChartData.workOrders[0] || null;
+            const references = [];
 
             const deviceSelect = document.getElementById('deviceSelect');
             const deviceMeta = document.getElementById('deviceMeta');
@@ -624,7 +624,17 @@
             }
 
             function renderCurrentOrder(shouldSyncDevice) {
-                if (!currentOrder) return;
+                if (!currentOrder) {
+                    workOrderCounter.textContent = '0/0';
+                    workOrderTitle.textContent = '暂无待处理工单';
+                    workOrderMeta.textContent = '员工提交工单后将在此处显示';
+                    workOrderProgress.style.width = '0%';
+                    prevWorkOrderBtn.disabled = true;
+                    nextWorkOrderBtn.disabled = true;
+                    quoteOrderBtn.disabled = true;
+                    viewWorkOrderBtn.disabled = true;
+                    return;
+                }
                 const total = pendingOrders.length || 1;
                 const progress = Math.min(Number(currentOrder.progress || 0), 100);
                 workOrderCounter.textContent = `${currentOrderIndex + 1}/${total}`;
@@ -811,10 +821,7 @@
                     ],
                     knowledge: [
                         commonHeader,
-                        '本次建议主要参考以下知识条目：',
-                        '1. 《空压机日常点检规范》第 3.2 节：振动、温度、润滑、排气压力点检要求。',
-                        '2. 《旋转设备异常振动排查手册》第 5 章：轴承磨损、地脚松动、联轴器不对中排查方法。',
-                        '3. 《空压机高温报警处理流程》第 2.4 节：温度异常时优先检查冷却系统、润滑系统和负载状态。',
+                        '我会优先读取后端知识库中已审核通过的条目，并根据当前设备与故障描述返回可追溯的引用。',
                         '',
                         '你可以展开下方“引用知识库”，点击标题进入知识库详情页。'
                     ],
@@ -1157,6 +1164,10 @@
                 updateSendState();
             });
             quoteOrderBtn.addEventListener('click', function() {
+                if (!currentOrder) {
+                    showInlineStatus(quoteOrderBtn, '暂无工单');
+                    return;
+                }
                 syncCurrentOrderDevice(true);
                 const symptoms = symptomsFromOrder(currentOrder);
                 chatInput.value = `请根据当前工单：${currentOrder.device}运行时出现${symptoms.join('、') || currentOrder.fault}，帮我分析可能原因并给出检修处理步骤。`;
@@ -1201,6 +1212,10 @@
             });
             viewDeviceBtn.addEventListener('click', () => routeTo('devices/' + currentDevice().id));
             viewWorkOrderBtn.addEventListener('click', () => {
+                if (!currentOrder) {
+                    showInlineStatus(viewWorkOrderBtn, '暂无工单');
+                    return;
+                }
                 rememberCurrentWorkorderReturn(currentOrder.id);
                 routeTo('workorders/' + currentOrder.id);
             });
@@ -1215,7 +1230,6 @@
             updateSendState();
         });
     </script>
-    <script src="./api-interface.js"></script>
     <script src="./interactive.js"></script>
 </body>
 </html>

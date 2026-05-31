@@ -65,15 +65,19 @@
               <el-input v-model="keyword" placeholder="搜索编号 / 设备 / 问题" clearable @change="loadOrders" />
             </div>
           </div>
-          <el-table :data="orders" stripe>
+          <el-table :data="orders" stripe @row-click="viewOrderDetail">
             <el-table-column prop="code" label="工单编号" min-width="160" />
             <el-table-column prop="deviceName" label="设备名称" min-width="160" />
             <el-table-column prop="problemDesc" label="问题描述" min-width="260" />
             <el-table-column prop="submitTime" label="提交时间" min-width="150" />
-            <el-table-column prop="status" label="状态" width="110" />
+            <el-table-column prop="status" label="状态" width="110">
+              <template #default="scope">
+                <el-tag :type="statusType(scope.row.status)">{{ scope.row.status }}</el-tag>
+              </template>
+            </el-table-column>
             <el-table-column label="操作" width="150">
-              <template #default>
-                <el-button link type="primary">查看</el-button>
+              <template #default="scope">
+                <el-button link type="primary" :loading="detailLoading" @click.stop="viewOrderDetail(scope.row)">查看</el-button>
                 <el-button link>分派</el-button>
               </template>
             </el-table-column>
@@ -86,7 +90,6 @@
           <div class="panel-head">
             <div><div class="section-label">EXPERIENCE AUDIT</div><h2>经验审核</h2></div>
             <div class="filters">
-              <el-tag v-if="localAuditPendingCount" type="warning" effect="plain">工单提交 {{ localAuditPendingCount }} 条待审核</el-tag>
               <el-segmented v-model="experienceStatus" :options="experienceStatusOptions" @change="loadExperiences" />
               <el-input v-model="experienceKeyword" placeholder="搜索标题 / 设备 / 提交人" clearable @change="loadExperiences" />
             </div>
@@ -160,18 +163,71 @@
         </section>
       </section>
     </main>
+
+    <el-dialog v-model="detailDialogOpen" title="工单详情" width="760px" destroy-on-close>
+      <div v-loading="detailLoading" class="admin-order-detail">
+        <div class="detail-hero">
+          <div v-if="selectedOrder">
+            <div class="section-label">ORDER DETAIL</div>
+            <h2>{{ selectedOrder.title }}</h2>
+            <span>{{ selectedOrder.code }} · {{ selectedOrder.submitTime }}</span>
+          </div>
+          <el-tag v-if="selectedOrder" :type="statusType(selectedOrder.status)" effect="dark">{{ selectedOrder.status }}</el-tag>
+        </div>
+
+        <template v-if="selectedOrder">
+        <div class="detail-meta">
+          <div><span>设备名称</span><strong>{{ selectedOrder.deviceName }}</strong></div>
+          <div><span>优先级</span><strong>{{ selectedOrder.priority }}</strong></div>
+          <div><span>来源</span><strong>{{ selectedOrder.source }}</strong></div>
+          <div><span>诊断来源</span><strong>{{ selectedOrder.diagnosisSource }}</strong></div>
+          <div><span>联系人</span><strong>{{ selectedOrder.contact }}</strong></div>
+          <div><span>联系电话</span><strong>{{ selectedOrder.contactPhone }}</strong></div>
+        </div>
+
+        <div class="detail-block">
+          <h3>故障描述</h3>
+          <p>{{ selectedOrder.problemDesc }}</p>
+          <p>{{ selectedOrder.faultPhenomenon }}</p>
+        </div>
+
+        <div class="detail-block">
+          <h3>诊断与处理</h3>
+          <p><strong>AI 判断：</strong>{{ selectedOrder.aiFaultCause }}</p>
+          <p><strong>人工复核：</strong>{{ selectedOrder.manualFaultCause }}</p>
+          <p><strong>处理记录：</strong>{{ selectedOrder.record }}</p>
+          <p><strong>更换材料：</strong>{{ selectedOrder.replaceMaterials }}</p>
+        </div>
+
+        <div class="detail-block">
+          <h3>流转记录</h3>
+          <el-timeline>
+            <el-timeline-item
+              v-for="item in selectedOrder.timeline"
+              :key="`${item.time}-${item.title}`"
+              :timestamp="item.time"
+            >
+              <strong>{{ item.title }}</strong>
+              <p>{{ item.desc }}</p>
+            </el-timeline-item>
+          </el-timeline>
+        </div>
+        </template>
+        <el-empty v-else description="请选择一条工单" />
+      </div>
+    </el-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/modules'
 import ThemeSwitch from '@/components/ui/ThemeSwitch.vue'
 import { adminMenus } from '@/mock/data'
 import { useAuthStore } from '@/stores/auth'
-import type { DashboardStat, DeviceRow, ExperienceSubmission, KnowledgeRow, UserRow, WorkOrderRow } from '@/types'
+import type { DashboardStat, DeviceRow, ExperienceSubmission, KnowledgeRow, UserRow, WorkOrderDetail, WorkOrderRow, WorkOrderStatus } from '@/types'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -188,6 +244,9 @@ const statusOptions = ['全部', '处理中', '待确认', '已关闭']
 const keyword = ref('')
 const stats = ref<DashboardStat[]>([])
 const orders = ref<WorkOrderRow[]>([])
+const selectedOrder = ref<WorkOrderDetail>()
+const detailDialogOpen = ref(false)
+const detailLoading = ref(false)
 const experiences = ref<ExperienceSubmission[]>([])
 const users = ref<UserRow[]>([])
 const devices = ref<DeviceRow[]>([])
@@ -196,8 +255,6 @@ const fileInput = ref<HTMLInputElement>()
 const experienceStatus = ref('全部')
 const experienceStatusOptions = ['全部', '待审核', '已通过', '已驳回']
 const experienceKeyword = ref('')
-const workorderAuditStorageKey = 'aifix:workorder-review-submissions'
-const localAuditPendingCount = ref(0)
 
 const pageTitle = computed(() => ({
   overview: '管理总览',
@@ -212,83 +269,58 @@ async function loadOrders() {
   orders.value = await api.getWorkOrders({ status: status.value, keyword: keyword.value })
 }
 
+async function viewOrderDetail(row: WorkOrderRow) {
+  detailDialogOpen.value = true
+  detailLoading.value = true
+  try {
+    selectedOrder.value = await api.getWorkOrderDetail(row.id)
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+function statusType(value: WorkOrderStatus) {
+  if (value === '处理中') return 'warning'
+  if (value === '待确认') return 'primary'
+  return 'success'
+}
+
 async function loadExperiences() {
-  const localRowsAll = readLocalAuditRows()
-  localAuditPendingCount.value = localRowsAll.filter((item) => item.status === '待审核').length
-  const [apiRows, localRows] = await Promise.all([
-    api.getExperienceSubmissions({ status: experienceStatus.value, keyword: experienceKeyword.value }),
-    Promise.resolve(filterExperienceRows(localRowsAll))
-  ])
-  experiences.value = [...localRows, ...apiRows]
+  experiences.value = await api.getExperienceSubmissions({ status: experienceStatus.value, keyword: experienceKeyword.value })
 }
 
 async function approveExperience(id: string) {
-  if (updateLocalAuditStatus(id, '已通过')) {
-    const row = readLocalAuditRows().find((item) => item.id === id)
-    if (row) {
-      knowledge.value = [{
-        id: `kb-${Date.now()}`,
-        title: row.title,
-        device: row.deviceName,
-        type: '工单复盘',
-        status: '已入库'
-      }, ...knowledge.value]
-    }
-    ElMessage.success('审核通过，已纳入知识库')
-    await loadExperiences()
-    return
-  }
   await api.approveExperience(id)
   ElMessage.success('审核通过，已纳入知识库')
   await Promise.all([loadExperiences(), api.getKnowledgeList().then((data) => { knowledge.value = data })])
 }
 
 async function rejectExperience(id: string) {
-  if (updateLocalAuditStatus(id, '已驳回')) {
-    ElMessage.warning('已驳回该经验')
-    await loadExperiences()
-    return
-  }
   await api.rejectExperience(id)
   ElMessage.warning('已驳回该经验')
   await loadExperiences()
 }
 
-function readLocalAuditRows(): ExperienceSubmission[] {
-  try {
-    const rows = JSON.parse(localStorage.getItem(workorderAuditStorageKey) || '[]')
-    return Array.isArray(rows) ? rows as ExperienceSubmission[] : []
-  } catch {
-    return []
-  }
-}
-
-function writeLocalAuditRows(rows: ExperienceSubmission[]) {
-  localStorage.setItem(workorderAuditStorageKey, JSON.stringify(rows))
-}
-
-function filterExperienceRows(rows: ExperienceSubmission[]) {
-  const statusHit = (item: ExperienceSubmission) => experienceStatus.value === '全部' || item.status === experienceStatus.value
-  const keyword = experienceKeyword.value.trim()
-  const keywordHit = (item: ExperienceSubmission) => !keyword || `${item.title}${item.deviceName}${item.faultPhenomenon}${item.submitter}${item.relatedOrder || ''}`.includes(keyword)
-  return rows.filter((item) => statusHit(item) && keywordHit(item))
-}
-
-function updateLocalAuditStatus(id: string, status: ExperienceSubmission['status']) {
-  const rows = readLocalAuditRows()
-  const index = rows.findIndex((item) => item.id === id)
-  if (index === -1) return false
-  rows[index] = { ...rows[index], status }
-  writeLocalAuditRows(rows)
-  return true
-}
-
 async function uploadKnowledge(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0]
   if (!file) return
-  const result = await api.uploadDocument(file)
-  ElMessage.success(result.message)
+  const form = new FormData()
+  form.append('title', file.name.replace(/\.[^.]+$/, ''))
+  form.append('sourceType', 'ADMIN_UPLOAD')
+  form.append('file', file)
+  await api.uploadKnowledgeDocument(form)
+  ElMessage.success('资料已上传，进入审核流程')
   knowledge.value = await api.getKnowledgeList()
+}
+
+async function loadOverview() {
+  const data = await api.getAdminOverview() as Record<string, unknown>
+  stats.value = [
+    { label: '普通用户', value: String(data.users ?? 0), trend: '真实账号数量' },
+    { label: '设备台账', value: String(data.devices ?? 0), trend: '真实设备数量' },
+    { label: '知识文档', value: String(data.knowledge ?? 0), trend: '含待审核资料' },
+    { label: '待审核', value: String(data.pendingAudit ?? 0), trend: '员工提交待处理' }
+  ]
 }
 
 function setActive(page: string) {
@@ -308,20 +340,14 @@ watch(active, (page) => {
 })
 
 onMounted(async () => {
-  const dashboard = await api.getDashboard()
-  stats.value = dashboard.stats
   await Promise.all([
+    loadOverview(),
     loadOrders(),
     loadExperiences(),
     api.getUsers().then((data) => { users.value = data }),
     api.getDevices().then((data) => { devices.value = data }),
     api.getKnowledgeList().then((data) => { knowledge.value = data })
   ])
-  window.addEventListener('storage', loadExperiences)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('storage', loadExperiences)
 })
 </script>
 
@@ -481,6 +507,73 @@ nav button.active {
 }
 
 .audit-detail strong {
+  color: var(--soe-ink);
+}
+
+.admin-order-detail {
+  display: grid;
+  gap: 18px;
+  color: var(--soe-ink);
+}
+
+.detail-hero {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--soe-line);
+}
+
+.detail-hero h2 {
+  margin: 6px 0;
+  font-size: 22px;
+  line-height: 1.35;
+}
+
+.detail-hero span,
+.detail-meta span,
+.detail-block p {
+  color: var(--soe-ink-muted);
+}
+
+.detail-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.detail-meta div {
+  min-height: 72px;
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--soe-line);
+  border-radius: 8px;
+  background: rgba(91, 140, 255, 0.08);
+}
+
+.detail-meta strong {
+  font-size: 15px;
+}
+
+.detail-block {
+  display: grid;
+  gap: 8px;
+}
+
+.detail-block h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.detail-block p {
+  margin: 0;
+  line-height: 1.75;
+}
+
+.detail-block strong {
   color: var(--soe-ink);
 }
 

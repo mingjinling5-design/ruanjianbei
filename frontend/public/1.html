@@ -7,6 +7,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
     <script src="./chart-data.js"></script>
+    <script src="./api-interface.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     
     <script>
@@ -263,13 +264,18 @@
     </main>
 
     <script>
-        document.addEventListener('DOMContentLoaded', function() {
+        document.addEventListener('DOMContentLoaded', async function() {
             const chartData = window.MaintenanceChartData;
+            try {
+                await chartData.refresh();
+            } catch (error) {
+                console.warn('Failed to refresh dashboard data:', error);
+            }
             const orderTrend = chartData.orderTrend();
             const statusItems = chartData.statusDistribution();
             const healthScore = chartData.healthScore();
             const closedCount = chartData.workOrders.filter(order => order.closedAt).length;
-            const closureRate = Math.round((closedCount / chartData.workOrders.length) * 100);
+            const closureRate = chartData.workOrders.length ? Math.round((closedCount / chartData.workOrders.length) * 100) : 0;
             const deviceHealthTrend = chartData.miniRuntimeTrend();
             const latestMonth = chartData.workOrders[0]?.submittedAt?.slice(0, 7) || '';
             const monthOrders = chartData.workOrders.filter(order => order.submittedAt.startsWith(latestMonth));
@@ -506,7 +512,6 @@
             });
         });
     </script>
-    <script src="./api-interface.js"></script>
     <script src="./interactive.js"></script>
 </body>
 </html>

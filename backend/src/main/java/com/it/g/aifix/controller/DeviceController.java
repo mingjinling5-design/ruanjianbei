@@ -17,12 +17,14 @@ import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/devices")
@@ -98,5 +100,18 @@ public class DeviceController {
             @PathVariable Long id
     ) {
         return ApiResponse.success(deviceService.getById(id));
+    }
+
+    @PutMapping("/{id}")
+    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @Operation(summary = "更新设备", description = "更新设备基础信息和启停状态。")
+    public ApiResponse<Device> update(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        return ApiResponse.success(deviceService.update(id, body));
+    }
+
+    @GetMapping("/{id}/health")
+    @Operation(summary = "查询设备健康信息", description = "返回设备真实启停状态；暂无遥测时趋势为空。")
+    public ApiResponse<Map<String, Object>> health(@PathVariable Long id) {
+        return ApiResponse.success(deviceService.health(id));
     }
 }

@@ -26,7 +26,7 @@ import type {
   WorkOrderRow
 } from '@/types'
 
-const useMock = import.meta.env.VITE_USE_MOCK !== 'false'
+const useMock = import.meta.env.VITE_USE_MOCK === 'true'
 
 type ApiMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 type ApiRoute = { method: ApiMethod; path: string }
@@ -497,9 +497,13 @@ export const api = {
       return Array.isArray(rows)
         ? rows.map((item: Record<string, unknown>) => ({
             id: String(item.id ?? ''),
-            model: String(item.deviceModel ?? item.model ?? ''),
-            type: String(item.deviceType ?? item.type ?? ''),
-            level: String(item.riskLevel ?? item.level ?? '')
+            code: String(item.deviceCode ?? ''),
+            name: String(item.deviceName ?? ''),
+            model: String(item.model ?? item.deviceModel ?? ''),
+            type: String(item.type ?? item.deviceType ?? ''),
+            area: String(item.manufacturer ?? ''),
+            status: Number(item.status) === 1 ? '启用' : '停用',
+            level: String(item.level ?? '')
           }))
         : []
     }),

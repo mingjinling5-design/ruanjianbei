@@ -18,6 +18,7 @@ public class KnowledgeDocument {
     private String fileUrl;
     private Long fileSize;
     private String contentHash;
+    private String metadataJson;
     private Long uploaderId;
     private Long deviceId;
     private String reviewStatus;
@@ -94,6 +95,14 @@ public class KnowledgeDocument {
 
     public void setContentHash(String contentHash) {
         this.contentHash = contentHash;
+    }
+
+    public String getMetadataJson() {
+        return metadataJson;
+    }
+
+    public void setMetadataJson(String metadataJson) {
+        this.metadataJson = metadataJson;
     }
 
     public Long getUploaderId() {

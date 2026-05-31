@@ -93,12 +93,7 @@ public class ConversationContextService {
         String normalizedModelPrompt = normalizePrompt(modelPrompt);
         String resolvedConversationId = resolveConversationId(conversationId);
         ChatSession session = ensureSession(resolvedConversationId, userId, normalizedPrompt);
-        // 判断modelPrompt是否与prompt不同，如果是则作为自定义系统提示
-        String customSystemPrompt = null;
-        if (modelPrompt != null && !modelPrompt.equals(prompt) && !modelPrompt.isBlank()) {
-            customSystemPrompt = modelPrompt;
-        }
-        List<Map<String, String>> messages = buildMessages(resolvedConversationId, normalizedPrompt, customSystemPrompt);
+        List<Map<String, String>> messages = buildMessages(resolvedConversationId, normalizedModelPrompt);
         String userMessageId = nextMessageId("u");
         String assistantMessageId = nextMessageId("a");
         persistMessage(session.getConversationId(), userId, userMessageId, ROLE_USER, normalizedPrompt, CONTENT_TYPE_TEXT, modelName, null, buildMetadata("user", modelName, false));
