@@ -29,7 +29,7 @@
     },
     knowledge: {
       listKnowledge: 'GET /api/knowledge/documents',
-      getKnowledgeDetail: 'GET /api/knowledge/{id}',
+      getKnowledgeDetail: 'GET /api/knowledge/documents/{id}',
       searchKnowledge: 'POST /api/knowledge/search',
       listKnowledgeLibraries: 'GET /api/knowledge/libraries',
       createKnowledgeLibrary: 'POST /api/knowledge/libraries',

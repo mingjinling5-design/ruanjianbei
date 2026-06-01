@@ -50,6 +50,12 @@ public class KnowledgeDocumentController {
         return ApiResponse.success(knowledgeDocumentService.list(reviewStatus));
     }
 
+    @GetMapping("/{id}")
+    @Operation(summary = "View knowledge document detail", description = "Return metadata for one knowledge document.")
+    public ApiResponse<KnowledgeDocument> detail(@PathVariable Long id) {
+        return ApiResponse.success(knowledgeDocumentService.detail(id));
+    }
+
     @PostMapping("/{id}/approve")
     @RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
     @Operation(summary = "通过知识文档审核", description = "审核通过指定知识文档，并记录审核备注。")

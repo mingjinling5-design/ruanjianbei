@@ -38,6 +38,7 @@ import java.util.Map;
 @Service
 public class FrontendIntegrationService {
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final DateTimeFormatter CODE_DATE = DateTimeFormatter.ofPattern("yyyyMMdd");
 
     private final KnowledgeLibraryMapper libraryMapper;
     private final KnowledgeDocumentMapper documentMapper;
@@ -119,6 +120,7 @@ public class FrontendIntegrationService {
         library.setDescription(text(body, "description", text(body, "desc", "")));
         library.setCategory(text(body, "category", "通用"));
         library.setStatus("ACTIVE");
+        library.setCategory(knowledgeTypeLabel(text(body, "knowledgeType", text(body, "category", "文本"))));
         library.setCreatedBy(UserContextHolder.get().userId());
         library.setDeleted(0);
         libraryMapper.insert(library);
@@ -135,6 +137,9 @@ public class FrontendIntegrationService {
         }
         if (body.containsKey("category")) library.setCategory(text(body, "category", "通用"));
         if (body.containsKey("status")) library.setStatus(text(body, "status", "ACTIVE"));
+        if (body.containsKey("category") || body.containsKey("knowledgeType")) {
+            library.setCategory(knowledgeTypeLabel(text(body, "knowledgeType", text(body, "category", "文本"))));
+        }
         libraryMapper.updateById(library);
         createLog("更新知识库", String.valueOf(id));
         return libraryRow(library);
@@ -150,10 +155,11 @@ public class FrontendIntegrationService {
         String content = text(body, "content", text(body, "summary", ""));
         Long libraryId = longValue(body.get("libraryId"));
         Long deviceId = longValue(body.get("deviceId"));
-        String sourceType = libraryId == null ? "TEXT" : "LIBRARY:" + libraryId;
+        String knowledgeType = resolveKnowledgeType(body, libraryId);
+        String sourceType = libraryId == null ? knowledgeType : "LIBRARY:" + libraryId;
         KnowledgeDocument document = knowledgeDocumentService.createPendingTextDocument(
                 title, sourceType, UserContextHolder.get().userId(), deviceId, content, title + ".txt");
-        document.setMetadataJson(writeMetadata(body));
+        document.setMetadataJson(writeMetadata(withKnowledgeCode(body, document.getId(), knowledgeType)));
         documentMapper.updateById(document);
         createLog("新增知识条目", title);
         return documentRow(document);
@@ -236,7 +242,7 @@ public class FrontendIntegrationService {
         String content = experienceContent(body);
         KnowledgeDocument document = knowledgeDocumentService.createPendingTextDocument(
                 title, "CASE", UserContextHolder.get().userId(), longValue(body.get("deviceId")), content, title + ".txt");
-        document.setMetadataJson(writeMetadata(body));
+        document.setMetadataJson(writeMetadata(withKnowledgeCode(body, document.getId(), "CASE")));
         documentMapper.updateById(document);
         return experienceRow(document);
     }
@@ -374,6 +380,8 @@ public class FrontendIntegrationService {
         row.put("desc", item.getDescription());
         row.put("description", item.getDescription());
         row.put("category", item.getCategory());
+        row.put("knowledgeType", knowledgeTypeLabel(item.getCategory()));
+        row.put("codePrefix", codePrefix(item.getCategory()));
         row.put("status", item.getStatus());
         row.put("itemCount", documentMapper.selectCount(new LambdaQueryWrapper<KnowledgeDocument>()
                 .eq(KnowledgeDocument::getDeleted, 0)
@@ -393,7 +401,11 @@ public class FrontendIntegrationService {
         row.put("fileName", item.getFileName());
         row.put("fileUrl", item.getFileUrl());
         row.put("deviceId", item.getDeviceId());
-        row.put("metadata", readMetadata(item.getMetadataJson()));
+        Map<String, Object> metadata = readMetadata(item.getMetadataJson());
+        row.put("metadata", metadata);
+        row.put("knowledgeCode", text(metadata, "knowledgeCode", ""));
+        row.put("businessId", text(metadata, "knowledgeCode", ""));
+        row.put("knowledgeType", knowledgeTypeLabel(text(metadata, "knowledgeType", item.getSourceType())));
         row.put("createdAt", item.getCreatedAt());
         return row;
     }
@@ -451,6 +463,86 @@ public class FrontendIntegrationService {
         } catch (Exception exception) {
             throw new BusinessException("提交内容格式不正确");
         }
+    }
+
+    private Map<String, Object> withKnowledgeCode(Map<String, Object> body, Long documentId, String knowledgeType) {
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        if (body != null) metadata.putAll(body);
+        String normalizedType = normalizeKnowledgeType(knowledgeType);
+        metadata.put("knowledgeType", knowledgeTypeLabel(normalizedType));
+        metadata.put("knowledgeCode", buildKnowledgeCode(normalizedType, documentId));
+        metadata.put("knowledgeCodeGenerated", true);
+        return metadata;
+    }
+
+    private String buildKnowledgeCode(String knowledgeType, Long documentId) {
+        String prefix = switch (normalizeKnowledgeType(knowledgeType)) {
+            case "CASE" -> "CASE";
+            case "SOP" -> "SOP";
+            case "FAQ" -> "FAQ";
+            case "FAULT" -> "FLT";
+            case "DEVICE" -> "DEV";
+            case "SAFETY" -> "SAFE";
+            case "UPLOAD", "DOCUMENT" -> "DOC";
+            default -> "TXT";
+        };
+        long idValue = documentId == null ? 0L : documentId;
+        return "%s-%s-%06d".formatted(prefix, LocalDateTime.now().format(CODE_DATE), idValue);
+    }
+
+    private String resolveKnowledgeType(Map<String, Object> body, Long libraryId) {
+        String submittedType = text(body, "knowledgeType", text(body, "category", ""));
+        if (libraryId != null) {
+            KnowledgeLibrary library = requireLibrary(libraryId);
+            String normalizedSubmitted = normalizeKnowledgeType(submittedType);
+            if (submittedType.isBlank() || "TEXT".equals(normalizedSubmitted)) {
+                return normalizeKnowledgeType(library.getCategory());
+            }
+            return normalizedSubmitted;
+        }
+        if (!submittedType.isBlank()) return normalizeKnowledgeType(submittedType);
+        return "TEXT";
+    }
+
+    private String codePrefix(String knowledgeType) {
+        return switch (normalizeKnowledgeType(knowledgeType)) {
+            case "CASE" -> "CASE";
+            case "SOP" -> "SOP";
+            case "FAQ" -> "FAQ";
+            case "FAULT" -> "FLT";
+            case "DEVICE" -> "DEV";
+            case "SAFETY" -> "SAFE";
+            case "UPLOAD", "DOCUMENT" -> "DOC";
+            default -> "TXT";
+        };
+    }
+
+    private String knowledgeTypeLabel(String value) {
+        return switch (normalizeKnowledgeType(value)) {
+            case "CASE" -> "案例";
+            case "SOP" -> "规程";
+            case "FAQ" -> "问答";
+            case "FAULT" -> "故障";
+            case "DEVICE" -> "设备";
+            case "SAFETY" -> "安全";
+            case "UPLOAD", "DOCUMENT" -> "文档";
+            default -> "文本";
+        };
+    }
+
+    private String normalizeKnowledgeType(String value) {
+        if (value == null || value.isBlank()) return "TEXT";
+        String normalized = value.strip().toUpperCase();
+        return switch (normalized) {
+            case "案例", "CASE" -> "CASE";
+            case "SOP", "流程", "规程", "标准作业" -> "SOP";
+            case "FAQ", "问答", "常见问题" -> "FAQ";
+            case "故障", "FAULT" -> "FAULT";
+            case "设备", "DEVICE" -> "DEVICE";
+            case "安全", "SAFETY" -> "SAFETY";
+            case "文档", "DOCUMENT", "UPLOAD" -> "DOCUMENT";
+            default -> "TEXT";
+        };
     }
 
     private Map<String, Object> readMetadata(String value) {

@@ -113,6 +113,10 @@ public class KnowledgeDocumentService {
         return documentMapper.selectList(wrapper);
     }
 
+    public KnowledgeDocument detail(Long documentId) {
+        return getDocument(documentId);
+    }
+
     public List<KnowledgeListItemResponse> listForMvp(String keyword) {
         LambdaQueryWrapper<KnowledgeDocument> wrapper = new LambdaQueryWrapper<KnowledgeDocument>()
                 .eq(KnowledgeDocument::getDeleted, 0)

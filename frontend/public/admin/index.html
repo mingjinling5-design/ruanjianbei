@@ -878,18 +878,46 @@
       };
     }
 
+    function parseMetadata(value) {
+      if (!value) return {};
+      if (typeof value === 'object') return value;
+      try {
+        return JSON.parse(value);
+      } catch {
+        return {};
+      }
+    }
+
+    function knowledgeTypeLabel(value) {
+      const normalized = String(value || '').trim().toUpperCase();
+      const map = {
+        TEXT: '文本',
+        CASE: '案例',
+        SOP: '规程',
+        FAQ: '问答',
+        FAULT: '故障',
+        DEVICE: '设备',
+        SAFETY: '安全',
+        DOCUMENT: '文档',
+        UPLOAD: '文档'
+      };
+      return map[normalized] || String(value || '文本');
+    }
+
     function normalizeKnowledge(item) {
       const sourceType = item.sourceType || item.type || 'TEXT';
       const libraryMatch = /^LIBRARY:(.+)$/.exec(sourceType);
+      const metadata = parseMetadata(item.metadata || item.metadataJson);
       return {
         id: String(item.id || ''),
+        businessId: item.knowledgeCode || item.businessId || metadata.knowledgeCode || '',
         title: item.title || '未命名知识',
-        category: sourceType,
+        category: knowledgeTypeLabel(metadata.knowledgeType || item.knowledgeType || sourceType),
         type: item.fileType || item.type || sourceType,
         source: sourceType,
         status: item.reviewStatus || item.status || '',
         risk: '',
-        keywords: [],
+        keywords: Array.isArray(metadata.keywords) ? metadata.keywords : [],
         libraryId: libraryMatch ? libraryMatch[1] : ''
       };
     }
@@ -899,6 +927,8 @@
         id: String(item.id || ''),
         name: item.name || '未命名知识库',
         description: item.description || item.desc || '',
+        category: knowledgeTypeLabel(item.knowledgeType || item.category),
+        codePrefix: item.codePrefix || '',
         count: Number(item.itemCount || item.count || 0)
       };
     }
@@ -1540,7 +1570,7 @@
             <div class="font-bold text-slate-900"><i class="fa-solid fa-folder text-blue-500 mr-2"></i>${escapeHtml(item.name)}</div>
             <span class="text-xs font-bold text-blue-600">${escapeHtml(item.count || 0)}</span>
           </div>
-          <div class="mt-1 text-xs text-slate-500">${escapeHtml(item.description || '点击查看知识内容原文')}</div>
+          <div class="mt-1 text-xs text-slate-500">${escapeHtml(item.description || `${item.category || '文本'}类知识，编号前缀 ${item.codePrefix || '-'}`)}</div>
         </button>
       `).join('') : '<div class="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">暂无知识库目录。</div>';
       byId('knowledgeTableBody').innerHTML = rows.length ? rows.slice(0, 80).map(item => {
@@ -1549,15 +1579,25 @@
           <tr>
             <td>
               <div class="font-bold text-slate-900">${escapeHtml(item.title)}</div>
-              <div class="mt-1 text-xs text-slate-500">${escapeHtml(item.knowledgeBaseName || item.source || 'AI知识库')}</div>
+              <div class="mt-1 text-xs text-slate-500">${escapeHtml(item.businessId || item.knowledgeBaseName || item.source || 'AI知识库')}</div>
             </td>
             <td>${escapeHtml(item.category || item.type || '-')}</td>
             <td><span class="chip ${statusChip(normalizeRisk(item.riskLevel || item.risk))}">${escapeHtml(normalizeRisk(item.riskLevel || item.risk))}</span></td>
             <td>${keywords.map(word => `<span class="chip chip-gray mr-1 mb-1">${escapeHtml(word)}</span>`).join('') || '<span class="text-slate-400">-</span>'}</td>
-            <td class="text-right"><button type="button" data-inspect-label="知识 ${escapeHtml(item.title)}" class="focus-ring btn-quiet rounded-lg px-3 py-1.5 text-xs font-bold inline-flex">详情</button></td>
+            <td class="text-right"><button type="button" data-knowledge-detail="${escapeHtml(item.id)}" data-knowledge-title="${escapeHtml(item.title)}" class="focus-ring btn-quiet rounded-lg px-3 py-1.5 text-xs font-bold inline-flex">详情</button></td>
           </tr>
         `;
       }).join('') : emptyRow(5, '没有符合条件的知识内容');
+    }
+
+    function openKnowledgeDetail(id, title) {
+      if (!id) {
+        showFeedback('未找到这条知识的文档 ID，请刷新后重试。', 'warn');
+        return;
+      }
+      const url = `../knowledge-detail.html?id=${encodeURIComponent(id)}`;
+      window.open(url, '_blank', 'noopener');
+      showFeedback(`正在打开知识 ${title || id} 的原文详情`, 'info');
     }
 
     function renderDeviceFilters() {
@@ -1788,7 +1828,7 @@
         path: '/knowledge/libraries',
         fields: [
           { name: 'name', label: '知识库名称', required: true },
-          { name: 'category', label: '分类' },
+          { name: 'category', label: '知识类型', type: 'select', options: ['文本', '案例', '规程', '问答', '故障', '设备', '安全', '文档'] },
           { name: 'description', label: '说明', type: 'textarea', full: true }
         ]
       },
@@ -1798,6 +1838,7 @@
         path: '/knowledge/items',
         fields: [
           { name: 'title', label: '知识标题', required: true },
+          { name: 'knowledgeType', label: '知识类型', type: 'select', options: ['文本', '案例', '规程', '问答', '故障', '设备', '安全', '文档'] },
           { name: 'libraryId', label: '知识库 ID' },
           { name: 'deviceId', label: '关联设备 ID' },
           { name: 'content', label: '知识正文', type: 'textarea', required: true, full: true }
@@ -1913,6 +1954,10 @@
         if (libraryFilter) {
           byId('knowledgeLibraryFilter').value = libraryFilter.dataset.libraryFilter;
           renderKnowledge();
+        }
+        const knowledgeDetail = event.target.closest('[data-knowledge-detail]');
+        if (knowledgeDetail) {
+          openKnowledgeDetail(knowledgeDetail.dataset.knowledgeDetail, knowledgeDetail.dataset.knowledgeTitle);
         }
         const inspect = event.target.closest('[data-inspect-label]');
         if (inspect) {
