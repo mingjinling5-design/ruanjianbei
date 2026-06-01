@@ -211,17 +211,14 @@
     return input ? input.value.trim() : '';
   }
 
-  function downloadMockReport(title) {
-    const content = [
-      '智能设备检修系统导出文件',
-      `操作：${title}`,
-      `时间：${new Date().toLocaleString('zh-CN')}`,
-      '说明：当前为前端演示导出。'
-    ].join('\n');
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  async function downloadBackendReport(title) {
+    if (!window.MaintenanceApi?.exportData) throw new Error('导出接口不可用');
+    const data = await window.MaintenanceApi.exportData({ scope: title || 'current-view' });
+    const content = JSON.stringify(data && data.data !== undefined ? data.data : data, null, 2);
+    const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `${title || '导出结果'}-${Date.now()}.txt`;
+    link.download = `${title || '导出结果'}-${Date.now()}.json`;
     link.click();
     URL.revokeObjectURL(link.href);
   }
@@ -301,8 +298,9 @@
       element.classList.toggle('is-selected-action');
       showInlineStatus(element, '筛选已启用');
     } else if (/导出|下载/.test(label)) {
-      downloadMockReport(label);
-      showInlineStatus(element, '已下载');
+      downloadBackendReport(label)
+        .then(() => showInlineStatus(element, '已下载'))
+        .catch(error => showInlineStatus(element, error.message || '导出失败'));
     } else if (/新增|新建|创建|发起工单/.test(label)) {
       routeTo('workorders/new');
     } else if (/提交|保存|确认|通过|驳回|完成|处理/.test(label)) {

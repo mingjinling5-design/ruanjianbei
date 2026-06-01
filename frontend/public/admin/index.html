@@ -861,16 +861,18 @@
     }
 
     function normalizeOrder(item) {
+      const progressByStatus = { '待处理': 20, '处理中': 55, '待确认': 85, '已关闭': 100 };
       return {
         id: String(item.code || item.id || ''),
         databaseId: item.id,
+        title: item.title || '未命名工单',
         device: item.deviceName || item.device || '未关联设备',
         fault: item.problemDesc || item.faultPhenomenon || item.title || '未填写故障描述',
         record: item.record || '',
         priority: item.priority || '中',
         status: item.status || '待处理',
         team: item.team || item.contact || '未分配',
-        progress: item.progress == null ? (item.status === '已关闭' ? 100 : 0) : Number(item.progress),
+        progress: item.progress == null ? (progressByStatus[item.status] || 0) : Number(item.progress),
         submittedAt: item.submitTime || item.submittedAt || item.createdAt || '',
         closedAt: item.finishTime || item.closedAt || ''
       };
@@ -1423,7 +1425,7 @@
       const manualCause = orderDetailValue(order, raw, ['manualFaultCause'], '');
       const materials = orderDetailValue(order, raw, ['replaceMaterials'], '');
       const record = [
-        orderDetailValue(order, raw, ['record'], '暂无处理补充说明')
+        orderDetailValue(order, raw, ['record'], '暂无处理补充说明'),
       ].filter(Boolean).join('\n');
 
       byId('orderDetailCode').textContent = order.id;
@@ -1916,7 +1918,16 @@
         if (inspect) {
           showFeedback(`${inspect.dataset.inspectLabel} 已保留在管理员工作台中，请通过筛选继续查看。`, 'info');
         }
+        const orderDetail = event.target.closest('[data-order-detail]');
+        if (orderDetail) {
+          openOrderDetail(orderDetail.dataset.orderDetail);
+        }
+        if (event.target.closest('[data-order-detail-close]')) closeOrderDetail();
       });
+      byId('orderDetailModal').addEventListener('click', event => {
+        if (event.target === byId('orderDetailModal')) closeOrderDetail();
+      });
+      byId('orderAssignmentForm').addEventListener('submit', saveOrderAssignment);
       ['auditStatusFilter', 'auditSourceFilter', 'auditKeyword'].forEach(id => byId(id).addEventListener('input', renderAudits));
       byId('auditTableBody').addEventListener('change', event => {
         const checkbox = event.target.closest('[data-audit-select]');
@@ -1942,6 +1953,7 @@
       });
       document.addEventListener('keydown', event => {
         if (event.key === 'Escape' && !byId('deleteConfirmModal').classList.contains('hidden')) closeDeleteConfirm(false);
+        if (event.key === 'Escape' && !byId('orderDetailModal').classList.contains('hidden')) closeOrderDetail();
       });
       byId('auditClearBtn').addEventListener('click', () => {
         byId('auditStatusFilter').value = '';

@@ -1091,20 +1091,29 @@
                 fileList.innerHTML = '';
                 fileList.classList.toggle('hidden', selectedFiles.length === 0);
                 selectedFiles.forEach((file, index) => {
-                    const id = `local-file-${index}`;
+                    const id = file.backendId || file.id || `pending-${index}`;
                     const chip = document.createElement('span');
                     chip.className = 'inline-flex max-w-[220px] items-center gap-2 rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs text-blue-700';
                     chip.innerHTML = `<i class="fa-solid fa-paperclip"></i><button class="attachment-name truncate hover:underline" data-id="${id}">${escapeHtml(file.name)}</button><button class="attachment-remove text-blue-400 hover:text-red-500" title="删除附件">×</button>`;
-                    chip.querySelector('.attachment-name').addEventListener('click', function() {
-                        const records = selectedFiles.map((item, fileIndex) => ({
-                            id: `local-file-${fileIndex}`,
-                            name: item.name,
-                            type: item.type || '未知类型',
-                            size: item.size || 0,
-                            selectedAt: new Date().toLocaleString('zh-CN')
-                        }));
-                        localStorage.setItem('demo-attachments', JSON.stringify(records));
-                        routeTo('attachments/' + this.dataset.id);
+                    chip.querySelector('.attachment-name').addEventListener('click', async function() {
+                        try {
+                            if (!file.backendId && !file.id) {
+                                this.disabled = true;
+                                this.textContent = '上传中...';
+                                const form = new FormData();
+                                form.append('file', file);
+                                const response = await window.MaintenanceApi.uploadAttachment(form);
+                                const data = response && response.data !== undefined ? response.data : response;
+                                file.backendId = String(data.id || data.attachmentId || data.fileId || '');
+                                if (!file.backendId) throw new Error('附件上传成功但未返回ID');
+                            }
+                            routeTo('attachments/' + (file.backendId || file.id));
+                        } catch (error) {
+                            this.textContent = file.name;
+                            showInlineStatus(attachBtn, error.message || '附件上传失败');
+                        } finally {
+                            this.disabled = false;
+                        }
                     });
                     chip.querySelector('.attachment-remove').addEventListener('click', function() {
                         selectedFiles.splice(index, 1);
@@ -1115,7 +1124,28 @@
                 });
             }
 
-            function sendQuestion() {
+            async function uploadPendingAttachments() {
+                const uploaded = [];
+                for (const file of selectedFiles) {
+                    if (!file.backendId && !file.id) {
+                        const form = new FormData();
+                        form.append('file', file);
+                        const response = await window.MaintenanceApi.uploadAttachment(form);
+                        const data = response && response.data !== undefined ? response.data : response;
+                        file.backendId = String(data.id || data.attachmentId || data.fileId || '');
+                        if (!file.backendId) throw new Error('附件上传成功但未返回ID');
+                    }
+                    uploaded.push({
+                        id: file.backendId || file.id,
+                        name: file.name,
+                        type: file.type || '',
+                        size: file.size || 0
+                    });
+                }
+                return uploaded;
+            }
+
+            async function sendQuestion() {
                 if (streaming) return;
                 const question = chatInput.value.trim();
                 if (!question && selectedFiles.length === 0) {
@@ -1123,7 +1153,15 @@
                     chatInput.focus();
                     return;
                 }
-                const finalQuestion = question || `请结合附件：${selectedFiles.map(file => file.name).join('、')}，分析当前设备故障。`;
+                let attachments = [];
+                try {
+                    attachments = await uploadPendingAttachments();
+                    renderFiles();
+                } catch (error) {
+                    showInlineStatus(attachBtn, error.message || '附件上传失败');
+                    return;
+                }
+                const finalQuestion = question || `请结合附件：${attachments.map(file => file.name).join('、')}，分析当前设备故障。`;
                 addUserMessage(finalQuestion);
                 chatInput.value = '';
                 updateSendState();
@@ -1135,7 +1173,8 @@
                     deviceName: device.name,
                     deviceModel: device.model,
                     deviceStatus: device.status,
-                    deviceArea: device.area
+                    deviceArea: device.area,
+                    attachments
                 };
 
                 addAssistantMessage('', {
