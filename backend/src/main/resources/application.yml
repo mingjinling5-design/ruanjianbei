@@ -85,11 +85,11 @@ aifix:
       model: ${QWEN_CHAT_MODEL:qwen3.6-flash}
     embedding:
       provider: ${AIFIX_AI_EMBEDDING_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
-      model: ${QWEN_EMBEDDING_MODEL:text-embedding-v4}
-      dimensions: ${QWEN_EMBEDDING_DIMENSIONS:1024}
+      model: ${QWEN_EMBEDDING_MODEL:tongyi-embedding-vision-flash-2026-03-06}
+      dimensions: ${QWEN_EMBEDDING_DIMENSIONS:768}
     vision:
       provider: ${AIFIX_AI_VISION_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
-      model: ${QWEN_VISION_MODEL:qwen-vl-plus}
+      model: ${QWEN_VISION_MODEL:qwen3.5-omni-flash-2026-03-15}
     ocr:
       provider: ${AIFIX_AI_OCR_PROVIDER:baidu}
       fallback-provider: ${AIFIX_AI_OCR_FALLBACK_PROVIDER:ocrspace}
@@ -97,7 +97,7 @@ aifix:
       max-pages: ${AIFIX_AI_OCR_MAX_PAGES:20}
     image-description:
       provider: ${AIFIX_AI_IMAGE_DESCRIPTION_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
-      model: ${QWEN_MULTIMODAL_MODEL:qwen3-omni-flash}
+      model: ${QWEN_MULTIMODAL_MODEL:qwen3.5-omni-flash-2026-03-15}
     image-edit:
       provider: ${AIFIX_AI_IMAGE_EDIT_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
       model: ${QWEN_IMAGE_EDIT_MODEL:qwen-image-edit-plus}
@@ -130,15 +130,18 @@ aifix:
         language: ${OCR_SPACE_LANGUAGE:chs}
         engine: ${OCR_SPACE_ENGINE:2}
         timeout: ${OCR_SPACE_TIMEOUT_SECONDS:30}
+  rag:
+    query-rewrite:
+      enabled: ${AIFIX_RAG_QUERY_REWRITE_ENABLED:true}
   qwen:
     api-key: ${DASHSCOPE_API_KEY:}
     # 兼容模式 HTTP 接口预留配置；当前后端使用 dashscope-sdk-java 官方 SDK，不消费该地址。
     base-url: ${QWEN_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
     chat-model: ${QWEN_CHAT_MODEL:qwen3.6-flash}
-    multimodal-model: ${QWEN_MULTIMODAL_MODEL:qwen3-omni-flash}
-    vision-model: ${QWEN_VISION_MODEL:qwen-vl-plus}
+    multimodal-model: ${QWEN_MULTIMODAL_MODEL:qwen3.5-omni-flash-2026-03-15}
+    vision-model: ${QWEN_VISION_MODEL:qwen3.5-omni-flash-2026-03-15}
     image-edit-model: ${QWEN_IMAGE_EDIT_MODEL:qwen-image-edit-plus}
-    embedding-model: ${QWEN_EMBEDDING_MODEL:text-embedding-v4}
+    embedding-model: ${QWEN_EMBEDDING_MODEL:tongyi-embedding-vision-flash-2026-03-06}
     rerank-model: ${QWEN_RERANK_MODEL:qwen3-rerank}
     rerank-endpoint: ${QWEN_RERANK_ENDPOINT:https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank}
     timeout-seconds: ${QWEN_TIMEOUT_SECONDS:60}

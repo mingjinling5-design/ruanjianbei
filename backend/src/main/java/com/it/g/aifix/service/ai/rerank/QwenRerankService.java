@@ -67,14 +67,6 @@ public class QwenRerankService implements RerankService {
     private Map<String, Object> buildRequestBody(String query, List<RerankCandidate> candidates, int topK) {
         List<String> documents = candidates.stream().map(RerankCandidate::text).toList();
         int topN = Math.min(Math.min(topK, candidates.size()), MAX_CANDIDATES);
-        if (model.toLowerCase().startsWith("qwen3-rerank")) {
-            return Map.of(
-                    "model", model,
-                    "query", query,
-                    "documents", documents,
-                    "top_n", topN
-            );
-        }
         return Map.of(
                 "model", model,
                 "input", Map.of(
@@ -110,7 +102,7 @@ public class QwenRerankService implements RerankService {
                     .build();
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new IllegalStateException("DashScope rerank HTTP " + response.statusCode());
+                throw new IllegalStateException("DashScope rerank HTTP " + response.statusCode() + ": " + response.body());
             }
             return parseResponse(response.body(), candidates);
         } catch (InterruptedException exception) {

@@ -4,8 +4,8 @@ import com.it.g.aifix.common.ApiResponse;
 import com.it.g.aifix.domain.RoleCodes;
 import com.it.g.aifix.dto.RegisterRequest;
 import com.it.g.aifix.security.RequireRoles;
+import com.it.g.aifix.service.DashboardService;
 import com.it.g.aifix.service.FrontendIntegrationService;
-import com.it.g.aifix.service.MvpFacadeService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -30,11 +30,11 @@ import java.util.Map;
 @Tag(name = "前端联调接口", description = "静态页面和 Vue 页面共用的补充联调接口")
 public class FrontendIntegrationController {
     private final FrontendIntegrationService integrationService;
-    private final MvpFacadeService mvpFacadeService;
+    private final DashboardService dashboardService;
 
-    public FrontendIntegrationController(FrontendIntegrationService integrationService, MvpFacadeService mvpFacadeService) {
+    public FrontendIntegrationController(FrontendIntegrationService integrationService, DashboardService dashboardService) {
         this.integrationService = integrationService;
-        this.mvpFacadeService = mvpFacadeService;
+        this.dashboardService = dashboardService;
     }
 
     @GetMapping("/admin/overview")
@@ -47,18 +47,7 @@ public class FrontendIntegrationController {
     @GetMapping("/user/overview")
     @Operation(summary = "普通用户总览")
     public ApiResponse<Map<String, Object>> userOverview() {
-        return ApiResponse.success(mvpFacadeService.dashboard());
-    }
-
-    @GetMapping("/dashboard/charts")
-    @Operation(summary = "仪表盘图表数据")
-    public ApiResponse<Map<String, Object>> dashboardCharts() {
-        Map<String, Object> dashboard = mvpFacadeService.dashboard();
-        return ApiResponse.success(Map.of(
-                "days", dashboard.getOrDefault("days", List.of()),
-                "bars", dashboard.getOrDefault("bars", List.of()),
-                "assets", dashboard.getOrDefault("assets", List.of()),
-                "risks", dashboard.getOrDefault("risks", List.of())));
+        return ApiResponse.success(dashboardService.dashboard());
     }
 
     @GetMapping("/knowledge/libraries")

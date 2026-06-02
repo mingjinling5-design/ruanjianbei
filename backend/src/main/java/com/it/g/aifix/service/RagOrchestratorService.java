@@ -28,7 +28,18 @@ public class RagOrchestratorService {
     private static final int MAX_IMAGE_CHARS = 800;
 
     private static final String FALLBACK_DEFAULT_QUERY = "请给出设备维修建议。";
-    private static final String FALLBACK_NO_EVIDENCE_PREFIX = "未命中知识库证据。请先明确说明该情况，然后仅基于通用设备维修原则给出保守建议。";
+    private static final String FALLBACK_DIRECT_CHAT = """
+            你是专业设备检修问答助手。当前用户未启用知识库检索，请直接回答用户问题。
+            要求：
+            1. 可以基于通用检修经验给出建议，但涉及具体设备参数、扭矩、接线、拆装顺序等内容时，必须提示以现场手册和规程为准。
+            2. 如果问题与设备检修无关，请礼貌引导用户回到设备维修话题。
+            3. 禁止使用 Markdown 格式（如 #、**加粗**、- 列表、```代码块```、表格 | 等），使用纯文本。
+            4. 回复应简洁清楚，优先给出可执行建议。
+            %s
+
+            用户问题：
+            %s
+            """;
     private static final String FALLBACK_RAG_SYSTEM = """
             你是专业设备维修问答助手。请严格基于以下文本证据和图片证据回答用户问题。
             要求：
@@ -65,33 +76,6 @@ public class RagOrchestratorService {
             Pattern.CASE_INSENSITIVE
     );
 
-    // 简单回复的prompt
-    private static final String SIMPLE_CHAT_PROMPT = """
-            【重要指令】你是一个友好的设备检修助手。用户刚刚发送了一条简单的问候或闲聊消息。
-
-            【严格要求】
-            1. 绝对禁止使用"一、二、三"等分章节格式
-            2. 绝对禁止使用表格、列表等结构化格式
-            3. 绝对禁止包含"结论"、"依据"、"操作步骤"、"风险提示"、"参考图片"等章节标题
-            4. 用1-2句简短、自然的口语回复即可
-            5. 如果是问候，简单回应，可以问用户需要什么帮助
-
-            用户消息：%s
-            """;
-
-    // 无证据时的简洁prompt
-    private static final String NO_EVIDENCE_CONCISE_PROMPT = """
-            【重要指令】用户询问了设备问题，但知识库中没有找到相关证据。
-
-            【严格要求】
-            1. 用2-3句简洁的语言回复
-            2. 简要说明未找到相关证据
-            3. 建议用户提供更多细节
-            4. 绝对禁止使用"一、二、三"等分章节格式
-            5. 绝对禁止使用表格格式
-
-            用户问题：%s
-            """;
 
     private final HybridRetrievalService hybridRetrievalService;
     private final LanguageModelService languageModelService;
@@ -125,11 +109,20 @@ public class RagOrchestratorService {
         String normalizedQuery = query == null || query.isBlank() ? "" : query.strip();
         if (isSimpleQuestion(normalizedQuery)) {
             log.info("检测到简单问题，跳过RAG检索: {}", normalizedQuery);
-            String simplePrompt = String.format(SIMPLE_CHAT_PROMPT, normalizedQuery);
+            String simplePrompt = promptTemplateService.renderOrDefault("conversation_simple_chat", Map.of("query", normalizedQuery), "你好，我是设备检修助手。");
             return languageModelService.streamChat(
                     conversationId,
                     query,
                     new ChatGenerationOptions(simplePrompt, List.of(), null, safeImageUrls)
+            );
+        }
+        if (Boolean.FALSE.equals(useKnowledge)) {
+            log.info("用户关闭知识库检索，使用直连对话prompt: {}", normalizedQuery);
+            String directPrompt = buildDirectPrompt(normalizedQuery, imageInsight);
+            return languageModelService.streamChat(
+                    conversationId,
+                    query,
+                    new ChatGenerationOptions(directPrompt, List.of(), null, safeImageUrls)
             );
         }
 
@@ -158,11 +151,21 @@ public class RagOrchestratorService {
         String normalizedQuery = query == null || query.isBlank() ? "" : query.strip();
         if (isSimpleQuestion(normalizedQuery)) {
             log.info("检测到简单问题，跳过RAG检索: {}", normalizedQuery);
-            String simplePrompt = String.format(SIMPLE_CHAT_PROMPT, normalizedQuery);
+            String simplePrompt = promptTemplateService.renderOrDefault("conversation_simple_chat", Map.of("query", normalizedQuery), "你好，我是设备检修助手。");
             String answer = languageModelService.chat(
                     conversationId,
                     query,
                     new ChatGenerationOptions(simplePrompt, List.of(), null, safeImageUrls)
+            );
+            return new RagChatResult(answer, List.of(), null);
+        }
+        if (Boolean.FALSE.equals(useKnowledge)) {
+            log.info("用户关闭知识库检索，使用直连对话prompt: {}", normalizedQuery);
+            String directPrompt = buildDirectPrompt(normalizedQuery, imageInsight);
+            String answer = languageModelService.chat(
+                    conversationId,
+                    query,
+                    new ChatGenerationOptions(directPrompt, List.of(), null, safeImageUrls)
             );
             return new RagChatResult(answer, List.of(), null);
         }
@@ -224,6 +227,23 @@ public class RagOrchestratorService {
         return normalizedQuery + "\n现场图片信息：" + imageInsight;
     }
 
+    private String buildDirectPrompt(String query, String imageInsight) {
+        String normalizedQuery = query == null || query.isBlank()
+                ? promptTemplateService.renderOrDefault("rag_default_query", null, FALLBACK_DEFAULT_QUERY)
+                : query.strip();
+        String imageInsightBlock = (imageInsight != null && !imageInsight.isBlank())
+                ? "\n现场图片识别：\n" + imageInsight
+                : "";
+        String templateResult = promptTemplateService.render("conversation_direct_chat", Map.of(
+                "query", normalizedQuery,
+                "image_insight_block", imageInsightBlock
+        ));
+        if (templateResult != null) {
+            return templateResult;
+        }
+        return FALLBACK_DIRECT_CHAT.formatted(imageInsightBlock, normalizedQuery);
+    }
+
     private HybridRetrievalResponse retrieve(String query, Long deviceId, Boolean useKnowledge, Integer topK, Integer imageTopK) {
         if (Boolean.FALSE.equals(useKnowledge)) {
             return new HybridRetrievalResponse(query, List.of(), List.of(), List.of());
@@ -249,7 +269,7 @@ public class RagOrchestratorService {
         // 判断是否为简单问题
         if (isSimpleQuestion(normalizedQuery)) {
             log.info("检测到简单问题，使用简单回复prompt: {}", normalizedQuery);
-            return String.format(SIMPLE_CHAT_PROMPT, normalizedQuery);
+            return promptTemplateService.renderOrDefault("conversation_simple_chat", Map.of("query", normalizedQuery), "你好，我是设备检修助手。");
         }
 
         String imageInsightBlock = (imageInsight != null && !imageInsight.isBlank())
@@ -257,7 +277,7 @@ public class RagOrchestratorService {
                 : "";
         if (retrieval == null || !retrieval.hasEvidence()) {
             // 没有找到证据时，使用简洁prompt
-            return String.format(NO_EVIDENCE_CONCISE_PROMPT, normalizedQuery);
+            return promptTemplateService.renderOrDefault("rag_no_evidence_concise", Map.of("query", normalizedQuery), "未找到相关知识库证据，请提供更多设备细节。");
         }
         String textEvidence = formatEvidences(retrieval.textEvidences(), MAX_TEXT_CHARS);
         String imageEvidence = formatEvidences(retrieval.imageEvidences(), MAX_IMAGE_CHARS);
@@ -265,7 +285,9 @@ public class RagOrchestratorService {
                 "text_evidence", textEvidence,
                 "image_evidence", imageEvidence,
                 "image_insight_block", imageInsightBlock,
-                "query", normalizedQuery
+                "query", normalizedQuery,
+                "device_model", "",
+                "device_name", ""
         ));
         if (templateResult != null) {
             return templateResult;

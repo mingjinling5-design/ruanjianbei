@@ -5,6 +5,7 @@ import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.entity.WorkOrder;
 import com.it.g.aifix.mapper.DeviceMapper;
 import com.it.g.aifix.mapper.WorkOrderMapper;
+import com.it.g.aifix.service.model.LanguageModelService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -31,7 +32,7 @@ class WorkOrderServiceTest {
             return 1;
         });
 
-        WorkOrderService service = new WorkOrderService(workOrderMapper, deviceMapper, new ObjectMapper());
+        WorkOrderService service = newService(workOrderMapper, deviceMapper);
 
         Map<String, Object> response = service.create(Map.of(
                 "deviceName", "DX-2025 电机控制柜",
@@ -66,7 +67,7 @@ class WorkOrderServiceTest {
         workOrder.setSource("人工创建");
         when(workOrderMapper.selectList(any())).thenReturn(List.of(workOrder));
 
-        WorkOrderService service = new WorkOrderService(workOrderMapper, deviceMapper, new ObjectMapper());
+        WorkOrderService service = newService(workOrderMapper, deviceMapper);
 
         List<Map<String, Object>> rows = service.list("处理中", "DX-2025");
 
@@ -84,7 +85,7 @@ class WorkOrderServiceTest {
         when(workOrderMapper.selectById(404L)).thenReturn(null);
         when(workOrderMapper.selectOne(any())).thenReturn(null);
 
-        WorkOrderService service = new WorkOrderService(workOrderMapper, deviceMapper, new ObjectMapper());
+        WorkOrderService service = newService(workOrderMapper, deviceMapper);
 
         assertThatThrownBy(() -> service.detail("404"))
                 .isInstanceOf(BusinessException.class)
@@ -101,7 +102,7 @@ class WorkOrderServiceTest {
             return 1;
         });
 
-        WorkOrderService service = new WorkOrderService(workOrderMapper, deviceMapper, new ObjectMapper());
+        WorkOrderService service = newService(workOrderMapper, deviceMapper);
 
         Map<String, Object> response = service.smartSubmit(Map.of(
                 "deviceName", "VF-800 变频器",
@@ -117,5 +118,15 @@ class WorkOrderServiceTest {
         assertThat(saved.getAiStepsJson()).contains("安全隔离");
         assertThat(saved.getSource()).isEqualTo("AI 生成");
         assertThat(response.get("aiSteps").toString()).contains("安全隔离");
+    }
+
+    private WorkOrderService newService(WorkOrderMapper workOrderMapper, DeviceMapper deviceMapper) {
+        return new WorkOrderService(
+                workOrderMapper,
+                deviceMapper,
+                new ObjectMapper(),
+                mock(LanguageModelService.class),
+                mock(PromptTemplateService.class)
+        );
     }
 }

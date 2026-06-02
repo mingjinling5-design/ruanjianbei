@@ -43,6 +43,9 @@ public class HybridRetrievalService {
     private static final int DEFAULT_IMAGE_TOP_K = 3;
     private static final int MAX_TOP_K = 20;
     private static final int MAX_RERANK_CANDIDATES = 20;
+    private static final double MIN_RELEVANCE_SCORE = 0.35;
+    private static final int RRF_K = 60;
+    private static final double EXACT_SIGNAL_BOOST = 1.3;
 
     private final EmbeddingModelService embeddingModelService;
     private final VectorStoreService vectorStoreService;
@@ -182,11 +185,17 @@ public class HybridRetrievalService {
                 mergeAndSort(fusedTextEvidences, fusedImageEvidences),
                 Math.min(MAX_RERANK_CANDIDATES, textLimit + imageLimit)
         );
+        double confidence = extractConfidence(merged);
+        if (confidence < MIN_RELEVANCE_SCORE) {
+            log.info("Retrieval confidence {} below threshold {}, returning empty evidences", confidence, MIN_RELEVANCE_SCORE);
+            return new HybridRetrievalResponse(query, List.of(), List.of(), List.of(), confidence);
+        }
         return new HybridRetrievalResponse(
                 query,
                 fusedTextEvidences,
                 fusedImageEvidences,
-                merged
+                merged,
+                confidence
         );
     }
 
@@ -435,25 +444,58 @@ public class HybridRetrievalService {
             boolean exactSignal,
             int limit
     ) {
+        List<RagEvidence> safeVector = vectorEvidences == null ? List.of() : unique(vectorEvidences);
+        List<RagEvidence> safeKeyword = keywordEvidences == null ? List.of() : unique(keywordEvidences);
+        List<RagEvidence> safeExact = exactEvidences == null ? List.of() : unique(exactEvidences);
+
+        List<RagEvidence> sortedVector = sortDesc(safeVector);
+        List<RagEvidence> sortedKeyword = sortDesc(safeKeyword);
+        List<RagEvidence> sortedExact = sortDesc(safeExact);
+
+        Map<String, Integer> vectorRanks = rankMap(sortedVector);
+        Map<String, Integer> keywordRanks = rankMap(sortedKeyword);
+        Map<String, Integer> exactRanks = rankMap(sortedExact);
+
         Map<String, RagEvidence> byId = new LinkedHashMap<>();
-        Map<String, Double> scores = new LinkedHashMap<>();
-        double[] weights = retrievalWeights(
-                vectorEvidences != null && !vectorEvidences.isEmpty(),
-                keywordEvidences != null && !keywordEvidences.isEmpty(),
-                exactEvidences != null && !exactEvidences.isEmpty(),
-                exactSignal
-        );
-        addWeightedEvidence(byId, scores, vectorEvidences, weights[0]);
-        addWeightedEvidence(byId, scores, keywordEvidences, weights[1]);
-        addWeightedEvidence(byId, scores, exactEvidences, weights[2]);
-        return scores.entrySet().stream()
+        for (RagEvidence e : safeVector) {
+            byId.putIfAbsent(evidenceKey(e), e);
+        }
+        for (RagEvidence e : safeKeyword) {
+            byId.putIfAbsent(evidenceKey(e), e);
+        }
+        for (RagEvidence e : safeExact) {
+            byId.putIfAbsent(evidenceKey(e), e);
+        }
+
+        Map<String, Double> rrfScores = new LinkedHashMap<>();
+        for (Map.Entry<String, RagEvidence> entry : byId.entrySet()) {
+            String key = entry.getKey();
+            double rrfScore = 0.0D;
+            if (vectorRanks.containsKey(key)) {
+                rrfScore += 1.0D / (RRF_K + vectorRanks.get(key));
+            }
+            if (keywordRanks.containsKey(key)) {
+                rrfScore += 1.0D / (RRF_K + keywordRanks.get(key));
+            }
+            if (exactRanks.containsKey(key)) {
+                rrfScore += 1.0D / (RRF_K + exactRanks.get(key));
+            }
+            if (exactSignal && exactRanks.containsKey(key)) {
+                rrfScore *= EXACT_SIGNAL_BOOST;
+            }
+            rrfScores.put(key, rrfScore);
+        }
+
+        return byId.entrySet().stream()
                 .map(entry -> {
-                    double retrievalScore = Math.min(1.0D, entry.getValue());
-                    RagEvidence evidence = byId.get(entry.getKey()).withScore(retrievalScore);
+                    String key = entry.getKey();
+                    double rrfScore = rrfScores.getOrDefault(key, 0.0D);
+                    RagEvidence evidence = entry.getValue().withScore(rrfScore);
                     return evidence.withMetadata(withRetrievalMetadata(
                             evidence.metadata(),
-                            "retrievalScore", retrievalScore,
-                            "candidateId", evidenceKey(evidence)
+                            "retrievalScore", rrfScore,
+                            "candidateId", key,
+                            "fusionMethod", "RRF"
                     ));
                 })
                 .sorted(Comparator.comparing((RagEvidence evidence) -> safeScore(evidence.score())).reversed())
@@ -461,43 +503,32 @@ public class HybridRetrievalService {
                 .toList();
     }
 
-    private double[] retrievalWeights(boolean hasVector, boolean hasKeyword, boolean hasExact, boolean exactSignal) {
-        double vectorWeight;
-        double keywordWeight;
-        double exactWeight;
-        if (!hasExact) {
-            keywordWeight = hasKeyword ? (exactSignal ? 0.45D : 0.30D) : 0.0D;
-            vectorWeight = hasVector ? 1.0D - keywordWeight : 0.0D;
-            exactWeight = 0.0D;
-        } else {
-            vectorWeight = hasVector ? (exactSignal ? 0.30D : 0.40D) : 0.0D;
-            keywordWeight = hasKeyword ? 0.25D : 0.0D;
-            exactWeight = exactSignal ? 0.45D : 0.35D;
-        }
-        double total = vectorWeight + keywordWeight + exactWeight;
-        if (total <= 0.0D) {
-            return new double[]{0.0D, 0.0D, 0.0D};
-        }
-        return new double[]{vectorWeight / total, keywordWeight / total, exactWeight / total};
+    private List<RagEvidence> sortDesc(List<RagEvidence> evidences) {
+        return evidences.stream()
+                .sorted(Comparator.comparing((RagEvidence e) -> safeScore(e.score())).reversed())
+                .toList();
     }
 
-    private void addWeightedEvidence(
-            Map<String, RagEvidence> byId,
-            Map<String, Double> scores,
-            List<RagEvidence> evidences,
-            double weight
-    ) {
-        if (evidences == null || evidences.isEmpty() || weight <= 0.0D) {
-            return;
+    private Map<String, Integer> rankMap(List<RagEvidence> sortedEvidences) {
+        Map<String, Integer> ranks = new LinkedHashMap<>();
+        for (int i = 0; i < sortedEvidences.size(); i++) {
+            ranks.put(evidenceKey(sortedEvidences.get(i)), i + 1);
         }
-        for (RagEvidence evidence : unique(evidences)) {
-            String key = evidenceKey(evidence);
-            RagEvidence existing = byId.get(key);
-            if (existing == null || safeScore(evidence.score()) > safeScore(existing.score())) {
-                byId.put(key, evidence);
+        return ranks;
+    }
+
+    private double extractConfidence(List<RagEvidence> merged) {
+        if (merged == null || merged.isEmpty()) {
+            return 0.0D;
+        }
+        RagEvidence topEvidence = merged.get(0);
+        if (topEvidence.metadata() != null) {
+            Object rerankScore = topEvidence.metadata().get("rerankScore");
+            if (rerankScore instanceof Number num) {
+                return num.doubleValue();
             }
-            scores.merge(key, normalizedScore(evidence.score()) * weight, Double::sum);
         }
+        return safeScore(topEvidence.score());
     }
 
     private List<RagEvidence> rerank(String query, List<RagEvidence> evidences, int topK) {
@@ -542,7 +573,7 @@ public class HybridRetrievalService {
             }
             return ordered.values().stream().limit(Math.max(0, topK)).toList();
         } catch (Exception exception) {
-            log.warn("Rerank 重排序失败，已降级返回原始排序结果: {}", exception.getMessage());
+            log.warn("Rerank 重排序失败，已降级返回原始排序结果", exception);
             return sortAndLimit(evidences, topK);
         }
     }

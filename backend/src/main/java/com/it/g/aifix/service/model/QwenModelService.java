@@ -14,14 +14,14 @@ import com.alibaba.dashscope.aigc.multimodalconversation.MultiModalMessageItemIm
 import com.alibaba.dashscope.aigc.multimodalconversation.MultiModalMessageItemText;
 import com.alibaba.dashscope.common.Message;
 import com.alibaba.dashscope.common.Role;
-import com.alibaba.dashscope.embeddings.TextEmbedding;
-import com.alibaba.dashscope.embeddings.TextEmbeddingParam;
-import com.alibaba.dashscope.embeddings.TextEmbeddingResult;
 import com.alibaba.dashscope.exception.ApiException;
 import com.alibaba.dashscope.exception.InputRequiredException;
 import com.alibaba.dashscope.exception.NoApiKeyException;
 import com.alibaba.dashscope.exception.UploadFileException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.config.AiProperties;
 import com.it.g.aifix.config.QwenProperties;
@@ -35,6 +35,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -48,6 +53,8 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
 
     private static final Logger log = LoggerFactory.getLogger(QwenModelService.class);
     private static final String FALLBACK_VISION_PROMPT = "请识别图片中的设备信息、铭牌文字、故障现象和可见风险点。";
+    private static final String MULTIMODAL_EMBEDDING_ENDPOINT =
+            "https://dashscope.aliyuncs.com/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding";
 
     private final AiProperties aiProperties;
     private final QwenProperties qwenProperties;
@@ -56,6 +63,7 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
     private final Executor streamExecutor;
     private final SseEventStoreService sseEventStoreService;
     private final PromptTemplateService promptTemplateService;
+    private final HttpClient httpClient;
     private final AtomicLong localSseSequence = new AtomicLong(System.currentTimeMillis() * 1000L);
 
     public QwenModelService(
@@ -89,6 +97,9 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         this.sseEventStoreService = sseEventStoreService;
         this.promptTemplateService = promptTemplateService;
         this.streamExecutor = streamExecutor == null ? ForkJoinPool.commonPool() : streamExecutor;
+        this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(timeoutSeconds()))
+                .build();
     }
 
     @Override
@@ -136,19 +147,13 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
     @Override
     public List<Double> embedText(String text) {
         ensureApiKeyConfigured("未配置 DASHSCOPE_API_KEY，无法调用向量模型。");
+        if (text == null || text.isBlank()) {
+            return List.of();
+        }
         try {
-            TextEmbeddingParam param = TextEmbeddingParam.builder()
-                    .apiKey(apiKey())
-                    .model(embeddingModel())
-                    .text(text)
-                    .build();
-            TextEmbeddingResult result = new TextEmbedding().call(param);
-            if (result.getOutput() == null || result.getOutput().getEmbeddings() == null || result.getOutput().getEmbeddings().isEmpty()) {
-                throw new BusinessException(500, "向量模型未返回 embedding 结果");
-            }
-            return result.getOutput().getEmbeddings().get(0).getEmbedding();
-        } catch (ApiException | NoApiKeyException exception) {
-            throw new BusinessException(500, "向量模型调用失败");
+            return callMultimodalEmbedding(text);
+        } catch (BusinessException exception) {
+            throw exception;
         } catch (Exception exception) {
             throw new BusinessException(500, "向量模型服务暂时不可用");
         }
@@ -164,6 +169,10 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         String finalPrompt = prompt == null || prompt.isBlank()
                 ? resolveVisionPrompt()
                 : prompt.strip();
+        String resolvedModel = firstNonBlank(model, visionModel());
+        if (isOpenAiCompatibleVisionModel(resolvedModel)) {
+            return callOpenAiCompatibleVision(imageUrl, finalPrompt, resolvedModel);
+        }
         try {
             MultiModalConversationMessage message = MultiModalConversationMessage.builder()
                     .role(Role.USER.getValue())
@@ -174,7 +183,7 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
                     .build();
             MultiModalConversationParam param = MultiModalConversationParam.builder()
                     .apiKey(apiKey())
-                    .model(firstNonBlank(model, visionModel()))
+                    .model(resolvedModel)
                     .messages(List.of(message))
                     .build();
             MultiModalConversationResult result = new MultiModalConversation().call(param);
@@ -190,6 +199,109 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         return promptTemplateService != null
                 ? promptTemplateService.renderOrDefault("vision_inspect", null, FALLBACK_VISION_PROMPT)
                 : FALLBACK_VISION_PROMPT;
+    }
+
+    private List<Double> callMultimodalEmbedding(String text) throws Exception {
+        ObjectNode textContent = objectMapper.createObjectNode();
+        textContent.put("text", text);
+
+        ArrayNode contents = objectMapper.createArrayNode();
+        contents.add(textContent);
+
+        ObjectNode input = objectMapper.createObjectNode();
+        input.set("contents", contents);
+
+        ObjectNode body = objectMapper.createObjectNode();
+        body.put("model", embeddingModel());
+        body.set("input", input);
+
+        int dimensions = embeddingDimensions();
+        if (dimensions > 0) {
+            ObjectNode parameters = objectMapper.createObjectNode();
+            parameters.put("dimension", dimensions);
+            body.set("parameters", parameters);
+        }
+
+        JsonNode root = objectMapper.readTree(callDashScopeEndpoint(MULTIMODAL_EMBEDDING_ENDPOINT, body.toString()));
+        JsonNode embedding = root.path("output").path("embeddings").path(0).path("embedding");
+        if (!embedding.isArray()) {
+            embedding = root.path("data").path(0).path("embedding");
+        }
+        if (!embedding.isArray() || embedding.isEmpty()) {
+            throw new BusinessException(500, "向量模型未返回 embedding 结果");
+        }
+        List<Double> result = new ArrayList<>(embedding.size());
+        for (JsonNode value : embedding) {
+            result.add(value.asDouble());
+        }
+        return result;
+    }
+
+    private String callOpenAiCompatibleVision(String imageUrl, String prompt, String model) {
+        try {
+            ArrayNode content = objectMapper.createArrayNode();
+
+            ObjectNode imagePart = objectMapper.createObjectNode();
+            imagePart.put("type", "image_url");
+            ObjectNode imageUrlNode = objectMapper.createObjectNode();
+            imageUrlNode.put("url", imageUrl);
+            imagePart.set("image_url", imageUrlNode);
+            content.add(imagePart);
+
+            ObjectNode textPart = objectMapper.createObjectNode();
+            textPart.put("type", "text");
+            textPart.put("text", prompt);
+            content.add(textPart);
+
+            ObjectNode userMessage = objectMapper.createObjectNode();
+            userMessage.put("role", "user");
+            userMessage.set("content", content);
+
+            ArrayNode messages = objectMapper.createArrayNode();
+            messages.add(userMessage);
+
+            ObjectNode body = objectMapper.createObjectNode();
+            body.put("model", model);
+            body.set("messages", messages);
+
+            JsonNode root = objectMapper.readTree(callDashScopeEndpoint(qwenCompatibleChatEndpoint(), body.toString()));
+            String result = extractOpenAiCompatibleContent(root);
+            if (result == null || result.isBlank()) {
+                throw new BusinessException(500, "视觉模型未返回识别内容");
+            }
+            return result;
+        } catch (BusinessException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new BusinessException(500, "视觉模型服务暂时不可用");
+        }
+    }
+
+    private String callDashScopeEndpoint(String endpoint, String body) throws Exception {
+        RuntimeException lastException = null;
+        for (int attempt = 0; attempt <= maxRetries(); attempt++) {
+            try {
+                HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint))
+                        .timeout(Duration.ofSeconds(timeoutSeconds()))
+                        .header("Authorization", "Bearer " + apiKey())
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(body))
+                        .build();
+                HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+                if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                    return response.body();
+                }
+                lastException = new IllegalStateException("DashScope HTTP " + response.statusCode());
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw exception;
+            } catch (RuntimeException exception) {
+                lastException = exception;
+            } catch (Exception exception) {
+                lastException = new IllegalStateException("DashScope request failed", exception);
+            }
+        }
+        throw lastException == null ? new IllegalStateException("DashScope request failed") : lastException;
     }
 
     protected void doStreamChat(SseEmitter emitter, String conversationId, String prompt, ChatGenerationOptions options) {
@@ -415,6 +527,12 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         return resolveQwenCapabilityModel("vision", aiProperties == null ? null : aiProperties.vision(), qwenProperties.visionModel());
     }
 
+    private int embeddingDimensions() {
+        AiProperties.Capability embedding = aiProperties == null ? null : aiProperties.embedding();
+        Integer dimensions = embedding == null ? null : embedding.dimensions();
+        return dimensions == null || dimensions <= 0 ? 0 : dimensions;
+    }
+
     private int timeoutSeconds() {
         AiProperties.QwenProvider qwen = qwenProvider();
         Integer timeout = qwen == null ? null : qwen.timeout();
@@ -423,6 +541,45 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         }
         Integer legacyTimeout = qwenProperties.timeoutSeconds();
         return legacyTimeout == null || legacyTimeout <= 0 ? 60 : legacyTimeout;
+    }
+
+    private int maxRetries() {
+        AiProperties.QwenProvider qwen = qwenProvider();
+        Integer retries = qwen == null ? null : qwen.maxRetries();
+        if (retries != null && retries >= 0) {
+            return retries;
+        }
+        Integer legacyRetries = qwenProperties.maxRetries();
+        return legacyRetries == null || legacyRetries < 0 ? 1 : legacyRetries;
+    }
+
+    private String qwenCompatibleChatEndpoint() {
+        String baseUrl = firstNonBlank(qwenProvider() == null ? null : qwenProvider().baseUrl(), qwenProperties.baseUrl());
+        String resolvedBaseUrl = firstNonBlank(baseUrl, "https://dashscope.aliyuncs.com/compatible-mode/v1");
+        return resolvedBaseUrl.replaceAll("/+$", "") + "/chat/completions";
+    }
+
+    private boolean isOpenAiCompatibleVisionModel(String model) {
+        return model != null && model.toLowerCase().contains("omni");
+    }
+
+    private String extractOpenAiCompatibleContent(JsonNode root) {
+        JsonNode content = root.path("choices").path(0).path("message").path("content");
+        if (content.isTextual()) {
+            return content.asText();
+        }
+        if (content.isArray()) {
+            StringBuilder builder = new StringBuilder();
+            for (JsonNode item : content) {
+                if (item.path("text").isTextual()) {
+                    builder.append(item.path("text").asText());
+                } else if (item.path("content").isTextual()) {
+                    builder.append(item.path("content").asText());
+                }
+            }
+            return builder.toString();
+        }
+        return null;
     }
 
     private String resolveQwenCapabilityModel(String capabilityName, AiProperties.Capability capability, String fallbackModel) {

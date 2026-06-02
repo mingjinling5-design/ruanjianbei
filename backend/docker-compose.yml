@@ -10,7 +10,7 @@ services:
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-aifix123}
       TZ: Asia/Shanghai
     ports:
-      - "${MYSQL_PORT:-3306}:3306"
+      - "${MYSQL_PORT:-3307}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
       - ./src/main/resources/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
@@ -83,16 +83,17 @@ services:
       AIFIX_AI_CHAT_PROVIDER: ${AIFIX_AI_CHAT_PROVIDER:-mimo}
       AIFIX_AI_EMBEDDING_PROVIDER: ${AIFIX_AI_EMBEDDING_PROVIDER:-qwen}
       AIFIX_AI_VISION_PROVIDER: ${AIFIX_AI_VISION_PROVIDER:-qwen}
-      AIFIX_AI_OCR_PROVIDER: ${AIFIX_AI_OCR_PROVIDER:-qwen}
+      AIFIX_AI_OCR_PROVIDER: ${AIFIX_AI_OCR_PROVIDER:-baidu}
       AIFIX_AI_IMAGE_DESCRIPTION_PROVIDER: ${AIFIX_AI_IMAGE_DESCRIPTION_PROVIDER:-qwen}
       AIFIX_AI_IMAGE_EDIT_PROVIDER: ${AIFIX_AI_IMAGE_EDIT_PROVIDER:-qwen}
       AIFIX_AI_RERANK_PROVIDER: ${AIFIX_AI_RERANK_PROVIDER:-qwen}
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
       QWEN_CHAT_MODEL: ${QWEN_CHAT_MODEL:-qwen3.6-flash}
-      QWEN_MULTIMODAL_MODEL: ${QWEN_MULTIMODAL_MODEL:-qwen3-omni-flash}
-      QWEN_VISION_MODEL: ${QWEN_VISION_MODEL:-qwen-vl-plus}
+      QWEN_MULTIMODAL_MODEL: ${QWEN_MULTIMODAL_MODEL:-qwen3.5-omni-flash-2026-03-15}
+      QWEN_VISION_MODEL: ${QWEN_VISION_MODEL:-qwen3.5-omni-flash-2026-03-15}
       QWEN_IMAGE_EDIT_MODEL: ${QWEN_IMAGE_EDIT_MODEL:-qwen-image-edit-plus}
-      QWEN_EMBEDDING_MODEL: ${QWEN_EMBEDDING_MODEL:-text-embedding-v4}
+      QWEN_EMBEDDING_MODEL: ${QWEN_EMBEDDING_MODEL:-tongyi-embedding-vision-flash-2026-03-06}
+      QWEN_EMBEDDING_DIMENSIONS: ${QWEN_EMBEDDING_DIMENSIONS:-768}
       QWEN_RERANK_MODEL: ${QWEN_RERANK_MODEL:-qwen3-rerank}
       QWEN_RERANK_ENDPOINT: ${QWEN_RERANK_ENDPOINT:-https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank}
       QWEN_TIMEOUT_SECONDS: ${QWEN_TIMEOUT_SECONDS:-60}

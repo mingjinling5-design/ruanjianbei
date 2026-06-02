@@ -1,0 +1,119 @@
+package com.it.g.aifix.service;
+
+import com.it.g.aifix.dto.*;
+import com.it.g.aifix.service.ai.image.ImageDescriptionService;
+import com.it.g.aifix.service.model.LanguageModelService;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class RagOrchestratorServiceTest {
+
+    private static RagOrchestratorService buildService(PromptTemplateService promptTemplateService,
+                                                       HybridRetrievalService hybridRetrievalService,
+                                                       LanguageModelService languageModelService,
+                                                       ImageDescriptionService imageDescriptionService) {
+        return new RagOrchestratorService(
+                hybridRetrievalService,
+                languageModelService,
+                imageDescriptionService,
+                promptTemplateService
+        );
+    }
+
+    @Test
+    @DisplayName("simple greeting should use template and skip retrieval")
+    void simpleQuestion_shouldUseTemplate_andSkipRetrieval() {
+        PromptTemplateService templates = mock(PromptTemplateService.class);
+        when(templates.renderOrDefault(eq("rag_default_query"), ArgumentMatchers.isNull(), anyString()))
+                .thenReturn("query");
+        when(templates.renderOrDefault(eq("conversation_simple_chat"),
+                ArgumentMatchers.<Map<String, String>>any(), anyString()))
+                .thenReturn("hello reply");
+
+        HybridRetrievalService retrieval = mock(HybridRetrievalService.class);
+        LanguageModelService model = mock(LanguageModelService.class);
+        when(model.chat(any(), any(), any())).thenReturn("hello answer");
+        ImageDescriptionService images = mock(ImageDescriptionService.class);
+
+        RagOrchestratorService service = buildService(templates, retrieval, model, images);
+        RagChatResult result = service.chat("conv-1", "hello", null, true, null, null);
+
+        assertEquals("hello answer", result.answer());
+        assertTrue(result.images().isEmpty());
+        assertNull(result.retrieval());
+        verify(retrieval, never()).retrieve(anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt());
+    }
+
+    @Test
+    @DisplayName("with evidence should use rag_system template with device variables")
+    void withEvidence_shouldUseRagSystemTemplate() {
+        PromptTemplateService templates = mock(PromptTemplateService.class);
+        when(templates.renderOrDefault(eq("rag_default_query"), ArgumentMatchers.isNull(), anyString()))
+                .thenReturn("query");
+        when(templates.render(eq("rag_system"), ArgumentMatchers.<Map<String, String>>any()))
+                .thenReturn("rendered template");
+
+        RagEvidence text = new RagEvidence(
+                RagEvidenceType.TEXT, 1L, 10L, null,
+                "title", "content", null, 1, 1.0, Map.of());
+        RagEvidence image = new RagEvidence(
+                RagEvidenceType.IMAGE, 2L, null, 100L,
+                "img", "desc", "http://img", 2, 0.9, Map.of());
+
+        HybridRetrievalResponse retrievalResponse = new HybridRetrievalResponse(
+                "query", List.of(text), List.of(image), List.of(text, image));
+
+        HybridRetrievalService retrieval = mock(HybridRetrievalService.class);
+        when(retrieval.retrieve(anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt()))
+                .thenReturn(retrievalResponse);
+        LanguageModelService model = mock(LanguageModelService.class);
+        when(model.chat(any(), any(), any())).thenReturn("final answer");
+        ImageDescriptionService images = mock(ImageDescriptionService.class);
+
+        RagOrchestratorService service = buildService(templates, retrieval, model, images);
+        RagChatResult result = service.chat("conv-2", "vibration high", 1L, true, 5, 3);
+
+        assertEquals("final answer", result.answer());
+        assertEquals(retrievalResponse, result.retrieval());
+        verify(templates).render(eq("rag_system"), argThat(vars ->
+                vars.containsKey("text_evidence") &&
+                        vars.containsKey("image_evidence") &&
+                        vars.containsKey("device_model") &&
+                        vars.containsKey("device_name") &&
+                        vars.containsKey("query")));
+    }
+
+    @Test
+    @DisplayName("no evidence should use rag_no_evidence_concise template")
+    void noEvidence_shouldUseNoEvidenceTemplate() {
+        PromptTemplateService templates = mock(PromptTemplateService.class);
+        when(templates.renderOrDefault(eq("rag_default_query"), ArgumentMatchers.isNull(), anyString()))
+                .thenReturn("query");
+        when(templates.renderOrDefault(eq("rag_no_evidence_concise"),
+                ArgumentMatchers.<Map<String, String>>any(), anyString()))
+                .thenReturn("no evidence reply");
+
+        HybridRetrievalResponse empty = new HybridRetrievalResponse(
+                "query", List.of(), List.of(), List.of());
+        HybridRetrievalService retrieval = mock(HybridRetrievalService.class);
+        when(retrieval.retrieve(anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt()))
+                .thenReturn(empty);
+        LanguageModelService model = mock(LanguageModelService.class);
+        when(model.chat(any(), any(), any())).thenReturn("no-evidence");
+        ImageDescriptionService images = mock(ImageDescriptionService.class);
+
+        RagOrchestratorService service = buildService(templates, retrieval, model, images);
+        RagChatResult result = service.chat("conv-3", "pump noise", null, true, null, null);
+
+        assertEquals("no-evidence", result.answer());
+        verify(model).chat(eq("conv-3"), eq("pump noise"), argThat(options ->
+                options.effectivePrompt("x").contains("no evidence reply")));
+    }
+}

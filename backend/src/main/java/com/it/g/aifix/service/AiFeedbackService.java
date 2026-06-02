@@ -138,7 +138,7 @@ public class AiFeedbackService {
     }
 
     /**
-     * 更新反馈状态（来自 MvpFacadeController.submitFeedback）。
+     * 更新反馈状态（兼容旧审核入口）。
      *
      * @param feedbackId 反馈ID
      * @param body 请求体，可含 status（"已处理"/"已驳回"）、remark

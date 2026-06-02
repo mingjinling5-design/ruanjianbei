@@ -73,8 +73,7 @@ public class DemoDataInitializer implements CommandLineRunner {
 
     private void ensureUser(String username, String realName, Role role) {
         User user = userMapper.selectOne(new LambdaQueryWrapper<User>()
-                .eq(User::getUsername, username)
-                .eq(User::getDeleted, 0));
+                .eq(User::getUsername, username));
         if (user == null) {
             user = new User();
             user.setUsername(username);
@@ -83,6 +82,27 @@ public class DemoDataInitializer implements CommandLineRunner {
             user.setStatus(1);
             user.setDeleted(0);
             userMapper.insert(user);
+        } else {
+            boolean changed = false;
+            if (!realName.equals(user.getRealName())) {
+                user.setRealName(realName);
+                changed = true;
+            }
+            if (user.getPasswordHash() == null || user.getPasswordHash().isBlank()) {
+                user.setPasswordHash(passwordEncoder.encode("123456"));
+                changed = true;
+            }
+            if (!Integer.valueOf(1).equals(user.getStatus())) {
+                user.setStatus(1);
+                changed = true;
+            }
+            if (!Integer.valueOf(0).equals(user.getDeleted())) {
+                user.setDeleted(0);
+                changed = true;
+            }
+            if (changed) {
+                userMapper.updateById(user);
+            }
         }
         Long userId = user.getId();
         Long roleId = role.getId();
@@ -99,9 +119,37 @@ public class DemoDataInitializer implements CommandLineRunner {
 
     private void ensureDevice(String model, String name, String category, String site) {
         List<Device> devices = deviceMapper.selectList(new LambdaQueryWrapper<Device>()
-                .eq(Device::getDeviceCode, model)
-                .eq(Device::getDeleted, 0));
+                .eq(Device::getDeviceCode, model));
         if (!devices.isEmpty()) {
+            Device device = devices.get(0);
+            boolean changed = false;
+            if (!name.equals(device.getDeviceName())) {
+                device.setDeviceName(name);
+                changed = true;
+            }
+            if (!model.equals(device.getDeviceModel())) {
+                device.setDeviceModel(model);
+                changed = true;
+            }
+            if (!category.equals(device.getCategory())) {
+                device.setCategory(category);
+                changed = true;
+            }
+            if (!site.equals(device.getManufacturer())) {
+                device.setManufacturer(site);
+                changed = true;
+            }
+            if (!Integer.valueOf(1).equals(device.getStatus())) {
+                device.setStatus(1);
+                changed = true;
+            }
+            if (!Integer.valueOf(0).equals(device.getDeleted())) {
+                device.setDeleted(0);
+                changed = true;
+            }
+            if (changed) {
+                deviceMapper.updateById(device);
+            }
             return;
         }
         Device device = new Device();

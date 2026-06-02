@@ -5,6 +5,8 @@ dist
 *.local
 *.log
 .env.local
+.env
+backend/.env
 e2e-browser-test/playwright-report/
 e2e-browser-test/test-results/
 e2e-browser-test/screenshots/*

@@ -19,7 +19,7 @@ class QwenRerankServiceTest {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Test
-    void qwen3RerankRequestBodyUsesTopLevelQueryDocumentsAndTopN() throws Exception {
+    void qwen3RerankRequestBodyUsesInputParametersFormat() throws Exception {
         try (LocalRerankServer server = LocalRerankServer.ok("""
                 {"output":{"results":[{"index":0,"relevance_score":0.91}]}}
                 """)) {
@@ -29,12 +29,14 @@ class QwenRerankServiceTest {
 
             JsonNode body = objectMapper.readTree(server.requestBody());
             assertThat(body.path("model").asText()).isEqualTo("qwen3-rerank");
-            assertThat(body.path("query").asText()).isEqualTo("reset relay");
-            assertThat(body.path("documents")).hasSize(2);
-            assertThat(body.path("documents").get(0).asText()).isEqualTo("Reset the overload relay.");
-            assertThat(body.path("top_n").asInt()).isEqualTo(1);
-            assertThat(body.has("input")).isFalse();
-            assertThat(body.has("parameters")).isFalse();
+            assertThat(body.path("input").path("query").asText()).isEqualTo("reset relay");
+            assertThat(body.path("input").path("documents")).hasSize(2);
+            assertThat(body.path("input").path("documents").get(0).asText()).isEqualTo("Reset the overload relay.");
+            assertThat(body.path("parameters").path("top_n").asInt()).isEqualTo(1);
+            assertThat(body.path("parameters").path("return_documents").asBoolean()).isFalse();
+            assertThat(body.has("query")).isFalse();
+            assertThat(body.has("documents")).isFalse();
+            assertThat(body.has("top_n")).isFalse();
         }
     }
 

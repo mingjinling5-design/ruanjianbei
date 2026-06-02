@@ -1,0 +1,70 @@
+package com.it.g.aifix.controller;
+
+import com.it.g.aifix.common.ApiResponse;
+import com.it.g.aifix.service.WorkOrderService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api")
+@Tag(name = "工单管理", description = "工单创建、查询、总结及智能提交接口")
+public class WorkOrderController {
+
+    private final WorkOrderService workOrderService;
+
+    public WorkOrderController(WorkOrderService workOrderService) {
+        this.workOrderService = workOrderService;
+    }
+
+    @GetMapping("/work-orders")
+    @Operation(summary = "查询工单列表", description = "按状态和关键字查询工单列表。")
+    public ApiResponse<List<Map<String, Object>>> workOrders(
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String keyword
+    ) {
+        return ApiResponse.success(workOrderService.list(status, keyword));
+    }
+
+    @GetMapping("/work-orders/my")
+    @Operation(summary = "查询我的工单", description = "查询当前用户维度的工单列表。")
+    public ApiResponse<List<Map<String, Object>>> myWorkOrders(
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String keyword
+    ) {
+        return ApiResponse.success(workOrderService.myWorkOrders(status, keyword));
+    }
+
+    @GetMapping("/work-orders/{id}")
+    @Operation(summary = "查询工单详情", description = "根据工单 ID 查询工单详情。")
+    public ApiResponse<Map<String, Object>> workOrderDetail(@PathVariable String id) {
+        return ApiResponse.success(workOrderService.detail(id));
+    }
+
+    @PostMapping("/work-orders")
+    @Operation(summary = "创建工单", description = "根据提交的故障信息创建工单。")
+    public ApiResponse<Map<String, Object>> createWorkOrder(@RequestBody Map<String, Object> body) {
+        return ApiResponse.success(workOrderService.create(body));
+    }
+
+    @PostMapping("/work-orders/summary")
+    @Operation(summary = "生成工单总结", description = "根据处理过程生成工单总结结果。")
+    public ApiResponse<Map<String, Object>> workOrderSummary(@RequestBody Map<String, Object> body) {
+        return ApiResponse.success(workOrderService.summary(body));
+    }
+
+    @PostMapping("/work-orders/smart-submit")
+    @Operation(summary = "智能提交工单", description = "基于 AI 处理总结生成并提交工单。")
+    public ApiResponse<Map<String, Object>> smartSubmitWorkOrder(@RequestBody Map<String, Object> body) {
+        return ApiResponse.success(workOrderService.smartSubmit(body));
+    }
+}

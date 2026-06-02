@@ -16,8 +16,20 @@ public record HybridRetrievalResponse(
         List<RagEvidence> imageEvidences,
 
         @Schema(description = "Merged and reranked evidences")
-        List<RagEvidence> mergedEvidences
+        List<RagEvidence> mergedEvidences,
+
+        @Schema(description = "Confidence score of the top evidence after reranking (0.0 - 1.0)")
+        double confidence
 ) {
+    public HybridRetrievalResponse(
+            String queryText,
+            List<RagEvidence> textEvidences,
+            List<RagEvidence> imageEvidences,
+            List<RagEvidence> mergedEvidences
+    ) {
+        this(queryText, textEvidences, imageEvidences, mergedEvidences, 0.0);
+    }
+
     public boolean hasEvidence() {
         return mergedEvidences != null && !mergedEvidences.isEmpty();
     }
