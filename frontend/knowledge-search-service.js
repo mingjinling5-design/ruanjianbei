@@ -104,6 +104,34 @@
     });
   }
 
+  function getLocalItems() {
+    const data = window.KnowledgeBaseData;
+    if (!data) return [];
+    const items = typeof data.getItems === 'function' ? data.getItems() : data.items;
+    return Array.isArray(items) ? items : [];
+  }
+
+  async function loadLocalItemsIfNeeded() {
+    let items = getLocalItems();
+    if (items.length || !window.KnowledgeBaseData) return items;
+
+    const data = window.KnowledgeBaseData;
+    const loadItems = typeof data.load === 'function'
+      ? data.load
+      : (typeof data.refreshItems === 'function' ? data.refreshItems : data.refresh);
+
+    if (typeof loadItems === 'function') {
+      try {
+        await loadItems.call(data);
+      } catch (error) {
+        console.warn('Local knowledge data load failed:', error);
+      }
+      items = getLocalItems();
+    }
+
+    return items;
+  }
+
   async function searchKnowledge(query, filters = {}) {
     const queryText = String(query || '').trim();
     if (!queryText) {
@@ -155,9 +183,17 @@
     }
 
     // 降级为本地搜索
-    const allItems = window.KnowledgeBaseData?.getItems
-      ? window.KnowledgeBaseData.getItems()
-      : ((window.KnowledgeBaseData && window.KnowledgeBaseData.items) || []);
+    const allItems = await loadLocalItemsIfNeeded();
+    if (!allItems.length) {
+      return {
+        query: queryText,
+        filters,
+        results: [],
+        hasExactMatch: false,
+        matchedId: '',
+        highlight: queryText
+      };
+    }
     const filtered = applyFilters(allItems, filters);
     const base = filtered.length ? filtered : allItems;
     const ranked = base

@@ -18,12 +18,14 @@ class RagOrchestratorServiceTest {
     private static RagOrchestratorService buildService(PromptTemplateService promptTemplateService,
                                                        HybridRetrievalService hybridRetrievalService,
                                                        LanguageModelService languageModelService,
-                                                       ImageDescriptionService imageDescriptionService) {
+                                                       ImageDescriptionService imageDescriptionService,
+                                                       IntentClassificationService intentClassificationService) {
         return new RagOrchestratorService(
                 hybridRetrievalService,
                 languageModelService,
                 imageDescriptionService,
-                promptTemplateService
+                promptTemplateService,
+                intentClassificationService
         );
     }
 
@@ -41,14 +43,42 @@ class RagOrchestratorServiceTest {
         LanguageModelService model = mock(LanguageModelService.class);
         when(model.chat(any(), any(), any())).thenReturn("hello answer");
         ImageDescriptionService images = mock(ImageDescriptionService.class);
+        IntentClassificationService intents = mock(IntentClassificationService.class);
+        when(intents.classify(anyString())).thenReturn(IntentClassificationService.Intent.GREETING);
 
-        RagOrchestratorService service = buildService(templates, retrieval, model, images);
+        RagOrchestratorService service = buildService(templates, retrieval, model, images, intents);
         RagChatResult result = service.chat("conv-1", "hello", null, true, null, null);
 
         assertEquals("hello answer", result.answer());
         assertTrue(result.images().isEmpty());
         assertNull(result.retrieval());
         verify(retrieval, never()).retrieve(anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt());
+    }
+
+    @Test
+    @DisplayName("irrelevant question should use irrelevant template and skip retrieval")
+    void irrelevantQuestion_shouldUseTemplate_andSkipRetrieval() {
+        PromptTemplateService templates = mock(PromptTemplateService.class);
+        when(templates.renderOrDefault(eq("conversation_irrelevant"),
+                ArgumentMatchers.<Map<String, String>>any(), anyString()))
+                .thenReturn("irrelevant reply");
+
+        HybridRetrievalService retrieval = mock(HybridRetrievalService.class);
+        LanguageModelService model = mock(LanguageModelService.class);
+        when(model.chat(any(), any(), any())).thenReturn("scope answer");
+        ImageDescriptionService images = mock(ImageDescriptionService.class);
+        IntentClassificationService intents = mock(IntentClassificationService.class);
+        when(intents.classify(anyString())).thenReturn(IntentClassificationService.Intent.IRRELEVANT);
+
+        RagOrchestratorService service = buildService(templates, retrieval, model, images, intents);
+        RagChatResult result = service.chat("conv-irrelevant", "帮我写一篇关于春天的散文，要求800字", null, true, null, null);
+
+        assertEquals("scope answer", result.answer());
+        assertTrue(result.images().isEmpty());
+        assertNull(result.retrieval());
+        verify(retrieval, never()).retrieve(anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt());
+        verify(model).chat(eq("conv-irrelevant"), anyString(), argThat(options ->
+                options.effectivePrompt("x").contains("irrelevant reply")));
     }
 
     @Test
@@ -76,8 +106,10 @@ class RagOrchestratorServiceTest {
         LanguageModelService model = mock(LanguageModelService.class);
         when(model.chat(any(), any(), any())).thenReturn("final answer");
         ImageDescriptionService images = mock(ImageDescriptionService.class);
+        IntentClassificationService intents = mock(IntentClassificationService.class);
+        when(intents.classify(anyString())).thenReturn(IntentClassificationService.Intent.DEVICE);
 
-        RagOrchestratorService service = buildService(templates, retrieval, model, images);
+        RagOrchestratorService service = buildService(templates, retrieval, model, images, intents);
         RagChatResult result = service.chat("conv-2", "vibration high", 1L, true, 5, 3);
 
         assertEquals("final answer", result.answer());
@@ -108,8 +140,10 @@ class RagOrchestratorServiceTest {
         LanguageModelService model = mock(LanguageModelService.class);
         when(model.chat(any(), any(), any())).thenReturn("no-evidence");
         ImageDescriptionService images = mock(ImageDescriptionService.class);
+        IntentClassificationService intents = mock(IntentClassificationService.class);
+        when(intents.classify(anyString())).thenReturn(IntentClassificationService.Intent.DEVICE);
 
-        RagOrchestratorService service = buildService(templates, retrieval, model, images);
+        RagOrchestratorService service = buildService(templates, retrieval, model, images, intents);
         RagChatResult result = service.chat("conv-3", "pump noise", null, true, null, null);
 
         assertEquals("no-evidence", result.answer());

@@ -100,15 +100,18 @@
   async function refresh() {
     const api = window.MaintenanceApi;
     if (!api) return { workOrders, devices, knowledgeItems, searchLogs };
-    const [orderResponse, deviceResponse, knowledgeResponse] = await Promise.all([
+    const [orderResponse, deviceResponse, knowledgeResponse] = await Promise.allSettled([
       api.listWorkOrders(),
       api.listDevices(),
       api.listKnowledge()
     ]);
-    replaceRows(workOrders, rows(orderResponse).map(normalizeWorkOrder));
-    replaceRows(devices, rows(deviceResponse).map(normalizeDevice));
-    replaceRows(knowledgeItems, rows(knowledgeResponse).map(normalizeKnowledge));
+    if (orderResponse.status === 'fulfilled') replaceRows(workOrders, rows(orderResponse.value).map(normalizeWorkOrder));
+    if (deviceResponse.status === 'fulfilled') replaceRows(devices, rows(deviceResponse.value).map(normalizeDevice));
+    if (knowledgeResponse.status === 'fulfilled') replaceRows(knowledgeItems, rows(knowledgeResponse.value).map(normalizeKnowledge));
     replaceRows(searchLogs, []);
+    if (orderResponse.status === 'rejected' && deviceResponse.status === 'rejected') {
+      throw orderResponse.reason || deviceResponse.reason;
+    }
     return { workOrders, devices, knowledgeItems, searchLogs };
   }
 

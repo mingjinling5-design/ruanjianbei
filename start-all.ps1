@@ -68,6 +68,14 @@ function Get-ConfigValue {
     return $DefaultValue
 }
 
+function Set-ProcessEnvFromMap {
+    param([hashtable]$EnvMap)
+
+    foreach ($key in $EnvMap.Keys) {
+        [Environment]::SetEnvironmentVariable($key, [string]$EnvMap[$key], "Process")
+    }
+}
+
 function Get-MaskedValue {
     param([string]$Value)
 
@@ -80,6 +88,32 @@ function Get-MaskedValue {
     }
 
     return "{0}***{1}" -f $Value.Substring(0, 4), $Value.Substring($Value.Length - 4)
+}
+
+function Stop-BackendJarProcesses {
+    param([string]$BackendRoot)
+
+    $jarName = "Aifix-0.0.1-SNAPSHOT.jar"
+    $absoluteJarPath = Join-Path $BackendRoot "target\$jarName"
+    $jarNamePattern = [regex]::Escape($jarName)
+    $absoluteJarPattern = [regex]::Escape($absoluteJarPath)
+    $processes = @(Get-CimInstance Win32_Process | Where-Object {
+            ($_.Name -eq "java.exe" -or $_.Name -eq "javaw.exe") -and
+            -not [string]::IsNullOrWhiteSpace($_.CommandLine) -and
+            ($_.CommandLine -match $jarNamePattern) -and
+            ($_.CommandLine -match "(^|\s)-jar(\s|$)" -or $_.CommandLine -match $absoluteJarPattern)
+        })
+
+    if ($processes.Count -eq 0) {
+        return
+    }
+
+    Write-Host "Stopping existing backend jar process(es) before packaging..."
+    foreach ($process in $processes) {
+        Write-Host ("- PID {0}: {1}" -f $process.ProcessId, $process.CommandLine)
+        Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+    Start-Sleep -Seconds 2
 }
 
 function Test-DockerReady {
@@ -197,6 +231,7 @@ $envFile = Join-Path $backendRoot ".env"
 $envLocalFile = Join-Path $backendRoot ".env.local"
 $effectiveEnvFile = if (Test-Path -LiteralPath $envLocalFile) { $envLocalFile } else { $envFile }
 $envMap = Get-EnvMap -EnvFile $effectiveEnvFile
+Set-ProcessEnvFromMap -EnvMap $envMap
 
 $dashscopeApiKey = Get-ConfigValue -EnvMap $envMap -Name "DASHSCOPE_API_KEY"
 $jwtSecret = Get-ConfigValue -EnvMap $envMap -Name "AIFIX_JWT_SECRET"
@@ -240,12 +275,19 @@ if ([string]::IsNullOrWhiteSpace($jwtSecret) -or $jwtSecret -eq "please-change-t
 }
 
 Start-DockerDesktopIfNeeded -TimeoutSeconds $DockerTimeoutSeconds
+Stop-BackendJarProcesses -BackendRoot $backendRoot
 Invoke-BackendPackage -BackendRoot $backendRoot
 
 Write-Host ""
 Write-Host "Starting Docker Compose services: MySQL, Redis, backend, frontend..."
 Push-Location $backendRoot
 try {
+    Write-Host "Recreating backend container so Docker DNS/env changes are applied..."
+    docker compose --env-file $effectiveEnvFile rm -sf backend
+    if ($LASTEXITCODE -ne 0) {
+        throw "Docker Compose backend cleanup failed."
+    }
+
     docker compose --env-file $effectiveEnvFile up -d --build --remove-orphans
     if ($LASTEXITCODE -ne 0) {
         throw "Docker Compose startup failed."

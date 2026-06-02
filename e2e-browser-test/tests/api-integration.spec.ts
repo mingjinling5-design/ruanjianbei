@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import './support/failure-screenshot';
 
 const BACKEND_URL = 'http://localhost:8080';
 const FRONTEND_URL = 'http://localhost:5173';
@@ -116,56 +117,35 @@ test.describe('API Integration Tests', () => {
 
 test.describe('Frontend Page Tests', () => {
   test('should load device page', async ({ page }) => {
-    await page.goto('/');
-    await page.waitForLoadState('networkidle');
-    
-    // Try to navigate to device page
-    const deviceLink = page.locator('a[href*="device"], a:has-text("设备")').first();
-    
-    if (await deviceLink.isVisible()) {
-      await deviceLink.click();
-      await page.waitForLoadState('networkidle');
-      await page.screenshot({ path: 'screenshots/device-page.png' });
-      console.log('Device page loaded');
-    } else {
-      console.log('Device link not found on homepage');
-      await page.screenshot({ path: 'screenshots/homepage-for-device.png' });
-    }
+    await page.goto('/1.html', { waitUntil: 'domcontentloaded' });
+    const deviceLink = page.locator('nav a', { hasText: '设备台账' }).first();
+    await expect(deviceLink, 'homepage must expose a real device ledger navigation link').toBeVisible();
+    await expect(deviceLink).toHaveAttribute('href', /设备台账|device/i);
+    await deviceLink.click();
+    expect(decodeURIComponent(new URL(page.url()).pathname)).toMatch(/设备台账|device/i);
+    await expect(page.locator('body')).toContainText('设备');
+    await page.screenshot({ path: 'screenshots/device-page.png' });
   });
 
   test('should load knowledge page', async ({ page }) => {
-    await page.goto('/');
-    await page.waitForLoadState('networkidle');
-    
-    // Try to navigate to knowledge page
-    const knowledgeLink = page.locator('a[href*="knowledge"], a:has-text("知识")').first();
-    
-    if (await knowledgeLink.isVisible()) {
-      await knowledgeLink.click();
-      await page.waitForLoadState('networkidle');
-      await page.screenshot({ path: 'screenshots/knowledge-page.png' });
-      console.log('Knowledge page loaded');
-    } else {
-      console.log('Knowledge link not found on homepage');
-      await page.screenshot({ path: 'screenshots/homepage-for-knowledge.png' });
-    }
+    await page.goto('/1.html', { waitUntil: 'domcontentloaded' });
+    const knowledgeLink = page.locator('nav a', { hasText: 'AI知识库' }).first();
+    await expect(knowledgeLink, 'homepage must expose a real knowledge navigation link').toBeVisible();
+    await expect(knowledgeLink).toHaveAttribute('href', /ai知识库|knowledge/i);
+    await knowledgeLink.click();
+    expect(decodeURIComponent(new URL(page.url()).pathname)).toMatch(/ai知识库|knowledge/i);
+    await expect(page.locator('body')).toContainText('知识');
+    await page.screenshot({ path: 'screenshots/knowledge-page.png' });
   });
 
   test('should load workorder page', async ({ page }) => {
-    await page.goto('/');
-    await page.waitForLoadState('networkidle');
-    
-    // Try to navigate to workorder page
-    const workorderLink = page.locator('a[href*="workorder"], a:has-text("工单")').first();
-    
-    if (await workorderLink.isVisible()) {
-      await workorderLink.click();
-      await page.waitForLoadState('networkidle');
-      await page.screenshot({ path: 'screenshots/workorder-page.png' });
-      console.log('Workorder page loaded');
-    } else {
-      console.log('Workorder link not found on homepage');
-      await page.screenshot({ path: 'screenshots/homepage-for-workorder.png' });
-    }
+    await page.goto('/1.html', { waitUntil: 'domcontentloaded' });
+    const workorderLink = page.locator('nav a', { hasText: '任务中心' }).first();
+    await expect(workorderLink, 'homepage must expose a real work-order navigation link').toBeVisible();
+    await expect(workorderLink).toHaveAttribute('href', /任务中心|workorder/i);
+    await workorderLink.click();
+    expect(decodeURIComponent(new URL(page.url()).pathname)).toMatch(/任务中心|workorder/i);
+    await expect(page.locator('body')).toContainText('工单');
+    await page.screenshot({ path: 'screenshots/workorder-page.png' });
   });
 });

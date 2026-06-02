@@ -2,6 +2,7 @@ import http from './http'
 import { mockApi } from './mock'
 import type {
   ChatRequest,
+  ChatImageEvidence,
   ChatResult,
   ChatStreamCallbacks,
   ChatStreamDone,
@@ -172,6 +173,46 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' ? value as Record<string, unknown> : undefined
 }
 
+function normalizeImageEvidence(value: unknown): ChatImageEvidence | undefined {
+  const record = asRecord(value)
+  if (!record) return undefined
+  const rawImageId = record.imageId ?? record.id
+  const imageUrl = record.imageUrl ?? record.url ?? record.src
+  if (rawImageId == null || imageUrl == null) return undefined
+  const rawPageNo = record.pageNo ?? record.page
+  const pageNo = rawPageNo == null || rawPageNo === '' ? undefined : Number(rawPageNo)
+  return {
+    imageId: typeof rawImageId === 'number' ? rawImageId : String(rawImageId),
+    imageUrl: String(imageUrl),
+    title: record.title == null ? undefined : String(record.title),
+    pageNo: Number.isFinite(pageNo) ? pageNo : undefined,
+    content: record.content == null ? undefined : String(record.content)
+  }
+}
+
+function normalizeImageEvidences(value: unknown): ChatImageEvidence[] {
+  return Array.isArray(value)
+    ? value.map(normalizeImageEvidence).filter((item): item is ChatImageEvidence => Boolean(item))
+    : []
+}
+
+function imagesFromRecord(record?: Record<string, unknown>) {
+  if (!record) return []
+  return normalizeImageEvidences(record.images ?? record.imageEvidences)
+}
+
+function mergeImages(target: ChatImageEvidence[], incoming: ChatImageEvidence[]) {
+  for (const image of incoming) {
+    const key = String(image.imageId)
+    const index = target.findIndex((item) => String(item.imageId) === key)
+    if (index === -1) {
+      target.push(image)
+    } else {
+      target[index] = { ...target[index], ...image }
+    }
+  }
+}
+
 function parsePayload(value: string): unknown {
   try {
     return JSON.parse(value)
@@ -274,7 +315,9 @@ async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbac
     signal,
     body: JSON.stringify({
       conversationId: data.conversationId,
-      prompt: data.message
+      prompt: data.message,
+      deviceId: data.deviceId,
+      useKnowledge: true
     })
   })
 
@@ -302,6 +345,7 @@ async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbac
   let reply = ''
   let conversationId: string | undefined
   let messageId: string | undefined
+  const images: ChatImageEvidence[] = []
 
   const consume = (block: string) => {
     const parsed = parseSseBlock(block)
@@ -309,20 +353,22 @@ async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbac
 
     if (parsed.event === 'session') {
       const normalized = normalizeSseEvent(parsed.event, parsed.data)
+      mergeImages(images, imagesFromRecord(normalized.record))
       const session = normalized.record as unknown as ChatStreamSession
       conversationId = session.conversationId || conversationId
       messageId = session.messageId || messageId
-      callbacks.onSession?.(session)
+      callbacks.onSession?.({ ...session, images: session.images || [...images] })
       return
     }
 
     if (parsed.event === 'done') {
       const normalized = normalizeSseEvent(parsed.event, parsed.data)
+      mergeImages(images, imagesFromRecord(normalized.record))
       const done = normalized.record as unknown as ChatStreamDone
       conversationId = done.conversationId || conversationId
       messageId = done.messageId || messageId
       if (done.answer) reply = done.answer
-      callbacks.onDone?.(done)
+      callbacks.onDone?.({ ...done, images: done.images || [...images] })
       return
     }
 
@@ -334,6 +380,7 @@ async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbac
     }
 
     const delta = resolveDelta(parsed.event, parsed.data)
+    mergeImages(images, imagesFromRecord(delta.event as unknown as Record<string, unknown> | undefined))
     if (delta.content) {
       reply += delta.content
       callbacks.onDelta?.(delta.content, delta.event)
@@ -362,7 +409,7 @@ async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbac
     signal?.removeEventListener('abort', cancelReader)
   }
 
-  return { reply, references: [], conversationId, messageId }
+  return { reply, references: [], images, conversationId, messageId }
 }
 
 export const api = {

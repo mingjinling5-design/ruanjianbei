@@ -15,7 +15,6 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
@@ -63,35 +62,68 @@ public class RagOrchestratorService {
             用户问题：
             %s
             """;
+    private static final String FALLBACK_NO_EVIDENCE = """
+            当前知识库未找到与该问题直接匹配的证据，以下建议基于通用设备维修原则，仅供参考，具体操作请以现场手册和规程为准。
 
-    // 简单问候和闲聊的模式
-    private static final Pattern SIMPLE_GREETING_PATTERN = Pattern.compile(
-            "^(你好|您好|嗨|hi|hello|hey|早上好|下午好|晚上好|在吗|在不在|你是谁|你是啥|你能做什么|你能干啥|帮助|help|谢谢|感谢|好的|明白|知道了|嗯|哦|ok|OK)$",
-            Pattern.CASE_INSENSITIVE
-    );
+            一、初步判断
+            根据您描述的故障现象，初步判断可能存在硬件异常或运行参数越限，具体原因需现场排查确认。
 
-    // 设备相关问题的关键词
-    private static final Pattern DEVICE_KEYWORD_PATTERN = Pattern.compile(
-            "(故障|异常|报警|维修|检修|维护|保养|振动|温度|压力|泄漏|噪音|磨损|更换|拆装|安装|参数|设置|调整|检查|排查|处理|解决|诊断|原因|分析|步骤|流程|方案|工单|SOP|手册)",
-            Pattern.CASE_INSENSITIVE
-    );
+            二、可能原因
+            1. 机械部件磨损或松动（待现场确认）
+            2. 电气连接异常或传感器故障（待现场确认）
+            3. 散热系统异常导致温升（待现场确认）
 
+            三、风险等级
+            中 — 涉及温升异常和异响，可能存在进一步恶化风险，建议尽快排查。
+
+            四、建议检查项
+            1. 检查内容：外观检查。检查方法：目视检查设备外观是否有明显异常。预期结果：无变形、变色、烧蚀。风险等级：低。
+            2. 检查内容：温度检测。检查方法：使用红外测温仪检测关键部位温度。预期结果：温度在正常范围内（待现场确认具体阈值）。风险等级：低。
+            3. 检查内容：电气连接检查。检查方法：断电后检查接线端子是否松动。预期结果：连接牢固无松动。风险等级：中。
+
+            五、是否需要生成作业指引
+            建议生成详细作业指引，因为该故障涉及温升和异响，需要系统化排查。
+
+            六、下一步建议
+            1. 补充资料：请提供设备手册、历史维修记录、近期运行参数
+            2. 建议联系：设备厂家技术支持或有经验的维修工程师
+            3. 停机建议：如温升持续升高或异响加剧，建议立即停机
+            4. 工单建议：建议创建检修工单，记录排查过程和结果
+
+            用户问题：
+            %s
+            """;
+    private static final String FALLBACK_IRRELEVANT_CHAT = """
+            你是Aifix设备检修智能助手，专注于工业设备维修问答。
+
+            当前用户的问题与设备维修无关，超出了你的专业范围。请礼貌说明你的专业范围是设备维修，不要回答无关问题的内容，并引导用户提出设备相关问题。
+
+            可参考示例：如何检查电机轴承磨损；水泵振动异常怎么处理；变压器油温升高是什么原因。
+
+            禁止使用Markdown格式，使用纯文本。
+
+            用户问题：
+            %s
+            """;
 
     private final HybridRetrievalService hybridRetrievalService;
     private final LanguageModelService languageModelService;
     private final ImageDescriptionService imageDescriptionService;
     private final PromptTemplateService promptTemplateService;
+    private final IntentClassificationService intentClassificationService;
 
     public RagOrchestratorService(
             HybridRetrievalService hybridRetrievalService,
             LanguageModelService languageModelService,
             ImageDescriptionService imageDescriptionService,
-            PromptTemplateService promptTemplateService
+            PromptTemplateService promptTemplateService,
+            IntentClassificationService intentClassificationService
     ) {
         this.hybridRetrievalService = hybridRetrievalService;
         this.languageModelService = languageModelService;
         this.imageDescriptionService = imageDescriptionService;
         this.promptTemplateService = promptTemplateService;
+        this.intentClassificationService = intentClassificationService;
     }
 
     public SseEmitter streamChat(String conversationId, String query, Long deviceId,
@@ -105,15 +137,24 @@ public class RagOrchestratorService {
         List<String> safeImageUrls = sanitizeImageUrls(imageUrls);
         String imageInsight = extractImageInsights(safeImageUrls);
 
-        // 判断是否为简单问题，如果是则跳过RAG检索
         String normalizedQuery = query == null || query.isBlank() ? "" : query.strip();
-        if (isSimpleQuestion(normalizedQuery)) {
-            log.info("检测到简单问题，跳过RAG检索: {}", normalizedQuery);
+        IntentClassificationService.Intent intent = classifyIntent(buildRetrievalQuery(normalizedQuery, imageInsight));
+        if (intent == IntentClassificationService.Intent.GREETING) {
+            log.info("检测到问候/简单闲聊，跳过RAG检索: {}", normalizedQuery);
             String simplePrompt = promptTemplateService.renderOrDefault("conversation_simple_chat", Map.of("query", normalizedQuery), "你好，我是设备检修助手。");
             return languageModelService.streamChat(
                     conversationId,
                     query,
                     new ChatGenerationOptions(simplePrompt, List.of(), null, safeImageUrls)
+            );
+        }
+        if (intent == IntentClassificationService.Intent.IRRELEVANT) {
+            log.info("检测到非设备检修问题，跳过RAG检索: {}", normalizedQuery);
+            String irrelevantPrompt = buildIrrelevantPrompt(normalizedQuery);
+            return languageModelService.streamChat(
+                    conversationId,
+                    query,
+                    new ChatGenerationOptions(irrelevantPrompt, List.of(), null, safeImageUrls)
             );
         }
         if (Boolean.FALSE.equals(useKnowledge)) {
@@ -147,15 +188,25 @@ public class RagOrchestratorService {
         List<String> safeImageUrls = sanitizeImageUrls(imageUrls);
         String imageInsight = extractImageInsights(safeImageUrls);
 
-        // 判断是否为简单问题，如果是则跳过RAG检索
         String normalizedQuery = query == null || query.isBlank() ? "" : query.strip();
-        if (isSimpleQuestion(normalizedQuery)) {
-            log.info("检测到简单问题，跳过RAG检索: {}", normalizedQuery);
+        IntentClassificationService.Intent intent = classifyIntent(buildRetrievalQuery(normalizedQuery, imageInsight));
+        if (intent == IntentClassificationService.Intent.GREETING) {
+            log.info("检测到问候/简单闲聊，跳过RAG检索: {}", normalizedQuery);
             String simplePrompt = promptTemplateService.renderOrDefault("conversation_simple_chat", Map.of("query", normalizedQuery), "你好，我是设备检修助手。");
             String answer = languageModelService.chat(
                     conversationId,
                     query,
                     new ChatGenerationOptions(simplePrompt, List.of(), null, safeImageUrls)
+            );
+            return new RagChatResult(answer, List.of(), null);
+        }
+        if (intent == IntentClassificationService.Intent.IRRELEVANT) {
+            log.info("检测到非设备检修问题，跳过RAG检索: {}", normalizedQuery);
+            String irrelevantPrompt = buildIrrelevantPrompt(normalizedQuery);
+            String answer = languageModelService.chat(
+                    conversationId,
+                    query,
+                    new ChatGenerationOptions(irrelevantPrompt, List.of(), null, safeImageUrls)
             );
             return new RagChatResult(answer, List.of(), null);
         }
@@ -244,6 +295,25 @@ public class RagOrchestratorService {
         return FALLBACK_DIRECT_CHAT.formatted(imageInsightBlock, normalizedQuery);
     }
 
+    private String buildIrrelevantPrompt(String query) {
+        String normalizedQuery = query == null || query.isBlank() ? "" : query.strip();
+        return promptTemplateService.renderOrDefault(
+                "conversation_irrelevant",
+                Map.of("query", normalizedQuery),
+                FALLBACK_IRRELEVANT_CHAT.formatted(normalizedQuery)
+        );
+    }
+
+    private IntentClassificationService.Intent classifyIntent(String query) {
+        try {
+            IntentClassificationService.Intent intent = intentClassificationService.classify(query);
+            return intent == null ? IntentClassificationService.Intent.DEVICE : intent;
+        } catch (Exception exception) {
+            log.warn("意图分类失败，降级执行RAG检索: {}", exception.getMessage());
+            return IntentClassificationService.Intent.DEVICE;
+        }
+    }
+
     private HybridRetrievalResponse retrieve(String query, Long deviceId, Boolean useKnowledge, Integer topK, Integer imageTopK) {
         if (Boolean.FALSE.equals(useKnowledge)) {
             return new HybridRetrievalResponse(query, List.of(), List.of(), List.of());
@@ -266,18 +336,12 @@ public class RagOrchestratorService {
                 ? promptTemplateService.renderOrDefault("rag_default_query", null, FALLBACK_DEFAULT_QUERY)
                 : query.strip();
 
-        // 判断是否为简单问题
-        if (isSimpleQuestion(normalizedQuery)) {
-            log.info("检测到简单问题，使用简单回复prompt: {}", normalizedQuery);
-            return promptTemplateService.renderOrDefault("conversation_simple_chat", Map.of("query", normalizedQuery), "你好，我是设备检修助手。");
-        }
-
         String imageInsightBlock = (imageInsight != null && !imageInsight.isBlank())
                 ? "\n\n现场图片识别：\n" + imageInsight
                 : "";
         if (retrieval == null || !retrieval.hasEvidence()) {
-            // 没有找到证据时，使用简洁prompt
-            return promptTemplateService.renderOrDefault("rag_no_evidence_concise", Map.of("query", normalizedQuery), "未找到相关知识库证据，请提供更多设备细节。");
+            // 没有找到证据时，使用结构化无证据prompt
+            return promptTemplateService.renderOrDefault("rag_no_evidence_concise", Map.of("query", normalizedQuery), FALLBACK_NO_EVIDENCE.formatted(normalizedQuery));
         }
         String textEvidence = formatEvidences(retrieval.textEvidences(), MAX_TEXT_CHARS);
         String imageEvidence = formatEvidences(retrieval.imageEvidences(), MAX_IMAGE_CHARS);
@@ -293,25 +357,6 @@ public class RagOrchestratorService {
             return templateResult;
         }
         return FALLBACK_RAG_SYSTEM.formatted(textEvidence, imageEvidence, imageInsightBlock, normalizedQuery);
-    }
-
-    /**
-     * 判断是否为简单问题（问候、闲聊等）
-     */
-    private boolean isSimpleQuestion(String query) {
-        if (query == null || query.isBlank()) {
-            return true;
-        }
-        String trimmed = query.trim();
-        // 短文本且匹配问候模式
-        if (trimmed.length() <= 10 && SIMPLE_GREETING_PATTERN.matcher(trimmed).matches()) {
-            return true;
-        }
-        // 不包含设备相关关键词的短文本（长度限制改为10个字符）
-        if (trimmed.length() <= 10 && !DEVICE_KEYWORD_PATTERN.matcher(trimmed).find()) {
-            return true;
-        }
-        return false;
     }
 
     private String formatEvidences(List<RagEvidence> evidences, int maxContentChars) {

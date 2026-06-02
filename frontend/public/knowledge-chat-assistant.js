@@ -66,11 +66,7 @@
         highlights: item.keywords || []
       }));
     }
-    if (window.parent && window.parent !== window) {
-      window.parent.location.hash = `#/knowledge/${encodeURIComponent(id)}`;
-    } else {
-      window.location.href = `knowledge-detail.html?id=${encodeURIComponent(id)}`;
-    }
+    window.location.href = `knowledge-detail.html?id=${encodeURIComponent(id)}`;
   }
 
   function classifyIntent(question) {
@@ -93,10 +89,10 @@
     return `${lastUser?.content || ''} ${lastAssistant?.topic || ''} ${question}`.trim();
   }
 
-  function searchKnowledge(question, intent) {
+  async function searchKnowledge(question, intent) {
     const query = effectiveQuestion(question, intent);
     if (window.KnowledgeSearchService?.searchKnowledge) {
-      const result = window.KnowledgeSearchService.searchKnowledge(query);
+      const result = await window.KnowledgeSearchService.searchKnowledge(query);
       state.lastResults = result.results.slice(0, 4);
       return state.lastResults;
     }
@@ -113,7 +109,7 @@
     return [title].concat(list.map((item, index) => `${index + 1}. ${item}`));
   }
 
-  function buildLocalReply(question) {
+  async function buildLocalReply(question) {
     const intent = classifyIntent(question);
     if (intent === 'greeting') {
       return {
@@ -125,7 +121,7 @@
       };
     }
 
-    const results = searchKnowledge(question, intent);
+    const results = await searchKnowledge(question, intent);
     const top = results[0]?.item;
     if (!top) {
       return {
@@ -231,7 +227,7 @@
         body: JSON.stringify({
           question,
           history: state.history.slice(-10),
-          knowledgeCandidates: searchKnowledge(question, classifyIntent(question)).map(result => ({
+            knowledgeCandidates: (await searchKnowledge(question, classifyIntent(question))).map(result => ({
             id: result.item.id,
             title: result.item.title,
             category: result.item.category,
@@ -342,7 +338,7 @@
     if (input) input.value = '';
     setSending(true);
     const backendReply = await callBackendAssistant(question);
-    const reply = backendReply || buildLocalReply(question);
+    const reply = backendReply || await buildLocalReply(question);
     addAssistantMessage(reply.text, reply.refs, { topic: reply.topic });
     setSending(false);
   }

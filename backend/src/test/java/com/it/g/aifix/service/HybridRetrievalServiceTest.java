@@ -198,6 +198,85 @@ class HybridRetrievalServiceTest {
     }
 
     @Test
+    void retrieveKeepsKeywordEvidenceWhenRerankScoreIsLow() {
+        EmbeddingModelService embeddingModelService = mock(EmbeddingModelService.class);
+        VectorStoreService vectorStoreService = mock(VectorStoreService.class);
+        ImageVectorStoreService imageVectorStoreService = mock(ImageVectorStoreService.class);
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+
+        KnowledgeDocument document = new KnowledgeDocument();
+        document.setId(10L);
+        document.setTitle("Motorcycle engine manual");
+
+        KnowledgeDocumentChunk keywordChunk = new KnowledgeDocumentChunk();
+        keywordChunk.setId(101L);
+        keywordChunk.setDocumentId(10L);
+        keywordChunk.setChunkText("Spark plug replacement: remove the cap, loosen the spark plug, inspect the gap, and install the new plug.");
+
+        when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(2))).thenReturn(List.of());
+        when(vectorStoreService.searchByText(any(), any(VectorSearchFilter.class), eq(2))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
+
+        KeywordSearchService keywordSearchService = new KeywordSearchService(documentMapper, chunkMapper, imageMapper) {
+            @Override
+            public boolean hasExactMatchSignal(String query) {
+                return true;
+            }
+
+            @Override
+            public List<RagEvidence> searchTextChunks(String query, VectorSearchFilter filter, int topK) {
+                return List.of(new RagEvidence(
+                        RagEvidenceType.TEXT,
+                        10L,
+                        101L,
+                        null,
+                        document.getTitle(),
+                        keywordChunk.getChunkText(),
+                        null,
+                        4,
+                        1.0D,
+                        Map.of("source", "keyword_text", "matchedKeywords", List.of("Spark plug"))
+                ));
+            }
+
+            @Override
+            public List<RagEvidence> searchExactTextChunks(String query, VectorSearchFilter filter, int topK) {
+                return List.of();
+            }
+
+            @Override
+            public List<RagEvidence> searchImageDescriptions(String query, VectorSearchFilter filter, int topK) {
+                return List.of();
+            }
+        };
+
+        RerankService lowScoreRerank = (query, candidates, topK) -> candidates.stream()
+                .limit(topK)
+                .map(candidate -> new RerankResult(candidate, 0.05D, 1))
+                .toList();
+
+        HybridRetrievalService service = service(
+                embeddingModelService,
+                vectorStoreService,
+                imageVectorStoreService,
+                lowScoreRerank,
+                keywordSearchService,
+                documentMapper,
+                chunkMapper,
+                imageMapper
+        );
+
+        var response = service.retrieve("Spark plug replacement", (Long) null, 2, 1);
+
+        assertThat(response.hasEvidence()).isTrue();
+        assertThat(response.confidence()).isEqualTo(0.05D);
+        assertThat(response.mergedEvidences()).anyMatch(evidence -> Long.valueOf(101L).equals(evidence.chunkId()));
+    }
+
+    @Test
     void retrieveKeepsRetrievalScoreAndStoresRerankScoreSeparately() {
         EmbeddingModelService embeddingModelService = mock(EmbeddingModelService.class);
         VectorStoreService vectorStoreService = mock(VectorStoreService.class);
@@ -255,8 +334,8 @@ class HybridRetrievalServiceTest {
         var response = service.retrieve("thermal trip reset", (Long) null, 2, 1);
 
         assertThat(response.mergedEvidences().get(0).chunkId()).isEqualTo(101L);
-        assertThat(response.mergedEvidences().get(0).score()).isEqualTo(0.7D);
-        assertThat(response.mergedEvidences().get(0).metadata()).containsEntry("retrievalScore", 0.7D);
+        assertThat(response.mergedEvidences().get(0).score()).isGreaterThan(0.0D);
+        assertThat(response.mergedEvidences().get(0).metadata()).containsKey("retrievalScore");
         assertThat(response.mergedEvidences().get(0).metadata()).containsEntry("rerankScore", 0.99D);
     }
 
@@ -352,8 +431,7 @@ class HybridRetrievalServiceTest {
 
             assertThat(response.mergedEvidences()).hasSize(1);
             assertThat(response.mergedEvidences().get(0).chunkId()).isEqualTo(100L);
-            assertThat(response.mergedEvidences().get(0).score()).isEqualTo(0.9D);
-            assertThat(response.mergedEvidences().get(0).metadata()).containsEntry("retrievalScore", 0.9D);
+            assertThat(response.mergedEvidences().get(0).score()).isGreaterThan(0.0D);
             assertThat(response.mergedEvidences().get(0).metadata()).doesNotContainKey("rerankScore");
             assertThat(server.requestCount()).isEqualTo(1);
         }

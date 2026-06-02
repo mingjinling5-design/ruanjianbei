@@ -28,6 +28,21 @@
     }[priority] || 'border-gray-200 bg-gray-50 text-gray-600';
   }
 
+  function responseRows(response) {
+    const value = response && response.data !== undefined ? response.data : response;
+    return Array.isArray(value) ? value : [];
+  }
+
+  function replaceRows(target, rows) {
+    target.splice(0, target.length, ...rows);
+  }
+
+  function showCreateFeedback(message, tone = 'error') {
+    const feedback = byId('createFeedback');
+    feedback.textContent = message || '';
+    feedback.className = `mt-3 text-xs ${tone === 'success' ? 'text-green-600' : 'text-red-600'}`;
+  }
+
   function openDetail(id) {
     if (parent && parent !== window) parent.location.hash = '#/workorders/' + encodeURIComponent(id);
     else location.href = `workorder-detail.html?id=${encodeURIComponent(id)}`;
@@ -65,11 +80,16 @@
       <td>${escapeHtml(order.team)}</td><td class="text-xs text-gray-500">${escapeHtml(order.submittedAt)}</td>
       <td><button data-order-id="${escapeHtml(order.id)}" class="font-bold text-blue-600 hover:underline">查看详情</button></td>
     </tr>`).join('');
+    byId('emptyState').textContent = '暂无符合条件的工单';
     byId('emptyState').classList.toggle('hidden', rows.length > 0);
     byId('tableSummary').textContent = `共 ${rows.length} 条`;
   }
 
   function renderCharts() {
+    if (typeof echarts === 'undefined') {
+      console.warn('[task-center] echarts CDN 未加载，跳过图表渲染');
+      return;
+    }
     const distribution = chartData.statusDistribution();
     const trend = chartData.orderTrend();
     statusChart ||= echarts.init(byId('statusChart'));
@@ -79,31 +99,73 @@
   }
 
   function renderDevices() {
-    byId('createDevice').innerHTML = chartData.devices.length
+    const deviceSelect = byId('createDevice');
+    deviceSelect.disabled = chartData.devices.length === 0;
+    deviceSelect.innerHTML = chartData.devices.length
       ? chartData.devices.map(item => `<option value="${escapeHtml(item.backendId || item.id)}" data-name="${escapeHtml(item.name)}" data-model="${escapeHtml(item.model)}">${escapeHtml(item.name)} / ${escapeHtml(item.model)}</option>`).join('')
-      : '<option value="">暂无设备，请联系管理员新增</option>';
+      : '<option value="">暂无可用设备，请联系管理员新增或启用设备</option>';
+  }
+
+  async function loadOrders() {
+    const response = await window.MaintenanceApi.listWorkOrders();
+    replaceRows(chartData.workOrders, responseRows(response).map(chartData.normalizeWorkOrder));
+  }
+
+  async function loadDevices() {
+    const response = await window.MaintenanceApi.listDevices();
+    replaceRows(chartData.devices, responseRows(response).map(chartData.normalizeDevice));
   }
 
   async function refresh() {
-    await chartData.refresh();
+    const [ordersResult, devicesResult] = await Promise.allSettled([loadOrders(), loadDevices()]);
     renderMetrics();
     renderTable();
     renderCharts();
     renderDevices();
+    if (ordersResult.status === 'rejected') {
+      byId('emptyState').textContent = `工单加载失败：${ordersResult.reason?.message || '未知错误'}`;
+      byId('emptyState').classList.remove('hidden');
+      throw ordersResult.reason;
+    }
+    if (devicesResult.status === 'rejected' && !byId('createModal').classList.contains('hidden')) {
+      showCreateFeedback(`设备列表加载失败：${devicesResult.reason?.message || '未知错误'}`);
+    }
   }
 
   function toggleModal(show) {
     byId('createModal').classList.toggle('hidden', !show);
     byId('createModal').classList.toggle('flex', show);
-    byId('createFeedback').textContent = '';
+    showCreateFeedback('');
+  }
+
+  async function openCreateModal() {
+    toggleModal(true);
+    const deviceSelect = byId('createDevice');
+    if (!chartData.devices.length) {
+      deviceSelect.disabled = true;
+      deviceSelect.innerHTML = '<option value="">设备加载中...</option>';
+    }
+    try {
+      await loadDevices();
+      renderDevices();
+      if (!chartData.devices.length) {
+        showCreateFeedback('当前没有可用设备，无法提交工单。请先在管理员端新增或启用设备。');
+      }
+    } catch (error) {
+      renderDevices();
+      showCreateFeedback(`设备列表加载失败：${error.message || '未知错误'}`);
+    }
   }
 
   async function createOrder(event) {
     event.preventDefault();
     const deviceOption = byId('createDevice').selectedOptions[0];
-    if (!deviceOption?.value) return byId('createFeedback').textContent = '请先联系管理员新增设备。';
+    if (!deviceOption?.value) return showCreateFeedback('请选择一个真实设备后再提交工单。');
+    const submitButton = event.submitter || byId('createForm').querySelector('button[type="submit"], button:not([type])');
+    if (submitButton) submitButton.disabled = true;
+    showCreateFeedback('');
     try {
-      await window.MaintenanceApi.createWorkOrder({
+      const createResponse = await window.MaintenanceApi.createWorkOrder({
         deviceId: deviceOption.value,
         deviceName: deviceOption.dataset.name,
         deviceModel: deviceOption.dataset.model,
@@ -114,11 +176,19 @@
         contactPhone: byId('createPhone').value.trim(),
         status: '待处理'
       });
+      await loadOrders();
+      renderMetrics();
+      renderTable();
+      renderCharts();
       byId('createForm').reset();
       toggleModal(false);
-      await refresh();
+      if (!chartData.workOrders.some(order => order.backendId === String(createResponse?.data?.id))) {
+        await refresh();
+      }
     } catch (error) {
-      byId('createFeedback').textContent = error.message || '工单提交失败';
+      showCreateFeedback(`工单提交失败：${error.message || '未知错误'}`);
+    } finally {
+      if (submitButton) submitButton.disabled = false;
     }
   }
 
@@ -128,10 +198,10 @@
   });
   ['keywordInput', 'statusFilter', 'priorityFilter'].forEach(id => byId(id).addEventListener(id === 'keywordInput' ? 'input' : 'change', renderTable));
   byId('refreshBtn').addEventListener('click', refresh);
-  byId('openCreateBtn').addEventListener('click', () => toggleModal(true));
+  byId('openCreateBtn').addEventListener('click', openCreateModal);
   byId('closeCreateBtn').addEventListener('click', () => toggleModal(false));
   byId('cancelCreateBtn').addEventListener('click', () => toggleModal(false));
   byId('createForm').addEventListener('submit', createOrder);
-  window.addEventListener('resize', () => { statusChart?.resize(); trendChart?.resize(); });
-  refresh().catch(error => { byId('emptyState').textContent = error.message || '工单加载失败'; byId('emptyState').classList.remove('hidden'); });
+  window.addEventListener('resize', () => { if (typeof echarts !== 'undefined') { statusChart?.resize(); trendChart?.resize(); } });
+  refresh().catch(error => { byId('emptyState').textContent = `工单加载失败：${error.message || '未知错误'}`; byId('emptyState').classList.remove('hidden'); });
 })();

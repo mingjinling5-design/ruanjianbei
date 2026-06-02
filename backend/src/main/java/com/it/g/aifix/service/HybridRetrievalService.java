@@ -186,7 +186,8 @@ public class HybridRetrievalService {
                 Math.min(MAX_RERANK_CANDIDATES, textLimit + imageLimit)
         );
         double confidence = extractConfidence(merged);
-        if (confidence < MIN_RELEVANCE_SCORE) {
+        boolean hasGenuineRerank = hasGenuineRerankScore(merged);
+        if (hasGenuineRerank && confidence < MIN_RELEVANCE_SCORE && !hasDeterministicRecallEvidence(merged)) {
             log.info("Retrieval confidence {} below threshold {}, returning empty evidences", confidence, MIN_RELEVANCE_SCORE);
             return new HybridRetrievalResponse(query, List.of(), List.of(), List.of(), confidence);
         }
@@ -529,6 +530,63 @@ public class HybridRetrievalService {
             }
         }
         return safeScore(topEvidence.score());
+    }
+
+    /**
+     * Checks whether the merged evidences contain a genuine rerank score from a real rerank model.
+     * NoopRerankService passes through the original retrieval score as rerankScore,
+     * so we detect this by comparing rerankScore with retrievalScore.
+     */
+    private boolean hasGenuineRerankScore(List<RagEvidence> merged) {
+        if (merged == null || merged.isEmpty()) {
+            return false;
+        }
+        RagEvidence topEvidence = merged.get(0);
+        if (topEvidence.metadata() == null) {
+            return false;
+        }
+        Object rerankValue = topEvidence.metadata().get("rerankScore");
+        Object retrievalValue = topEvidence.metadata().get("retrievalScore");
+        if (!(rerankValue instanceof Number rerankNum)) {
+            return false;
+        }
+        if (!(retrievalValue instanceof Number retrievalNum)) {
+            return true;
+        }
+        double rerankScore = rerankNum.doubleValue();
+        double retrievalScore = retrievalNum.doubleValue();
+        if (retrievalScore <= 0.0D) {
+            return true;
+        }
+        double ratio = Math.abs(rerankScore - retrievalScore) / retrievalScore;
+        return ratio > 0.01D;
+    }
+
+    private boolean hasDeterministicRecallEvidence(List<RagEvidence> evidences) {
+        if (evidences == null || evidences.isEmpty()) {
+            return false;
+        }
+        for (RagEvidence evidence : evidences) {
+            Map<String, Object> metadata = evidence.metadata();
+            if (metadata == null || metadata.isEmpty()) {
+                continue;
+            }
+            Object exactMatch = metadata.get("exactMatch");
+            if (Boolean.TRUE.equals(exactMatch)) {
+                return true;
+            }
+            Object source = metadata.get("source");
+            if (source != null) {
+                String sourceText = String.valueOf(source);
+                if ("keyword_text".equalsIgnoreCase(sourceText)
+                        || "keyword_image".equalsIgnoreCase(sourceText)
+                        || "exact_text".equalsIgnoreCase(sourceText)
+                        || "exact_image".equalsIgnoreCase(sourceText)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private List<RagEvidence> rerank(String query, List<RagEvidence> evidences, int topK) {

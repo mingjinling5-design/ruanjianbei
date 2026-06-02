@@ -25,6 +25,7 @@ public class KnowledgeDocumentImageService {
     private static final String PARSE_STATUS_PARSED = "PARSED";
     private static final String PARSE_STATUS_DESCRIPTION_FAILED = "DESCRIPTION_FAILED";
     private static final int ERROR_MESSAGE_MAX_LENGTH = 1000;
+    private static final int TEXT_COLUMN_SAFE_BYTES = 60_000;
     private static final String IMAGE_DESCRIPTION_PROMPT = """
             Generate a detailed, structured, searchable maintenance-manual image description in Chinese.
             Include image type, visible parts, labels, arrows, marks, direction, relative position,
@@ -118,10 +119,10 @@ public class KnowledgeDocumentImageService {
         try {
             String imageInput = toModelImageInput(image);
             String description = imageDescriptionService.describe(imageInput, IMAGE_DESCRIPTION_PROMPT);
-            String normalizedDescription = description == null ? "" : description.strip();
+            String normalizedDescription = truncateUtf8(description == null ? "" : description.strip(), TEXT_COLUMN_SAFE_BYTES);
             image.setDescription(normalizedDescription);
             image.setImageType(resolveImageType(normalizedDescription));
-            image.setSearchableText(buildSearchableText(image, normalizedDescription));
+            image.setSearchableText(truncateUtf8(buildSearchableText(image, normalizedDescription), TEXT_COLUMN_SAFE_BYTES));
             image.setVectorStatus(VectorStatus.NOT_INDEXED);
             image.setParseStatus(PARSE_STATUS_PARSED);
             image.setErrorMessage(null);
@@ -325,6 +326,25 @@ public class KnowledgeDocumentImageService {
             return null;
         }
         return value.length() <= maxLength ? value : value.substring(0, maxLength);
+    }
+
+    private String truncateUtf8(String text, int maxBytes) {
+        if (text == null || maxBytes <= 0) {
+            return "";
+        }
+        int bytes = 0;
+        int end = 0;
+        while (end < text.length()) {
+            int codePoint = text.codePointAt(end);
+            int charCount = Character.charCount(codePoint);
+            int codePointBytes = new String(Character.toChars(codePoint)).getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+            if (bytes + codePointBytes > maxBytes) {
+                break;
+            }
+            bytes += codePointBytes;
+            end += charCount;
+        }
+        return text.substring(0, end);
     }
 
     private String nullToEmpty(Object value) {

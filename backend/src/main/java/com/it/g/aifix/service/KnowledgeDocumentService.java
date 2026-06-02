@@ -36,6 +36,7 @@ import java.util.UUID;
 public class KnowledgeDocumentService {
 
     private static final DateTimeFormatter AUDIT_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final String SOURCE_FRONTEND_UPLOAD = "FRONTEND_UPLOAD";
 
     private final KnowledgeDocumentMapper documentMapper;
     private final AuditRecordMapper auditRecordMapper;
@@ -73,6 +74,8 @@ public class KnowledgeDocumentService {
             String originalName = file.getOriginalFilename() == null ? "unknown" : file.getOriginalFilename();
             String extension = resolveExtension(originalName);
             String storedName = UUID.randomUUID() + extension;
+            String normalizedSourceType = sourceType == null || sourceType.isBlank() ? "UPLOAD" : sourceType.strip();
+            boolean autoApprove = SOURCE_FRONTEND_UPLOAD.equalsIgnoreCase(normalizedSourceType);
             Path uploadDir = Path.of(storageProperties.uploadDir()).toAbsolutePath().normalize();
             Files.createDirectories(uploadDir);
             Path target = uploadDir.resolve(storedName);
@@ -82,7 +85,7 @@ public class KnowledgeDocumentService {
 
             KnowledgeDocument document = new KnowledgeDocument();
             document.setTitle(title);
-            document.setSourceType(sourceType == null || sourceType.isBlank() ? "UPLOAD" : sourceType);
+            document.setSourceType(normalizedSourceType);
             document.setFileType(resolveFileType(extension));
             document.setFileName(originalName);
             document.setFileUrl(storageProperties.publicPrefix() + "/" + storedName);
@@ -90,13 +93,19 @@ public class KnowledgeDocumentService {
             document.setContentHash(sha256(content));
             document.setUploaderId(UserContextHolder.get().userId());
             document.setDeviceId(deviceId);
-            document.setReviewStatus(ReviewStatus.PENDING);
+            document.setReviewStatus(autoApprove ? ReviewStatus.APPROVED : ReviewStatus.PENDING);
             document.setParseStatus("UPLOADED");
             document.setVectorStatus(VectorStatus.NOT_INDEXED);
             document.setVectorCollection(milvusProperties.collection());
             document.setChunkCount(0);
+            if (autoApprove) {
+                document.setApprovedAt(LocalDateTime.now());
+            }
             document.setDeleted(0);
             documentMapper.insert(document);
+            if (autoApprove) {
+                documentIndexTaskService.createDocumentParseTask(document.getId());
+            }
             return document;
         } catch (Exception exception) {
             throw new BusinessException(500, "文件上传失败");

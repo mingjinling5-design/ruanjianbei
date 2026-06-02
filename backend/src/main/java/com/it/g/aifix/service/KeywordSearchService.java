@@ -188,7 +188,10 @@ public class KeywordSearchService {
         List<KnowledgeDocument> documents = documentMapper.selectList(new LambdaQueryWrapper<KnowledgeDocument>()
                 .eq(KnowledgeDocument::getDeleted, 0)
                 .eq(KnowledgeDocument::getReviewStatus, ReviewStatus.APPROVED)
-                .eq(filter != null && filter.deviceId() != null, KnowledgeDocument::getDeviceId, filter == null ? null : filter.deviceId())
+                .and(filter != null && filter.deviceId() != null,
+                        wrapper -> wrapper.eq(KnowledgeDocument::getDeviceId, filter.deviceId())
+                                .or()
+                                .isNull(KnowledgeDocument::getDeviceId))
                 .in(filter != null && !filter.effectiveDocumentIds().isEmpty(), KnowledgeDocument::getId, filter == null ? List.of() : filter.effectiveDocumentIds())
                 .in(filter != null && !filter.effectiveFileTypes().isEmpty(), KnowledgeDocument::getFileType, filter == null ? List.of() : filter.effectiveFileTypes()));
         return documents == null ? List.of() : documents;

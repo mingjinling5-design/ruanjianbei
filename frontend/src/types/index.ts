@@ -86,9 +86,18 @@ export interface CreateWorkOrderRequest {
   source?: WorkOrderSource
 }
 
+export interface ChatImageEvidence {
+  imageId: number | string
+  imageUrl: string
+  title?: string
+  pageNo?: number
+  content?: string
+}
+
 export interface ChatResult {
   reply: string
   references: string[]
+  images?: ChatImageEvidence[]
   conversationId?: string
   messageId?: string
   judgement?: string
@@ -108,18 +117,23 @@ export interface ChatMessage {
 export interface ChatRequest {
   message: string
   conversationId?: string
+  deviceId?: string
+  deviceName?: string
+  deviceModel?: string
 }
 
 export interface ChatStreamSession {
   conversationId: string
   messageId?: string
   userMessageId?: string
+  images?: ChatImageEvidence[]
 }
 
 export interface ChatStreamDone {
   conversationId?: string
   messageId?: string
   answer?: string
+  images?: ChatImageEvidence[]
 }
 
 export interface ChatStreamCallbacks {

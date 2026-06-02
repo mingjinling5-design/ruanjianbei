@@ -1,10 +1,10 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>智能设备检修系统 - 工作台 (对话加宽版)</title>
-    <script src="https://cdn.tailwindcss.com" defer></script>
+    <script src="./cdn-compat.js"></script><script src="https://cdn.tailwindcss.com" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js" defer></script>
     <script src="./chart-data.js"></script>
     <script src="./api-interface.js"></script>
@@ -385,12 +385,9 @@
                     <label class="block">
                         <span class="mb-1 block text-[11px] font-bold text-gray-500">当前设备</span>
                         <select id="deviceSelect" class="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm font-medium text-gray-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
-                            <option value="AC-001">1号空压机</option>
-                            <option value="AC-002">2号空压机</option>
-                            <option value="MOTOR-A03">输送带电机 A-03</option>
-                            <option value="PUMP-P02">冷却水泵 P-02</option>
-                            <option value="GGD-01">配电柜 GGD-01</option>
-                            <option value="CNC-06">数控机床 CNC-06</option>
+                            <option value="DX-2025">DX-2025 电机控制柜</option>
+                            <option value="RB-410">RB-410 机器人关节</option>
+                            <option value="VF-800">VF-800 变频器</option>
                         </select>
                     </label>
                     <div>

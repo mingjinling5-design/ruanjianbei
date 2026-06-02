@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import './support/failure-screenshot';
 
 const BASE_URL = 'http://localhost:5173';
 const BACKEND_URL = 'http://localhost:8080';

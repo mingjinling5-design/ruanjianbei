@@ -53,6 +53,8 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
 
     private static final Logger log = LoggerFactory.getLogger(QwenModelService.class);
     private static final String FALLBACK_VISION_PROMPT = "请识别图片中的设备信息、铭牌文字、故障现象和可见风险点。";
+    private static final String TEXT_EMBEDDING_ENDPOINT =
+            "https://dashscope.aliyuncs.com/api/v1/services/embeddings/text-embedding/text-embedding";
     private static final String MULTIMODAL_EMBEDDING_ENDPOINT =
             "https://dashscope.aliyuncs.com/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding";
 
@@ -151,7 +153,11 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
             return List.of();
         }
         try {
-            return callMultimodalEmbedding(text);
+            String model = embeddingModel();
+            if (isTextEmbeddingModel(model)) {
+                return callTextEmbedding(text, model);
+            }
+            return callMultimodalEmbedding(text, model);
         } catch (BusinessException exception) {
             throw exception;
         } catch (Exception exception) {
@@ -201,7 +207,23 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
                 : FALLBACK_VISION_PROMPT;
     }
 
-    private List<Double> callMultimodalEmbedding(String text) throws Exception {
+    private List<Double> callTextEmbedding(String text, String model) throws Exception {
+        ArrayNode texts = objectMapper.createArrayNode();
+        texts.add(text);
+
+        ObjectNode input = objectMapper.createObjectNode();
+        input.set("texts", texts);
+
+        ObjectNode body = objectMapper.createObjectNode();
+        body.put("model", model);
+        body.set("input", input);
+        addEmbeddingDimension(body);
+
+        JsonNode root = objectMapper.readTree(callDashScopeEndpoint(TEXT_EMBEDDING_ENDPOINT, body.toString()));
+        return parseEmbedding(root);
+    }
+
+    private List<Double> callMultimodalEmbedding(String text, String model) throws Exception {
         ObjectNode textContent = objectMapper.createObjectNode();
         textContent.put("text", text);
 
@@ -212,17 +234,24 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         input.set("contents", contents);
 
         ObjectNode body = objectMapper.createObjectNode();
-        body.put("model", embeddingModel());
+        body.put("model", model);
         body.set("input", input);
+        addEmbeddingDimension(body);
 
+        JsonNode root = objectMapper.readTree(callDashScopeEndpoint(MULTIMODAL_EMBEDDING_ENDPOINT, body.toString()));
+        return parseEmbedding(root);
+    }
+
+    private void addEmbeddingDimension(ObjectNode body) {
         int dimensions = embeddingDimensions();
         if (dimensions > 0) {
             ObjectNode parameters = objectMapper.createObjectNode();
             parameters.put("dimension", dimensions);
             body.set("parameters", parameters);
         }
+    }
 
-        JsonNode root = objectMapper.readTree(callDashScopeEndpoint(MULTIMODAL_EMBEDDING_ENDPOINT, body.toString()));
+    private List<Double> parseEmbedding(JsonNode root) {
         JsonNode embedding = root.path("output").path("embeddings").path(0).path("embedding");
         if (!embedding.isArray()) {
             embedding = root.path("data").path(0).path("embedding");
@@ -277,7 +306,7 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         }
     }
 
-    private String callDashScopeEndpoint(String endpoint, String body) throws Exception {
+    protected String callDashScopeEndpoint(String endpoint, String body) throws Exception {
         RuntimeException lastException = null;
         for (int attempt = 0; attempt <= maxRetries(); attempt++) {
             try {
@@ -561,6 +590,10 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
 
     private boolean isOpenAiCompatibleVisionModel(String model) {
         return model != null && model.toLowerCase().contains("omni");
+    }
+
+    private boolean isTextEmbeddingModel(String model) {
+        return model == null || model.isBlank() || model.toLowerCase().startsWith("text-embedding");
     }
 
     private String extractOpenAiCompatibleContent(JsonNode root) {

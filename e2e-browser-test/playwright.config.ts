@@ -4,19 +4,22 @@ export default defineConfig({
   testDir: './tests',
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
-  retries: 0,
+  retries: process.env.CI ? 1 : 0,
   workers: 1,
+  timeout: 60000,
+  expect: { timeout: 10000 },
   reporter: [
     ['html', { outputFolder: 'playwright-report', open: 'never' }],
     ['list']
   ],
   use: {
     baseURL: 'http://localhost:5173',
-    trace: 'on',
-    screenshot: 'on',
-    video: 'on',
-    headless: false,
-    slowMo: 1000,
+    trace: 'on-first-retry',
+    screenshot: 'only-on-failure',
+    video: 'retain-on-failure',
+    headless: true,
+    actionTimeout: 10000,
+    navigationTimeout: 30000,
   },
   projects: [
     {
@@ -25,8 +28,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'echo "Using existing server"',
+    command: 'echo "Using existing server on port 5173"',
     url: 'http://localhost:5173',
     reuseExistingServer: true,
+    timeout: 10000,
   },
 });

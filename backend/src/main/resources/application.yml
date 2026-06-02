@@ -85,11 +85,11 @@ aifix:
       model: ${QWEN_CHAT_MODEL:qwen3.6-flash}
     embedding:
       provider: ${AIFIX_AI_EMBEDDING_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
-      model: ${QWEN_EMBEDDING_MODEL:tongyi-embedding-vision-flash-2026-03-06}
-      dimensions: ${QWEN_EMBEDDING_DIMENSIONS:768}
+      model: ${QWEN_EMBEDDING_MODEL:text-embedding-v4}
+      dimensions: ${QWEN_EMBEDDING_DIMENSIONS:1024}
     vision:
       provider: ${AIFIX_AI_VISION_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
-      model: ${QWEN_VISION_MODEL:qwen3.5-omni-flash-2026-03-15}
+      model: ${QWEN_VISION_MODEL:qwen-image-2.0-pro-2026-03-03}
     ocr:
       provider: ${AIFIX_AI_OCR_PROVIDER:baidu}
       fallback-provider: ${AIFIX_AI_OCR_FALLBACK_PROVIDER:ocrspace}
@@ -131,6 +131,10 @@ aifix:
         engine: ${OCR_SPACE_ENGINE:2}
         timeout: ${OCR_SPACE_TIMEOUT_SECONDS:30}
   rag:
+    intent-classification:
+      enabled: ${AIFIX_RAG_INTENT_CLASSIFICATION_ENABLED:true}
+      model: ${QWEN_INTENT_CLASSIFICATION_MODEL:qwen3.6-27b}
+      fallback-to-device-on-error: ${AIFIX_RAG_INTENT_CLASSIFICATION_FALLBACK_TO_DEVICE_ON_ERROR:true}
     query-rewrite:
       enabled: ${AIFIX_RAG_QUERY_REWRITE_ENABLED:true}
   qwen:
@@ -141,7 +145,7 @@ aifix:
     multimodal-model: ${QWEN_MULTIMODAL_MODEL:qwen3.5-omni-flash-2026-03-15}
     vision-model: ${QWEN_VISION_MODEL:qwen3.5-omni-flash-2026-03-15}
     image-edit-model: ${QWEN_IMAGE_EDIT_MODEL:qwen-image-edit-plus}
-    embedding-model: ${QWEN_EMBEDDING_MODEL:tongyi-embedding-vision-flash-2026-03-06}
+    embedding-model: ${QWEN_EMBEDDING_MODEL:text-embedding-v4}
     rerank-model: ${QWEN_RERANK_MODEL:qwen3-rerank}
     rerank-endpoint: ${QWEN_RERANK_ENDPOINT:https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank}
     timeout-seconds: ${QWEN_TIMEOUT_SECONDS:60}
@@ -152,8 +156,8 @@ aifix:
     port: ${MILVUS_PORT:19530}
     token: ${MILVUS_TOKEN:}
     database: ${MILVUS_DATABASE:default}
-    collection: ${MILVUS_COLLECTION:aifix_knowledge_chunks}
-    image-collection: ${MILVUS_IMAGE_COLLECTION:aifix_knowledge_images}
+    collection: ${MILVUS_COLLECTION:aifix_knowledge_chunks_text_embedding_v4_1024}
+    image-collection: ${MILVUS_IMAGE_COLLECTION:aifix_knowledge_chunks_text_embedding_v4_1024}
     auto-create-collection: ${MILVUS_AUTO_CREATE_COLLECTION:true}
     connect-timeout-ms: ${MILVUS_CONNECT_TIMEOUT_MS:10000}
     rpc-deadline-ms: ${MILVUS_RPC_DEADLINE_MS:60000}

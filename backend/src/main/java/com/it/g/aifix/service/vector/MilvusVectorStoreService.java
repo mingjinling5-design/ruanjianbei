@@ -45,6 +45,7 @@ public class MilvusVectorStoreService implements VectorStoreService {
 
     private static final Logger log = LoggerFactory.getLogger(MilvusVectorStoreService.class);
 
+    private static final long GLOBAL_DEVICE_ID = 0L;
     private static final String FIELD_ID = "id";
     private static final String FIELD_EMBEDDING = "embedding";
     private static final String FIELD_DOCUMENT_ID = "document_id";
@@ -62,6 +63,7 @@ public class MilvusVectorStoreService implements VectorStoreService {
     private static final String FIELD_BBOX = "bbox";
     private static final String FIELD_SOURCE_URL = "source_url";
     private static final String FIELD_VIEWER_URL = "viewer_url";
+    private static final String IMAGE_DESCRIPTION_SOURCE_TYPE = "IMAGE_DESCRIPTION";
     private static final int VECTOR_ID_MAX_LENGTH = 128;
     private static final int CHUNK_TEXT_MAX_LENGTH = 4096;
     private static final int FILE_NAME_MAX_LENGTH = 255;
@@ -211,7 +213,10 @@ public class MilvusVectorStoreService implements VectorStoreService {
         List<KnowledgeDocument> documents = documentMapper.selectList(new LambdaQueryWrapper<KnowledgeDocument>()
                 .eq(KnowledgeDocument::getDeleted, 0)
                 .eq(KnowledgeDocument::getReviewStatus, ReviewStatus.APPROVED)
-                .eq(filter != null && filter.deviceId() != null, KnowledgeDocument::getDeviceId, filter == null ? null : filter.deviceId())
+                .and(filter != null && filter.deviceId() != null,
+                        wrapper -> wrapper.eq(KnowledgeDocument::getDeviceId, filter.deviceId())
+                                .or()
+                                .isNull(KnowledgeDocument::getDeviceId))
                 .in(filter != null && !filter.effectiveDocumentIds().isEmpty(), KnowledgeDocument::getId, filter == null ? List.of() : filter.effectiveDocumentIds())
                 .in(filter != null && !filter.effectiveFileTypes().isEmpty(), KnowledgeDocument::getFileType, filter == null ? List.of() : filter.effectiveFileTypes()));
         if (documents == null || documents.isEmpty()) {
@@ -254,7 +259,7 @@ public class MilvusVectorStoreService implements VectorStoreService {
         if (hasCollection()) {
             var deleteBuilder = DeleteReq.builder()
                     .collectionName(milvusProperties.resolvedCollection())
-                    .filter(FIELD_DOCUMENT_ID + " == " + documentId);
+                    .filter(textDeleteFilter(documentId));
             if (milvusProperties.shouldUseDatabase()) {
                 deleteBuilder.databaseName(milvusProperties.resolvedDatabase());
             }
@@ -549,7 +554,7 @@ public class MilvusVectorStoreService implements VectorStoreService {
     private String buildFilterExpression(VectorSearchFilter filter) {
         List<String> conditions = new ArrayList<>();
         if (filter != null && filter.deviceId() != null) {
-            conditions.add(FIELD_DEVICE_ID + " == " + filter.deviceId());
+            conditions.add(numberFilter(FIELD_DEVICE_ID, List.of(filter.deviceId(), GLOBAL_DEVICE_ID)));
         }
         if (filter != null && !filter.effectiveDocumentIds().isEmpty()) {
             conditions.add(numberFilter(FIELD_DOCUMENT_ID, filter.effectiveDocumentIds()));
@@ -560,7 +565,22 @@ public class MilvusVectorStoreService implements VectorStoreService {
         if (filter != null && hasText(filter.sourceType())) {
             conditions.add(FIELD_SOURCE_TYPE + " == \"" + escapeFilterString(filter.sourceType()) + "\"");
         }
+        if (sharesCollectionWithImages()) {
+            conditions.add(FIELD_SOURCE_TYPE + " != \"" + IMAGE_DESCRIPTION_SOURCE_TYPE + "\"");
+        }
         return String.join(" && ", conditions);
+    }
+
+    private String textDeleteFilter(Long documentId) {
+        String filter = FIELD_DOCUMENT_ID + " == " + documentId;
+        if (sharesCollectionWithImages()) {
+            filter += " && " + FIELD_SOURCE_TYPE + " != \"" + IMAGE_DESCRIPTION_SOURCE_TYPE + "\"";
+        }
+        return filter;
+    }
+
+    private boolean sharesCollectionWithImages() {
+        return milvusProperties.resolvedCollection().equals(milvusProperties.resolvedImageCollection());
     }
 
     private String numberFilter(String field, List<Long> values) {

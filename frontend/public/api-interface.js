@@ -29,7 +29,7 @@
     },
     knowledge: {
       listKnowledge: 'GET /api/knowledge/documents',
-      getKnowledgeDetail: 'GET /api/knowledge/documents/{id}',
+      getKnowledgeDetail: 'GET /api/knowledge/documents/{id}/viewer',
       searchKnowledge: 'POST /api/knowledge/search',
       listKnowledgeLibraries: 'GET /api/knowledge/libraries',
       createKnowledgeLibrary: 'POST /api/knowledge/libraries',
@@ -39,7 +39,8 @@
       deleteKnowledgeItem: 'DELETE /api/knowledge/items/{id}',
       uploadKnowledgeDocument: 'POST /api/knowledge/documents',
       getKnowledgeDocumentViewer: 'GET /api/knowledge/documents/{id}/viewer',
-      getKnowledgeDocumentFile: 'GET /api/knowledge/documents/{id}/file'
+      getKnowledgeDocumentFile: 'GET /api/knowledge/documents/{id}/file',
+      getKnowledgeChunkContext: 'GET /api/knowledge/documents/{documentId}/chunks/{chunkId}/context'
     },
     ai: {
       sendChatMessage: 'POST /api/ai/chat',
@@ -208,7 +209,7 @@
   function unwrapPayload(payload) {
     if (payload && typeof payload === 'object' && 'code' in payload) {
       if (Number(payload.code) !== 200) {
-        throw new Error(payload.message || '接口请求失败');
+        throw new Error(errorMessageFromPayload(payload, '接口请求失败'));
       }
       return payload.data || payload;
     }
@@ -219,13 +220,38 @@
     return { code: 200, message, data };
   }
 
+  function formatErrorDetails(details) {
+    if (!details) return '';
+    if (typeof details === 'string') return details;
+    if (Array.isArray(details)) return details.map(formatErrorDetails).filter(Boolean).join('；');
+    if (typeof details === 'object') {
+      return Object.entries(details)
+        .map(([key, value]) => `${key}: ${formatErrorDetails(value)}`)
+        .filter(item => !item.endsWith(': '))
+        .join('；');
+    }
+    return String(details);
+  }
+
+  function errorMessageFromPayload(payload, fallback) {
+    if (!payload || typeof payload !== 'object') return fallback;
+    const message = payload.message || payload.error || payload.detail || fallback;
+    const details = formatErrorDetails(payload.errors || payload.data?.errors || payload.data?.fieldErrors);
+    return details ? `${message}（${details}）` : String(message || fallback);
+  }
+
+  async function readResponsePayload(response) {
+    const text = await response.text().catch(() => '');
+    return text ? parsePayload(text) : null;
+  }
+
   async function fetchJson(path, options = {}) {
     const headers = { ...(options.headers || {}) };
     const skipAuth = options.skipAuth === true || /^\/?auth\//.test(String(path || ''));
     const token = skipAuth ? authToken() : await ensureAuthToken();
     if (token) headers.Authorization = `Bearer ${token}`;
     const response = await fetch(apiUrl(path), { ...options, headers });
-    const payload = await response.json().catch(() => null);
+    const payload = await readResponsePayload(response);
     if (!response.ok) {
       if (response.status === 401 && !skipAuth && !options.__retriedAuth) {
         clearAuthToken();
@@ -233,9 +259,66 @@
         return fetchJson(path, { ...options, __retriedAuth: true, headers: { ...(options.headers || {}), Authorization: `Bearer ${freshToken}` } });
       }
       if (response.status === 401) clearAuthToken();
-      throw new Error((payload && payload.message) || `接口请求失败：HTTP ${response.status}`);
+      throw new Error(errorMessageFromPayload(payload, `接口请求失败：HTTP ${response.status}`));
     }
     return unwrapPayload(payload);
+  }
+
+  function asPositiveInteger(value) {
+    if (typeof value === 'number' && Number.isInteger(value) && value > 0) return value;
+    if (typeof value === 'string' && /^\d+$/.test(value.trim())) return Number(value.trim());
+    return undefined;
+  }
+
+  function normalizeLookupValue(value) {
+    return String(value || '').trim().toUpperCase();
+  }
+
+  let deviceLookupPromise = null;
+
+  async function getDeviceLookupRows() {
+    if (!deviceLookupPromise) {
+      deviceLookupPromise = fetchJson('/devices').catch(error => {
+        deviceLookupPromise = null;
+        throw error;
+      });
+    }
+    const rows = await deviceLookupPromise;
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  async function resolveChatDeviceId(payload = {}) {
+    const directId = asPositiveInteger(payload.deviceId);
+    if (directId) return directId;
+
+    const candidates = [
+      payload.deviceId,
+      payload.deviceCode,
+      payload.code,
+      payload.deviceName,
+      payload.deviceModel
+    ].map(normalizeLookupValue).filter(Boolean);
+    if (!candidates.length) return undefined;
+
+    try {
+      const devices = await getDeviceLookupRows();
+      const matched = devices.find(device => {
+        const values = [
+          device.id,
+          device.deviceCode,
+          device.code,
+          device.deviceName,
+          device.name,
+          device.model,
+          device.deviceModel
+        ].map(normalizeLookupValue).filter(Boolean);
+        return candidates.some(candidate => values.includes(candidate));
+      });
+      return asPositiveInteger(matched && matched.id);
+    } catch (error) {
+      console.warn('[MaintenanceApi] device id lookup failed:', error);
+      return undefined;
+    }
   }
 
   async function requestEndpoint(name, options = {}) {
@@ -286,12 +369,41 @@
     return { payload, record: nested, type: nested.type || eventName };
   }
 
+  /**
+   * 从用户消息中提取设备标识符（如 DX-2025、VF-800、RB-410 等）
+   */
+  function extractDeviceFromMessage(message) {
+    if (!message) return '';
+    // 匹配常见设备编号格式：字母-数字、字母_数字、纯大写编号
+    const match = message.match(/\b([A-Z]{2,}[-_]\d{2,}[A-Z0-9]*)\b/i);
+    return match ? match[1].toUpperCase() : '';
+  }
+
+  /**
+   * 判断用户消息中提到的设备是否与当前选中设备不同
+   */
+  function isDeviceMismatch(payload) {
+    if (!payload.message || !payload.deviceName) return false;
+    const mentioned = extractDeviceFromMessage(payload.message);
+    if (!mentioned) return false;
+    const selectedName = (payload.deviceName || '').toUpperCase();
+    const selectedModel = (payload.deviceModel || '').toUpperCase();
+    // 如果用户提到的设备标识不在选中设备的名称或型号中，则认为不匹配
+    return mentioned !== selectedName && mentioned !== selectedModel
+      && !selectedName.includes(mentioned) && !selectedModel.includes(mentioned);
+  }
+
   function buildPrompt(payload) {
-    return [
+    const mismatch = isDeviceMismatch(payload);
+    // 当用户消息中提到的设备与选中设备不同时，不注入选中设备的上下文，避免混淆
+    const deviceLines = mismatch ? [] : [
       payload.deviceName ? `设备名称：${payload.deviceName}` : '',
       payload.deviceModel ? `设备型号：${payload.deviceModel}` : '',
       payload.deviceStatus ? `设备状态：${payload.deviceStatus}` : '',
-      payload.deviceArea ? `所在区域：${payload.deviceArea}` : '',
+      payload.deviceArea ? `所在区域：${payload.deviceArea}` : ''
+    ];
+    return [
+      ...deviceLines,
       payload.attachments && payload.attachments.length ? `附件：${payload.attachments.map(item => item.name || item).join('、')}` : '',
       payload.message ? `用户问题：${payload.message}` : ''
     ].filter(Boolean).join('\n');
@@ -299,6 +411,7 @@
 
   async function streamChat(payload = {}, handlers = {}) {
     const token = await ensureAuthToken();
+    const deviceId = await resolveChatDeviceId(payload);
     const response = await fetch(apiUrl(CHAT_ENDPOINT), {
       method: 'POST',
       headers: {
@@ -308,7 +421,9 @@
       },
       body: JSON.stringify({
         conversationId: payload.conversationId || localStorage.getItem('aifix-chat-conversation-id') || undefined,
-        prompt: buildPrompt(payload) || payload.message || '请结合当前设备故障给出检修建议。'
+        prompt: buildPrompt(payload) || payload.message || '请结合当前设备故障给出检修建议。',
+        deviceId,
+        useKnowledge: payload.useKnowledge !== false
       })
     });
 
@@ -572,6 +687,10 @@
 
     getKnowledgeDocumentViewer(id) {
       return requestEndpoint('getKnowledgeDocumentViewer', { pathParams: { id } });
+    },
+
+    getKnowledgeChunkContext(documentId, chunkId, params = {}) {
+      return requestEndpoint('getKnowledgeChunkContext', { pathParams: { documentId, chunkId }, params });
     },
 
     getKnowledgeDocumentFileUrl(id) {

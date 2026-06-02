@@ -165,11 +165,7 @@
 
   function navigateToKnowledge(params) {
     const target = window.KnowledgeSearchService.buildKnowledgeUrl(params);
-    if (window.parent && window.parent !== window) {
-      window.parent.location.hash = `#/${encodeURIComponent(target)}`;
-    } else {
-      window.location.href = target;
-    }
+    window.location.href = target;
   }
 
   async function runTextSearch() {
@@ -698,11 +694,7 @@
 
   function openKnowledgeCategoryPage(categoryId) {
     const target = `knowledge-category.html?id=${encodeURIComponent(categoryId || 'manual')}`;
-    if (window.parent && window.parent !== window) {
-      window.parent.location.hash = `#/${encodeURIComponent(target)}`;
-    } else {
-      window.location.href = target;
-    }
+    window.location.href = target;
   }
 
   function showKnowledgeFromCategory(id) {
@@ -754,11 +746,7 @@
     } catch (error) {
       console.warn('[AI知识库] 缓存知识详情失败:', error);
     }
-    if (window.parent && window.parent !== window) {
-      window.parent.location.hash = `#/knowledge/${encodeURIComponent(id)}`;
-    } else {
-      window.location.href = `knowledge-detail.html?id=${encodeURIComponent(id)}`;
-    }
+    window.location.href = `knowledge-detail.html?id=${encodeURIComponent(id)}`;
   }
 
   function setAddKnowledgeFeedback(message, type = 'info') {

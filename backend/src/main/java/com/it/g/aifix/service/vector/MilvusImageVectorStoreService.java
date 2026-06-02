@@ -36,21 +36,31 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
 
     private static final Logger log = LoggerFactory.getLogger(MilvusImageVectorStoreService.class);
 
+    private static final long GLOBAL_DEVICE_ID = 0L;
     private static final String FIELD_ID = "id";
     private static final String FIELD_EMBEDDING = "embedding";
     private static final String FIELD_DOCUMENT_ID = "document_id";
     private static final String FIELD_IMAGE_ID = "image_id";
     private static final String FIELD_CHUNK_ID = "chunk_id";
     private static final String FIELD_DEVICE_ID = "device_id";
+    private static final String FIELD_CHUNK_TEXT = "chunk_text";
+    private static final String FIELD_CHUNK_INDEX = "chunk_index";
     private static final String FIELD_PAGE_NO = "page_no";
+    private static final String FIELD_PAGE_NUMBER = "page_number";
     private static final String FIELD_IMAGE_URL = "image_url";
     private static final String FIELD_FILE_NAME = "file_name";
     private static final String FIELD_FILE_TYPE = "file_type";
     private static final String FIELD_SOURCE_TYPE = "source_type";
     private static final String FIELD_IMAGE_TYPE = "image_type";
     private static final String FIELD_SECTION_TITLE = "section_title";
+    private static final String FIELD_TEXT_START_OFFSET = "text_start_offset";
+    private static final String FIELD_TEXT_END_OFFSET = "text_end_offset";
+    private static final String FIELD_BBOX = "bbox";
+    private static final String FIELD_SOURCE_URL = "source_url";
+    private static final String FIELD_VIEWER_URL = "viewer_url";
     private static final String FIELD_DESCRIPTION = "description";
     private static final String FIELD_SEARCHABLE_TEXT = "searchable_text";
+    private static final String IMAGE_DESCRIPTION_SOURCE_TYPE = "IMAGE_DESCRIPTION";
     private static final int VECTOR_ID_MAX_LENGTH = 128;
     private static final int IMAGE_URL_MAX_LENGTH = 1024;
     private static final int FILE_NAME_MAX_LENGTH = 255;
@@ -60,6 +70,7 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
     private static final int SECTION_TITLE_MAX_LENGTH = 255;
     private static final int DESCRIPTION_MAX_LENGTH = 4096;
     private static final int SEARCHABLE_TEXT_MAX_LENGTH = 8192;
+    private static final int CHUNK_TEXT_MAX_BYTES = 4096;
 
     private final MilvusProperties milvusProperties;
 
@@ -157,7 +168,7 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
         }
         var builder = DeleteReq.builder()
                 .collectionName(milvusProperties.resolvedImageCollection())
-                .filter(FIELD_DOCUMENT_ID + " == " + documentId)
+                .filter(imageDeleteFilter(documentId))
                 ;
         if (milvusProperties.shouldUseDatabase()) {
             builder.databaseName(milvusProperties.resolvedDatabase());
@@ -360,15 +371,23 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
         entity.addProperty(FIELD_IMAGE_ID, image.getId());
         entity.addProperty(FIELD_CHUNK_ID, nullToZero(image.getChunkId()));
         entity.addProperty(FIELD_DEVICE_ID, document == null ? 0L : nullToZero(document.getDeviceId()));
+        entity.addProperty(FIELD_CHUNK_TEXT, truncateUtf8(vectorText, CHUNK_TEXT_MAX_BYTES));
+        entity.addProperty(FIELD_CHUNK_INDEX, 0L);
         entity.addProperty(FIELD_PAGE_NO, image.getPageNo() == null ? 0L : image.getPageNo().longValue());
+        entity.addProperty(FIELD_PAGE_NUMBER, image.getPageNo() == null ? 0L : image.getPageNo().longValue());
         entity.addProperty(FIELD_IMAGE_URL, truncate(image.getImageUrl(), IMAGE_URL_MAX_LENGTH));
         entity.addProperty(FIELD_FILE_NAME, truncate(firstNonBlank(image.getFileName(), document == null ? null : document.getFileName()), FILE_NAME_MAX_LENGTH));
         entity.addProperty(FIELD_FILE_TYPE, truncate(document == null ? null : document.getFileType(), FILE_TYPE_MAX_LENGTH));
-        entity.addProperty(FIELD_SOURCE_TYPE, "IMAGE_DESCRIPTION");
+        entity.addProperty(FIELD_SOURCE_TYPE, IMAGE_DESCRIPTION_SOURCE_TYPE);
         entity.addProperty(FIELD_IMAGE_TYPE, truncate(image.getImageType(), IMAGE_TYPE_MAX_LENGTH));
         entity.addProperty(FIELD_SECTION_TITLE, truncate(image.getSectionTitle(), SECTION_TITLE_MAX_LENGTH));
-        entity.addProperty(FIELD_DESCRIPTION, truncate(image.getDescription(), DESCRIPTION_MAX_LENGTH));
-        entity.addProperty(FIELD_SEARCHABLE_TEXT, truncate(vectorText, SEARCHABLE_TEXT_MAX_LENGTH));
+        entity.addProperty(FIELD_TEXT_START_OFFSET, 0L);
+        entity.addProperty(FIELD_TEXT_END_OFFSET, 0L);
+        entity.addProperty(FIELD_BBOX, "");
+        entity.addProperty(FIELD_SOURCE_URL, truncate(image.getImageUrl(), IMAGE_URL_MAX_LENGTH));
+        entity.addProperty(FIELD_VIEWER_URL, truncate(image.getImageUrl(), IMAGE_URL_MAX_LENGTH));
+        entity.addProperty(FIELD_DESCRIPTION, truncateUtf8(image.getDescription(), DESCRIPTION_MAX_LENGTH));
+        entity.addProperty(FIELD_SEARCHABLE_TEXT, truncateUtf8(vectorText, SEARCHABLE_TEXT_MAX_LENGTH));
         return entity;
     }
 
@@ -417,7 +436,7 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
     private String buildFilterExpression(VectorSearchFilter filter) {
         List<String> conditions = new ArrayList<>();
         if (filter != null && filter.deviceId() != null) {
-            conditions.add(FIELD_DEVICE_ID + " == " + filter.deviceId());
+            conditions.add(numberFilter(FIELD_DEVICE_ID, List.of(filter.deviceId(), GLOBAL_DEVICE_ID)));
         }
         if (filter != null && !filter.effectiveDocumentIds().isEmpty()) {
             conditions.add(numberFilter(FIELD_DOCUMENT_ID, filter.effectiveDocumentIds()));
@@ -427,8 +446,22 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
         }
         if (filter != null && hasText(filter.sourceType())) {
             conditions.add(FIELD_SOURCE_TYPE + " == \"" + escapeFilterString(filter.sourceType()) + "\"");
+        } else if (sharesCollectionWithText()) {
+            conditions.add(FIELD_SOURCE_TYPE + " == \"" + IMAGE_DESCRIPTION_SOURCE_TYPE + "\"");
         }
         return String.join(" && ", conditions);
+    }
+
+    private String imageDeleteFilter(Long documentId) {
+        String filter = FIELD_DOCUMENT_ID + " == " + documentId;
+        if (sharesCollectionWithText()) {
+            filter += " && " + FIELD_SOURCE_TYPE + " == \"" + IMAGE_DESCRIPTION_SOURCE_TYPE + "\"";
+        }
+        return filter;
+    }
+
+    private boolean sharesCollectionWithText() {
+        return milvusProperties.resolvedImageCollection().equals(milvusProperties.resolvedCollection());
     }
 
     private String numberFilter(String field, List<Long> values) {
@@ -529,6 +562,25 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
             return "";
         }
         return text.length() <= maxLength ? text : text.substring(0, maxLength);
+    }
+
+    private String truncateUtf8(String text, int maxBytes) {
+        if (text == null || maxBytes <= 0) {
+            return "";
+        }
+        int bytes = 0;
+        int end = 0;
+        while (end < text.length()) {
+            int codePoint = text.codePointAt(end);
+            int charCount = Character.charCount(codePoint);
+            int codePointBytes = new String(Character.toChars(codePoint)).getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+            if (bytes + codePointBytes > maxBytes) {
+                break;
+            }
+            bytes += codePointBytes;
+            end += charCount;
+        }
+        return text.substring(0, end);
     }
 
     @PreDestroy

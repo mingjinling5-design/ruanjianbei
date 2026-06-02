@@ -42,6 +42,14 @@ function Get-ConfigValue {
     return $DefaultValue
 }
 
+function Set-ProcessEnvFromMap {
+    param([hashtable]$EnvMap)
+
+    foreach ($key in $EnvMap.Keys) {
+        [Environment]::SetEnvironmentVariable($key, [string]$EnvMap[$key], "Process")
+    }
+}
+
 function Wait-HttpReady {
     param(
         [string]$Url,
@@ -61,15 +69,37 @@ function Wait-HttpReady {
     throw "Timed out waiting for service: $Url"
 }
 
+function Test-DockerHostResolution {
+    param([string]$HostName)
+
+    if ([string]::IsNullOrWhiteSpace($HostName)) {
+        return
+    }
+
+    $containerName = "aifix-backend"
+    $containerId = docker ps -q --filter "name=^/$containerName$"
+    if ([string]::IsNullOrWhiteSpace($containerId)) {
+        Write-Warning "Backend container is not running; skipping Docker DNS check for $HostName."
+        return
+    }
+
+    docker exec $containerName sh -lc "getent hosts '$HostName' >/dev/null"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Docker backend container cannot resolve $HostName. Recreate backend with the Compose DNS settings or set AIFIX_DNS_PRIMARY/AIFIX_DNS_SECONDARY to reachable DNS servers."
+    }
+}
+
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRoot = Split-Path -Parent $scriptDir
 $envFile = Join-Path $backendRoot ".env"
 $envLocalFile = Join-Path $backendRoot ".env.local"
 $effectiveEnvFile = if (Test-Path -LiteralPath $envLocalFile) { $envLocalFile } else { $envFile }
 $envMap = Get-EnvMap -EnvFile $effectiveEnvFile
+Set-ProcessEnvFromMap -EnvMap $envMap
 
 $backendPort = Get-ConfigValue -EnvMap $envMap -Name "BACKEND_PORT" -DefaultValue "8080"
 $frontendPort = Get-ConfigValue -EnvMap $envMap -Name "FRONTEND_PORT" -DefaultValue "5173"
+$milvusUri = Get-ConfigValue -EnvMap $envMap -Name "MILVUS_URI" -DefaultValue ""
 
 $backendBaseUrl = "http://localhost:$backendPort"
 $frontendBaseUrl = "http://localhost:$frontendPort"
@@ -88,6 +118,12 @@ if ($health.code -ne 200 -or $health.data.status -ne "UP") {
 $proxyHealth = Invoke-RestMethod -Uri "$frontendBaseUrl/api/health" -Method Get -TimeoutSec 15
 if ($proxyHealth.code -ne 200 -or $proxyHealth.data.status -ne "UP") {
     throw "Frontend /api proxy check failed."
+}
+
+if (-not [string]::IsNullOrWhiteSpace($milvusUri)) {
+    $milvusHost = ([Uri]$milvusUri).Host
+    Write-Host "Checking Docker DNS for Zilliz: $milvusHost"
+    Test-DockerHostResolution -HostName $milvusHost
 }
 
 $loginBody = @{
