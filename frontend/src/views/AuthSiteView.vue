@@ -1,80 +1,94 @@
 <template>
-  <section class="auth-site" :class="portal">
-    <aside class="auth-visual">
-      <div class="brand">
-        <span>{{ portal === 'admin' ? '管' : '维' }}</span>
-        <div>
-          <strong>{{ portal === 'admin' ? '管理员网页' : '普通用户网页' }}</strong>
-          <small>{{ portal === 'admin' ? 'Maintenance Admin Site' : 'Maintenance User Site' }}</small>
+  <section class="auth-page" :class="portal">
+    <nav class="auth-topbar">
+      <div class="brand-mark">
+        <span class="brand-icon">智</span>
+        <strong>智能设备检修系统</strong>
+      </div>
+      <div class="portal-switch">
+        <router-link :class="{ active: portal === 'user' }" to="/user/login">普通用户登录</router-link>
+        <router-link :class="{ active: portal === 'admin' }" to="/admin/login">管理员登录</router-link>
+      </div>
+    </nav>
+
+    <main class="auth-main">
+      <section class="auth-intro">
+        <div class="section-kicker">{{ portal === 'admin' ? 'ADMIN CONSOLE' : 'USER WORKBENCH' }}</div>
+        <h1>{{ heroTitle }}</h1>
+        <p>{{ heroSubtitle }}</p>
+        <div class="quick-stats">
+          <article>
+            <span>真实登录</span>
+            <strong>JWT</strong>
+          </article>
+          <article>
+            <span>入口隔离</span>
+            <strong>{{ portal === 'admin' ? '管理端' : '员工端' }}</strong>
+          </article>
+          <article>
+            <span>页面体系</span>
+            <strong>新版 UI</strong>
+          </article>
         </div>
-      </div>
-      <div class="visual-copy">
-        <p>{{ portal === 'admin' ? 'ADMIN ONLY' : 'USER PORTAL' }}</p>
-        <h1>{{ portal === 'admin' ? '统一监管工单、用户、设备和知识库。' : '从智能对话到工单闭环，一线维修只进这一页。' }}</h1>
-      </div>
-      <div class="switch-links">
-        <router-link to="/user/login">普通用户登录</router-link>
-        <router-link to="/admin/login">管理员登录</router-link>
-      </div>
-    </aside>
+      </section>
 
-    <main class="auth-card">
-      <div class="auth-theme">
-        <ThemeSwitch />
-      </div>
-      <div>
-        <div class="section-label">{{ modeLabel }}</div>
-        <h2>{{ title }}</h2>
-      </div>
+      <aside class="auth-panel">
+        <div class="panel-head">
+          <div>
+            <span>{{ modeLabel }}</span>
+            <h2>{{ title }}</h2>
+          </div>
+          <em>{{ portal === 'admin' ? '平台治理中心' : '维修人员工作台' }}</em>
+        </div>
 
-      <el-form label-position="top" @submit.prevent>
-        <template v-if="mode === 'register'">
-          <el-form-item label="姓名">
-            <el-input v-model="form.username" size="large" placeholder="请输入姓名" />
-          </el-form-item>
-          <el-form-item label="手机号">
-            <el-input v-model="form.phone" size="large" placeholder="请输入手机号" />
-          </el-form-item>
-          <el-form-item label="密码">
-            <el-input v-model="form.password" size="large" show-password placeholder="设置登录密码" />
-          </el-form-item>
-        </template>
+        <el-form class="auth-form" label-position="top" @submit.prevent="submit">
+          <template v-if="mode === 'register'">
+            <el-form-item label="姓名">
+              <el-input v-model="form.username" size="large" placeholder="请输入姓名" />
+            </el-form-item>
+            <el-form-item label="手机号">
+              <el-input v-model="form.phone" size="large" placeholder="请输入手机号" />
+            </el-form-item>
+            <el-form-item label="密码">
+              <el-input v-model="form.password" size="large" show-password placeholder="设置登录密码" />
+            </el-form-item>
+          </template>
 
-        <template v-else-if="mode === 'forgot'">
-          <el-form-item label="手机号">
-            <el-input v-model="form.phone" size="large" placeholder="请输入注册手机号" />
-          </el-form-item>
-        </template>
+          <template v-else-if="mode === 'forgot'">
+            <el-form-item label="手机号">
+              <el-input v-model="form.phone" size="large" placeholder="请输入注册手机号" />
+            </el-form-item>
+          </template>
 
-        <template v-else>
-          <el-form-item label="账号">
-            <el-input v-model="form.username" size="large" :placeholder="portal === 'admin' ? 'admin' : 'worker'" />
-          </el-form-item>
-          <el-form-item label="密码">
-            <el-input v-model="form.password" size="large" show-password placeholder="123456" />
-          </el-form-item>
-        </template>
+          <template v-else>
+            <el-form-item label="登录账号">
+              <el-input v-model="form.username" size="large" :placeholder="portal === 'admin' ? 'admin' : 'worker'" />
+            </el-form-item>
+            <el-form-item label="登录密码">
+              <el-input v-model="form.password" size="large" show-password placeholder="123456" />
+            </el-form-item>
+          </template>
 
-        <el-button type="primary" size="large" class="submit-btn" :loading="loading" @click="submit">
-          {{ submitText }}
-        </el-button>
-      </el-form>
+          <el-button native-type="submit" type="primary" size="large" class="submit-btn" :loading="loading">
+            {{ submitText }}
+          </el-button>
+        </el-form>
 
-      <div class="auth-actions">
-        <router-link v-if="portal === 'user' && mode !== 'register'" to="/user/register">注册普通用户</router-link>
-        <router-link v-if="portal === 'user' && mode !== 'forgot'" to="/user/forgot">忘记密码</router-link>
-        <router-link v-if="mode !== 'login'" :to="portal === 'admin' ? '/admin/login' : '/user/login'">返回登录</router-link>
-      </div>
+        <div class="auth-actions">
+          <router-link v-if="portal === 'user' && mode !== 'register'" to="/user/register">注册普通用户</router-link>
+          <router-link v-if="portal === 'user' && mode !== 'forgot'" to="/user/forgot">忘记密码</router-link>
+          <router-link v-if="mode !== 'login'" :to="portal === 'admin' ? '/admin/login' : '/user/login'">返回登录</router-link>
+        </div>
+      </aside>
     </main>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/modules'
-import ThemeSwitch from '@/components/ui/ThemeSwitch.vue'
 import { useAuthStore } from '@/stores/auth'
 import type { Role } from '@/types'
 
@@ -86,6 +100,13 @@ const portal = computed<Role>(() => (route.path.startsWith('/admin') ? 'admin' :
 const mode = computed(() => String(route.meta.mode || 'login'))
 const form = reactive({ username: 'worker', phone: '13800001111', password: '123456' })
 
+watch(portal, (nextPortal, previousPortal) => {
+  const previousDefault = previousPortal === 'admin' ? 'admin' : 'worker'
+  if (!previousPortal || form.username === previousDefault) {
+    form.username = nextPortal === 'admin' ? 'admin' : 'worker'
+  }
+}, { immediate: true })
+
 const modeLabel = computed(() => (mode.value === 'register' ? 'REGISTER' : mode.value === 'forgot' ? 'RESET PASSWORD' : 'LOGIN'))
 const title = computed(() => {
   if (mode.value === 'register') return '注册普通用户'
@@ -93,6 +114,10 @@ const title = computed(() => {
   return portal.value === 'admin' ? '管理员登录' : '普通用户登录'
 })
 const submitText = computed(() => (mode.value === 'register' ? '注册并进入' : mode.value === 'forgot' ? '发送重置链接' : '登录'))
+const heroTitle = computed(() => portal.value === 'admin' ? '统一监管工单、设备、用户和知识库。' : '从智能对话到工单闭环，一线维修只进这一页。')
+const heroSubtitle = computed(() => portal.value === 'admin'
+  ? '管理员端只处理平台治理任务，不混入普通用户工作台。'
+  : '普通用户端聚焦现场检修、知识检索、智能问答和个人经验沉淀。')
 
 async function submit() {
   loading.value = true
@@ -114,8 +139,10 @@ async function submit() {
       router.push('/user/login')
       return
     }
-    await auth.login(portal.value === 'admin' ? 'admin' : form.username, form.password, portal.value)
+    await auth.login(form.username, form.password, portal.value)
     router.push(portal.value === 'admin' ? '/admin' : '/user')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '登录失败，请检查账号和密码')
   } finally {
     loading.value = false
   }
@@ -123,134 +150,272 @@ async function submit() {
 </script>
 
 <style scoped>
-.auth-site {
+.auth-page {
   min-height: 100vh;
-  display: grid;
-  grid-template-columns: minmax(420px, 1.1fr) minmax(360px, 0.7fr);
-  gap: 18px;
-  padding: 22px;
-  background:
-    linear-gradient(var(--soe-grid-line-a) 1px, transparent 1px),
-    linear-gradient(90deg, var(--soe-grid-line-b) 1px, transparent 1px),
-    var(--soe-canvas);
-  background-size: 40px 40px;
+  background: #f0f2f5;
+  color: #0f172a;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
 }
 
-.auth-visual,
-.auth-card {
-  border: 1px solid var(--soe-line);
-  border-radius: 8px;
-  background: var(--soe-panel);
-  box-shadow: var(--soe-ring);
-}
-
-.auth-visual {
-  padding: clamp(28px, 5vw, 64px);
+.auth-topbar {
+  height: 56px;
+  padding: 0 24px;
   display: flex;
-  flex-direction: column;
+  align-items: center;
   justify-content: space-between;
-  overflow: hidden;
+  background: #16428c;
+  color: #fff;
+  box-shadow: 0 8px 22px rgba(22, 66, 140, 0.18);
 }
 
-.auth-site.user .auth-visual {
-  background:
-    radial-gradient(circle at 75% 22%, rgba(69, 220, 180, 0.16), transparent 34%),
-    var(--soe-panel);
-}
-
-.auth-site.admin .auth-visual {
-  background:
-    radial-gradient(circle at 75% 22%, rgba(91, 140, 255, 0.18), transparent 34%),
-    var(--soe-panel-admin);
-}
-
-.brand {
+.brand-mark,
+.portal-switch,
+.quick-stats {
   display: flex;
-  gap: 12px;
   align-items: center;
 }
 
-.brand span {
-  width: 44px;
-  height: 44px;
+.brand-mark {
+  gap: 12px;
+}
+
+.brand-icon {
+  width: 34px;
+  height: 34px;
   display: grid;
   place-items: center;
   border-radius: 8px;
-  background: linear-gradient(135deg, var(--soe-primary), var(--soe-accent));
-  color: var(--soe-primary-text);
+  background: rgba(255, 255, 255, 0.16);
   font-weight: 900;
 }
 
-.brand strong,
-.brand small {
-  display: block;
-}
-
-.brand small {
-  margin-top: 4px;
-  color: var(--soe-ink-muted);
-}
-
-.visual-copy {
-  max-width: 720px;
-}
-
-.visual-copy p {
-  color: var(--soe-accent);
-  font-weight: 900;
-  letter-spacing: 0.12em;
-}
-
-.visual-copy h1 {
-  margin: 14px 0 0;
-  font-size: clamp(36px, 5vw, 72px);
-  line-height: 1.05;
+.brand-mark strong {
+  font-size: 20px;
   letter-spacing: 0;
 }
 
-.switch-links,
-.auth-actions {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.switch-links a,
-.auth-actions a {
-  color: var(--soe-accent);
-  text-decoration: none;
+.portal-switch {
+  gap: 4px;
+  font-size: 14px;
   font-weight: 800;
 }
 
-.auth-card {
-  align-self: center;
-  padding: 28px;
+.portal-switch a {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 14px;
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.82);
+  text-decoration: none;
 }
 
-.auth-theme {
+.portal-switch a:hover,
+.portal-switch a.active {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.auth-main {
+  min-height: calc(100vh - 56px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 430px;
+  gap: 24px;
+  align-items: center;
+  padding: clamp(24px, 5vw, 56px);
+}
+
+.auth-intro,
+.auth-panel {
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.08);
+}
+
+.auth-intro {
+  min-height: 430px;
+  padding: clamp(28px, 5vw, 54px);
   display: flex;
-  justify-content: flex-end;
-  margin-bottom: 18px;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
 }
 
-.auth-card h2 {
-  margin: 8px 0 24px;
-  font-size: 28px;
+.auth-intro::after {
+  content: "";
+  position: absolute;
+  inset: auto -80px -120px auto;
+  width: 320px;
+  height: 320px;
+  border-radius: 50%;
+  background: rgba(59, 130, 246, 0.1);
+}
+
+.section-kicker,
+.panel-head span {
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.auth-intro h1 {
+  max-width: 760px;
+  margin: 14px 0 12px;
+  font-size: clamp(34px, 5vw, 58px);
+  line-height: 1.08;
+  letter-spacing: 0;
+}
+
+.auth-intro p {
+  max-width: 660px;
+  margin: 0;
+  color: #64748b;
+  font-size: 16px;
+  line-height: 1.8;
+}
+
+.quick-stats {
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 34px;
+}
+
+.quick-stats article {
+  min-width: 148px;
+  padding: 14px;
+  border: 1px solid #dbeafe;
+  border-radius: 10px;
+  background: #eff6ff;
+}
+
+.quick-stats span {
+  display: block;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.quick-stats strong {
+  display: block;
+  margin-top: 8px;
+  color: #1d4ed8;
+  font-size: 20px;
+}
+
+.auth-panel {
+  padding: 26px;
+}
+
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.panel-head h2 {
+  margin: 8px 0 0;
+  font-size: 26px;
+}
+
+.panel-head em {
+  margin-top: 2px;
+  padding: 6px 10px;
+  border: 1px solid #bfdbfe;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.auth-form {
+  display: grid;
+  gap: 2px;
 }
 
 .submit-btn {
   width: 100%;
-  min-height: 48px;
+  min-height: 46px;
   margin-top: 8px;
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #fff;
+  font-weight: 900;
+}
+
+.submit-btn:hover {
+  border-color: #1d4ed8;
+  background: #1d4ed8;
 }
 
 .auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
   margin-top: 18px;
 }
 
-@media (max-width: 880px) {
-  .auth-site {
+.auth-actions a {
+  color: #2563eb;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.auth-actions a:hover {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.auth-panel :deep(.el-form-item__label) {
+  color: #334155;
+  font-weight: 800;
+}
+
+.auth-panel :deep(.el-input__wrapper) {
+  min-height: 44px;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #dbe3ef inset;
+}
+
+.auth-panel :deep(.el-input__wrapper.is-focus) {
+  box-shadow: 0 0 0 1px #2563eb inset, 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.auth-panel :deep(.el-input__inner) {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+@media (max-width: 900px) {
+  .auth-topbar {
+    height: auto;
+    min-height: 56px;
+    padding: 12px;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .portal-switch {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .auth-main {
     grid-template-columns: 1fr;
+    padding: 16px;
+  }
+
+  .auth-intro {
+    min-height: auto;
   }
 }
 </style>

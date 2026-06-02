@@ -114,12 +114,27 @@
     return String(text).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   }
 
-  function routeTo(route) {
-    if (window.parent && window.parent !== window) {
-      window.parent.location.hash = '#/' + route;
-    } else {
-      location.hash = '#/' + route;
+  function legacyRouteUrl(route) {
+    const decoded = decodeURIComponent(String(route || ''));
+    const [path, hash = ''] = decoded.split('#');
+    const hashPart = hash ? `#${hash}` : '';
+    const detailMatch = path.match(/^(workorders|devices|knowledge|attachments)\/(.+)$/);
+    if (detailMatch) {
+      const pages = {
+        workorders: 'workorder-detail.html',
+        devices: 'device-detail.html',
+        knowledge: 'knowledge-detail.html',
+        attachments: 'attachment-detail.html'
+      };
+      return `${pages[detailMatch[1]]}?id=${encodeURIComponent(detailMatch[2])}${hashPart}`;
     }
+    if (path === 'workorders/new') return '任务中心.html#orders';
+    if (path.endsWith('.html')) return `${path}${hashPart}`;
+    return `工作台.html${hashPart}`;
+  }
+
+  function routeTo(route) {
+    location.href = legacyRouteUrl(route);
   }
 
   function currentPageName() {

@@ -7,6 +7,12 @@ const http = axios.create({
   timeout: 90000
 })
 
+function clearAuthSession() {
+  localStorage.removeItem('token')
+  localStorage.removeItem('username')
+  localStorage.removeItem('role')
+}
+
 http.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const token = localStorage.getItem('token')
   if (token) {
@@ -22,10 +28,8 @@ http.interceptors.response.use(
     if (payload && typeof payload === 'object' && 'code' in payload) {
       const code = Number(payload.code)
       if (code !== 200) {
-        if (payload.code === 401) {
-          localStorage.removeItem('token')
-          localStorage.removeItem('username')
-          localStorage.removeItem('role')
+        if (code === 401) {
+          clearAuthSession()
         }
         const message = payload.message || '接口请求失败，请稍后重试'
         ElMessage.error(message)
@@ -36,6 +40,9 @@ http.interceptors.response.use(
     return payload?.data ?? payload?.message ?? payload
   },
   (error) => {
+    if (error?.response?.status === 401) {
+      clearAuthSession()
+    }
     const message = error?.response?.data?.message || error?.message || '系统繁忙，请稍后重试'
     ElMessage.error(message)
     return Promise.reject(new Error(message))

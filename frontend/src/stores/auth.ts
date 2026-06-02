@@ -25,6 +25,9 @@ export const useAuthStore = defineStore('auth', {
       const primaryRole = roleList.length > 0 ? String(roleList[0]) : ''
       const roleValue = String(authData.role ?? primaryRole ?? portal).toLowerCase()
       const normalizedRole: Role = ['admin', 'administrator'].includes(roleValue) ? 'admin' : 'user'
+      if (normalizedRole !== portal) {
+        throw new Error(portal === 'admin' ? '该账号不是管理员账号，请使用普通用户入口登录' : '该账号不是普通用户账号，请使用管理员入口登录')
+      }
       const resolvedUsername = String(authData.username ?? '')
 
       this.token = token

@@ -110,6 +110,7 @@
   const API_BASE_URL = (window.AIFIX_API_BASE_URL || '/api').replace(/\/$/, '');
   const AUTH_TOKEN_KEY = 'token';
   const CHAT_ENDPOINT = '/ai/chat';
+  const DEV_AUTO_LOGIN_ENABLED = String(window.AIFIX_DEV_AUTO_LOGIN || '').toLowerCase() === 'true';
 
   function apiUrl(path) {
     return API_BASE_URL + (path.startsWith('/') ? path : `/${path}`);
@@ -181,7 +182,7 @@
     const roleMismatch = isLocalDevelopment() && existing && localStorage.getItem('role') !== expectedDevRole();
     if (existing && !roleMismatch) return existing;
     if (roleMismatch) clearAuthToken();
-    if (isLocalDevelopment()) {
+    if (isLocalDevelopment() && DEV_AUTO_LOGIN_ENABLED) {
       if (!devAuthPromise) {
         devAuthPromise = requestDevAuthToken().finally(() => {
           devAuthPromise = null;

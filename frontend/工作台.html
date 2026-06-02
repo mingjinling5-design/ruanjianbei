@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>智能设备检修系统 - 工作台 (对话加宽版)</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+    <script src="https://cdn.tailwindcss.com" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js" defer></script>
     <script src="./chart-data.js"></script>
     <script src="./api-interface.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -13,6 +13,17 @@
     <script src="./knowledge-base-data.js"></script>
     <script src="./knowledge-search-service.js"></script>
     <script>
+        function resolveWorkbenchUserName() {
+            const raw = localStorage.getItem('username') || '';
+            if (!raw || raw === 'worker') return '维修人员';
+            return raw;
+        }
+        document.addEventListener('DOMContentLoaded', function() {
+            const name = resolveWorkbenchUserName();
+            document.querySelectorAll('[data-current-user-name]').forEach(function(node) {
+                node.textContent = name;
+            });
+        });
         tailwind.config = {
             theme: {
                 extend: {
@@ -36,6 +47,46 @@
         .typing-cursor { display: inline-block; animation: blink 0.8s steps(2, start) infinite; }
         .feedback-option.selected { border-color: #3b82f6; background: #eff6ff; color: #1d4ed8; }
         .feedback-btn.active { color: #2563eb; background: #eff6ff; border-color: #bfdbfe; }
+        .app-topbar {
+            height: 56px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 24px;
+            background: #16428c;
+            color: #ffffff;
+            box-shadow: 0 8px 22px rgba(22, 66, 140, 0.18);
+        }
+        .app-topbar a { color: #ffffff; text-decoration: none; }
+        .topbar-menu { display: flex; gap: 4px; font-size: 14px; font-weight: 700; }
+        .topbar-user { display: flex; align-items: center; gap: 10px; padding-left: 10px; border-left: 1px solid rgba(255,255,255,0.2); }
+        .app-avatar {
+            width: 32px;
+            height: 32px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 999px;
+            background: rgba(255,255,255,0.16);
+            color: #ffffff;
+            border: 1px solid rgba(255,255,255,0.28);
+            font-size: 14px;
+            font-weight: 900;
+        }
+        .chat-avatar {
+            width: 32px;
+            height: 32px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 999px;
+            background: #eff6ff;
+            color: #2563eb;
+            border: 1px solid #bfdbfe;
+            font-size: 14px;
+            font-weight: 900;
+            flex-shrink: 0;
+        }
         .section-highlight {
             animation: sectionPulse 1.2s ease-out;
             box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18), 0 12px 30px rgba(37, 99, 235, 0.12) !important;
@@ -73,13 +124,13 @@
 </head>
 <body class="h-screen flex flex-col overflow-hidden">
 
-    <nav class="bg-primary text-white h-14 flex items-center justify-between px-6 shrink-0 z-50 shadow-md">
+    <nav class="app-topbar bg-primary text-white h-14 flex items-center justify-between px-6 shrink-0 z-50 shadow-md">
         <div class="flex items-center space-x-3">
             <i class="fa-solid fa-cube text-2xl"></i>
             <span class="text-xl font-bold tracking-wide">智能设备检修系统</span>
         </div>
         
-        <div class="flex space-x-1 text-sm font-medium">
+        <div class="topbar-menu flex space-x-1 text-sm font-medium">
             <a href="1.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">首页</a>
             <a href="工作台.html" class="px-4 py-2 bg-white/20 rounded cursor-pointer border-b-2 border-white transition">工作台</a>
             <a href="任务中心.html" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">任务中心</a>
@@ -92,11 +143,11 @@
                 <i class="fa-regular fa-bell text-xl"></i>
                 <span class="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] w-4 h-4 flex items-center justify-center rounded-full border-2 border-primary">8</span>
             </div>
-            <div class="flex items-center space-x-2 cursor-pointer pl-2 border-l border-white/20">
-                <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Felix" alt="avatar" class="w-8 h-8 rounded-full bg-white">
+            <div class="topbar-user flex items-center space-x-2 cursor-pointer pl-2 border-l border-white/20">
+                <span class="app-avatar" aria-hidden="true">维</span>
                 <div class="text-xs flex flex-col">
-                    <span class="font-bold text-sm">张工程师</span>
-                    <span class="text-white/70">设备管理部 <i class="fa-solid fa-angle-down ml-1"></i></span>
+                    <span class="font-bold text-sm" data-current-user-name>维修人员</span>
+                    <span class="text-white/70">现场检修人员 <i class="fa-solid fa-angle-down ml-1"></i></span>
                 </div>
             </div>
         </div>
@@ -112,7 +163,7 @@
                         <h2 class="text-xl font-bold text-gray-800 flex items-center space-x-2">
                             <span class="text-secondary">工作台</span> <span class="text-gray-400 font-normal">/</span> <span>今日运维总览</span>
                         </h2>
-                        <p class="text-gray-500 text-sm mt-1">张工程师，早上好！专注设备健康与运维执行，保障生产稳定运行。</p>
+                        <p class="text-gray-500 text-sm mt-1"><span data-current-user-name>维修人员</span>，早上好！专注设备健康与运维执行，保障生产稳定运行。</p>
                     </div>
                 </div>
 
@@ -554,12 +605,27 @@
             let streamTimer = null;
             const conversationHistory = [];
 
-            function routeTo(route) {
-                if (window.parent && window.parent !== window) {
-                    window.parent.location.hash = '#/' + route;
-                } else {
-                    location.hash = '#/' + route;
+            function legacyRouteUrl(route) {
+                const decoded = decodeURIComponent(String(route || ''));
+                const [path, hash = ''] = decoded.split('#');
+                const hashPart = hash ? `#${hash}` : '';
+                const detailMatch = path.match(/^(workorders|devices|knowledge|attachments)\/(.+)$/);
+                if (detailMatch) {
+                    const pages = {
+                        workorders: 'workorder-detail.html',
+                        devices: 'device-detail.html',
+                        knowledge: 'knowledge-detail.html',
+                        attachments: 'attachment-detail.html'
+                    };
+                    return `${pages[detailMatch[1]]}?id=${encodeURIComponent(detailMatch[2])}${hashPart}`;
                 }
+                if (path === 'workorders/new') return `任务中心.html#orders`;
+                if (path.endsWith('.html')) return `${path}${hashPart}`;
+                return `工作台.html${hashPart}`;
+            }
+
+            function routeTo(route) {
+                location.href = legacyRouteUrl(route);
             }
 
             function rememberCurrentWorkorderReturn(orderId) {
@@ -578,11 +644,7 @@
                 const el = document.getElementById(id);
                 if (!el) return;
                 el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                if (window.parent && window.parent !== window) {
-                    try { window.parent.location.hash = '#/' + encodeURIComponent('工作台.html') + '#' + id; } catch {}
-                } else {
-                    location.hash = id;
-                }
+                location.hash = id;
                 el.classList.add('section-highlight');
                 window.setTimeout(() => el.classList.remove('section-highlight'), 1200);
             }
@@ -728,7 +790,7 @@
                 const node = document.createElement('div');
                 node.className = 'flex flex-row-reverse items-start gap-3';
                 node.innerHTML = `
-                    <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Felix" class="w-8 h-8 rounded-full bg-white border border-gray-200">
+                    <span class="chat-avatar">我</span>
                     <div class="bg-blue-50 text-blue-900 border border-blue-100 px-4 py-3 rounded-2xl rounded-tr-none shadow-sm max-w-[82%] relative text-sm leading-relaxed">
                         <div class="mb-2 text-[11px] text-blue-500 font-bold">${device.name} / ${device.model}</div>
                         ${escapeHtml(text)}

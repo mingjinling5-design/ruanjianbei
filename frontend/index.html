@@ -1,115 +1,12 @@
-﻿<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>智能设备检修系统</title>
-  <style>
-    html,
-    body {
-      width: 100%;
-      height: 100%;
-      margin: 0;
-      overflow: hidden;
-      background: #f0f2f5;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
-
-    #pageFrame {
-      display: block;
-      width: 100%;
-      height: 100%;
-      border: 0;
-      background: #f0f2f5;
-    }
-  </style>
-</head>
-<body>
-  <iframe id="pageFrame" title="智能设备检修系统"></iframe>
-
-  <script type="module" src="./api-interface.js"></script>
-  <script>
-    const pageFiles = ["1.html", "工作台.html", "任务中心.html", "ai知识库.html", "knowledge-category.html", "knowledge-library-create.html", "knowledge-item-create.html", "工单中心.html", "设备台账.html"];
-    const detailRoutes = [
-      { pattern: /^workorders\/([^/]+)$/i, route: "workorders", page: "workorder-detail.html", param: "id" },
-      { pattern: /^devices\/([^/]+)$/i, route: "devices", page: "device-detail.html", param: "id" },
-      { pattern: /^knowledge\/([^/]+)$/i, route: "knowledge", page: "knowledge-detail.html", param: "id" },
-      { pattern: /^attachments\/([^/]+)$/i, route: "attachments", page: "attachment-detail.html", param: "id" }
-    ];
-    const frame = document.getElementById("pageFrame");
-
-    function targetFromHref(href) {
-      if (!href || href === "#") return { page: "" };
-      const url = new URL(href, location.href);
-      const parts = url.pathname.replace(/\\/g, "/").split("/");
-      return {
-        page: decodeURIComponent(parts[parts.length - 1] || ""),
-        query: url.search ? url.search.slice(1) : "",
-        innerHash: url.hash ? url.hash.slice(1) : ""
-      };
-    }
-
-    function currentTargetFromHash() {
-      const route = decodeURIComponent(location.hash.replace(/^#\//, ""));
-      const [routePage, ...innerParts] = route.split("#");
-      const innerHash = innerParts.join("#");
-      const [pageOnly, queryPart = ""] = routePage.split("?");
-      if (pageOnly === "knowledge-base" || pageOnly === "knowledge-base.html") return { page: "ai知识库.html", query: queryPart, innerHash };
-      if (pageFiles.includes(pageOnly)) return { page: pageOnly, query: queryPart, innerHash };
-      for (const item of detailRoutes) {
-        const match = route.match(item.pattern);
-        if (match) return { page: item.page, query: `${item.param}=${encodeURIComponent(match[1])}` };
-      }
-      return { page: "工作台.html" };
-    }
-
-    function bindFrameNavigation() {
-      const doc = frame.contentDocument;
-      if (!doc || doc.__singleFileNavigationBound) return;
-      doc.__singleFileNavigationBound = true;
-
-      doc.addEventListener("click", event => {
-        const link = event.target.closest("a[href]");
-        if (!link) return;
-
-        const target = targetFromHref(link.getAttribute("href"));
-        const targetPage = target.page;
-        const detailPages = detailRoutes.map(item => item.page);
-        if (!pageFiles.includes(targetPage) && !detailPages.includes(targetPage)) return;
-
-        event.preventDefault();
-        showTarget(target);
-      });
-    }
-
-    function routeForTarget(target) {
-      const detail = detailRoutes.find(item => item.page === target.page);
-      if (!detail || !target.query) return "";
-      const value = new URLSearchParams(target.query).get(detail.param);
-      return value ? `${detail.route}/${value}` : "";
-    }
-
-    function showTarget(target, updateHash = true) {
-      const page = target.page;
-      const knownPages = pageFiles.concat(detailRoutes.map(item => item.page));
-      if (!knownPages.includes(page)) return;
-      const innerHash = target.innerHash ? `#${target.innerHash}` : "";
-      frame.src = target.query ? `${page}?${target.query}${innerHash}` : `${page}${innerHash}`;
-      if (updateHash) {
-        const route = routeForTarget(target) || (page + innerHash);
-        const routeWithQuery = !routeForTarget(target) && target.query ? `${page}?${target.query}${innerHash}` : route;
-        const nextHash = `#/${encodeURIComponent(routeWithQuery)}`;
-        if (location.hash !== nextHash) history.pushState(null, "", nextHash);
-      }
-    }
-
-    function showPage(page, updateHash = true) {
-      showTarget({ page }, updateHash);
-    }
-
-    frame.addEventListener("load", bindFrameNavigation);
-    window.addEventListener("hashchange", () => showTarget(currentTargetFromHash(), false));
-    showTarget(currentTargetFromHash(), false);
-  </script>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>智能设备检修系统</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
 </html>

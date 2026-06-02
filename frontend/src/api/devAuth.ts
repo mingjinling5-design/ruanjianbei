@@ -5,8 +5,7 @@ const TOKEN_KEY = 'token'
 export function isDevAutoLoginEnabled() {
   const value = String(import.meta.env.VITE_DEV_AUTO_LOGIN ?? '').toLowerCase()
   if (value === 'true') return true
-  if (value === 'false') return false
-  return import.meta.env.DEV
+  return false
 }
 
 export function clearDevAuthToken() {
