@@ -1,0 +1,261 @@
+package com.it.g.aifix.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.it.g.aifix.config.AiProperties;
+import com.it.g.aifix.config.QwenProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+@Service
+public class IntentClassificationService {
+
+    private static final Logger log = LoggerFactory.getLogger(IntentClassificationService.class);
+
+    private static final Pattern GREETING_PATTERN = Pattern.compile(
+            "^(你好|您好|嗨|hi|hello|hey|早上好|下午好|晚上好|在吗|在不在|你是谁|你是啥|你能做什么|你能干啥|帮助|help|谢谢|感谢|好的|明白|知道了|嗯|哦|ok|OK)$",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern DEVICE_KEYWORD_PATTERN = Pattern.compile(
+            "(设备|机器|机组|装置|生产线|故障|异常|报警|维修|检修|维护|保养|振动|温度|压力|电压|电流|泄漏|噪音|异响|磨损|更换|拆装|安装|参数|规格|扭矩|间隙|校准|设置|调整|检查|排查|处理|解决|诊断|原因|分析|步骤|流程|方案|工单|SOP|手册|电机|泵|阀门|传感器|轴承|齿轮|皮带|密封件|变压器|motor|pump|valve|sensor|bearing|gear|belt|seal|alarm|maintenance|repair|vibration|temperature|pressure|leak)",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern IRRELEVANT_KEYWORD_PATTERN = Pattern.compile(
+            "(天气|股票|新闻|娱乐|体育|政治|美食|旅游|购物|电影|音乐|写诗|笑话|小说|历史|文学|数学|物理|编程|代码|算法|数据库|游戏)",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    private static final String FALLBACK_CLASSIFICATION_PROMPT = """
+            你是Aifix设备维修智能系统的意图分类器。你的唯一任务是判断用户问题的类别。
+
+            【分类规则】
+            DEVICE - 以下情况归为设备相关：
+            - 设备故障、异常、报警、维修、检修、维护、保养
+            - 设备参数、规格、扭矩、间隙、压力、温度、电压
+            - 操作手册、SOP、检修流程、作业指引
+            - 具体设备部件：电机、泵、阀门、传感器、轴承、齿轮、皮带、密封件
+            - 工单、检修记录、设备台账
+            - 故障诊断、原因分析、处理方案
+            - 拆装、安装、更换、调整、校准
+
+            GREETING - 以下情况归为问候闲聊：
+            - 你好、您好、hi、hello、嗨、早上好、下午好
+            - 谢谢、好的、明白、知道了、嗯
+            - 你是谁、你能做什么、帮助
+
+            IRRELEVANT - 以下情况归为无关问题：
+            - 天气、股票、新闻、娱乐、体育、政治
+            - 生活问题：美食、旅游、购物、电影、音乐
+            - 学术问题：数学、物理、历史、文学
+            - 编程问题：代码、算法、数据库（除非是设备相关系统）
+            - 完全不包含设备维修关键词的长文本
+
+            【输出要求】
+            - 只输出一个分类标签：DEVICE、GREETING、IRRELEVANT
+            - 不要输出任何解释或额外内容
+
+            【用户问题】
+            {{query}}
+
+            【分类结果】
+            """;
+
+    private final AiProperties aiProperties;
+    private final QwenProperties qwenProperties;
+    private final PromptTemplateService promptTemplateService;
+    private final ObjectMapper objectMapper;
+    private final boolean enabled;
+    private final String model;
+    private final boolean fallbackToDeviceOnError;
+
+    public IntentClassificationService(
+            AiProperties aiProperties,
+            QwenProperties qwenProperties,
+            PromptTemplateService promptTemplateService,
+            ObjectMapper objectMapper,
+            @Value("${aifix.rag.intent-classification.enabled:true}") boolean enabled,
+            @Value("${aifix.rag.intent-classification.model:${QWEN_INTENT_CLASSIFICATION_MODEL:qwen3.6-27b}}") String model,
+            @Value("${aifix.rag.intent-classification.fallback-to-device-on-error:true}") boolean fallbackToDeviceOnError
+    ) {
+        this.aiProperties = aiProperties;
+        this.qwenProperties = qwenProperties;
+        this.promptTemplateService = promptTemplateService;
+        this.objectMapper = objectMapper;
+        this.enabled = enabled;
+        this.model = model;
+        this.fallbackToDeviceOnError = fallbackToDeviceOnError;
+    }
+
+    public Intent classify(String query) {
+        String normalizedQuery = query == null ? "" : query.strip();
+        Intent ruleIntent = classifyByRule(normalizedQuery);
+        if (ruleIntent != Intent.UNKNOWN) {
+            return ruleIntent;
+        }
+        if (!enabled || !hasClassifierCredentials()) {
+            return Intent.IRRELEVANT;
+        }
+        try {
+            Intent modelIntent = classifyByModel(normalizedQuery);
+            return modelIntent == Intent.UNKNOWN ? fallbackIntent() : modelIntent;
+        } catch (Exception exception) {
+            log.warn("意图分类模型调用失败，使用降级策略: {}", exception.getMessage());
+            return fallbackIntent();
+        }
+    }
+
+    public boolean isDeviceRelated(String query) {
+        return classify(query) == Intent.DEVICE;
+    }
+
+    private Intent classifyByRule(String query) {
+        if (query == null || query.isBlank()) {
+            return Intent.GREETING;
+        }
+        String trimmed = query.strip();
+        if (trimmed.length() <= 10 && GREETING_PATTERN.matcher(trimmed).matches()) {
+            return Intent.GREETING;
+        }
+        if (DEVICE_KEYWORD_PATTERN.matcher(trimmed).find()) {
+            return Intent.DEVICE;
+        }
+        if (IRRELEVANT_KEYWORD_PATTERN.matcher(trimmed).find()) {
+            return Intent.IRRELEVANT;
+        }
+        if (trimmed.length() <= 10) {
+            return Intent.IRRELEVANT;
+        }
+        return Intent.UNKNOWN;
+    }
+
+    private Intent classifyByModel(String query) throws Exception {
+        String prompt = promptTemplateService.renderOrDefault(
+                "intent_classification",
+                Map.of("query", query),
+                FALLBACK_CLASSIFICATION_PROMPT.replace("{{query}}", query)
+        );
+
+        ObjectNode userMessage = objectMapper.createObjectNode();
+        userMessage.put("role", "user");
+        userMessage.put("content", prompt);
+
+        ArrayNode messages = objectMapper.createArrayNode();
+        messages.add(userMessage);
+
+        ObjectNode body = objectMapper.createObjectNode();
+        body.put("model", resolveModel());
+        body.put("temperature", 0);
+        body.put("max_tokens", 8);
+        body.set("messages", messages);
+
+        String response = postJson(resolveBaseUrl() + "/chat/completions", resolveApiKey(), body.toString());
+        JsonNode root = objectMapper.readTree(response);
+        JsonNode choices = root.get("choices");
+        if (choices == null || !choices.isArray() || choices.isEmpty()) {
+            return Intent.UNKNOWN;
+        }
+        JsonNode content = choices.get(0).path("message").path("content");
+        return parseIntent(content.asText(""));
+    }
+
+    private Intent parseIntent(String rawLabel) {
+        if (rawLabel == null) {
+            return Intent.UNKNOWN;
+        }
+        String label = rawLabel.strip().toUpperCase();
+        if (label.contains("DEVICE")) {
+            return Intent.DEVICE;
+        }
+        if (label.contains("GREETING")) {
+            return Intent.GREETING;
+        }
+        if (label.contains("IRRELEVANT")) {
+            return Intent.IRRELEVANT;
+        }
+        return Intent.UNKNOWN;
+    }
+
+    private String postJson(String url, String apiKey, String bodyJson) throws Exception {
+        HttpClient client = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .build();
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .header("Authorization", "Bearer " + apiKey)
+                .header("Content-Type", "application/json")
+                .timeout(Duration.ofSeconds(resolveTimeout()))
+                .POST(HttpRequest.BodyPublishers.ofString(bodyJson, StandardCharsets.UTF_8))
+                .build();
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() != 200) {
+            throw new IllegalStateException("模型 API 返回错误: " + response.statusCode());
+        }
+        return response.body();
+    }
+
+    private boolean hasClassifierCredentials() {
+        return firstNonBlank(resolveQwenProvider() == null ? null : resolveQwenProvider().apiKey(),
+                qwenProperties == null ? null : qwenProperties.apiKey()) != null;
+    }
+
+    private String resolveApiKey() {
+        return firstNonBlank(resolveQwenProvider() == null ? null : resolveQwenProvider().apiKey(),
+                qwenProperties == null ? null : qwenProperties.apiKey());
+    }
+
+    private String resolveBaseUrl() {
+        String baseUrl = firstNonBlank(resolveQwenProvider() == null ? null : resolveQwenProvider().baseUrl(),
+                qwenProperties == null ? null : qwenProperties.baseUrl(),
+                "https://dashscope.aliyuncs.com/compatible-mode/v1");
+        return baseUrl.replaceAll("/+$", "");
+    }
+
+    private String resolveModel() {
+        return firstNonBlank(model, qwenProperties == null ? null : qwenProperties.chatModel(), "qwen3.6-27b");
+    }
+
+    private int resolveTimeout() {
+        Integer timeout = resolveQwenProvider() == null ? null : resolveQwenProvider().timeout();
+        if (timeout == null && qwenProperties != null) {
+            timeout = qwenProperties.timeoutSeconds();
+        }
+        return timeout == null || timeout <= 0 ? 10 : timeout;
+    }
+
+    private AiProperties.QwenProvider resolveQwenProvider() {
+        return aiProperties == null || aiProperties.providers() == null ? null : aiProperties.providers().qwen();
+    }
+
+    private Intent fallbackIntent() {
+        return fallbackToDeviceOnError ? Intent.DEVICE : Intent.IRRELEVANT;
+    }
+
+    private String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    public enum Intent {
+        DEVICE,
+        GREETING,
+        IRRELEVANT,
+        UNKNOWN
+    }
+}

@@ -1,0 +1,7 @@
+target/*
+!target/Aifix-0.0.1-SNAPSHOT.jar
+storage
+backend-run.log
+backend-run.err.log
+*.log
+.idea

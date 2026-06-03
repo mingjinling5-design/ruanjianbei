@@ -1,0 +1,308 @@
+export type Role = 'user' | 'admin'
+export type Portal = 'user' | 'admin'
+export type ThemeMode = 'system' | 'dark' | 'light'
+export type WorkOrderStatus = '处理中' | '待确认' | '已关闭'
+export type WorkOrderPriority = '高' | '中' | '低'
+export type WorkOrderSource = '人工创建' | 'AI 生成'
+export type ExperienceStatus = '待审核' | '已通过' | '已驳回'
+export type ChatRole = 'worker' | 'assistant' | 'system'
+export type GuideStepStatus = 'locked' | 'current' | 'done'
+
+export interface MenuItem {
+  id: string
+  label: string
+  icon: string
+}
+
+export interface ApiResponse<T> {
+  code: number
+  message: string
+  data: T
+}
+
+export interface LoginResult {
+  token: string
+  username: string
+  role: Role
+}
+
+export interface RegisterRequest {
+  username: string
+  phone: string
+  password: string
+}
+
+export interface WorkOrderRow {
+  id: string
+  code: string
+  title: string
+  deviceName: string
+  problemDesc: string
+  submitTime: string
+  status: WorkOrderStatus
+  priority: WorkOrderPriority
+  source: WorkOrderSource
+}
+
+export type WorkOrder = WorkOrderDetail
+
+export interface WorkOrderDetail extends WorkOrderRow {
+  contact: string
+  contactPhone: string
+  contactEmail: string
+  record: string
+  finishTime?: string
+  faultPath: string
+  faultPhenomenon: string
+  aiFaultCause: string
+  manualFaultCause: string
+  diagnosisSource: '大模型知识库查询' | '人工诊断'
+  replaceMaterials: string
+  resultImages: string[]
+  timeline: Array<{ time: string; title: string; desc: string }>
+}
+
+export interface SmartWorkOrderRequest {
+  deviceName: string
+  deviceModel: string
+  faultPhenomenon: string
+  aiJudgement: string
+  knowledgeSources: string[]
+  completedSteps: GuideStep[]
+  finalResult: string
+  riskReminder: string
+  maintenanceAdvice: string
+  handler: string
+  contactPhone: string
+}
+
+export interface CreateWorkOrderRequest {
+  deviceName: string
+  problemDesc: string
+  contact: string
+  contactPhone: string
+  contactEmail?: string
+  priority: WorkOrderPriority
+  source?: WorkOrderSource
+}
+
+export interface ChatImageEvidence {
+  imageId: number | string
+  imageUrl: string
+  title?: string
+  pageNo?: number
+  content?: string
+}
+
+export interface ChatResult {
+  reply: string
+  references: string[]
+  images?: ChatImageEvidence[]
+  conversationId?: string
+  messageId?: string
+  judgement?: string
+  possibleCauses?: string[]
+  riskLevel?: '高' | '中' | '低'
+  checkItems?: string[]
+  nextAction?: string
+}
+
+export interface ChatMessage {
+  id: string
+  role: ChatRole
+  content: string
+  time: string
+}
+
+export interface ChatRequest {
+  message: string
+  conversationId?: string
+  deviceId?: string
+  deviceName?: string
+  deviceModel?: string
+}
+
+export interface ChatStreamSession {
+  conversationId: string
+  messageId?: string
+  userMessageId?: string
+  images?: ChatImageEvidence[]
+}
+
+export interface ChatStreamDone {
+  conversationId?: string
+  messageId?: string
+  answer?: string
+  images?: ChatImageEvidence[]
+}
+
+export interface ChatStreamCallbacks {
+  signal?: AbortSignal
+  onSession?: (session: ChatStreamSession) => void
+  onDelta?: (content: string, event?: ChatStreamDone) => void
+  onDone?: (event: ChatStreamDone) => void
+  onError?: (error: Error) => void
+}
+
+export interface KnowledgeRow {
+  id: string
+  title: string
+  device: string
+  type: string
+  status: string
+}
+
+export interface KnowledgeItem extends KnowledgeRow {
+  source?: string
+  updatedAt?: string
+}
+
+export interface UserRow {
+  id: string
+  name: string
+  phone: string
+  status: string
+}
+
+export interface DeviceRow {
+  id: string
+  code?: string
+  name?: string
+  model: string
+  type: string
+  area?: string
+  status?: string
+  level: string
+}
+
+export interface DeviceInfo extends DeviceRow {
+  name?: string
+}
+
+export interface DeviceOption {
+  id: string
+  name: string
+  models: string[]
+}
+
+export type AiFeedbackType = 'helpful' | 'not_helpful'
+
+export interface AiMessageFeedback {
+  messageId: string
+  type: AiFeedbackType
+  reasons?: string[]
+  otherReason?: string
+  createdAt: string
+}
+
+export interface DashboardStat {
+  label: string
+  value: string
+  trend: string
+}
+
+export interface DashboardData {
+  stats: DashboardStat[]
+  orders: WorkOrderRow[]
+  knowledge: KnowledgeRow[]
+}
+
+export interface SearchResultItem {
+  title: string
+  desc: string
+  tags: string[]
+  source?: string
+  score?: number
+  category?: '精准语义匹配' | '跨模态相似案例' | '推荐作业流程'
+}
+
+export type SearchResult = SearchResultItem
+
+export interface RepairStep {
+  title: string
+  risk: '低' | '中' | '高'
+  content: string
+  tip: string
+}
+
+export interface GuideStep {
+  id: string
+  index: number
+  title: string
+  risk: '低' | '中' | '高'
+  content: string
+  tip: string
+  status: GuideStepStatus
+}
+
+export interface EquipmentModel {
+  label: string
+  value: string
+  type: string
+  level: string
+}
+
+export interface UploadResult {
+  message: string
+}
+
+export interface ExperienceSubmission {
+  id: string
+  title: string
+  deviceName: string
+  faultPhenomenon: string
+  process: string
+  summary: string
+  aiOriginal: string
+  manualCorrection: string
+  submitter: string
+  submitTime: string
+  status: ExperienceStatus
+  relatedOrder?: string
+}
+
+export type ExperienceSubmit = ExperienceSubmission
+
+export interface SubmitExperienceRequest {
+  title: string
+  deviceName: string
+  deviceModel?: string
+  faultPhenomenon: string
+  process: string
+  summary: string
+  aiOriginal: string
+  manualCorrection: string
+  relatedOrder?: string
+}
+
+export interface WorkOrderSummary {
+  deviceName: string
+  deviceModel: string
+  faultPhenomenon: string
+  aiJudgement: string
+  knowledgeSources: string[]
+  completedSteps: GuideStep[]
+  finalResult: string
+  riskReminder: string
+  maintenanceAdvice: string
+  handler: string
+  contactPhone: string
+  submitTime: string
+  status: WorkOrderStatus
+}
+
+export interface AuditRow {
+  id: string
+  title: string
+  type: string
+  submitter: string
+  time: string
+  status?: '待审核' | '已通过' | '已驳回'
+}
+
+export interface FeedbackRow {
+  id: string
+  question: string
+  answer: string
+  fixed: string
+}

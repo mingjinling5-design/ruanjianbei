@@ -1,0 +1,221 @@
+package com.it.g.aifix.config;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.it.g.aifix.service.PromptTemplateService;
+import com.it.g.aifix.service.SseEventStoreService;
+import com.it.g.aifix.service.ai.image.ImageDescriptionService;
+import com.it.g.aifix.service.ai.image.NoopImageDescriptionService;
+import com.it.g.aifix.service.ai.image.QwenImageDescriptionService;
+import com.it.g.aifix.service.ai.ocr.BaiduOcrService;
+import com.it.g.aifix.service.ai.ocr.FallbackOcrService;
+import com.it.g.aifix.service.ai.ocr.NoopOcrService;
+import com.it.g.aifix.service.ai.ocr.OcrService;
+import com.it.g.aifix.service.ai.ocr.OcrSpaceService;
+import com.it.g.aifix.service.ai.ocr.QwenOcrService;
+import com.it.g.aifix.service.ai.rerank.NoopRerankService;
+import com.it.g.aifix.service.ai.rerank.QwenRerankService;
+import com.it.g.aifix.service.ai.rerank.RerankService;
+import com.it.g.aifix.service.model.ConversationContextService;
+import com.it.g.aifix.service.model.EmbeddingModelService;
+import com.it.g.aifix.service.model.LanguageModelService;
+import com.it.g.aifix.service.model.OpenAiCompatibleModelService;
+import com.it.g.aifix.service.model.QwenModelService;
+import com.it.g.aifix.service.model.VisionModelService;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration
+public class AiCapabilityConfig {
+
+    @Bean
+    public QwenModelService qwenModelService(
+            AiProperties aiProperties,
+            QwenProperties qwenProperties,
+            ConversationContextService conversationContextService,
+            ObjectMapper objectMapper,
+            SseEventStoreService sseEventStoreService,
+            PromptTemplateService promptTemplateService
+    ) {
+        return new QwenModelService(aiProperties, qwenProperties, conversationContextService, objectMapper, sseEventStoreService, promptTemplateService);
+    }
+
+    @Bean
+    public OpenAiCompatibleModelService openAiCompatibleModelService(
+            AiProperties aiProperties,
+            ConversationContextService conversationContextService,
+            ObjectMapper objectMapper,
+            SseEventStoreService sseEventStoreService,
+            PromptTemplateService promptTemplateService
+    ) {
+        return new OpenAiCompatibleModelService(aiProperties, conversationContextService, objectMapper, sseEventStoreService, promptTemplateService);
+    }
+
+    @Bean
+    public LanguageModelService languageModelService(
+            QwenModelService qwenModelService,
+            OpenAiCompatibleModelService openAiCompatibleModelService,
+            AiProperties aiProperties
+    ) {
+        String provider = chatProvider(aiProperties);
+        if ("mimo".equalsIgnoreCase(provider)) {
+            return openAiCompatibleModelService;
+        }
+        return qwenModelService;
+    }
+
+    @Bean
+    public EmbeddingModelService embeddingModelService(
+            QwenModelService qwenModelService,
+            OpenAiCompatibleModelService openAiCompatibleModelService,
+            AiProperties aiProperties
+    ) {
+        String provider = embeddingProvider(aiProperties);
+        if ("mimo".equalsIgnoreCase(provider)) {
+            return openAiCompatibleModelService;
+        }
+        return qwenModelService;
+    }
+
+    @Bean
+    public VisionModelService visionModelService(
+            QwenModelService qwenModelService,
+            OpenAiCompatibleModelService openAiCompatibleModelService,
+            AiProperties aiProperties
+    ) {
+        String provider = visionProvider(aiProperties);
+        if ("mimo".equalsIgnoreCase(provider)) {
+            return openAiCompatibleModelService;
+        }
+        return qwenModelService;
+    }
+
+    @Bean
+    public OcrService ocrService(AiProperties aiProperties, QwenProperties qwenProperties, QwenModelService qwenModelService, ObjectMapper objectMapper) {
+        AiProperties.Capability capability = aiProperties == null ? null : aiProperties.ocr();
+        String primaryProvider = firstNonBlank(provider(capability), "baidu");
+        String fallbackProvider = firstNonBlank(fallbackProvider(capability), "ocrspace");
+        if ("none".equalsIgnoreCase(primaryProvider) && "none".equalsIgnoreCase(fallbackProvider)) {
+            return new NoopOcrService();
+        }
+        return new FallbackOcrService(
+                buildOcrProvider(primaryProvider, aiProperties, qwenProperties, qwenModelService, objectMapper, capability),
+                primaryProvider,
+                buildOcrProvider(fallbackProvider, aiProperties, qwenProperties, qwenModelService, objectMapper, capability),
+                fallbackProvider
+        );
+    }
+
+    @Bean
+    public ImageDescriptionService imageDescriptionService(AiProperties aiProperties, QwenProperties qwenProperties, QwenModelService qwenModelService, PromptTemplateService promptTemplateService) {
+        if (isQwenEnabled(aiProperties, aiProperties.imageDescription(), qwenProperties)) {
+            return new QwenImageDescriptionService(qwenModelService, firstNonBlank(model(aiProperties.imageDescription()), qwenProperties.visionModel()), promptTemplateService);
+        }
+        return new NoopImageDescriptionService();
+    }
+
+    @Bean
+    public RerankService rerankService(AiProperties aiProperties, QwenProperties qwenProperties, ObjectMapper objectMapper) {
+        if (isQwenEnabled(aiProperties, aiProperties.rerank(), qwenProperties)) {
+            AiProperties.QwenProvider qwenProvider = aiProperties.providers() == null ? null : aiProperties.providers().qwen();
+            return new QwenRerankService(
+                    firstNonBlank(qwenProvider == null ? null : qwenProvider.apiKey(), qwenProperties.apiKey()),
+                    firstNonBlank(model(aiProperties.rerank()), qwenProperties.rerankModel()),
+                    qwenProperties.rerankEndpoint(),
+                    firstNonNull(qwenProvider == null ? null : qwenProvider.timeout(), qwenProperties.timeoutSeconds()),
+                    firstNonNull(qwenProvider == null ? null : qwenProvider.maxRetries(), qwenProperties.maxRetries()),
+                    objectMapper
+            );
+        }
+        return new NoopRerankService();
+    }
+
+    private boolean isQwenEnabled(AiProperties aiProperties, AiProperties.Capability capability, QwenProperties qwenProperties) {
+        String provider = firstNonBlank(
+                provider(capability),
+                aiProperties.defaultProvider(),
+                "qwen"
+        );
+        if ("none".equalsIgnoreCase(provider)) {
+            return false;
+        }
+        return "qwen".equalsIgnoreCase(provider) && hasQwenApiKey(aiProperties, qwenProperties);
+    }
+
+    private boolean hasQwenApiKey(AiProperties aiProperties, QwenProperties qwenProperties) {
+        AiProperties.QwenProvider qwenProvider = aiProperties.providers() == null ? null : aiProperties.providers().qwen();
+        return firstNonBlank(qwenProvider == null ? null : qwenProvider.apiKey(), qwenProperties.apiKey()) != null;
+    }
+
+    private String provider(AiProperties.Capability capability) {
+        return capability == null ? null : capability.provider();
+    }
+
+    private String fallbackProvider(AiProperties.Capability capability) {
+        return capability == null ? null : capability.fallbackProvider();
+    }
+
+    private String model(AiProperties.Capability capability) {
+        return capability == null ? null : capability.model();
+    }
+
+    private OcrService buildOcrProvider(
+            String provider,
+            AiProperties aiProperties,
+            QwenProperties qwenProperties,
+            QwenModelService qwenModelService,
+            ObjectMapper objectMapper,
+            AiProperties.Capability capability
+    ) {
+        if (provider == null || provider.isBlank() || "none".equalsIgnoreCase(provider)) {
+            return new NoopOcrService();
+        }
+        AiProperties.Providers providers = aiProperties == null ? null : aiProperties.providers();
+        if ("baidu".equalsIgnoreCase(provider) || "baidu-ocr".equalsIgnoreCase(provider)) {
+            return new BaiduOcrService(providers == null ? null : providers.baiduOcr(), objectMapper);
+        }
+        if ("ocrspace".equalsIgnoreCase(provider) || "ocr-space".equalsIgnoreCase(provider)) {
+            return new OcrSpaceService(providers == null ? null : providers.ocrSpace(), objectMapper);
+        }
+        if ("qwen".equalsIgnoreCase(provider) && isQwenEnabled(aiProperties, capability, qwenProperties)) {
+            return new QwenOcrService(qwenModelService, firstNonBlank(model(capability), qwenProperties.visionModel()));
+        }
+        return new NoopOcrService();
+    }
+
+    private String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private <T> T firstNonNull(T first, T second) {
+        return first == null ? second : first;
+    }
+
+    private String chatProvider(AiProperties aiProperties) {
+        return firstNonBlank(
+                aiProperties == null ? null : provider(aiProperties.chat()),
+                aiProperties == null ? null : aiProperties.defaultProvider(),
+                "qwen"
+        );
+    }
+
+    private String embeddingProvider(AiProperties aiProperties) {
+        return firstNonBlank(
+                aiProperties == null ? null : provider(aiProperties.embedding()),
+                aiProperties == null ? null : aiProperties.defaultProvider(),
+                "qwen"
+        );
+    }
+
+    private String visionProvider(AiProperties aiProperties) {
+        return firstNonBlank(
+                aiProperties == null ? null : provider(aiProperties.vision()),
+                aiProperties == null ? null : aiProperties.defaultProvider(),
+                "qwen"
+        );
+    }
+}

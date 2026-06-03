@@ -1,0 +1,475 @@
+package com.it.g.aifix.service.model;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.it.g.aifix.common.BusinessException;
+import com.it.g.aifix.config.AiProperties;
+import com.it.g.aifix.dto.ChatGenerationOptions;
+import com.it.g.aifix.dto.RagEvidence;
+import com.it.g.aifix.security.AuthPrincipal;
+import com.it.g.aifix.security.UserContextHolder;
+import com.it.g.aifix.service.PromptTemplateService;
+import com.it.g.aifix.service.SseEventStoreService;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
+
+public class OpenAiCompatibleModelService implements LanguageModelService, EmbeddingModelService, VisionModelService {
+
+    private static final String FALLBACK_VISION_PROMPT = "请识别图片中的设备信息、铭牌文字、故障现象和可见风险点。";
+
+    private final AiProperties aiProperties;
+    private final ConversationContextService conversationContextService;
+    private final ObjectMapper objectMapper;
+    private final SseEventStoreService sseEventStoreService;
+    private final PromptTemplateService promptTemplateService;
+    private final Executor streamExecutor;
+    private final AtomicLong localSseSequence = new AtomicLong(System.currentTimeMillis() * 1000L);
+
+    public OpenAiCompatibleModelService(
+            AiProperties aiProperties,
+            ConversationContextService conversationContextService,
+            ObjectMapper objectMapper,
+            SseEventStoreService sseEventStoreService,
+            PromptTemplateService promptTemplateService
+    ) {
+        this(aiProperties, conversationContextService, objectMapper, sseEventStoreService, promptTemplateService, ForkJoinPool.commonPool());
+    }
+
+    OpenAiCompatibleModelService(
+            AiProperties aiProperties,
+            ConversationContextService conversationContextService,
+            ObjectMapper objectMapper,
+            SseEventStoreService sseEventStoreService,
+            PromptTemplateService promptTemplateService,
+            Executor streamExecutor
+    ) {
+        this.aiProperties = aiProperties;
+        this.conversationContextService = conversationContextService;
+        this.objectMapper = objectMapper;
+        this.sseEventStoreService = sseEventStoreService;
+        this.promptTemplateService = promptTemplateService;
+        this.streamExecutor = streamExecutor == null ? ForkJoinPool.commonPool() : streamExecutor;
+    }
+
+    // ---- LanguageModelService ----
+
+    @Override
+    public String chat(String conversationId, String prompt) {
+        return chat(conversationId, prompt, ChatGenerationOptions.none());
+    }
+
+    @Override
+    public String chat(String conversationId, String prompt, ChatGenerationOptions options) {
+        ChatGenerationOptions safeOptions = options == null ? ChatGenerationOptions.none() : options;
+        String model = resolveModel();
+        ConversationContextService.ChatTurnContext context = conversationContextService.startTurn(
+                conversationId, prompt, model, safeOptions.effectivePrompt(prompt)
+        );
+        String answer = executeChat(context.prompt(), context.messages(), safeOptions.safeImageUrls());
+        conversationContextService.completeTurn(context, answer, model, false, safeOptions.retrievalResponse());
+        return answer;
+    }
+
+    @Override
+    public SseEmitter streamChat(String conversationId, String prompt) {
+        return streamChat(conversationId, prompt, ChatGenerationOptions.none());
+    }
+
+    @Override
+    public SseEmitter streamChat(String conversationId, String prompt, ChatGenerationOptions options) {
+        SseEmitter emitter = new SseEmitter(resolveTimeout() * 1000L);
+        AuthPrincipal principal = UserContextHolder.get();
+        ChatGenerationOptions safeOptions = options == null ? ChatGenerationOptions.none() : options;
+        CompletableFuture.runAsync(() -> {
+            UserContextHolder.set(principal);
+            try {
+                doStreamChat(emitter, conversationId, prompt, safeOptions);
+            } finally {
+                UserContextHolder.clear();
+            }
+        }, streamExecutor);
+        return emitter;
+    }
+
+    // ---- EmbeddingModelService ----
+
+    @Override
+    public List<Double> embedText(String text) {
+        String apiKey = resolveApiKey();
+        String baseUrl = resolveBaseUrl();
+        String model = resolveEmbeddingModel();
+
+        ObjectNode body = objectMapper.createObjectNode();
+        body.put("model", model);
+        body.put("input", text);
+
+        String response = httpPost(baseUrl + "/embeddings", apiKey, body.toString(), false);
+
+        try {
+            JsonNode root = objectMapper.readTree(response);
+            JsonNode data = root.get("data");
+            if (data == null || !data.isArray() || data.isEmpty()) {
+                throw new BusinessException(500, "向量模型未返回 embedding 结果");
+            }
+            JsonNode embedding = data.get(0).get("embedding");
+            if (embedding == null || !embedding.isArray()) {
+                throw new BusinessException(500, "向量模型未返回 embedding 结果");
+            }
+            List<Double> result = new ArrayList<>(embedding.size());
+            for (JsonNode val : embedding) {
+                result.add(val.asDouble());
+            }
+            return result;
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BusinessException(500, "向量模型服务暂时不可用");
+        }
+    }
+
+    // ---- VisionModelService ----
+
+    @Override
+    public String extractTextFromImage(String imageUrl, String prompt) {
+        String finalPrompt = (prompt == null || prompt.isBlank())
+                ? (promptTemplateService != null
+                    ? promptTemplateService.renderOrDefault("vision_inspect", null, FALLBACK_VISION_PROMPT)
+                    : FALLBACK_VISION_PROMPT)
+                : prompt.strip();
+
+        ArrayNode content = objectMapper.createArrayNode();
+        ObjectNode imagePart = objectMapper.createObjectNode();
+        imagePart.put("type", "image_url");
+        ObjectNode imageUrlNode = objectMapper.createObjectNode();
+        imageUrlNode.put("url", imageUrl);
+        imagePart.set("image_url", imageUrlNode);
+        content.add(imagePart);
+
+        ObjectNode textPart = objectMapper.createObjectNode();
+        textPart.put("type", "text");
+        textPart.put("text", finalPrompt);
+        content.add(textPart);
+
+        ObjectNode userMessage = objectMapper.createObjectNode();
+        userMessage.put("role", "user");
+        userMessage.set("content", content);
+
+        ArrayNode messages = objectMapper.createArrayNode();
+        messages.add(userMessage);
+
+        ObjectNode body = objectMapper.createObjectNode();
+        body.put("model", resolveModel());
+        body.set("messages", messages);
+
+        return callChatApi(body);
+    }
+
+    // ---- Internal ----
+
+    private String executeChat(String prompt, List<Map<String, String>> sourceMessages, List<String> imageUrls) {
+        ArrayNode messages = buildMessages(sourceMessages, imageUrls);
+        ObjectNode body = objectMapper.createObjectNode();
+        body.put("model", resolveModel());
+        body.set("messages", messages);
+        return callChatApi(body);
+    }
+
+    private void doStreamChat(SseEmitter emitter, String conversationId, String prompt, ChatGenerationOptions options) {
+        ConversationContextService.ChatTurnContext context = null;
+        try {
+            String model = resolveModel();
+            context = conversationContextService.startTurn(conversationId, prompt, model, options.effectivePrompt(prompt));
+            ConversationContextService.ChatTurnContext currentContext = context;
+
+            sendEvent(emitter, currentContext.conversationId(), "session", new SessionEvent(
+                    currentContext.conversationId(),
+                    currentContext.assistantMessageId(),
+                    currentContext.userMessageId(),
+                    options.safeImageEvidences()
+            ));
+
+            ArrayNode messages = buildMessages(currentContext.messages(), options.safeImageUrls());
+            ObjectNode body = objectMapper.createObjectNode();
+            body.put("model", model);
+            body.put("stream", true);
+            body.set("messages", messages);
+
+            StringBuilder answer = new StringBuilder();
+            streamChatApi(body.toString(), chunk -> {
+                answer.append(chunk);
+                sendEvent(emitter, currentContext.conversationId(), "message",
+                        new DeltaEvent(currentContext.conversationId(), currentContext.assistantMessageId(), chunk));
+            });
+
+            if (answer.isEmpty()) {
+                throw new BusinessException(500, "模型未返回有效内容");
+            }
+            conversationContextService.completeTurn(currentContext, answer.toString(), model, true, options.retrievalResponse());
+            sendEvent(emitter, currentContext.conversationId(), "done", new DoneEvent(
+                    currentContext.conversationId(), currentContext.assistantMessageId(),
+                    answer.toString(), options.safeImageEvidences()
+            ));
+            emitter.complete();
+        } catch (BusinessException e) {
+            sendError(emitter, context, conversationId, e.getMessage());
+        } catch (Exception e) {
+            sendError(emitter, context, conversationId, "模型连接中断，请稍后重试。");
+        }
+    }
+
+    private String callChatApi(ObjectNode body) {
+        String apiKey = resolveApiKey();
+        String baseUrl = resolveBaseUrl();
+
+        String response = httpPost(baseUrl + "/chat/completions", apiKey, body.toString(), false);
+
+        try {
+            JsonNode root = objectMapper.readTree(response);
+            JsonNode choices = root.get("choices");
+            if (choices == null || !choices.isArray() || choices.isEmpty()) {
+                throw new BusinessException(500, "模型未返回有效内容");
+            }
+            JsonNode message = choices.get(0).get("message");
+            if (message == null) {
+                throw new BusinessException(500, "模型未返回有效内容");
+            }
+            // mimo may return content in "content" or reasoning in "reasoning_content"
+            String content = extractTextFromNode(message);
+            if (content == null || content.isBlank()) {
+                throw new BusinessException(500, "模型未返回有效内容");
+            }
+            return content;
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BusinessException(500, "模型服务暂时不可用");
+        }
+    }
+
+    private void streamChatApi(String bodyJson, Consumer<String> chunkConsumer) {
+        String apiKey = resolveApiKey();
+        String baseUrl = resolveBaseUrl();
+
+        HttpClient httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(30))
+                .build();
+
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + "/chat/completions"))
+                .header("Authorization", "Bearer " + apiKey)
+                .header("Content-Type", "application/json")
+                .header("Accept", "text/event-stream")
+                .timeout(Duration.ofSeconds(resolveTimeout()))
+                .POST(HttpRequest.BodyPublishers.ofString(bodyJson, StandardCharsets.UTF_8))
+                .build();
+
+        try {
+            HttpResponse<java.util.stream.Stream<String>> response = httpClient.send(request,
+                    HttpResponse.BodyHandlers.ofLines());
+
+            if (response.statusCode() != 200) {
+                String errorBody = response.body().reduce("", (a, b) -> a + b);
+                throw new BusinessException(500, "模型 API 返回错误: " + response.statusCode());
+            }
+
+            response.body().forEach(line -> {
+                if (!line.startsWith("data: ")) return;
+                String data = line.substring("data: ".length()).trim();
+                if ("[DONE]".equals(data)) return;
+
+                try {
+                    JsonNode root = objectMapper.readTree(data);
+                    JsonNode choices = root.get("choices");
+                    if (choices == null || !choices.isArray() || choices.isEmpty()) return;
+                    JsonNode delta = choices.get(0).get("delta");
+                    if (delta == null) return;
+                    // mimo returns reasoning_content (thinking) and content (answer)
+                    // we only stream the final content to the user
+                    String content = extractTextFromNode(delta);
+                    if (content != null && !content.isEmpty()) {
+                        chunkConsumer.accept(content);
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BusinessException(500, "模型流式连接中断: " + e.getMessage());
+        }
+    }
+
+    private String httpPost(String url, String apiKey, String bodyJson, boolean stream) {
+        HttpClient httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(30))
+                .build();
+
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .header("Authorization", "Bearer " + apiKey)
+                .header("Content-Type", "application/json")
+                .timeout(Duration.ofSeconds(resolveTimeout()))
+                .POST(HttpRequest.BodyPublishers.ofString(bodyJson, StandardCharsets.UTF_8))
+                .build();
+
+        try {
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                throw new BusinessException(500, "模型 API 返回错误: " + response.statusCode() + " - " + response.body());
+            }
+            return response.body();
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BusinessException(500, "模型服务连接失败: " + e.getMessage());
+        }
+    }
+
+    private String extractTextFromNode(JsonNode node) {
+        if (node == null) return null;
+        JsonNode contentNode = node.get("content");
+        if (contentNode != null && !contentNode.isNull() && !contentNode.asText().isEmpty()) {
+            return contentNode.asText();
+        }
+        return null;
+    }
+
+    private ArrayNode buildMessages(List<Map<String, String>> sourceMessages, List<String> imageUrls) {
+        ArrayNode messages = objectMapper.createArrayNode();
+        boolean hasImages = imageUrls != null && !imageUrls.isEmpty();
+        int lastUserIndex = -1;
+        if (hasImages) {
+            for (int i = sourceMessages.size() - 1; i >= 0; i--) {
+                if ("user".equals(sourceMessages.get(i).get("role"))) {
+                    lastUserIndex = i;
+                    break;
+                }
+            }
+        }
+
+        for (int i = 0; i < sourceMessages.size(); i++) {
+            Map<String, String> src = sourceMessages.get(i);
+            String role = src.getOrDefault("role", "user");
+            String content = src.getOrDefault("content", "");
+
+            if (i == lastUserIndex) {
+                ArrayNode contentArr = objectMapper.createArrayNode();
+                for (String url : imageUrls) {
+                    ObjectNode imgPart = objectMapper.createObjectNode();
+                    imgPart.put("type", "image_url");
+                    ObjectNode imgUrl = objectMapper.createObjectNode();
+                    imgUrl.put("url", url);
+                    imgPart.set("image_url", imgUrl);
+                    contentArr.add(imgPart);
+                }
+                ObjectNode textPart = objectMapper.createObjectNode();
+                textPart.put("type", "text");
+                textPart.put("text", content);
+                contentArr.add(textPart);
+
+                ObjectNode msg = objectMapper.createObjectNode();
+                msg.put("role", role);
+                msg.set("content", contentArr);
+                messages.add(msg);
+            } else {
+                ObjectNode msg = objectMapper.createObjectNode();
+                msg.put("role", role);
+                msg.put("content", content);
+                messages.add(msg);
+            }
+        }
+        return messages;
+    }
+
+    // ---- Config resolution ----
+
+    private AiProperties.MimoProvider mimoProvider() {
+        if (aiProperties == null || aiProperties.providers() == null) return null;
+        return aiProperties.providers().mimo();
+    }
+
+    private String resolveApiKey() {
+        AiProperties.MimoProvider mimo = mimoProvider();
+        String key = mimo == null ? null : mimo.apiKey();
+        if (key == null || key.isBlank()) {
+            throw new BusinessException(500, "未配置 MIMO_API_KEY，无法调用模型。");
+        }
+        return key;
+    }
+
+    private String resolveBaseUrl() {
+        AiProperties.MimoProvider mimo = mimoProvider();
+        String url = mimo == null ? null : mimo.baseUrl();
+        if (url == null || url.isBlank()) {
+            throw new BusinessException(500, "未配置 MIMO_BASE_URL。");
+        }
+        return url.replaceAll("/+$", "");
+    }
+
+    private String resolveModel() {
+        AiProperties.MimoProvider mimo = mimoProvider();
+        String model = mimo == null ? null : mimo.model();
+        return (model == null || model.isBlank()) ? "mimo-v2.5-pro" : model;
+    }
+
+    private String resolveEmbeddingModel() {
+        AiProperties.Capability embedding = aiProperties == null ? null : aiProperties.embedding();
+        String model = embedding == null ? null : embedding.model();
+        if (model != null && !model.isBlank()) return model;
+        return resolveModel();
+    }
+
+    private int resolveTimeout() {
+        AiProperties.MimoProvider mimo = mimoProvider();
+        Integer timeout = mimo == null ? null : mimo.timeout();
+        return (timeout != null && timeout > 0) ? timeout : 120;
+    }
+
+    // ---- SSE helpers ----
+
+    private void sendError(SseEmitter emitter, ConversationContextService.ChatTurnContext context, String fallbackConversationId, String message) {
+        String conversationId = context == null ? conversationContextService.resolveConversationId(fallbackConversationId) : context.conversationId();
+        String messageId = context == null ? null : context.assistantMessageId();
+        sendEvent(emitter, conversationId, "error", new ErrorEvent(conversationId, messageId, message));
+        emitter.complete();
+    }
+
+    private boolean sendEvent(SseEmitter emitter, String conversationId, String eventName, Object payload) {
+        try {
+            String eventId = appendEvent(null, conversationId, eventName, payload);
+            emitter.send(SseEmitter.event().id(eventId).name(eventName).data(objectMapper.writeValueAsString(payload)));
+            return true;
+        } catch (Exception e) {
+            emitter.complete();
+            return false;
+        }
+    }
+
+    private String appendEvent(String runId, String conversationId, String eventName, Object payload) {
+        if (sseEventStoreService == null) {
+            return String.valueOf(localSseSequence.incrementAndGet());
+        }
+        return sseEventStoreService.append(runId, conversationId, eventName, payload).id();
+    }
+
+    private record SessionEvent(String conversationId, String messageId, String userMessageId, List<RagEvidence> images) {}
+    private record DeltaEvent(String conversationId, String messageId, String content) {}
+    private record DoneEvent(String conversationId, String messageId, String answer, List<RagEvidence> images) {}
+    private record ErrorEvent(String conversationId, String messageId, String error) {}
+}

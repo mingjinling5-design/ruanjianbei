@@ -1,0 +1,617 @@
+import http from './http'
+import { mockApi } from './mock'
+import type {
+  ChatRequest,
+  ChatImageEvidence,
+  ChatResult,
+  ChatStreamCallbacks,
+  ChatStreamDone,
+  ChatStreamSession,
+  CreateWorkOrderRequest,
+  DashboardData,
+  DeviceRow,
+  EquipmentModel,
+  ExperienceSubmission,
+  GuideStep,
+  KnowledgeRow,
+  LoginResult,
+  RegisterRequest,
+  RepairStep,
+  SearchResultItem,
+  SmartWorkOrderRequest,
+  SubmitExperienceRequest,
+  UploadResult,
+  UserRow,
+  WorkOrderSummary,
+  WorkOrderDetail,
+  WorkOrderRow
+} from '@/types'
+
+const useMock = import.meta.env.VITE_USE_MOCK === 'true'
+
+type ApiMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+type ApiRoute = { method: ApiMethod; path: string }
+
+export const apiRoutes = {
+  auth: {
+    login: { method: 'POST', path: '/auth/login' },
+    register: { method: 'POST', path: '/auth/register' },
+    resetPassword: { method: 'POST', path: '/auth/reset-password' },
+    logout: { method: 'POST', path: '/auth/logout' },
+    currentUser: { method: 'GET', path: '/auth/me' }
+  },
+  dashboard: {
+    getDashboard: { method: 'GET', path: '/dashboard' },
+    getAdminOverview: { method: 'GET', path: '/admin/overview' },
+    getUserOverview: { method: 'GET', path: '/user/overview' },
+    getChartData: { method: 'GET', path: '/dashboard/charts' }
+  },
+  workOrders: {
+    getWorkOrders: { method: 'GET', path: '/work-orders' },
+    listMyWorkOrders: { method: 'GET', path: '/work-orders/my' },
+    getWorkOrderDetail: { method: 'GET', path: '/work-orders/{id}' },
+    createWorkOrder: { method: 'POST', path: '/work-orders' },
+    updateWorkOrder: { method: 'PUT', path: '/work-orders/{id}' },
+    closeWorkOrder: { method: 'POST', path: '/work-orders/{id}/close' },
+    generateWorkOrderSummary: { method: 'POST', path: '/work-orders/summary' },
+    submitSmartWorkOrder: { method: 'POST', path: '/work-orders/smart-submit' }
+  },
+  knowledge: {
+    getKnowledgeList: { method: 'GET', path: '/knowledge' },
+    getKnowledgeDetail: { method: 'GET', path: '/knowledge/{id}' },
+    searchKnowledge: { method: 'POST', path: '/knowledge/search' },
+    getKnowledgeLibraries: { method: 'GET', path: '/knowledge/libraries' },
+    createKnowledgeLibrary: { method: 'POST', path: '/knowledge/libraries' },
+    updateKnowledgeLibrary: { method: 'PUT', path: '/knowledge/libraries/{id}' },
+    createKnowledgeItem: { method: 'POST', path: '/knowledge/items' },
+    updateKnowledgeItem: { method: 'PUT', path: '/knowledge/items/{id}' },
+    deleteKnowledgeItem: { method: 'DELETE', path: '/knowledge/items/{id}' },
+    uploadKnowledgeDocument: { method: 'POST', path: '/knowledge/documents' },
+    getKnowledgeDocumentViewer: { method: 'GET', path: '/knowledge/documents/{id}/viewer' },
+    getKnowledgeDocumentFile: { method: 'GET', path: '/knowledge/documents/{id}/file' }
+  },
+  ai: {
+    chat: { method: 'POST', path: '/ai/chat' },
+    sendChatMessage: { method: 'POST', path: '/ai/chat' },
+    submitAiFeedback: { method: 'POST', path: '/ai/feedback' },
+    recognizeImage: { method: 'POST', path: '/ai/image-recognition' }
+  },
+  search: {
+    multimodalSearch: { method: 'POST', path: '/search/multimodal' },
+    generateGuideFromSearch: { method: 'POST', path: '/workflow/generate-guide' }
+  },
+  workflow: {
+    getRepairSteps: { method: 'GET', path: '/workflow/repair-steps' },
+    generateGuideFromSearch: { method: 'POST', path: '/workflow/generate-guide' }
+  },
+  devices: {
+    getDevices: { method: 'GET', path: '/devices' },
+    getDeviceDetail: { method: 'GET', path: '/devices/{id}' },
+    createDevice: { method: 'POST', path: '/devices' },
+    updateDevice: { method: 'PUT', path: '/devices/{id}' },
+    getEquipmentModels: { method: 'GET', path: '/equipment/models' },
+    getDeviceHealth: { method: 'GET', path: '/devices/{id}/health' }
+  },
+  attachments: {
+    createAttachmentRecord: { method: 'POST', path: '/attachments' },
+    getAttachmentDetail: { method: 'GET', path: '/attachments/{id}' },
+    uploadAttachment: { method: 'POST', path: '/attachments/upload' },
+    deleteAttachment: { method: 'DELETE', path: '/attachments/{id}' }
+  },
+  experiences: {
+    submitExperience: { method: 'POST', path: '/experiences' },
+    getExperienceSubmissions: { method: 'GET', path: '/experiences' },
+    approveExperience: { method: 'POST', path: '/experiences/{id}/approve' },
+    rejectExperience: { method: 'POST', path: '/experiences/{id}/reject' }
+  },
+  admin: {
+    getUsers: { method: 'GET', path: '/users' },
+    updateUserStatus: { method: 'PATCH', path: '/users/{id}/status' },
+    getAdminLogs: { method: 'GET', path: '/admin/logs' },
+    createAdminLog: { method: 'POST', path: '/admin/logs' },
+    exportData: { method: 'POST', path: '/admin/export' }
+  },
+  notifications: {
+    getNotifications: { method: 'GET', path: '/notifications' },
+    markNotificationRead: { method: 'POST', path: '/notifications/{id}/read' }
+  }
+} as const
+
+function request<T>(mockRequest: () => Promise<T>, realRequest: () => Promise<T>) {
+  return useMock ? mockRequest() : realRequest()
+}
+
+function apiUrl(path: string) {
+  const base = String(import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`
+  return `${base}${normalizedPath}`
+}
+
+function fillPath(path: string, pathParams: Record<string, unknown> = {}) {
+  return path.replace(/\{([^}]+)\}/g, (_, key: string) => encodeURIComponent(String(pathParams[key] ?? '')))
+}
+
+function reservedPayload<T>(endpoint: string, requestData?: unknown) {
+  return Promise.resolve({
+    reserved: true,
+    endpoint,
+    request: requestData ?? null
+  } as T)
+}
+
+function routeRequest<T>(
+  route: { readonly method: ApiMethod; readonly path: string },
+  options: { params?: Record<string, unknown>; data?: unknown; pathParams?: Record<string, unknown>; mockData?: T } = {}
+) {
+  const endpoint = `${route.method} ${route.path}`
+  return request<T>(
+    () => options.mockData !== undefined ? Promise.resolve(options.mockData) : reservedPayload<T>(endpoint, options.data ?? options.params),
+    async () => {
+      const path = fillPath(route.path, options.pathParams)
+      if (route.method === 'GET') return http.get(path, { params: options.params })
+      if (route.method === 'DELETE') return http.delete(path, { data: options.data })
+      if (route.method === 'PUT') return http.put(path, options.data)
+      if (route.method === 'PATCH') return http.patch(path, options.data)
+      return http.post(path, options.data)
+    }
+  )
+}
+
+function authHeaders() {
+  const headers: Record<string, string> = {
+    Accept: 'text/event-stream',
+    'Content-Type': 'application/json'
+  }
+  const token = localStorage.getItem('token')
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
+  }
+  return headers
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' ? value as Record<string, unknown> : undefined
+}
+
+function normalizeImageEvidence(value: unknown): ChatImageEvidence | undefined {
+  const record = asRecord(value)
+  if (!record) return undefined
+  const rawImageId = record.imageId ?? record.id
+  const imageUrl = record.imageUrl ?? record.url ?? record.src
+  if (rawImageId == null || imageUrl == null) return undefined
+  const rawPageNo = record.pageNo ?? record.page
+  const pageNo = rawPageNo == null || rawPageNo === '' ? undefined : Number(rawPageNo)
+  return {
+    imageId: typeof rawImageId === 'number' ? rawImageId : String(rawImageId),
+    imageUrl: String(imageUrl),
+    title: record.title == null ? undefined : String(record.title),
+    pageNo: Number.isFinite(pageNo) ? pageNo : undefined,
+    content: record.content == null ? undefined : String(record.content)
+  }
+}
+
+function normalizeImageEvidences(value: unknown): ChatImageEvidence[] {
+  return Array.isArray(value)
+    ? value.map(normalizeImageEvidence).filter((item): item is ChatImageEvidence => Boolean(item))
+    : []
+}
+
+function imagesFromRecord(record?: Record<string, unknown>) {
+  if (!record) return []
+  return normalizeImageEvidences(record.images ?? record.imageEvidences)
+}
+
+function mergeImages(target: ChatImageEvidence[], incoming: ChatImageEvidence[]) {
+  for (const image of incoming) {
+    const key = String(image.imageId)
+    const index = target.findIndex((item) => String(item.imageId) === key)
+    if (index === -1) {
+      target.push(image)
+    } else {
+      target[index] = { ...target[index], ...image }
+    }
+  }
+}
+
+function parsePayload(value: string): unknown {
+  try {
+    return JSON.parse(value)
+  } catch {
+    return value
+  }
+}
+
+function unwrapPayload(payload: unknown) {
+  const response = asRecord(payload)
+  if (response && 'code' in response) {
+    const code = Number(response.code)
+    if (code !== 200) {
+      throw new Error(String(response.message || 'Chat request failed'))
+    }
+    return response.data ?? response
+  }
+  return payload
+}
+
+function parseSseBlock(block: string) {
+  let event = 'message'
+  const data: string[] = []
+  for (const line of block.split(/\r?\n/)) {
+    if (line.startsWith('event:')) {
+      event = line.slice('event:'.length).trim()
+    } else if (line.startsWith('data:')) {
+      data.push(line.slice('data:'.length).trimStart())
+    }
+  }
+  return { event, data: data.join('\n') }
+}
+
+function nextSseSeparator(buffer: string) {
+  const lf = buffer.indexOf('\n\n')
+  const crlf = buffer.indexOf('\r\n\r\n')
+  if (lf === -1) return crlf
+  if (crlf === -1) return lf
+  return Math.min(lf, crlf)
+}
+
+function sseSeparatorLength(buffer: string, index: number) {
+  return buffer.slice(index, index + 4) === '\r\n\r\n' ? 4 : 2
+}
+
+function createAbortError() {
+  return new DOMException('Chat request stopped', 'AbortError')
+}
+
+function throwIfAborted(signal?: AbortSignal) {
+  if (signal?.aborted) {
+    throw createAbortError()
+  }
+}
+
+function waitForMockChunk(ms: number, signal?: AbortSignal) {
+  throwIfAborted(signal)
+  return new Promise<void>((resolve, reject) => {
+    const timer = window.setTimeout(resolve, ms)
+    signal?.addEventListener('abort', () => {
+      window.clearTimeout(timer)
+      reject(createAbortError())
+    }, { once: true })
+  })
+}
+
+function normalizeSseEvent(eventName: string, data: string) {
+  const payload = unwrapPayload(parsePayload(data))
+  const record = asRecord(payload)
+  const dataRecord = asRecord(record?.data) || record
+  const type = String(dataRecord?.type || eventName)
+  return { payload, record: dataRecord, type }
+}
+
+function resolveDelta(eventName: string, data: string) {
+  const normalized = normalizeSseEvent(eventName, data)
+  const content = normalized.record?.content ?? normalized.record?.delta ?? (
+    typeof normalized.payload === 'string' ? normalized.payload : undefined
+  )
+  return { event: normalized.record as ChatStreamDone | undefined, content: content == null ? '' : String(content) }
+}
+
+async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbacks = {}): Promise<ChatResult> {
+  const { signal } = callbacks
+  if (useMock) {
+    throwIfAborted(signal)
+    const result = await mockApi.chat(data)
+    throwIfAborted(signal)
+    for (let index = 0; index < result.reply.length; index += 8) {
+      await waitForMockChunk(26, signal)
+      callbacks.onDelta?.(result.reply.slice(index, index + 8))
+    }
+    callbacks.onDone?.({ answer: result.reply })
+    return result
+  }
+
+  const response = await fetch(apiUrl('/ai/chat'), {
+    method: 'POST',
+    headers: authHeaders(),
+    signal,
+    body: JSON.stringify({
+      conversationId: data.conversationId,
+      prompt: data.message,
+      deviceId: data.deviceId,
+      useKnowledge: true
+    })
+  })
+
+  if (!response.ok || !response.body) {
+    throw new Error(await response.text() || `Chat request failed: ${response.status}`)
+  }
+
+  if (!String(response.headers.get('content-type') || '').includes('text/event-stream')) {
+    const text = await response.text()
+    try {
+      unwrapPayload(parsePayload(text))
+    } catch (error) {
+      throw error
+    }
+    throw new Error(text || 'Chat stream did not return text/event-stream')
+  }
+
+  const reader = response.body.getReader()
+  const cancelReader = () => {
+    reader.cancel().catch(() => undefined)
+  }
+  signal?.addEventListener('abort', cancelReader, { once: true })
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let reply = ''
+  let conversationId: string | undefined
+  let messageId: string | undefined
+  const images: ChatImageEvidence[] = []
+
+  const consume = (block: string) => {
+    const parsed = parseSseBlock(block)
+    if (!parsed.data) return
+
+    if (parsed.event === 'session') {
+      const normalized = normalizeSseEvent(parsed.event, parsed.data)
+      mergeImages(images, imagesFromRecord(normalized.record))
+      const session = normalized.record as unknown as ChatStreamSession
+      conversationId = session.conversationId || conversationId
+      messageId = session.messageId || messageId
+      callbacks.onSession?.({ ...session, images: session.images || [...images] })
+      return
+    }
+
+    if (parsed.event === 'done') {
+      const normalized = normalizeSseEvent(parsed.event, parsed.data)
+      mergeImages(images, imagesFromRecord(normalized.record))
+      const done = normalized.record as unknown as ChatStreamDone
+      conversationId = done.conversationId || conversationId
+      messageId = done.messageId || messageId
+      if (done.answer) reply = done.answer
+      callbacks.onDone?.({ ...done, images: done.images || [...images] })
+      return
+    }
+
+    if (parsed.event === 'error') {
+      const normalized = normalizeSseEvent(parsed.event, parsed.data)
+      const error = new Error(String(normalized.record?.error || normalized.record?.message || 'Chat stream failed'))
+      callbacks.onError?.(error)
+      throw error
+    }
+
+    const delta = resolveDelta(parsed.event, parsed.data)
+    mergeImages(images, imagesFromRecord(delta.event as unknown as Record<string, unknown> | undefined))
+    if (delta.content) {
+      reply += delta.content
+      callbacks.onDelta?.(delta.content, delta.event)
+    }
+  }
+
+  try {
+    while (true) {
+      throwIfAborted(signal)
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let separator = nextSseSeparator(buffer)
+      while (separator !== -1) {
+        const block = buffer.slice(0, separator).trim()
+        buffer = buffer.slice(separator + sseSeparatorLength(buffer, separator))
+        if (block) consume(block)
+        separator = nextSseSeparator(buffer)
+      }
+    }
+
+    throwIfAborted(signal)
+    buffer += decoder.decode()
+    if (buffer.trim()) consume(buffer.trim())
+  } finally {
+    signal?.removeEventListener('abort', cancelReader)
+  }
+
+  return { reply, references: [], images, conversationId, messageId }
+}
+
+export const api = {
+  routes: apiRoutes,
+
+  login: (data: { username: string; password: string; portal?: 'user' | 'admin' }) =>
+    request<LoginResult>(() => mockApi.login(data), () => http.post('/auth/login', { username: data.username, password: data.password })),
+
+  register: (data: RegisterRequest) =>
+    request<LoginResult>(() => mockApi.register(data), () => http.post('/auth/register', data)),
+
+  resetPassword: (data: { phone: string }) =>
+    request(() => mockApi.resetPassword(data), () => http.post('/auth/reset-password', data)),
+
+  logout: () =>
+    routeRequest(apiRoutes.auth.logout),
+
+  getCurrentUser: () =>
+    routeRequest(apiRoutes.auth.currentUser, { mockData: { username: localStorage.getItem('username') || '普通用户', role: localStorage.getItem('role') || 'user' } }),
+
+  getDashboard: () =>
+    request<DashboardData>(() => mockApi.getDashboard(), () => http.get('/dashboard')),
+
+  getAdminOverview: (params?: Record<string, unknown>) =>
+    routeRequest(apiRoutes.dashboard.getAdminOverview, { params }),
+
+  getUserOverview: (params?: Record<string, unknown>) =>
+    routeRequest(apiRoutes.dashboard.getUserOverview, { params }),
+
+  getChartData: (params?: Record<string, unknown>) =>
+    routeRequest(apiRoutes.dashboard.getChartData, { params }),
+
+  getWorkOrders: (params?: Record<string, unknown>) =>
+    request<WorkOrderRow[]>(() => mockApi.getWorkOrders(params), () => http.get('/work-orders', { params })),
+
+  listMyWorkOrders: (params?: Record<string, unknown>) =>
+    request<WorkOrderRow[]>(() => mockApi.listMyWorkOrders(params), () => http.get('/work-orders/my', { params })),
+
+  getWorkOrderDetail: (id: string) =>
+    request<WorkOrderDetail>(() => mockApi.getWorkOrderDetail(id), () => http.get(`/work-orders/${id}`)),
+
+  createWorkOrder: (data: CreateWorkOrderRequest) =>
+    request<WorkOrderDetail>(() => mockApi.createWorkOrder(data), () => http.post('/work-orders', data)),
+
+  updateWorkOrder: (id: string, data: Partial<WorkOrderDetail>) =>
+    routeRequest<WorkOrderDetail>(apiRoutes.workOrders.updateWorkOrder, { pathParams: { id }, data }),
+
+  closeWorkOrder: (id: string, data?: Record<string, unknown>) =>
+    routeRequest<WorkOrderDetail>(apiRoutes.workOrders.closeWorkOrder, { pathParams: { id }, data }),
+
+  chat: (data: ChatRequest) =>
+    request<ChatResult>(
+      () => mockApi.chat(data),
+      () => streamChatRequest(data)
+    ),
+
+  sendChatMessage: (data: ChatRequest) =>
+    request<ChatResult>(
+      () => mockApi.sendChatMessage(data),
+      () => streamChatRequest(data)
+    ),
+
+  streamChat: (data: ChatRequest, callbacks?: ChatStreamCallbacks) =>
+    streamChatRequest(data, callbacks),
+
+  getKnowledgeList: (params?: Record<string, unknown>) =>
+    request<KnowledgeRow[]>(() => mockApi.getKnowledgeList(params), () => http.get('/knowledge', { params })),
+
+  getKnowledgeDetail: (id: string) =>
+    routeRequest<KnowledgeRow>(apiRoutes.knowledge.getKnowledgeDetail, { pathParams: { id } }),
+
+  getKnowledgeLibraries: (params?: Record<string, unknown>) =>
+    routeRequest(apiRoutes.knowledge.getKnowledgeLibraries, { params }),
+
+  createKnowledgeLibrary: (data: Record<string, unknown>) =>
+    routeRequest(apiRoutes.knowledge.createKnowledgeLibrary, { data }),
+
+  updateKnowledgeLibrary: (id: string, data: Record<string, unknown>) =>
+    routeRequest(apiRoutes.knowledge.updateKnowledgeLibrary, { pathParams: { id }, data }),
+
+  createKnowledgeItem: (data: Record<string, unknown>) =>
+    routeRequest(apiRoutes.knowledge.createKnowledgeItem, { data }),
+
+  updateKnowledgeItem: (id: string, data: Record<string, unknown>) =>
+    routeRequest(apiRoutes.knowledge.updateKnowledgeItem, { pathParams: { id }, data }),
+
+  deleteKnowledgeItem: (id: string) =>
+    routeRequest(apiRoutes.knowledge.deleteKnowledgeItem, { pathParams: { id } }),
+
+  searchKnowledge: (data: FormData | Record<string, unknown>) =>
+    request<SearchResultItem[]>(() => mockApi.searchKnowledge(data), () => http.post('/knowledge/search', data)),
+
+  uploadDocument: (file: File) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return request<UploadResult>(() => mockApi.uploadDocument(file), () => http.post('/upload', formData))
+  },
+
+  uploadKnowledgeDocument: (data: FormData | Record<string, unknown>) =>
+    routeRequest(apiRoutes.knowledge.uploadKnowledgeDocument, { data }),
+
+  getKnowledgeDocumentViewer: (id: string) =>
+    routeRequest(apiRoutes.knowledge.getKnowledgeDocumentViewer, { pathParams: { id } }),
+
+  getKnowledgeDocumentFile: (id: string) =>
+    routeRequest(apiRoutes.knowledge.getKnowledgeDocumentFile, { pathParams: { id } }),
+
+  submitExperience: (data: SubmitExperienceRequest) =>
+    request<ExperienceSubmission>(() => mockApi.submitExperience(data), () => http.post('/experiences', data)),
+
+  getExperienceSubmissions: (params?: Record<string, unknown>) =>
+    request<ExperienceSubmission[]>(() => mockApi.getExperienceSubmissions(params), () => http.get('/experiences', { params })),
+
+  approveExperience: (id: string) =>
+    request(() => mockApi.approveExperience(id), () => http.post(`/experiences/${id}/approve`)),
+
+  rejectExperience: (id: string) =>
+    request(() => mockApi.rejectExperience(id), () => http.post(`/experiences/${id}/reject`)),
+
+  submitAiFeedback: (data: Record<string, unknown>) =>
+    routeRequest(apiRoutes.ai.submitAiFeedback, { data }),
+
+  getUsers: () =>
+    request<UserRow[]>(() => mockApi.getUsers(), () => http.get('/users')),
+
+  updateUserStatus: (id: string, status: string) =>
+    routeRequest(apiRoutes.admin.updateUserStatus, { pathParams: { id }, data: { status } }),
+
+  getDevices: () =>
+    request<DeviceRow[]>(() => mockApi.getDevices(), async () => {
+      const rows = await http.get('/devices')
+      return Array.isArray(rows)
+        ? rows.map((item: Record<string, unknown>) => ({
+            id: String(item.id ?? ''),
+            code: String(item.deviceCode ?? ''),
+            name: String(item.deviceName ?? ''),
+            model: String(item.model ?? item.deviceModel ?? ''),
+            type: String(item.type ?? item.deviceType ?? ''),
+            area: String(item.manufacturer ?? ''),
+            status: Number(item.status) === 1 ? '启用' : '停用',
+            level: String(item.level ?? '')
+          }))
+        : []
+    }),
+
+  getDeviceDetail: (id: string) =>
+    routeRequest<DeviceRow>(apiRoutes.devices.getDeviceDetail, { pathParams: { id } }),
+
+  createDevice: (data: Record<string, unknown>) =>
+    routeRequest(apiRoutes.devices.createDevice, { data }),
+
+  updateDevice: (id: string, data: Record<string, unknown>) =>
+    routeRequest(apiRoutes.devices.updateDevice, { pathParams: { id }, data }),
+
+  getDeviceHealth: (id: string, params?: Record<string, unknown>) =>
+    routeRequest(apiRoutes.devices.getDeviceHealth, { pathParams: { id }, params }),
+
+  getEquipmentModels: () =>
+    request<EquipmentModel[]>(() => mockApi.getEquipmentModels(), () => http.get('/equipment/models')),
+
+  getRepairSteps: () =>
+    request<RepairStep[]>(() => mockApi.getRepairSteps(), () => http.get('/workflow/repair-steps')),
+
+  generateGuideFromSearch: (data?: Record<string, unknown>) =>
+    request<GuideStep[]>(() => mockApi.generateGuideFromSearch(data), () => http.post('/workflow/generate-guide', data)),
+
+  generateWorkOrderSummary: (data: SmartWorkOrderRequest) =>
+    request<WorkOrderSummary>(() => mockApi.generateWorkOrderSummary(data), () => http.post('/work-orders/summary', data)),
+
+  submitSmartWorkOrder: (data: WorkOrderSummary) =>
+    request<WorkOrderDetail>(() => mockApi.submitSmartWorkOrder(data), () => http.post('/work-orders/smart-submit', data)),
+
+  multimodalSearch: (data: FormData | Record<string, unknown>) =>
+    request<SearchResultItem[]>(() => mockApi.multimodalSearch(data), () => http.post('/search/multimodal', data)),
+
+  recognizeImage: (data: FormData | Record<string, unknown>) =>
+    routeRequest(apiRoutes.ai.recognizeImage, { data }),
+
+  createAttachmentRecord: (data: Record<string, unknown>) =>
+    routeRequest(apiRoutes.attachments.createAttachmentRecord, { data }),
+
+  getAttachmentDetail: (id: string) =>
+    routeRequest(apiRoutes.attachments.getAttachmentDetail, { pathParams: { id } }),
+
+  uploadAttachment: (data: FormData | Record<string, unknown>) =>
+    routeRequest(apiRoutes.attachments.uploadAttachment, { data }),
+
+  deleteAttachment: (id: string) =>
+    routeRequest(apiRoutes.attachments.deleteAttachment, { pathParams: { id } }),
+
+  getAdminLogs: (params?: Record<string, unknown>) =>
+    routeRequest(apiRoutes.admin.getAdminLogs, { params }),
+
+  createAdminLog: (data: Record<string, unknown>) =>
+    routeRequest(apiRoutes.admin.createAdminLog, { data }),
+
+  exportData: (data: Record<string, unknown>) =>
+    routeRequest(apiRoutes.admin.exportData, { data }),
+
+  getNotifications: (params?: Record<string, unknown>) =>
+    routeRequest(apiRoutes.notifications.getNotifications, { params }),
+
+  markNotificationRead: (id: string) =>
+    routeRequest(apiRoutes.notifications.markNotificationRead, { pathParams: { id } })
+}

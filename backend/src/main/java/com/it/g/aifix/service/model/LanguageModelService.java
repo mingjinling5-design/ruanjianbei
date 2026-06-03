@@ -1,0 +1,21 @@
+package com.it.g.aifix.service.model;
+
+import com.it.g.aifix.dto.ChatGenerationOptions;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+public interface LanguageModelService {
+
+    String chat(String conversationId, String prompt);
+
+    default String chat(String conversationId, String prompt, ChatGenerationOptions options) {
+        ChatGenerationOptions safeOptions = options == null ? ChatGenerationOptions.none() : options;
+        return chat(conversationId, safeOptions.effectivePrompt(prompt));
+    }
+
+    SseEmitter streamChat(String conversationId, String prompt);
+
+    default SseEmitter streamChat(String conversationId, String prompt, ChatGenerationOptions options) {
+        ChatGenerationOptions safeOptions = options == null ? ChatGenerationOptions.none() : options;
+        return streamChat(conversationId, safeOptions.effectivePrompt(prompt));
+    }
+}
