@@ -1,7 +1,7 @@
 <template>
-  <UserSiteView />
+  <UserWorkbenchView />
 </template>
 
 <script setup lang="ts">
-import UserSiteView from './UserSiteView.vue'
+import UserWorkbenchView from './user/UserWorkbenchView.vue'
 </script>

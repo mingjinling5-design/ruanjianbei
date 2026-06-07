@@ -134,8 +134,7 @@ async function submit() {
       return
     }
     if (mode.value === 'forgot') {
-      await api.resetPassword({ phone: form.phone })
-      ElMessage.success('重置链接已发送')
+      ElMessage.info('演示模式：找回密码未接入后端，请使用默认账号登录')
       router.push('/user/login')
       return
     }

@@ -3,6 +3,7 @@ import { mockApi } from './mock'
 import type {
   ChatRequest,
   ChatImageEvidence,
+  ChatReferenceEvidence,
   ChatResult,
   ChatStreamCallbacks,
   ChatStreamDone,
@@ -176,17 +177,28 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 function normalizeImageEvidence(value: unknown): ChatImageEvidence | undefined {
   const record = asRecord(value)
   if (!record) return undefined
-  const rawImageId = record.imageId ?? record.id
-  const imageUrl = record.imageUrl ?? record.url ?? record.src
+  const sourceLocation = asRecord(record.sourceLocation)
+  const rawImageId = record.imageId ?? sourceLocation?.imageId ?? record.id
+  const imageUrl = record.imageUrl ?? record.url ?? record.src ?? sourceLocation?.sourceUrl
   if (rawImageId == null || imageUrl == null) return undefined
-  const rawPageNo = record.pageNo ?? record.page
+  const rawPageNo = record.pageNo ?? record.page ?? sourceLocation?.pageNumber
   const pageNo = rawPageNo == null || rawPageNo === '' ? undefined : Number(rawPageNo)
   return {
     imageId: typeof rawImageId === 'number' ? rawImageId : String(rawImageId),
     imageUrl: String(imageUrl),
-    title: record.title == null ? undefined : String(record.title),
+    title: record.title == null && sourceLocation?.fileName == null ? undefined : String(record.title ?? sourceLocation?.fileName),
     pageNo: Number.isFinite(pageNo) ? pageNo : undefined,
-    content: record.content == null ? undefined : String(record.content)
+    content: record.content == null ? undefined : String(record.content),
+    sourceLocation: sourceLocation ? {
+      documentId: sourceLocation.documentId == null ? undefined : String(sourceLocation.documentId),
+      chunkId: sourceLocation.chunkId == null ? undefined : String(sourceLocation.chunkId),
+      imageId: sourceLocation.imageId == null ? undefined : String(sourceLocation.imageId),
+      pageNumber: Number.isFinite(Number(sourceLocation.pageNumber)) ? Number(sourceLocation.pageNumber) : undefined,
+      fileName: sourceLocation.fileName == null ? undefined : String(sourceLocation.fileName),
+      sectionTitle: sourceLocation.sectionTitle == null ? undefined : String(sourceLocation.sectionTitle),
+      sourceUrl: sourceLocation.sourceUrl == null ? undefined : String(sourceLocation.sourceUrl),
+      viewerUrl: sourceLocation.viewerUrl == null ? undefined : String(sourceLocation.viewerUrl)
+    } : undefined
   }
 }
 
@@ -201,6 +213,53 @@ function imagesFromRecord(record?: Record<string, unknown>) {
   return normalizeImageEvidences(record.images ?? record.imageEvidences)
 }
 
+function normalizeReferenceEvidence(value: unknown): ChatReferenceEvidence | undefined {
+  const record = asRecord(value)
+  if (!record) return undefined
+  const sourceLocation = asRecord(record.sourceLocation)
+  const evidenceType = record.evidenceType == null ? undefined : String(record.evidenceType)
+  const chunkId = record.chunkId ?? sourceLocation?.chunkId ?? record.id
+  const imageId = record.imageId ?? sourceLocation?.imageId
+  const content = record.content ?? record.summary ?? record.text
+  if (chunkId == null && imageId == null && content == null && record.title == null) return undefined
+  const rawPageNo = record.pageNo ?? record.page ?? sourceLocation?.pageNumber
+  const pageNo = rawPageNo == null || rawPageNo === '' ? undefined : Number(rawPageNo)
+  const rawScore = record.score
+  const score = rawScore == null || rawScore === '' ? undefined : Number(rawScore)
+  return {
+    evidenceType,
+    documentId: record.documentId == null && sourceLocation?.documentId == null ? undefined : String(record.documentId ?? sourceLocation?.documentId),
+    chunkId: chunkId == null ? undefined : String(chunkId),
+    imageId: imageId == null ? undefined : String(imageId),
+    title: record.title == null && sourceLocation?.fileName == null ? undefined : String(record.title ?? sourceLocation?.fileName),
+    content: content == null ? undefined : String(content),
+    imageUrl: record.imageUrl == null && sourceLocation?.sourceUrl == null ? undefined : String(record.imageUrl ?? sourceLocation?.sourceUrl),
+    pageNo: Number.isFinite(pageNo) ? pageNo : undefined,
+    score: Number.isFinite(score) ? score : undefined,
+    sourceLocation: sourceLocation ? {
+      documentId: sourceLocation.documentId == null ? undefined : String(sourceLocation.documentId),
+      chunkId: sourceLocation.chunkId == null ? undefined : String(sourceLocation.chunkId),
+      imageId: sourceLocation.imageId == null ? undefined : String(sourceLocation.imageId),
+      pageNumber: Number.isFinite(Number(sourceLocation.pageNumber)) ? Number(sourceLocation.pageNumber) : undefined,
+      fileName: sourceLocation.fileName == null ? undefined : String(sourceLocation.fileName),
+      sectionTitle: sourceLocation.sectionTitle == null ? undefined : String(sourceLocation.sectionTitle),
+      sourceUrl: sourceLocation.sourceUrl == null ? undefined : String(sourceLocation.sourceUrl),
+      viewerUrl: sourceLocation.viewerUrl == null ? undefined : String(sourceLocation.viewerUrl)
+    } : undefined
+  }
+}
+
+function normalizeReferenceEvidences(value: unknown): ChatReferenceEvidence[] {
+  return Array.isArray(value)
+    ? value.map(normalizeReferenceEvidence).filter((item): item is ChatReferenceEvidence => Boolean(item))
+    : []
+}
+
+function referencesFromRecord(record?: Record<string, unknown>) {
+  if (!record) return []
+  return normalizeReferenceEvidences(record.references ?? record.textEvidences)
+}
+
 function mergeImages(target: ChatImageEvidence[], incoming: ChatImageEvidence[]) {
   for (const image of incoming) {
     const key = String(image.imageId)
@@ -209,6 +268,18 @@ function mergeImages(target: ChatImageEvidence[], incoming: ChatImageEvidence[])
       target.push(image)
     } else {
       target[index] = { ...target[index], ...image }
+    }
+  }
+}
+
+function mergeReferences(target: ChatReferenceEvidence[], incoming: ChatReferenceEvidence[]) {
+  for (const reference of incoming) {
+    const key = `${reference.evidenceType || 'TEXT'}:${reference.chunkId || reference.imageId || reference.title || reference.content}`
+    const index = target.findIndex((item) => `${item.evidenceType || 'TEXT'}:${item.chunkId || item.imageId || item.title || item.content}` === key)
+    if (index === -1) {
+      target.push(reference)
+    } else {
+      target[index] = { ...target[index], ...reference }
     }
   }
 }
@@ -346,6 +417,7 @@ async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbac
   let conversationId: string | undefined
   let messageId: string | undefined
   const images: ChatImageEvidence[] = []
+  const references: ChatReferenceEvidence[] = []
 
   const consume = (block: string) => {
     const parsed = parseSseBlock(block)
@@ -353,22 +425,24 @@ async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbac
 
     if (parsed.event === 'session') {
       const normalized = normalizeSseEvent(parsed.event, parsed.data)
+      mergeReferences(references, referencesFromRecord(normalized.record))
       mergeImages(images, imagesFromRecord(normalized.record))
       const session = normalized.record as unknown as ChatStreamSession
       conversationId = session.conversationId || conversationId
       messageId = session.messageId || messageId
-      callbacks.onSession?.({ ...session, images: session.images || [...images] })
+      callbacks.onSession?.({ ...session, references: session.references || [...references], images: session.images || [...images] })
       return
     }
 
     if (parsed.event === 'done') {
       const normalized = normalizeSseEvent(parsed.event, parsed.data)
+      mergeReferences(references, referencesFromRecord(normalized.record))
       mergeImages(images, imagesFromRecord(normalized.record))
       const done = normalized.record as unknown as ChatStreamDone
       conversationId = done.conversationId || conversationId
       messageId = done.messageId || messageId
       if (done.answer) reply = done.answer
-      callbacks.onDone?.({ ...done, images: done.images || [...images] })
+      callbacks.onDone?.({ ...done, references: done.references || [...references], images: done.images || [...images] })
       return
     }
 
@@ -409,7 +483,7 @@ async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbac
     signal?.removeEventListener('abort', cancelReader)
   }
 
-  return { reply, references: [], images, conversationId, messageId }
+  return { reply, references, images, conversationId, messageId }
 }
 
 export const api = {
@@ -477,6 +551,9 @@ export const api = {
 
   getKnowledgeList: (params?: Record<string, unknown>) =>
     request<KnowledgeRow[]>(() => mockApi.getKnowledgeList(params), () => http.get('/knowledge', { params })),
+
+  listKnowledge: (params?: Record<string, unknown>) =>
+    request<KnowledgeRow[]>(() => mockApi.getKnowledgeList(params), () => http.get('/knowledge/documents', { params })),
 
   getKnowledgeDetail: (id: string) =>
     routeRequest<KnowledgeRow>(apiRoutes.knowledge.getKnowledgeDetail, { pathParams: { id } }),

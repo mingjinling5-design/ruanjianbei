@@ -10,8 +10,9 @@ import { useRoute } from 'vue-router'
 
 const route = useRoute()
 
-const frameSrc = computed(() => String(route.meta.frameSrc || '/工作台.html'))
-const frameTitle = computed(() => String(route.meta.frameTitle || '智能设备检修系统'))
+// Legacy iframe shell is reserved for admin/static fallback pages only.
+const frameSrc = computed(() => String(route.meta.frameSrc || '/admin/index.html'))
+const frameTitle = computed(() => String(route.meta.frameTitle || '智能设备检修系统 - 管理员端'))
 </script>
 
 <style scoped>

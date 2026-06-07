@@ -40,7 +40,8 @@
       uploadKnowledgeDocument: 'POST /api/knowledge/documents',
       getKnowledgeDocumentViewer: 'GET /api/knowledge/documents/{id}/viewer',
       getKnowledgeDocumentFile: 'GET /api/knowledge/documents/{id}/file',
-      getKnowledgeChunkContext: 'GET /api/knowledge/documents/{documentId}/chunks/{chunkId}/context'
+      getKnowledgeChunkContext: 'GET /api/knowledge/documents/{documentId}/chunks/{chunkId}/context',
+      getKnowledgeImage: 'GET /api/knowledge/images/{imageId}'
     },
     ai: {
       sendChatMessage: 'POST /api/ai/chat',
@@ -168,6 +169,9 @@
   }
 
   function expectedDevRole() {
+    const params = new URLSearchParams(window.location.search || '');
+    if (params.get('from') === 'admin') return 'admin';
+    if (/^#\/admin(?:\/|$)/.test(window.location.hash || '')) return 'admin';
     return /\/admin(?:\/|$)/.test(window.location.pathname) ? 'admin' : 'user';
   }
 
@@ -392,7 +396,7 @@
       },
       body: JSON.stringify({
         conversationId: payload.conversationId || localStorage.getItem('aifix-chat-conversation-id') || undefined,
-        prompt: buildPrompt(payload) || payload.message || '请结合当前设备故障给出检修建议。',
+        prompt: payload.message || buildPrompt(payload) || '请结合当前设备故障给出检修建议。',
         deviceId,
         useKnowledge: payload.useKnowledge !== false
       })
@@ -413,6 +417,17 @@
     let answer = '';
     let conversationId = payload.conversationId || localStorage.getItem('aifix-chat-conversation-id') || '';
     let messageId = '';
+    const references = [];
+    const images = [];
+
+    function mergeById(target, incoming, idKey) {
+      (Array.isArray(incoming) ? incoming : []).forEach(item => {
+        const key = item && (item[idKey] || item.id || item.title || item.content);
+        const index = target.findIndex(row => String(row && (row[idKey] || row.id || row.title || row.content)) === String(key));
+        if (index === -1) target.push(item);
+        else target[index] = Object.assign({}, target[index], item);
+      });
+    }
 
     function consume(block) {
       const item = parseSseBlock(block);
@@ -421,6 +436,10 @@
         const data = normalizeSseData(item.data, item.event).record;
         conversationId = data.conversationId || conversationId;
         messageId = data.messageId || messageId;
+        mergeById(references, data.references, 'chunkId');
+        mergeById(images, data.images, 'imageId');
+        data.references = references.slice();
+        data.images = images.slice();
         if (conversationId) localStorage.setItem('aifix-chat-conversation-id', conversationId);
         if (handlers.onSession) handlers.onSession(data);
         return;
@@ -430,6 +449,10 @@
         conversationId = data.conversationId || conversationId;
         messageId = data.messageId || messageId;
         if (data.answer) answer = data.answer;
+        mergeById(references, data.references, 'chunkId');
+        mergeById(images, data.images, 'imageId');
+        data.references = references.slice();
+        data.images = images.slice();
         if (conversationId) localStorage.setItem('aifix-chat-conversation-id', conversationId);
         if (handlers.onDone) handlers.onDone(data);
         return;
@@ -461,7 +484,7 @@
 
     buffer += decoder.decode();
     if (buffer.trim()) consume(buffer.trim());
-    return { id: messageId || `MSG-${Date.now()}`, role: 'assistant', content: answer, conversationId, references: [], createdAt: new Date().toISOString() };
+    return { id: messageId || `MSG-${Date.now()}`, role: 'assistant', content: answer, conversationId, references, images, createdAt: new Date().toISOString() };
   }
 
   function readList(key, fallback) {
@@ -662,6 +685,10 @@
 
     getKnowledgeChunkContext(documentId, chunkId, params = {}) {
       return requestEndpoint('getKnowledgeChunkContext', { pathParams: { documentId, chunkId }, params });
+    },
+
+    getKnowledgeImage(imageId) {
+      return requestEndpoint('getKnowledgeImage', { pathParams: { imageId } });
     },
 
     getKnowledgeDocumentFileUrl(id) {

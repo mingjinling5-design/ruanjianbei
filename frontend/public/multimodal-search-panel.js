@@ -376,9 +376,12 @@
     if (isApiResult) {
       // 后端API返回的结果
       const docId = item.documentId || item.id;
-      const detailUrl = item.pageNumber
-        ? `knowledge-detail.html?id=${encodeURIComponent(docId)}&page=${item.pageNumber}`
-        : `knowledge-detail.html?id=${encodeURIComponent(docId)}`;
+      const detailParams = new URLSearchParams();
+      detailParams.set('id', docId);
+      if (item.pageNumber || item.pageNo) detailParams.set('page', item.pageNumber || item.pageNo);
+      if (item.chunkId) detailParams.set('chunkId', item.chunkId);
+      if (item.imageId) detailParams.set('imageId', item.imageId);
+      const detailUrl = `knowledge-detail.html?${detailParams.toString()}`;
       const pageLabel = item.pageNumber ? `第 ${item.pageNumber} 页` : '查看原文';
 
       // 获取chunk上下文

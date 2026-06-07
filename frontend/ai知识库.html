@@ -4,6 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>智能设备检修系统 - AI知识库</title>
+    <!-- Static fallback asset only. Official ordinary-user entry is /#/user. -->
+    <script>
+        (function () {
+            var params = new URLSearchParams(window.location.search || '');
+            if (params.get('fallback') === 'static') return;
+            window.location.replace('/#/user');
+        })();
+    </script>
     <script src="./cdn-compat.js"></script><script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
     <script src="./chart-data.js"></script>
@@ -295,7 +303,7 @@
                             <div id="searchSourceBanner" class="rounded-lg border border-blue-100 bg-white px-4 py-3 text-sm text-blue-700"></div>
                         </div>
                         <div id="noExactHint" class="hidden mx-5 mt-4 rounded-lg border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-700">
-                            未找到完全匹配内容，为你推荐以下相关知识。
+                            已返回相关知识，按相似度排序，可继续查看原文证据。
                         </div>
                         <div class="grid grid-cols-12 gap-0 min-h-[420px]">
                             <aside class="col-span-12 xl:col-span-4 border-r border-gray-100 bg-slate-50/70 p-4">
@@ -586,21 +594,28 @@
                 const raw = payload && Array.isArray(payload.results) ? payload.results : Array.isArray(payload) ? payload : [];
                 return raw.map((item, index) => ({
                     id: item.documentId ?? item.id ?? `result-${index}`,
+                    documentId: item.documentId ?? item.id,
                     chunkId: item.chunkId,
                     imageId: item.imageId,
                     title: item.title || item.documentTitle || item.source || '知识检索结果',
                     snippet: item.snippet || item.summary || item.content || item.text || '后端返回了该知识片段，可打开原文继续查看。',
                     score: item.score ?? item.matchScore ?? item.retrievalScore ?? 0,
                     sourceType: item.sourceType || item.type || 'RAG',
-                    pageNumber: item.pageNumber,
+                    pageNumber: item.pageNumber ?? item.pageNo,
                     viewerUrl: item.viewerUrl,
                     sourceUrl: item.sourceUrl,
                     highlights: item.highlights || []
                 }));
             }
 
-            function detailHref(id) {
-                return `knowledge-detail.html?id=${encodeURIComponent(id || '')}`;
+            function detailHref(itemOrId) {
+                const item = itemOrId && typeof itemOrId === 'object' ? itemOrId : { id: itemOrId };
+                const params = new URLSearchParams();
+                params.set('id', item.documentId || item.id || '');
+                if (item.pageNumber || item.pageNo) params.set('page', item.pageNumber || item.pageNo);
+                if (item.chunkId) params.set('chunkId', item.chunkId);
+                if (item.imageId) params.set('imageId', item.imageId);
+                return `knowledge-detail.html?${params.toString()}`;
             }
 
             function cacheKnowledgeDetail(id, source) {
@@ -740,18 +755,18 @@
                         <div class="bg-white text-blue-600 w-10 h-10 rounded-lg flex items-center justify-center text-xl shrink-0"><i class="fa-solid fa-magnifying-glass-chart"></i></div>
                         <div class="flex-1 min-w-0">
                             <div class="flex items-center gap-2 mb-1">
-                                <a href="${detailHref(item.id)}" data-knowledge-link data-knowledge-id="${escapeHtml(item.id)}" class="knowledge-result-link font-bold text-gray-800 text-sm truncate hover:text-blue-600 transition">${escapeHtml(item.title)}</a>
+                                <a href="${detailHref(item)}" data-knowledge-link data-knowledge-id="${escapeHtml(item.id)}" class="knowledge-result-link font-bold text-gray-800 text-sm truncate hover:text-blue-600 transition">${escapeHtml(item.title)}</a>
                                 <span class="bg-white text-blue-600 text-[10px] px-1 rounded border border-blue-100">score ${(Number(item.score || 0) * 100).toFixed(0)}</span>
                             </div>
                             <p class="text-xs text-gray-600 leading-5 line-clamp-2">${escapeHtml(item.snippet)}</p>
                             <div class="flex gap-2 mt-2">
-                                <span class="bg-white text-gray-500 text-[10px] px-2 py-0.5 rounded">文档 ${escapeHtml(item.id)}</span>
+                                <span class="bg-white text-gray-500 text-[10px] px-2 py-0.5 rounded">文档 ${escapeHtml(item.documentId || item.id)}</span>
                                 ${item.pageNumber ? `<span class="bg-white text-gray-500 text-[10px] px-2 py-0.5 rounded">第 ${escapeHtml(item.pageNumber)} 页</span>` : ''}
                                 <span class="bg-white text-gray-500 text-[10px] px-2 py-0.5 rounded">${escapeHtml(item.sourceType)}</span>
                             </div>
                         </div>
                         <div class="flex gap-2 shrink-0">
-                            <a href="${detailHref(item.id)}" data-knowledge-link data-knowledge-id="${escapeHtml(item.id)}" class="text-blue-500 border border-blue-200 bg-white hover:bg-blue-50 px-3 py-1 rounded transition">查看详情</a>
+                            <a href="${detailHref(item)}" data-knowledge-link data-knowledge-id="${escapeHtml(item.id)}" class="text-blue-500 border border-blue-200 bg-white hover:bg-blue-50 px-3 py-1 rounded transition">查看详情</a>
                             <button data-viewer="${escapeHtml(item.id)}" class="text-gray-500 border border-gray-200 bg-white hover:bg-gray-50 px-3 py-1 rounded transition">原文</button>
                             <button data-quote="${escapeHtml(item.title)}：${escapeHtml(item.snippet)}" class="text-blue-500 border border-blue-200 bg-white hover:bg-blue-50 px-3 py-1 rounded transition"><i class="fa-solid fa-link"></i> 引用</button>
                         </div>

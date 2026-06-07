@@ -36,10 +36,23 @@
     return { '待处理': 20, '处理中': 55, '待确认': 90, '已关闭': 100 }[status] || 0;
   }
 
+  function text(value, fallback = '--') {
+    const normalized = String(value ?? '').trim();
+    return normalized || fallback;
+  }
+
+  function summaryField(summary, keys, fallback) {
+    for (const key of keys) {
+      if (summary && summary[key] !== undefined && summary[key] !== null && String(summary[key]).trim()) {
+        return summary[key];
+      }
+    }
+    return fallback;
+  }
+
   function goToTaskCenter() {
-    const target = encodeURIComponent('任务中心.html#orders');
-    if (parent && parent !== window) parent.location.hash = '#/' + target;
-    else location.href = '任务中心.html#orders';
+    if (parent && parent !== window) parent.location.hash = '#/user';
+    else location.href = '/#/user';
   }
 
   function renderHeader() {
@@ -62,8 +75,78 @@
   function renderKnowledge() {
     const rows = window.MaintenanceChartData.knowledgeItems.slice(0, 3);
     byId('knowledgeLinks').innerHTML = rows.length ? rows.map(item => `
-      <a href="knowledge-detail.html?id=${encodeURIComponent(item.id)}" class="rounded-lg border border-blue-100 bg-blue-50/60 p-3 text-blue-700 hover:bg-blue-50">${escapeHtml(item.title)}</a>
+      <a href="knowledge-detail.html?id=${encodeURIComponent(item.id)}&from=user" class="rounded-lg border border-blue-100 bg-blue-50/60 p-3 text-blue-700 hover:bg-blue-50">${escapeHtml(item.title)}</a>
     `).join('') : '<p class="col-span-3 rounded-lg border border-dashed border-gray-200 p-4 text-center text-gray-400">暂无已审核知识条目</p>';
+  }
+
+  function renderAiSopLoading() {
+    byId('aiSopStatus').textContent = '正在生成';
+    byId('aiSopStatus').className = 'rounded-full border border-blue-100 bg-white px-3 py-1 text-xs font-bold text-blue-600';
+    byId('aiGuideList').innerHTML = '<div class="col-span-2 rounded-lg border border-blue-100 bg-white p-4 text-sm text-gray-500">正在调用后端生成 SOP 步骤...</div>';
+    byId('aiSummaryPanel').innerHTML = '<div class="col-span-2 rounded-lg border border-blue-100 bg-white p-4 text-sm text-gray-500">正在调用后端生成工单总结...</div>';
+  }
+
+  function renderAiGuide(steps) {
+    const rows = Array.isArray(steps) ? steps : [];
+    byId('aiGuideList').innerHTML = rows.length ? rows.slice(0, 6).map((step, index) => `
+      <div class="rounded-lg border border-blue-100 bg-white p-3">
+        <div class="flex items-center justify-between gap-2">
+          <b class="text-blue-700">步骤 ${escapeHtml(step.index || index + 1)}：${escapeHtml(text(step.title, '检修步骤'))}</b>
+          <span class="rounded-full border border-orange-100 bg-orange-50 px-2 py-0.5 text-[11px] font-bold text-orange-600">风险 ${escapeHtml(text(step.risk, '中'))}</span>
+        </div>
+        <p class="mt-2 leading-6 text-gray-600">${escapeHtml(text(step.content, '按标准作业流程执行并记录结果。'))}</p>
+        <p class="mt-2 text-xs text-gray-500">${escapeHtml(text(step.tip, '注意现场安全和复测记录。'))}</p>
+      </div>
+    `).join('') : '<div class="col-span-2 rounded-lg border border-amber-100 bg-amber-50 p-4 text-sm text-amber-700">SOP 接口未返回步骤，请检查 /api/workflow/generate-guide。</div>';
+  }
+
+  function renderAiSummary(summary) {
+    const fields = [
+      ['AI 故障判断', summaryField(summary, ['aiJudgement', 'diagnosis', 'judgement'], '结合设备、故障现象和知识库结果生成判断。')],
+      ['最终处理结果', summaryField(summary, ['finalResult', 'result'], '按标准流程完成排查后复测确认。')],
+      ['风险提醒', summaryField(summary, ['riskReminder', 'risk'], '处理前确认停机断电、挂牌隔离和温度风险。')],
+      ['后续维护建议', summaryField(summary, ['maintenanceAdvice', 'advice'], '后续巡检关注振动、温度、润滑和紧固状态。')]
+    ];
+    byId('aiSummaryPanel').innerHTML = fields.map(([label, value]) => `
+      <div class="rounded-lg border border-slate-100 bg-white p-3">
+        <b class="text-gray-800">${escapeHtml(label)}</b>
+        <p class="mt-2 leading-6 text-gray-600">${escapeHtml(value)}</p>
+      </div>
+    `).join('');
+  }
+
+  async function loadAiSopAndSummary() {
+    renderAiSopLoading();
+    const knowledgeSources = window.MaintenanceChartData.knowledgeItems.slice(0, 3).map(item => item.title).filter(Boolean);
+    const basis = `${order.device} ${order.type || ''} ${order.fault}。当前状态：${order.status}，责任班组：${order.team || '未分派'}。`;
+    const guidePromise = window.MaintenanceApi.generateGuideFromSearch({
+      basis,
+      deviceName: order.device,
+      deviceModel: order.type,
+      knowledgeSources
+    });
+    const summaryPromise = window.MaintenanceApi.generateWorkOrderSummary({
+      deviceName: order.device,
+      deviceModel: order.type,
+      faultPhenomenon: order.fault,
+      knowledgeSources,
+      completedSteps: ['安全隔离', '参数复核', '部件检查', '复测归档'],
+      handler: order.team || '当前用户'
+    });
+    const [guideResult, summaryResult] = await Promise.allSettled([guidePromise, summaryPromise]);
+    if (guideResult.status === 'fulfilled') {
+      renderAiGuide(unwrap(guideResult.value));
+    } else {
+      byId('aiGuideList').innerHTML = `<div class="col-span-2 rounded-lg border border-red-100 bg-red-50 p-4 text-sm text-red-600">${escapeHtml(guideResult.reason?.message || 'SOP 生成失败')}</div>`;
+    }
+    if (summaryResult.status === 'fulfilled') {
+      renderAiSummary(unwrap(summaryResult.value));
+    } else {
+      byId('aiSummaryPanel').innerHTML = `<div class="col-span-2 rounded-lg border border-red-100 bg-red-50 p-4 text-sm text-red-600">${escapeHtml(summaryResult.reason?.message || '工单总结生成失败')}</div>`;
+    }
+    const ok = guideResult.status === 'fulfilled' && summaryResult.status === 'fulfilled';
+    byId('aiSopStatus').textContent = ok ? '已生成' : '部分生成';
+    byId('aiSopStatus').className = `rounded-full border px-3 py-1 text-xs font-bold ${ok ? 'border-green-100 bg-white text-green-600' : 'border-amber-100 bg-white text-amber-600'}`;
   }
 
   function renderTimeline() {
@@ -163,6 +246,7 @@
       renderKnowledge();
       renderTimeline();
       renderStepAction();
+      await loadAiSopAndSummary();
       await loadAudit();
     } catch (error) {
       byId('title').textContent = '工单加载失败';
@@ -171,7 +255,7 @@
   }
 
   byId('taskCenterBtn').addEventListener('click', goToTaskCenter);
-  byId('backBtn').addEventListener('click', () => history.length > 1 ? history.back() : goToTaskCenter());
+  byId('backBtn').addEventListener('click', goToTaskCenter);
   byId('submitAuditBtn').addEventListener('click', submitAudit);
   init();
 })();

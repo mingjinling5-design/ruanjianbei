@@ -1,6 +1,18 @@
 <!DOCTYPE html>
+<!--
+  Static fallback asset only.
+  The official ordinary-user route is /#/user -> src/views/user/UserWorkbenchView.vue.
+  Do not mount this file through WorkbenchHtmlView as the production user workbench.
+-->
 <html lang="zh-CN">
 <head>
+    <script>
+        (function guardOfficialUserEntry() {
+            var params = new URLSearchParams(window.location.search || '');
+            if (params.get('fallback') === 'static') return;
+            window.location.replace('/#/user');
+        })();
+    </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>智能设备检修系统 - 工作台 (对话加宽版)</title>
@@ -24,6 +36,7 @@
                 node.textContent = name;
             });
         });
+        window.tailwind = window.tailwind || {};
         tailwind.config = {
             theme: {
                 extend: {
@@ -596,6 +609,7 @@
             const fileList = document.getElementById('attachment-area');
             const DEVICE_STORAGE_KEY = 'workbench-chat-device-id';
             const DRAFT_STORAGE_KEY = 'workbench-chat-draft';
+            const CHAT_MESSAGES_STORAGE_KEY = 'workbench-chat-messages';
             const WORKORDER_RETURN_KEY = 'workorder-detail-return';
             let selectedFiles = [];
             let streaming = false;
@@ -770,8 +784,250 @@
                 chatMessages.scrollTop = chatMessages.scrollHeight;
             }
 
+            function readPersistedChatMessages() {
+                try {
+                    const rows = JSON.parse(localStorage.getItem(CHAT_MESSAGES_STORAGE_KEY) || '[]');
+                    return Array.isArray(rows) ? rows.slice(-30) : [];
+                } catch {
+                    return [];
+                }
+            }
+
+            function writePersistedChatMessages(rows) {
+                localStorage.setItem(CHAT_MESSAGES_STORAGE_KEY, JSON.stringify((rows || []).slice(-30)));
+            }
+
+            function persistChatMessage(entry) {
+                const rows = readPersistedChatMessages();
+                rows.push(Object.assign({ time: Date.now(), deviceId: currentDevice().id }, entry));
+                writePersistedChatMessages(rows);
+            }
+
+            function restorePersistedChatMessages() {
+                const rows = readPersistedChatMessages();
+                if (!rows.length) return false;
+                rows.forEach(row => {
+                    if (row.role === 'user') {
+                        addUserMessage(row.content || '', { persist: false });
+                    } else if (row.role === 'assistant') {
+                        addAssistantMessage(row.content || '', {
+                            instant: true,
+                            persist: false,
+                            references: Array.isArray(row.references) ? row.references : []
+                        });
+                    }
+                });
+                return true;
+            }
+
             function escapeHtml(text) {
                 return String(text).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+            }
+
+            function cleanAssistantText(text) {
+                const cleaned = String(text || '')
+                    .replace(/\r/g, '')
+                    .replace(/\{\{\s*IMG\s*:\s*[^}]+\s*\}\}/g, '')
+                    .replace(/\[TXT-[^\]]+\]/g, '')
+                    .replace(/\n?七、依据[\s\S]*?(?=\n八、参考图片|\n[一二三四五六七八九十]、|$)/g, '')
+                    .replace(/\n?八、参考图片[\s\S]*$/g, '')
+                    .replace(/\n?(依据|参考图片|引用知识来源)：[^\n]*/g, '')
+                    .replace(/[ \t]+\n/g, '\n')
+                    .replace(/\n{3,}/g, '\n\n')
+                    .trim();
+                return compactLegacyDiagnostic(cleaned)
+                    .replace(/^(回复正文|初步判断|可能原因|风险等级|建议检查项|是否需要生成作业指引|下一步建议)：/gm, '')
+                    .replace(/\n{3,}/g, '\n\n')
+                    .trim();
+            }
+
+            function compactLegacyDiagnostic(text) {
+                if (!(/[一二三四五六七八九十]+、(初步判断|可能原因|风险等级|建议检查项|下一步建议)/.test(text) || /回复正文：[\s\S]*初步判断：/.test(text))) return text;
+                const section = (title) => {
+                    const pattern = new RegExp('(?:^|\\n)[一二三四五六七八九十]+、' + title + '\\n?([\\s\\S]*?)(?=\\n[一二三四五六七八九十]+、|$)');
+                    const match = text.match(pattern);
+                    return match ? match[1].replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim() : '';
+                };
+                const truncate = (value, limit) => value.length > limit ? `${value.slice(0, limit)}...` : value;
+                const cleanLine = (value) => String(value || '')
+                    .replace(/风险等级：\S+/g, '')
+                    .replace(/预期结果：.*$/g, '')
+                    .replace(/检查方法：/g, '')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+                const firstUseful = text
+                    .split(/\n+/)
+                    .map(line => line.trim())
+                    .find(line => line && !/^[一二三四五六七八九十]+、/.test(line) && !/^（/.test(line)) || '';
+                const initial = section('初步判断');
+                const checks = section('建议检查项');
+                const next = section('下一步建议');
+                const methods = [];
+                const methodPattern = /检查内容：([^。]*?)\s*检查方法：([\s\S]*?)(?=预期结果：|风险等级：|检查内容：|$)/g;
+                let match;
+                while ((match = methodPattern.exec(checks))) {
+                    const title = cleanLine(match[1]);
+                    const method = cleanLine(match[2]);
+                    if (method && !/安全停机|冷却|停机与冷却/.test(title + method)) methods.push(method);
+                }
+                const safety = /运行中|高温|带电|停机|冷却/.test(text)
+                    ? '先停机、断电或熄火并等待冷却，确认无法误启动后再操作。'
+                    : truncate(firstUseful || initial, 120);
+                if (methods.length) {
+                    return [
+                        safety,
+                        ...methods.slice(0, 6).map((item, index) => `${index + 1}. ${truncate(item, 120)}`),
+                        next ? `工单记录：${truncate(next, 120)}` : ''
+                    ].filter(Boolean).join('\n');
+                }
+                return [safety, truncate(initial || firstUseful, 220)].filter(Boolean).join('\n');
+            }
+
+            function resolveReferenceImageUrl(url) {
+                const value = String(url || '').trim();
+                if (!value || /^\{/.test(value)) return '';
+                if (/\/api\/knowledge\/images\/\d+$/i.test(value)) return '';
+                if (/^(https?:|data:|blob:)/i.test(value) || value.startsWith('/')) return value;
+                return `/${value.replace(/^\/+/, '')}`;
+            }
+
+            function cleanReferenceSummary(value, fallback) {
+                let text = String(value || '').trim();
+                const descriptionMatch = text.match(/(?:^|\n)\s*description\s*[:：]\s*([\s\S]*)$/i);
+                if (descriptionMatch) text = descriptionMatch[1].trim();
+                text = text
+                    .replace(/(?:^|\n)\s*(imageType|pageNo|imageIndex|imageUrl|score|vectorId|metadata)\s*[:：].*/gi, '')
+                    .replace(/\n{3,}/g, '\n\n')
+                    .trim();
+                if (!text || /^\s*[\{\[]/.test(text) || /\b(sourceLocation|metadataJson|bboxJson|relatedChunkIdsJson)\b/i.test(text)) {
+                    return fallback;
+                }
+                return text.length > 180 ? `${text.slice(0, 180)}...` : text;
+            }
+
+            function sourceViewerParams(source) {
+                const viewerUrl = source && source.viewerUrl ? String(source.viewerUrl) : '';
+                if (!viewerUrl) return {};
+                try {
+                    const parsed = new URL(viewerUrl, location.origin);
+                    return {
+                        documentId: parsed.searchParams.get('documentId') || parsed.searchParams.get('id'),
+                        page: parsed.searchParams.get('page'),
+                        chunkId: parsed.searchParams.get('chunkId'),
+                        imageId: parsed.searchParams.get('imageId')
+                    };
+                } catch {
+                    return {};
+                }
+            }
+
+            function buildReferenceViewerUrl(item) {
+                const source = item.sourceLocation || {};
+                if (source.viewerUrl) {
+                    const viewerParams = sourceViewerParams(source);
+                    if (viewerParams.documentId) {
+                        const params = new URLSearchParams({ id: String(viewerParams.documentId) });
+                        if (viewerParams.page) params.set('page', String(viewerParams.page));
+                        if (viewerParams.chunkId) params.set('chunkId', String(viewerParams.chunkId));
+                        if (viewerParams.imageId) params.set('imageId', String(viewerParams.imageId));
+                        return `knowledge-detail.html?${params.toString()}`;
+                    }
+                }
+                const viewerParams = sourceViewerParams(source);
+                const docId = item.documentId || source.documentId || viewerParams.documentId;
+                const chunkId = item.chunkId || source.chunkId || viewerParams.chunkId;
+                const imageId = item.imageId || source.imageId || viewerParams.imageId;
+                const page = item.pageNo || item.pageNumber || source.pageNumber || viewerParams.page;
+                if (docId) {
+                    const params = new URLSearchParams({ id: String(docId) });
+                    if (page) params.set('page', String(page));
+                    if (chunkId) params.set('chunkId', String(chunkId));
+                    if (imageId) params.set('imageId', String(imageId));
+                    return `knowledge-detail.html?${params.toString()}`;
+                }
+                return '';
+            }
+
+            function normalizeAssistantReferences(textRefs, imageRefs) {
+                const textItems = (Array.isArray(textRefs) ? textRefs : []).map((item, index) => {
+                    if (typeof item === 'string') {
+                        return { title: item, source: '知识库', section: `来源 ${index + 1}`, summary: item, kind: 'text' };
+                    }
+                    const sourceLocation = item.sourceLocation || {};
+                    const page = item.pageNo || item.pageNumber || sourceLocation.pageNumber;
+                    const chunkId = item.chunkId || sourceLocation.chunkId;
+                    return {
+                        id: item.id || chunkId || `TXT-${index + 1}`,
+                        documentId: item.documentId || sourceLocation.documentId,
+                        chunkId,
+                        pageNumber: page,
+                        title: item.title || sourceLocation.fileName || `知识片段 ${chunkId || index + 1}`,
+                        source: page ? `知识库文档第 ${page} 页` : '知识库文本',
+                        section: page ? `第 ${page} 页` : (chunkId ? `片段 ${chunkId}` : `来源 ${index + 1}`),
+                        summary: cleanReferenceSummary(item.content || item.summary, '已命中相关文本依据，可在知识库中查看原文。'),
+                        viewerUrl: buildReferenceViewerUrl(item),
+                        sourceLocation,
+                        raw: item.raw,
+                        kind: 'text'
+                    };
+                });
+                const imageItems = (Array.isArray(imageRefs) ? imageRefs : []).map((item, index) => {
+                    const sourceLocation = item.sourceLocation || {};
+                    const page = item.pageNo || item.pageNumber || sourceLocation.pageNumber;
+                    const imageId = item.imageId || sourceLocation.imageId;
+                    const imageUrl = resolveReferenceImageUrl(item.imageUrl || item.url || item.src || sourceLocation.sourceUrl);
+                    return {
+                        id: item.id || imageId || `IMG-${index + 1}`,
+                        documentId: item.documentId || sourceLocation.documentId,
+                        imageId,
+                        pageNumber: page,
+                        title: item.title || sourceLocation.fileName || `图片 ${imageId || index + 1}`,
+                        source: page ? `知识库图片，第 ${page} 页` : '知识库图片',
+                        section: page ? `第 ${page} 页` : `图片 ${imageId || index + 1}`,
+                        summary: cleanReferenceSummary(item.content || item.summary || sourceLocation.sectionTitle, '知识库图片原文，点击查看所在文档页面。'),
+                        imageUrl,
+                        viewerUrl: buildReferenceViewerUrl(item),
+                        sourceLocation,
+                        raw: item.raw,
+                        kind: 'image'
+                    };
+                });
+                return textItems.concat(imageItems);
+            }
+
+            function unwrapApiData(response) {
+                return response && typeof response === 'object' && 'data' in response ? response.data : response;
+            }
+
+            async function enrichReferenceCards(container, refs) {
+                if (!container || !window.MaintenanceApi || typeof window.MaintenanceApi.getKnowledgeImage !== 'function') return;
+                const cards = Array.from(container.querySelectorAll('[data-ref-index]'));
+                await Promise.all(cards.map(async card => {
+                    const ref = refs[Number(card.dataset.refIndex)];
+                    if (!ref || ref.kind !== 'image' || !ref.imageId) return;
+                    try {
+                        const data = unwrapApiData(await window.MaintenanceApi.getKnowledgeImage(ref.imageId)) || {};
+                        const imageUrl = resolveReferenceImageUrl(data.imageUrl || ref.imageUrl);
+                        const image = card.querySelector('[data-role="reference-image"]');
+                        if (imageUrl && image) {
+                            image.src = imageUrl;
+                            image.classList.remove('hidden');
+                        }
+                        const title = data.sectionTitle || data.chapterTitle || data.fileName || ref.title;
+                        const titleButton = card.querySelector('[data-role="reference-title"]');
+                        if (titleButton && title) titleButton.textContent = title;
+                        const openButton = card.querySelector('[data-role="reference-open"]');
+                        if (openButton && !openButton.dataset.url) {
+                            const viewerUrl = buildReferenceViewerUrl(Object.assign({}, ref, data));
+                            if (viewerUrl) openButton.dataset.url = viewerUrl;
+                        }
+                        const summary = cleanReferenceSummary(data.description || data.sectionTitle || data.chapterTitle, ref.summary);
+                        const summaryNode = card.querySelector('[data-role="reference-summary"]');
+                        if (summaryNode && summary) summaryNode.textContent = summary;
+                    } catch (error) {
+                        console.warn('[Workbench] image reference hydrate failed:', error);
+                    }
+                }));
             }
 
             function addSystemMessage(text) {
@@ -782,7 +1038,7 @@
                 scrollToBottom();
             }
 
-            function addUserMessage(text) {
+            function addUserMessage(text, options = {}) {
                 const device = currentDevice();
                 const node = document.createElement('div');
                 node.className = 'flex flex-row-reverse items-start gap-3';
@@ -796,6 +1052,9 @@
                     </div>
                 `;
                 chatMessages.appendChild(node);
+                if (options.persist !== false) {
+                    persistChatMessage({ role: 'user', content: text });
+                }
                 scrollToBottom();
             }
 
@@ -912,21 +1171,7 @@
                 if (window.KnowledgeSearchService && typeof window.KnowledgeSearchService.searchKnowledge === 'function') {
                     return window.KnowledgeSearchService.searchKnowledge(keyword).results.slice(0, 4);
                 }
-                return references.map((item, index) => ({
-                    item: {
-                        id: `KB-00${index + 1}`,
-                        title: item.title,
-                        category: item.source,
-                        riskLevel: index === 0 ? 'medium' : 'high',
-                        keywords: [item.title],
-                        phenomenon: item.summary,
-                        causes: [item.summary],
-                        troubleshootingSteps: ['按知识条目要求复核现场数据。'],
-                        solutions: ['处理完成后记录复测结果并归档。']
-                    },
-                    scorePercent: 80 - index * 6,
-                    matchedKeywords: [item.title]
-                }));
+                return [];
             }
 
             function riskText(level) {
@@ -941,7 +1186,7 @@
                 const top = matches[0] && matches[0].item;
                 if (!top) {
                     const fallback = buildReply(question);
-                    return { text: fallback, refs: references };
+                    return { text: fallback, refs: [] };
                 }
                 const causes = (top.causes || []).slice(0, 4);
                 const steps = (top.troubleshootingSteps || []).slice(0, 6);
@@ -1004,7 +1249,7 @@
                                 <button class="reference-toggle w-full flex justify-between items-center rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100 transition">
                                     <span><i class="fa-solid fa-link mr-1"></i>引用知识库</span><span class="reference-label">展开</span>
                                 </button>
-                                <div class="reference-list hidden mt-2 space-y-2"></div>
+                                <div class="reference-list hidden mt-2 max-h-80 space-y-2 overflow-y-auto pr-1"></div>
                             </div>
                             <div class="flex flex-wrap gap-2 text-xs">
                                 <button class="copy-btn rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-gray-500 hover:text-blue-600 hover:border-blue-200"><i class="fa-regular fa-copy mr-1"></i>复制</button>
@@ -1031,7 +1276,8 @@
                 sendBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i>请求中';
 
                 function finish(finalText) {
-                    const content = finalText || textNode.textContent || '';
+                    const content = cleanAssistantText(finalText || textNode.textContent || '');
+                    const messageRefs = streamOptions && Array.isArray(streamOptions.references) ? streamOptions.references : [];
                     textNode.textContent = content;
                     streaming = false;
                     sendBtn.disabled = false;
@@ -1039,25 +1285,38 @@
                     sendBtn.innerHTML = '<i class="fa-solid fa-paper-plane mr-1"></i>发送';
                     thinking.classList.add('hidden');
                     after.classList.remove('hidden');
-                    bindAssistantActions(node, content, streamOptions && streamOptions.references);
+                    bindAssistantActions(node, content, messageRefs);
+                    if (!streamOptions || streamOptions.persist !== false) {
+                        persistChatMessage({ role: 'assistant', content, references: messageRefs });
+                    }
                     updateSendState();
                     scrollToBottom();
+                }
+
+                if (streamOptions && streamOptions.instant) {
+                    finish(fullText);
+                    return node;
                 }
 
                 if (streamOptions && typeof streamOptions.request === 'function') {
                     sendBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i>输出中';
                     streamOptions.request({
+                        onSession(event) {
+                            streamOptions.references = normalizeAssistantReferences(event && event.references, event && event.images);
+                        },
                         onDelta(delta) {
                             textNode.textContent += delta;
                             scrollToBottom();
                         },
                         onDone(event) {
+                            streamOptions.references = normalizeAssistantReferences(event && event.references, event && event.images);
                             if (!textNode.textContent && event && event.answer) {
                                 textNode.textContent = event.answer;
                             }
                         }
                     }).then(result => {
                         const data = result && result.data ? result.data : result;
+                        streamOptions.references = normalizeAssistantReferences(data && data.references, data && data.images);
                         finish(textNode.textContent || (data && data.content) || '');
                     }).catch(error => {
                         finish(error && error.message ? error.message : '聊天接口请求失败，请检查后端服务和登录状态。');
@@ -1085,15 +1344,26 @@
                 const refToggle = node.querySelector('.reference-toggle');
                 const refList = node.querySelector('.reference-list');
                 const refLabel = node.querySelector('.reference-label');
-                const refs = (messageReferences && messageReferences.length ? messageReferences : references);
+                const refs = Array.isArray(messageReferences) ? messageReferences : [];
                 refList.id = 'knowledge-references';
-                refList.innerHTML = refs.map((item, index) => `
-                    <article class="rounded-lg border border-gray-100 bg-white p-3">
-                        <button class="knowledge-title text-left font-bold text-gray-800 hover:text-blue-600" data-kb="${escapeHtml(item.id || `KB-00${index + 1}`)}">《${escapeHtml(item.title)}》${escapeHtml(item.section || '')}</button>
-                        <div class="text-[11px] text-blue-600 mt-1">${item.source}</div>
-                        <p class="text-xs text-gray-500 mt-1 leading-relaxed">${item.summary}</p>
+                refList.innerHTML = refs.length ? refs.map((item, index) => `
+                    <article class="rounded-lg border border-blue-50 bg-white p-3 shadow-sm" data-ref-index="${index}">
+                        <div class="flex items-start gap-3">
+                            ${item.kind === 'image' ? `<img data-role="reference-image" src="${escapeHtml(resolveReferenceImageUrl(item.imageUrl))}" alt="${escapeHtml(item.title)}" class="${resolveReferenceImageUrl(item.imageUrl) ? '' : 'hidden'} h-16 w-20 shrink-0 rounded-md border border-gray-100 bg-white object-contain">` : ''}
+                            <div class="min-w-0 flex-1">
+                                <div class="mb-1 flex flex-wrap items-center gap-1.5">
+                                    <span class="${item.kind === 'image' ? 'bg-amber-50 text-amber-700 border-amber-100' : 'bg-blue-50 text-blue-700 border-blue-100'} rounded-full border px-2 py-0.5 text-[10px] font-bold">${item.kind === 'image' ? '图片' : '文本'}</span>
+                                    ${item.section ? `<span class="rounded-full bg-gray-50 px-2 py-0.5 text-[10px] font-semibold text-gray-500">${escapeHtml(item.section)}</span>` : ''}
+                                </div>
+                                <button class="knowledge-title block max-w-full truncate text-left text-sm font-bold text-gray-900 hover:text-blue-600" data-role="reference-title" data-url="${escapeHtml(item.viewerUrl || '')}" data-kb="${escapeHtml(item.id || `KB-00${index + 1}`)}">${escapeHtml(item.title)}</button>
+                                <div class="mt-0.5 truncate text-[11px] text-gray-400">${escapeHtml(item.source || '知识库')}</div>
+                                <p data-role="reference-summary" class="mt-1.5 text-xs leading-5 text-gray-600" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${escapeHtml(item.summary || '点击查看完整知识原文。')}</p>
+                                <button class="knowledge-title mt-2 rounded-md border border-blue-100 bg-blue-50 px-2 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-100" data-role="reference-open" data-url="${escapeHtml(item.viewerUrl || '')}" data-kb="${escapeHtml(item.id || `KB-00${index + 1}`)}">查看原文</button>
+                            </div>
+                        </div>
                     </article>
-                `).join('');
+                `).join('') : '<div class="rounded-lg border border-dashed border-gray-200 bg-white p-3 text-xs text-gray-400">本轮未返回可展示的知识库引用。</div>';
+                enrichReferenceCards(refList, refs);
                 refToggle.addEventListener('click', function() {
                     refList.classList.toggle('hidden');
                     refLabel.textContent = refList.classList.contains('hidden') ? '展开' : '收起';
@@ -1102,6 +1372,10 @@
                 });
                 refList.querySelectorAll('.knowledge-title').forEach(button => {
                     button.addEventListener('click', function() {
+                        if (this.dataset.url) {
+                            window.location.href = this.dataset.url;
+                            return;
+                        }
                         const ref = refs.find(item => String(item.id || '') === String(this.dataset.kb));
                         if (ref && ref.raw) {
                             sessionStorage.setItem(`aifix:knowledge-detail:${ref.raw.id}`, JSON.stringify({
@@ -1228,6 +1502,7 @@
                 const device = currentDevice();
                 const payload = {
                     message: finalQuestion,
+                    conversationId: localStorage.getItem('aifix-chat-conversation-id') || undefined,
                     deviceId: device.id,
                     deviceName: device.name,
                     deviceModel: device.model,
@@ -1282,6 +1557,8 @@
                 streaming = false;
                 conversationHistory.length = 0;
                 localStorage.removeItem('demo-chat-conversation-id');
+                localStorage.removeItem('aifix-chat-conversation-id');
+                localStorage.removeItem(CHAT_MESSAGES_STORAGE_KEY);
                 localStorage.removeItem(DRAFT_STORAGE_KEY);
                 chatInput.value = '';
                 chatMessages.innerHTML = '';
@@ -1324,11 +1601,12 @@
             renderCurrentOrder(false);
             restartWorkOrderTicker();
             updateDeviceMeta(false);
-            addSystemMessage(`已加载 ${currentDevice().name} 的设备上下文。你可以直接描述故障现象，也可以引用当前工单。`);
+            if (!restorePersistedChatMessages()) {
+                addSystemMessage(`已加载 ${currentDevice().name} 的设备上下文。你可以直接描述故障现象，也可以引用当前工单。`);
+            }
             updateSendState();
         });
     </script>
     <script src="./interactive.js"></script>
 </body>
 </html>
-

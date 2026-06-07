@@ -1,3 +1,7 @@
+<!--
+  Deprecated: this is the early dark "USER PORTAL" draft.
+  It must not be used by official competition routes; /user now renders UserWorkbenchView.vue.
+-->
 <template>
   <section class="site-shell user-site">
     <aside class="site-sidebar" :class="{ open: mobileMenuOpen }">
@@ -174,11 +178,20 @@
                     <em>{{ msg.referencesOpen ? '收起' : '展开' }}</em>
                   </button>
                   <div v-if="msg.referencesOpen" class="reference-list">
-                    <article v-for="item in msg.references || knowledgeReferences" :key="`${item.title}-${item.section}`">
-                      <strong>《{{ item.title }}》{{ item.section }}</strong>
-                      <span>{{ item.source }}</span>
-                      <p>{{ item.summary }}</p>
+                    <article v-for="item in displayReferences(msg)" :key="`${item.title}-${item.section}-${item.imageUrl || ''}`" class="reference-card">
+                      <img v-if="item.imageUrl" :src="resolveReferenceImageUrl(item.imageUrl)" :alt="item.title" />
+                      <div class="reference-card-body">
+                        <div class="reference-meta">
+                          <b :class="item.kind === 'image' ? 'image' : 'text'">{{ item.kind === 'image' ? '图片' : '文本' }}</b>
+                          <span v-if="item.section">{{ item.section }}</span>
+                        </div>
+                        <strong>{{ item.title }}</strong>
+                        <em>{{ item.source }}</em>
+                        <p>{{ item.summary }}</p>
+                        <button v-if="item.viewerUrl" type="button" class="reference-open" @click="openReference(item.viewerUrl)">查看原文</button>
+                      </div>
                     </article>
+                    <div v-if="!displayReferences(msg).length" class="reference-empty">本轮未返回可展示的知识库引用。</div>
                   </div>
                 </div>
                 <div v-if="!msg.streaming" class="ai-feedback-actions">
@@ -433,7 +446,9 @@ import ThemeSwitch from '@/components/ui/ThemeSwitch.vue'
 import { useAuthStore } from '@/stores/auth'
 import type {
   AiMessageFeedback,
+  ChatImageEvidence,
   ChatMessage,
+  ChatReferenceEvidence,
   CreateWorkOrderRequest,
   DashboardStat,
   DeviceOption,
@@ -451,7 +466,7 @@ import type {
 } from '@/types'
 
 type UserPage = 'create' | 'chat' | 'knowledgeOverview' | 'knowledgeSearch' | 'orders' | 'experience'
-type KnowledgeReference = { title: string; source: string; section: string; summary: string }
+type KnowledgeReference = { id?: string; title: string; source: string; section: string; summary: string; kind?: 'text' | 'image'; imageUrl?: string; viewerUrl?: string }
 type WorkbenchDeviceOption = DeviceOption & {
   model: string
   status: string
@@ -462,11 +477,14 @@ type ChatUiMessage = ChatMessage & {
   streaming?: boolean
   referencesOpen?: boolean
   references?: KnowledgeReference[]
+  imageEvidences?: ChatImageEvidence[]
 }
 
 const router = useRouter()
 const auth = useAuthStore()
 const userPageStorageKey = 'aifix:user:active-page'
+const chatMessagesStorageKey = 'aifix:user:chat-messages'
+const chatConversationStorageKey = 'aifix-chat-conversation-id'
 const userPages: UserPage[] = ['create', 'chat', 'knowledgeOverview', 'knowledgeSearch', 'orders', 'experience']
 const readSavedUserPage = (): UserPage => {
   const saved = localStorage.getItem(userPageStorageKey)
@@ -497,7 +515,7 @@ let messageId = 1
 let streamTimer: number | undefined
 let chatAbortController: AbortController | undefined
 let activeAssistantMessage: ChatUiMessage | undefined
-const chatConversationId = ref<string>()
+const chatConversationId = ref<string | undefined>(localStorage.getItem(chatConversationStorageKey) || undefined)
 
 const roleText = { worker: '工作人员', assistant: 'AI 助手', system: '系统记录' }
 const topPrimaryNavItems: GooeyNavItem[] = [
@@ -603,17 +621,168 @@ function handleDeviceNameChange(value: string) {
 }
 
 function assistantValue(content: string, label: string) {
-  return content.split('\n').find((line) => line.startsWith(`${label}：`))?.replace(`${label}：`, '').trim() || ''
+  return cleanAssistantContent(content).split('\n').find((line) => line.startsWith(`${label}：`))?.replace(`${label}：`, '').trim() || ''
 }
 
 function assistantMain(content: string) {
-  return assistantValue(content, '回复正文') || content.split('\n')[0] || '已生成检修建议。'
+  const cleanContent = cleanAssistantContent(content)
+  return assistantValue(cleanContent, '回复正文') || cleanContent.split('\n')[0] || '已生成检修建议。'
 }
 
 function assistantRows(content: string) {
-  return ['初步判断', '可能原因', '风险等级', '建议检查项', '检修处理步骤', '补充工单记录', '引用知识来源']
+  return ['检修处理步骤', '补充工单记录']
     .map((label) => ({ label, value: assistantValue(content, label) }))
     .filter((item) => item.value)
+}
+
+function cleanAssistantContent(content: string) {
+  const cleaned = String(content || '')
+    .replace(/\r/g, '')
+    .replace(/\{\{\s*IMG\s*:\s*[^}]+\s*\}\}/g, '')
+    .replace(/\[TXT-[^\]]+\]/g, '')
+    .replace(/\n?七、依据[\s\S]*?(?=\n八、参考图片|\n[一二三四五六七八九十]、|$)/g, '')
+    .replace(/\n?八、参考图片[\s\S]*$/g, '')
+    .replace(/\n?(依据|参考图片|引用知识来源)：[^\n]*/g, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+  return compactLegacyDiagnostic(cleaned)
+    .replace(/^(回复正文|初步判断|可能原因|风险等级|建议检查项|是否需要生成作业指引|下一步建议)：/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+function compactLegacyDiagnostic(content: string) {
+  if (!(/[一二三四五六七八九十]+、(初步判断|可能原因|风险等级|建议检查项|下一步建议)/.test(content) || /回复正文：[\s\S]*初步判断：/.test(content))) return content
+  const section = (title: string) => {
+    const pattern = new RegExp(`(?:^|\\n)[一二三四五六七八九十]+、${title}\\n?([\\s\\S]*?)(?=\\n[一二三四五六七八九十]+、|$)`)
+    const match = content.match(pattern)
+    return match ? match[1].replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim() : ''
+  }
+  const truncate = (value: string, limit: number) => value.length > limit ? `${value.slice(0, limit)}...` : value
+  const cleanLine = (value: string) => String(value || '')
+    .replace(/风险等级：\S+/g, '')
+    .replace(/预期结果：.*$/g, '')
+    .replace(/检查方法：/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const firstUseful = content
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .find((line) => line && !/^[一二三四五六七八九十]+、/.test(line) && !/^（/.test(line)) || ''
+  const initial = section('初步判断')
+  const checks = section('建议检查项')
+  const next = section('下一步建议')
+  const methods: string[] = []
+  const methodPattern = /检查内容：([^。]*?)\s*检查方法：([\s\S]*?)(?=预期结果：|风险等级：|检查内容：|$)/g
+  let match: RegExpExecArray | null
+  while ((match = methodPattern.exec(checks))) {
+    const title = cleanLine(match[1])
+    const method = cleanLine(match[2])
+    if (method && !/安全停机|冷却|停机与冷却/.test(title + method)) methods.push(method)
+  }
+  const safety = /运行中|高温|带电|停机|冷却/.test(content)
+    ? '先停机、断电或熄火并等待冷却，确认无法误启动后再操作。'
+    : truncate(firstUseful || initial, 120)
+  if (methods.length) {
+    return [
+      safety,
+      ...methods.slice(0, 6).map((item, index) => `${index + 1}. ${truncate(item, 120)}`),
+      next ? `工单记录：${truncate(next, 120)}` : ''
+    ].filter(Boolean).join('\n')
+  }
+  return [safety, truncate(initial || firstUseful, 220)].filter(Boolean).join('\n')
+}
+
+function sourceViewerParams(source?: ChatReferenceEvidence['sourceLocation']) {
+  const viewerUrl = source?.viewerUrl || ''
+  if (!viewerUrl) return {} as Record<string, string>
+  try {
+    const parsed = new URL(viewerUrl, window.location.origin)
+    return {
+      documentId: parsed.searchParams.get('documentId') || parsed.searchParams.get('id') || '',
+      page: parsed.searchParams.get('page') || '',
+      chunkId: parsed.searchParams.get('chunkId') || '',
+      imageId: parsed.searchParams.get('imageId') || ''
+    }
+  } catch {
+    return {} as Record<string, string>
+  }
+}
+
+function buildReferenceViewerUrl(reference: ChatReferenceEvidence | ChatImageEvidence) {
+  const source = reference.sourceLocation
+  const paramsFromUrl = sourceViewerParams(source)
+  const documentId = ('documentId' in reference ? reference.documentId : undefined) || source?.documentId || paramsFromUrl.documentId
+  const chunkId = ('chunkId' in reference ? reference.chunkId : undefined) || source?.chunkId || paramsFromUrl.chunkId
+  const imageId = ('imageId' in reference ? reference.imageId : undefined) || source?.imageId || paramsFromUrl.imageId
+  const page = reference.pageNo || source?.pageNumber || paramsFromUrl.page
+  if (!documentId) return ''
+  const params = new URLSearchParams({ id: String(documentId) })
+  if (page) params.set('page', String(page))
+  if (chunkId) params.set('chunkId', String(chunkId))
+  if (imageId) params.set('imageId', String(imageId))
+  return `knowledge-detail.html?${params.toString()}`
+}
+
+function toKnowledgeReferences(references?: Array<string | ChatReferenceEvidence>, images?: ChatImageEvidence[]): KnowledgeReference[] {
+  const textRefs = (references || []).map((reference, index) => {
+    if (typeof reference === 'string') {
+      return {
+        title: reference,
+        section: `来源 ${index + 1}`,
+        source: '知识库',
+        summary: reference,
+        kind: 'text' as const
+      }
+    }
+    return {
+      id: reference.chunkId ? `TXT-${reference.chunkId}` : `TXT-${index + 1}`,
+      title: reference.title || `知识片段 ${reference.chunkId || index + 1}`,
+      section: reference.pageNo ? `第 ${reference.pageNo} 页` : (reference.chunkId ? `片段 ${reference.chunkId}` : `来源 ${index + 1}`),
+      source: reference.pageNo ? `知识库文档第 ${reference.pageNo} 页` : '知识库文本',
+      summary: cleanReferenceSummary(reference.content, '已命中相关文本依据，可在知识库中查看原文。'),
+      viewerUrl: buildReferenceViewerUrl(reference),
+      kind: 'text' as const
+    }
+  })
+  const imageRefs = (images || []).map((image, index) => ({
+    id: image.imageId ? `IMG-${image.imageId}` : `IMG-${index + 1}`,
+    title: image.title || `图片 ${image.imageId || index + 1}`,
+    section: image.pageNo ? `第 ${image.pageNo} 页` : `图片 ${image.imageId || index + 1}`,
+    source: image.pageNo ? `知识库图片，第 ${image.pageNo} 页` : '知识库图片',
+    summary: cleanReferenceSummary(image.content || image.sourceLocation?.sectionTitle, '知识库图片原文，点击查看所在文档页面。'),
+    kind: 'image' as const,
+    imageUrl: image.imageUrl,
+    viewerUrl: buildReferenceViewerUrl(image)
+  }))
+  return [...textRefs, ...imageRefs]
+}
+
+function displayReferences(msg: ChatUiMessage) {
+  return msg.references || []
+}
+
+function resolveReferenceImageUrl(url: string) {
+  const value = String(url || '').trim()
+  if (!value || /^\{/.test(value)) return ''
+  if (/\/api\/knowledge\/images\/\d+$/i.test(value)) return ''
+  if (/^(https?:|data:|blob:)/i.test(value) || value.startsWith('/')) return value
+  return `/${value.replace(/^\/+/, '')}`
+}
+
+function cleanReferenceSummary(value: string | undefined, fallback: string) {
+  let text = String(value || '').trim()
+  const descriptionMatch = text.match(/(?:^|\n)\s*description\s*[:：]\s*([\s\S]*)$/i)
+  if (descriptionMatch) text = descriptionMatch[1].trim()
+  text = text
+    .replace(/(?:^|\n)\s*(imageType|pageNo|imageIndex|imageUrl|score|vectorId|metadata)\s*[:：].*/gi, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+  if (!text || /^\s*[\{\[]/.test(text) || /\b(sourceLocation|metadataJson|bboxJson|relatedChunkIdsJson)\b/i.test(text)) {
+    return fallback
+  }
+  return text.length > 180 ? `${text.slice(0, 180)}...` : text
 }
 
 function buildAssistantReply(result: ChatResult) {
@@ -628,16 +797,21 @@ function buildAssistantReply(result: ChatResult) {
   if (!hasStructuredFields) {
     return result.reply || '已生成检修建议。'
   }
-  const references = result.references.length ? result.references.join('、') : '未匹配到明确知识来源'
+  const references = (result.references || []).length
+    ? result.references.map((reference) => typeof reference === 'string' ? reference : (reference.title || reference.content || '知识库依据')).join('、')
+    : '未匹配到明确知识来源'
   return [
-    '回复正文：已结合当前设备、型号和故障描述完成检修分析，请先确认现场安全条件，再按建议逐项排查。',
-    `初步判断：${result.judgement || '疑似散热、传感器或执行部件异常，需结合现场复核。'}`,
-    `可能原因：${result.possibleCauses?.join('、') || '散热通道堵塞、部件老化、传感器漂移'}`,
-    `风险等级：${result.riskLevel || '中'}`,
-    `建议检查项：${result.checkItems?.join('、') || '停机断电、故障码复核、关键部件检查、试运行归档'}`,
-    `推荐操作：${result.nextAction || '生成作业指引，并按步骤确认完成。'}`,
-    `引用知识来源：${references}`
+    '先确认现场已停机、断电并防误启动。',
+    result.judgement || '该设备需结合现场手册复核。',
+    result.possibleCauses?.length ? `优先排查：${result.possibleCauses.join('、')}` : '',
+    result.checkItems?.length ? result.checkItems.map((item, index) => `${index + 1}. ${item}`).join('\n') : '',
+    result.nextAction ? `下一步：${result.nextAction}` : '',
+    references === '未匹配到明确知识来源' ? '' : '引用已放在下方“引用知识库”。'
   ].join('\n')
+}
+
+function openReference(url: string) {
+  window.location.href = url
 }
 
 function feedbackFor(messageIdValue: string) {
@@ -722,6 +896,8 @@ function toggleReferences(msg: ChatUiMessage) {
 function clearChat() {
   stopChat(false)
   chatConversationId.value = undefined
+  localStorage.removeItem(chatConversationStorageKey)
+  localStorage.removeItem(chatMessagesStorageKey)
   chatting.value = false
   chatMessages.value = [
     makeMessage('system', '对话已清空。请选择设备或引用当前工单后继续提问。')
@@ -746,14 +922,13 @@ function buildMockAssistantReply(question: string) {
   const model = device?.model || faultInfo.deviceModel || '未选择型号'
   const risk = device?.risk || (question.includes('温度') || question.includes('异常') ? '高' : '中')
   return [
-    `回复正文：根据当前工单描述，${deviceName}存在异常振动和排气温度偏高两个主要现象。建议先从安全停机确认开始，随后依次检查地脚螺栓、联轴器对中情况、轴承温升、润滑油状态以及冷却系统。若发现轴承温度持续升高或润滑油变质，应立即停止运行并安排更换或深度检修。`,
-    `初步判断：${model} 的故障更接近旋转部件松动或轴承温升异常，同时需要排除冷却系统效率下降。`,
-    '可能原因：地脚螺栓松动、联轴器不对中、轴承磨损或润滑油变质、冷却风道堵塞、长期高负载运行。',
-    `风险等级：${risk}`,
-    '建议检查项：停机断电挂牌、复核振动与温度数据、检查地脚螺栓和联轴器、测量轴承温升、查看润滑油颜色与液位、复查冷却系统。',
-    '检修处理步骤：1. 安全确认：停机、断电、挂牌并确认压力释放；2. 现象复核：记录振动幅值、排气温度和噪声位置；3. 机械部件检查：检查地脚螺栓、联轴器对中和轴承间隙；4. 润滑系统检查：确认油位、油质、油路和过滤器状态；5. 冷却系统检查：清理冷却器和风道，确认风扇运行；6. 处理建议：对异常部件紧固、校正、润滑或更换，复测合格后低负载试运行；7. 是否需要生成或补充工单记录：建议把检查结果、照片和处理结论补充到当前工单。',
-    '补充工单记录：建议记录故障现象、现场检测值、已执行步骤、替换材料、复测结果和后续观察周期。',
-    '引用知识来源：空压机日常点检规范第 3.2 节、旋转设备异常振动排查手册第 5 章、空压机高温报警处理流程第 2.4 节。'
+    `先停机、断电、挂牌并确认压力释放；${risk === '高' ? '温升或异响明显时不要继续带负荷运行。' : '确认无法误启动后再检查。'}`,
+    `1. 复核现象：记录${deviceName}振动值、温度、噪声位置和报警时间。`,
+    `2. 检查机械固定：确认地脚螺栓、联轴器对中和轴承间隙。`,
+    '3. 检查润滑：看油位、油质、油路和过滤器，发现变质或堵塞先处理。',
+    '4. 检查冷却：清理冷却器、风道和滤网，确认风扇运行。',
+    '5. 处理后低负载试运行，复测温度、振动和报警状态。',
+    `工单记录：设备型号 ${model}、检测值、处理动作、替换材料、照片和复测结果。`
   ].join('\n')
 }
 
@@ -766,7 +941,8 @@ async function streamAssistantReply(msg: ChatUiMessage, fullText: string, prompt
   activeAssistantMessage = msg
   msg.content = ''
   msg.streaming = true
-  msg.references = knowledgeReferences
+  msg.references = []
+  msg.imageEvidences = []
   msg.referencesOpen = false
   try {
     const result = await api.streamChat(
@@ -778,12 +954,18 @@ async function streamAssistantReply(msg: ChatUiMessage, fullText: string, prompt
         signal: controller.signal,
         onSession: (session) => {
           chatConversationId.value = session.conversationId
+          localStorage.setItem(chatConversationStorageKey, session.conversationId)
+          msg.references = toKnowledgeReferences(session.references, session.images)
+          msg.imageEvidences = session.images || []
         },
         onDelta: (content) => {
           msg.content += content
         },
         onDone: (event) => {
           chatConversationId.value = event.conversationId || chatConversationId.value
+          if (chatConversationId.value) localStorage.setItem(chatConversationStorageKey, chatConversationId.value)
+          msg.references = toKnowledgeReferences(event.references, event.images)
+          msg.imageEvidences = event.images || []
           if (!msg.content && event.answer) {
             msg.content = event.answer
           }
@@ -791,6 +973,9 @@ async function streamAssistantReply(msg: ChatUiMessage, fullText: string, prompt
       }
     )
     chatConversationId.value = result.conversationId || chatConversationId.value
+    if (chatConversationId.value) localStorage.setItem(chatConversationStorageKey, chatConversationId.value)
+    msg.references = toKnowledgeReferences(result.references, result.images)
+    msg.imageEvidences = result.images || []
     if (!msg.content) {
       msg.content = buildAssistantReply(result)
     }
@@ -908,13 +1093,13 @@ async function sendChat() {
   try {
     const assistantMessage = makeMessage('assistant', '')
     assistantMessage.streaming = true
-    assistantMessage.references = knowledgeReferences
+    assistantMessage.references = []
     assistantMessage.referencesOpen = false
     chatMessages.value.push(assistantMessage)
     await streamAssistantReply(assistantMessage, buildMockAssistantReply(message), message)
   } catch (error) {
     if (isAbortError(error)) return
-    ElMessage.error(error instanceof Error ? error.message : 'AI 瀵硅瘽璇锋眰澶辫触')
+    ElMessage.error(error instanceof Error ? error.message : 'AI 对话请求失败')
   } finally {
     chatting.value = false
   }
@@ -1015,13 +1200,11 @@ async function citeResultToChat(item: SearchResult) {
   setActive('chat')
   chatMessages.value.push(makeMessage('system', `已引用检索结果：${item.title}。来源：${item.source}。`))
   chatMessages.value.push(makeMessage('assistant', [
-    `回复正文：已引用知识库结果“${item.title}”，并将其作为本轮检修分析依据。`,
-    `初步判断：${item.desc}`,
-    '可能原因：需结合设备型号、现场图片和历史案例继续复核',
-    '风险等级：中',
-    '建议检查项：故障现象核对、设备型号复核、相关手册比对、现场确认',
-    '推荐操作：生成作业指引并按步骤确认。',
-    `引用知识来源：${item.source || 'AI 知识库'}`
+    `已引用“${item.title}”。`,
+    item.desc,
+    '1. 先核对设备型号、故障现象和现场照片。',
+    '2. 再打开下方引用资料查看原文。',
+    '3. 需要作业步骤时，点击生成作业指引后按步骤确认。'
   ].join('\n')))
   faultInfo.faultPhenomenon = searchForm.text || item.desc
   await generateGuide('search')
@@ -1092,11 +1275,32 @@ watch(active, (page) => {
   localStorage.setItem(userPageStorageKey, page)
 })
 
+watch(chatMessages, (rows) => {
+  const persistable = rows
+    .filter((item) => !item.streaming)
+    .slice(-30)
+    .map((item) => ({ ...item, referencesOpen: false }))
+  localStorage.setItem(chatMessagesStorageKey, JSON.stringify(persistable))
+}, { deep: true })
+
+function restoreChatMessages() {
+  try {
+    const rows = JSON.parse(localStorage.getItem(chatMessagesStorageKey) || '[]') as ChatUiMessage[]
+    if (Array.isArray(rows) && rows.length) {
+      chatMessages.value = rows.map((item) => ({ ...item, streaming: false, referencesOpen: false }))
+      messageId = Math.max(...chatMessages.value.map((item) => Number(String(item.id).replace(/\D/g, '')) || 0), 0) + 1
+    }
+  } catch {
+    localStorage.removeItem(chatMessagesStorageKey)
+  }
+}
+
 onBeforeUnmount(() => {
   stopChat(false)
 })
 
 onMounted(async () => {
+  restoreChatMessages()
   try {
     const dashboard = await api.getDashboard()
     stats.value = dashboard.stats
@@ -1618,26 +1822,115 @@ select {
   display: grid;
   gap: 8px;
   margin-top: 10px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
-.reference-list article {
+.reference-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   padding: 10px;
-  border: 1px solid var(--soe-line);
+  border: 1px solid rgba(191, 219, 254, 0.7);
   border-radius: 8px;
   background: var(--soe-panel);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.04);
 }
 
-.reference-list span {
+.reference-card > img {
+  width: 80px;
+  height: 64px;
+  flex-shrink: 0;
+  border: 1px solid var(--soe-line);
+  border-radius: 6px;
+  object-fit: contain;
+  background: #fff;
+}
+
+.reference-card-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.reference-card strong {
   display: block;
-  margin-top: 4px;
+  overflow: hidden;
+  color: var(--soe-ink);
+  font-size: 13px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reference-card em {
+  display: block;
+  margin-top: 2px;
   color: var(--soe-ink-soft);
   font-size: 12px;
+  font-style: normal;
+}
+
+.reference-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+  flex-wrap: wrap;
+}
+
+.reference-meta b,
+.reference-meta span {
+  min-height: 18px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.08);
+  color: var(--soe-ink-muted);
+  font-size: 10px;
+}
+
+.reference-meta b.text {
+  border: 1px solid rgba(59, 130, 246, 0.18);
+  background: rgba(59, 130, 246, 0.08);
+  color: #1d4ed8;
+}
+
+.reference-meta b.image {
+  border: 1px solid rgba(245, 158, 11, 0.2);
+  background: rgba(245, 158, 11, 0.1);
+  color: #b45309;
 }
 
 .reference-list p {
+  display: -webkit-box;
   margin: 6px 0 0;
+  overflow: hidden;
   color: var(--soe-ink-muted);
+  font-size: 12px;
   line-height: 1.6;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.reference-open {
+  margin-top: 8px;
+  min-height: 26px;
+  padding: 3px 8px;
+  border: 1px solid rgba(59, 130, 246, 0.18);
+  border-radius: 6px;
+  background: rgba(59, 130, 246, 0.08);
+  color: #1d4ed8;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.reference-empty {
+  padding: 10px;
+  border: 1px dashed var(--soe-line);
+  border-radius: 8px;
+  color: var(--soe-ink-soft);
+  font-size: 12px;
 }
 
 .ai-feedback-actions {

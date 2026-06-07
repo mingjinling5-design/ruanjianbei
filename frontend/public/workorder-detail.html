@@ -61,6 +61,22 @@
           </ol>
         </div>
 
+        <section id="aiSopSection" class="mt-8 rounded-xl border border-blue-100 bg-blue-50/40 p-5">
+          <div class="flex items-start justify-between gap-4">
+            <div>
+              <h2 class="text-lg font-bold">AI 生成 SOP / 工单总结</h2>
+              <p class="mt-1 text-sm text-gray-600">打开详情后自动调用后端接口生成检修步骤和工单总结。</p>
+            </div>
+            <span id="aiSopStatus" class="rounded-full border border-blue-100 bg-white px-3 py-1 text-xs font-bold text-blue-600">正在生成</span>
+          </div>
+          <div class="mt-3 grid grid-cols-2 gap-3 text-[11px] text-gray-500">
+            <div class="rounded-lg border border-blue-100 bg-white px-3 py-2">SOP 接口：POST /api/workflow/generate-guide</div>
+            <div class="rounded-lg border border-blue-100 bg-white px-3 py-2">总结接口：POST /api/work-orders/summary</div>
+          </div>
+          <div id="aiGuideList" class="mt-4 grid grid-cols-2 gap-3 text-sm"></div>
+          <div id="aiSummaryPanel" class="mt-4 grid grid-cols-2 gap-3 text-sm"></div>
+        </section>
+
         <h2 class="mt-8 text-lg font-bold">关联知识</h2>
         <div id="knowledgeLinks" class="mt-3 grid grid-cols-3 gap-3 text-sm"></div>
 

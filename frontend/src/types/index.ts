@@ -92,11 +92,34 @@ export interface ChatImageEvidence {
   title?: string
   pageNo?: number
   content?: string
+  sourceLocation?: ChatReferenceEvidence['sourceLocation']
+}
+
+export interface ChatReferenceEvidence {
+  evidenceType?: string
+  documentId?: number | string
+  chunkId?: number | string
+  imageId?: number | string
+  title?: string
+  content?: string
+  imageUrl?: string
+  pageNo?: number
+  score?: number
+  sourceLocation?: {
+    documentId?: number | string
+    chunkId?: number | string
+    imageId?: number | string
+    pageNumber?: number
+    fileName?: string
+    sectionTitle?: string
+    sourceUrl?: string
+    viewerUrl?: string
+  }
 }
 
 export interface ChatResult {
   reply: string
-  references: string[]
+  references: Array<string | ChatReferenceEvidence>
   images?: ChatImageEvidence[]
   conversationId?: string
   messageId?: string
@@ -117,7 +140,7 @@ export interface ChatMessage {
 export interface ChatRequest {
   message: string
   conversationId?: string
-  deviceId?: string
+  deviceId?: string | number
   deviceName?: string
   deviceModel?: string
 }
@@ -126,6 +149,7 @@ export interface ChatStreamSession {
   conversationId: string
   messageId?: string
   userMessageId?: string
+  references?: ChatReferenceEvidence[]
   images?: ChatImageEvidence[]
 }
 
@@ -133,6 +157,7 @@ export interface ChatStreamDone {
   conversationId?: string
   messageId?: string
   answer?: string
+  references?: ChatReferenceEvidence[]
   images?: ChatImageEvidence[]
 }
 
@@ -213,6 +238,13 @@ export interface SearchResultItem {
   tags: string[]
   source?: string
   score?: number
+  documentId?: string | number
+  chunkId?: string | number
+  imageId?: string | number
+  pageNo?: number
+  pageNumber?: number
+  sourceUrl?: string
+  viewerUrl?: string
   category?: '精准语义匹配' | '跨模态相似案例' | '推荐作业流程'
 }
 

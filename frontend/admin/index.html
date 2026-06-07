@@ -8,6 +8,14 @@
   <script src="../api-interface.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <script>
+    function ensureAdminSessionForStaticEntry() {
+      const role = localStorage.getItem('role') || '';
+      const token = localStorage.getItem('token') || localStorage.getItem('aifix-token') || '';
+      if (role === 'admin' && token) return true;
+      window.location.href = '/#/admin/login';
+      return false;
+    }
+
     function resolveAdminUserName() {
       const raw = localStorage.getItem('username') || '';
       if (!raw || raw === 'admin') return '系统管理员';
@@ -323,7 +331,8 @@
               <label class="text-xs font-bold text-blue-700">提交来源
                 <select id="auditSourceFilter" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
                   <option value="">全部</option>
-                  <option value="工单">工单</option>
+                  <option value="经验">经验</option>
+                  <option value="AI反馈">AI反馈</option>
                   <option value="知识">知识</option>
                 </select>
               </label>
@@ -882,6 +891,8 @@
     function normalizeAudit(item) {
       return {
         id: String(item.id || ''),
+        auditType: 'experience',
+        backendId: String(item.id || ''),
         title: item.title || '待审核知识',
         device: item.device || item.relatedDevice || '未关联设备',
         aiOriginal: '',
@@ -891,7 +902,30 @@
         submitTime: item.submitTime || item.time || item.createdAt || '',
         status: item.status || '待审核',
         relatedOrder: item.relatedOrder || item.orderId || '',
-        source: item.source || '知识'
+        source: item.source || '经验'
+      };
+    }
+
+    function normalizeAiFeedbackAudit(item) {
+      const question = item.questionText || 'AI反馈待审核';
+      const status = item.feedbackStatusLabel || (Number(item.feedbackStatus) === 1 ? '已通过' : Number(item.feedbackStatus) === 2 ? '已驳回' : '待审核');
+      const expectedSources = Array.isArray(item.expectedSources) && item.expectedSources.length
+        ? `期望来源：${item.expectedSources.join('；')}`
+        : '';
+      return {
+        id: `feedback:${item.id}`,
+        auditType: 'ai-feedback',
+        backendId: String(item.id || ''),
+        title: `AI反馈：${question.length > 28 ? `${question.slice(0, 28)}...` : question}`,
+        device: item.deviceId ? `设备ID ${item.deviceId}` : '未关联设备',
+        aiOriginal: item.originalAnswer || '',
+        process: item.originalAnswer || '',
+        manualCorrection: [item.correctedAnswer || '', expectedSources].filter(Boolean).join('\n'),
+        submitter: item.submitterId ? `用户ID ${item.submitterId}` : '现场人员',
+        submitTime: item.createdAt || '',
+        status,
+        relatedOrder: item.conversationId || item.messageId || '',
+        source: 'AI反馈'
       };
     }
 
@@ -989,8 +1023,9 @@
     }
 
     async function loadData() {
-      const [audits, workOrders, devices, knowledgeItems, libraries, users, logs] = await Promise.all([
+      const [audits, aiFeedbacks, workOrders, devices, knowledgeItems, libraries, users, logs] = await Promise.all([
         adminRequest('GET', '/experiences'),
+        adminRequest('GET', '/audit/feedbacks'),
         adminRequest('GET', '/work-orders'),
         adminRequest('GET', '/devices'),
         adminRequest('GET', '/knowledge/documents'),
@@ -998,7 +1033,10 @@
         adminRequest('GET', '/users'),
         adminRequest('GET', '/admin/logs')
       ]);
-      state.audits = (Array.isArray(audits) ? audits : []).map(normalizeAudit);
+      state.audits = [
+        ...(Array.isArray(audits) ? audits : []).map(normalizeAudit),
+        ...(Array.isArray(aiFeedbacks) ? aiFeedbacks : []).map(normalizeAiFeedbackAudit)
+      ];
       const availableAuditIds = new Set(state.audits.map(item => String(item.id)));
       Array.from(selectedAuditIds).forEach(id => {
         if (!availableAuditIds.has(id)) selectedAuditIds.delete(id);
@@ -1309,6 +1347,15 @@
     }
 
     async function requestAuditAction(id, action) {
+      const row = state.audits.find(item => item.id === id);
+      if (row?.auditType === 'ai-feedback') {
+        if (action === 'delete') throw new Error('AI反馈审核记录不能在审核中心删除');
+        return adminRequest('POST', `/audit/feedback/${encodeURIComponent(row.backendId)}`, {
+          approved: action === 'approve',
+          rejectReason: action === 'reject' ? '管理员驳回' : undefined,
+          reviewRemark: action === 'approve' ? '审核通过，沉淀为知识库修正经验' : '审核驳回'
+        });
+      }
       if (action === 'delete') return adminRequest('DELETE', `/experiences/${encodeURIComponent(id)}`);
       if (action === 'approve') return adminRequest('POST', `/experiences/${encodeURIComponent(id)}/approve`);
       return adminRequest('POST', `/experiences/${encodeURIComponent(id)}/reject`, { reason: '管理员驳回' });
@@ -1630,7 +1677,7 @@
         showFeedback('未找到这条知识的文档 ID，请刷新后重试。', 'warn');
         return;
       }
-      const url = `../knowledge-detail.html?id=${encodeURIComponent(id)}`;
+      const url = `../knowledge-detail.html?id=${encodeURIComponent(id)}&from=admin`;
       window.open(url, '_blank', 'noopener');
       showFeedback(`正在打开知识 ${title || id} 的原文详情`, 'info');
     }
@@ -2060,6 +2107,7 @@
     }
 
     async function bootstrap() {
+      if (!ensureAdminSessionForStaticEntry()) return;
       bindEvents();
       const hashView = location.hash.replace('#', '');
       if (hashView && byId(hashView)) setActiveView(hashView);
