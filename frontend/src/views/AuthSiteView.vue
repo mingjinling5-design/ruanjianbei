@@ -130,7 +130,7 @@ async function submit() {
       localStorage.setItem('token', result.token)
       localStorage.setItem('username', result.username)
       localStorage.setItem('role', result.role)
-      router.push('/user')
+      router.push('/user/home')
       return
     }
     if (mode.value === 'forgot') {
@@ -139,7 +139,7 @@ async function submit() {
       return
     }
     await auth.login(form.username, form.password, portal.value)
-    router.push(portal.value === 'admin' ? '/admin' : '/user')
+    router.push(portal.value === 'admin' ? '/admin/overview' : '/user/home')
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '登录失败，请检查账号和密码')
   } finally {

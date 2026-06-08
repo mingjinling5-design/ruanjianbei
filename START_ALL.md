@@ -22,7 +22,9 @@ The script starts Docker Desktop when possible, packages the Spring Boot backend
 After startup, open:
 
 - Frontend: http://localhost:5173
-- Admin page: http://localhost:5173/admin/index.html
+- User login: http://localhost:5173/user/login
+- Admin login: http://localhost:5173/admin/login
+- Admin page: http://localhost:5173/admin/overview
 - Backend health: http://localhost:8080/api/health
 - Knife4j docs: http://localhost:8080/doc.html
 

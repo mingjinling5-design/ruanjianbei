@@ -315,7 +315,10 @@ Show-ContainerStatus -BackendRoot $backendRoot
 Write-Host ""
 Write-Host "Full project is running." -ForegroundColor Green
 Write-Host ("Frontend:      {0}" -f $frontendBaseUrl)
-Write-Host ("Admin page:    {0}/admin/index.html" -f $frontendBaseUrl)
+Write-Host ("User login:    {0}/user/login" -f $frontendBaseUrl)
+Write-Host ("User page:     {0}/user/dashboard" -f $frontendBaseUrl)
+Write-Host ("Admin login:   {0}/admin/login" -f $frontendBaseUrl)
+Write-Host ("Admin page:    {0}/admin/overview" -f $frontendBaseUrl)
 Write-Host ("Backend:       {0}" -f $backendBaseUrl)
 Write-Host ("Health check:  {0}/api/health" -f $backendBaseUrl)
 Write-Host ("Knife4j docs:  {0}/doc.html" -f $backendBaseUrl)

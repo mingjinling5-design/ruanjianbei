@@ -1,30 +1,42 @@
 <template>
   <section class="admin-shell">
-    <aside class="admin-sidebar">
+    <nav class="admin-topnav">
       <div class="site-brand">
         <span>管</span>
         <div>
-          <strong>管理员网页</strong>
-          <small>独立管理站点</small>
+          <strong>智能设备检修系统</strong>
+          <small>管理员端</small>
         </div>
       </div>
-      <nav>
+      <div class="admin-menu">
         <button v-for="item in adminMenus" :key="item.id" :class="{ active: active === item.id }" @click="setActive(item.id)">
           <el-icon><component :is="item.icon" /></el-icon>
           {{ item.label }}
         </button>
-      </nav>
-    </aside>
+      </div>
+      <div class="admin-user">
+        <ThemeSwitch />
+        <span class="app-avatar">管</span>
+        <div>
+          <strong>{{ adminUserName }}</strong>
+          <small>平台治理中心</small>
+        </div>
+        <el-button @click="logout">退出</el-button>
+      </div>
+    </nav>
 
-    <main>
-      <header class="admin-topbar">
+    <main class="admin-main">
+      <header class="admin-commandbar">
         <div>
           <div class="section-label">ADMIN SITE</div>
           <h1>{{ pageTitle }}</h1>
+          <p>根据后台实时数据汇总审核、工单、知识库和设备状态。</p>
         </div>
-        <div class="top-actions">
-          <ThemeSwitch />
-          <el-button @click="logout">退出</el-button>
+        <div class="quick-admin-links">
+          <button @click="setActive('experienceAudit')"><span>待审核</span><strong>{{ experiences.length }}</strong></button>
+          <button @click="setActive('orders')"><span>工单</span><strong>{{ orders.length }}</strong></button>
+          <button @click="setActive('knowledge')"><span>知识</span><strong>{{ knowledge.length }}</strong></button>
+          <button @click="setActive('devices')"><span>设备</span><strong>{{ devices.length }}</strong></button>
         </div>
       </header>
 
@@ -220,8 +232,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/modules'
 import ThemeSwitch from '@/components/ui/ThemeSwitch.vue'
@@ -230,15 +242,27 @@ import { useAuthStore } from '@/stores/auth'
 import type { DashboardStat, DeviceRow, ExperienceSubmission, KnowledgeRow, UserRow, WorkOrderDetail, WorkOrderRow, WorkOrderStatus } from '@/types'
 
 const router = useRouter()
+const route = useRoute()
 const auth = useAuthStore()
 const adminPageStorageKey = 'aifix:admin:active-page'
 const adminPages = ['overview', 'orders', 'experienceAudit', 'users', 'devices', 'knowledge'] as const
 type AdminPage = typeof adminPages[number]
-const readSavedAdminPage = (): AdminPage => {
-  const saved = localStorage.getItem(adminPageStorageKey)
-  return adminPages.includes(saved as AdminPage) ? saved as AdminPage : 'overview'
+const adminRouteByPage: Record<AdminPage, string> = {
+  overview: '/admin/overview',
+  orders: '/admin/orders',
+  experienceAudit: '/admin/audit',
+  users: '/admin/users',
+  devices: '/admin/devices',
+  knowledge: '/admin/knowledge'
 }
-const active = ref<AdminPage>(readSavedAdminPage())
+const active = computed<AdminPage>(() => {
+  const page = String(route.meta.adminPage || 'overview')
+  return adminPages.includes(page as AdminPage) ? page as AdminPage : 'overview'
+})
+const adminUserName = computed(() => {
+  const raw = localStorage.getItem('username') || ''
+  return raw && raw !== 'admin' ? raw : '系统管理员'
+})
 const status = ref('全部')
 const statusOptions = ['全部', '处理中', '待确认', '已关闭']
 const keyword = ref('')
@@ -325,7 +349,8 @@ async function loadOverview() {
 
 function setActive(page: string) {
   if (adminPages.includes(page as AdminPage)) {
-    active.value = page as AdminPage
+    localStorage.setItem(adminPageStorageKey, page)
+    router.push(adminRouteByPage[page as AdminPage])
   }
 }
 
@@ -334,10 +359,6 @@ function logout() {
   auth.logout()
   router.push('/admin/login')
 }
-
-watch(active, (page) => {
-  localStorage.setItem(adminPageStorageKey, page)
-})
 
 onMounted(async () => {
   await Promise.all([
@@ -354,84 +375,204 @@ onMounted(async () => {
 <style scoped>
 .admin-shell {
   min-height: 100vh;
-  display: grid;
-  grid-template-columns: 248px 1fr;
-  background: var(--soe-canvas);
-  color: var(--soe-ink);
+  display: flex;
+  flex-direction: column;
+  background: #f0f2f5;
+  color: #0f172a;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
 }
 
-.admin-sidebar {
-  padding: 18px;
-  border-right: 1px solid rgba(91, 140, 255, 0.22);
-  background: var(--soe-sidebar-admin);
+.admin-topnav {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 0 24px;
+  background: #16428c;
+  color: #fff;
+  box-shadow: 0 8px 22px rgba(22, 66, 140, 0.18);
+  position: relative;
+  z-index: 10;
 }
 
 .site-brand {
   display: flex;
   gap: 12px;
   align-items: center;
-  margin-bottom: 24px;
+  min-width: max-content;
 }
 
 .site-brand span {
-  width: 42px;
-  height: 42px;
+  width: 34px;
+  height: 34px;
   display: grid;
   place-items: center;
   border-radius: 8px;
-  background: var(--soe-primary);
-  color: var(--soe-primary-text);
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
   font-weight: 900;
 }
 
-.site-brand small {
+.site-brand strong,
+.site-brand small,
+.admin-user strong,
+.admin-user small {
   display: block;
-  margin-top: 4px;
-  color: var(--soe-ink-muted);
 }
 
-nav {
-  display: grid;
-  gap: 8px;
+.site-brand strong {
+  font-size: 20px;
 }
 
-nav button {
-  min-height: 42px;
-  border: 1px solid var(--soe-line);
+.site-brand small {
+  margin-top: 2px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+}
+
+.admin-menu,
+.admin-user {
+  display: flex;
+  align-items: center;
+}
+
+.admin-menu {
+  flex: 1;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.admin-menu::-webkit-scrollbar {
+  display: none;
+}
+
+.admin-menu button {
+  min-height: 36px;
+  border: 0;
+  border-bottom: 2px solid transparent;
   border-radius: 8px;
   background: transparent;
-  color: var(--soe-ink-muted);
+  color: rgba(255, 255, 255, 0.88);
   cursor: pointer;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 12px;
+  padding: 0 14px;
+  font-weight: 800;
+  white-space: nowrap;
 }
 
-nav button.active {
-  color: var(--soe-ink);
-  background: rgba(91, 140, 255, 0.13);
-  border-color: rgba(91, 140, 255, 0.48);
+.admin-menu button:hover,
+.admin-menu button.active {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+  border-bottom-color: #fff;
 }
 
-.admin-topbar {
-  min-height: 76px;
-  padding: 16px 22px;
+.admin-user {
+  gap: 10px;
+  min-width: max-content;
+  padding-left: 12px;
+  border-left: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.admin-user .app-avatar {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 900;
+}
+
+.admin-user small {
+  margin-top: 2px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+}
+
+.admin-user :deep(.el-button) {
+  border-color: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.admin-main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.admin-commandbar {
+  min-height: 112px;
+  margin-bottom: 16px;
+  padding: 16px;
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  border-bottom: 1px solid var(--soe-line);
-  background: var(--soe-topbar-admin);
-  backdrop-filter: blur(14px);
+  align-items: flex-start;
+  gap: 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
 }
 
-.admin-topbar h1 {
+.admin-commandbar h1 {
   margin: 4px 0 0;
   font-size: 24px;
+  color: #0f172a;
+}
+
+.admin-commandbar p {
+  margin: 6px 0 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.quick-admin-links {
+  min-width: min(520px, 50%);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.quick-admin-links button {
+  min-height: 64px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #0f172a;
+  padding: 8px 10px;
+  text-align: left;
+}
+
+.quick-admin-links span,
+.quick-admin-links strong {
+  display: block;
+}
+
+.quick-admin-links span {
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.quick-admin-links strong {
+  margin-top: 4px;
+  font-size: 20px;
 }
 
 .admin-content {
-  padding: 22px;
+  padding: 0;
   display: grid;
   gap: 16px;
 }
@@ -444,10 +585,10 @@ nav button.active {
 
 .metric-card,
 .admin-panel {
-  border: 1px solid var(--soe-line);
+  border: 1px solid #e5e7eb;
   border-radius: 8px;
-  background: var(--soe-panel-admin);
-  box-shadow: var(--soe-ring);
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
 }
 
 .metric-card {
@@ -460,13 +601,14 @@ nav button.active {
 .metric-card span,
 .metric-card em,
 .admin-panel p {
-  color: var(--soe-ink-muted);
+  color: #64748b;
   font-style: normal;
   line-height: 1.7;
 }
 
 .metric-card strong {
   font-size: 34px;
+  color: #0f172a;
 }
 
 .admin-panels {
@@ -498,7 +640,7 @@ nav button.active {
   padding: 12px 18px;
   display: grid;
   gap: 8px;
-  color: var(--soe-ink-muted);
+  color: #64748b;
   line-height: 1.7;
 }
 
@@ -507,13 +649,13 @@ nav button.active {
 }
 
 .audit-detail strong {
-  color: var(--soe-ink);
+  color: #0f172a;
 }
 
 .admin-order-detail {
   display: grid;
   gap: 18px;
-  color: var(--soe-ink);
+  color: #0f172a;
 }
 
 .detail-hero {
@@ -522,7 +664,7 @@ nav button.active {
   align-items: flex-start;
   gap: 14px;
   padding-bottom: 16px;
-  border-bottom: 1px solid var(--soe-line);
+  border-bottom: 1px solid #e5e7eb;
 }
 
 .detail-hero h2 {
@@ -534,7 +676,7 @@ nav button.active {
 .detail-hero span,
 .detail-meta span,
 .detail-block p {
-  color: var(--soe-ink-muted);
+  color: #64748b;
 }
 
 .detail-meta {
@@ -549,9 +691,9 @@ nav button.active {
   align-content: center;
   gap: 6px;
   padding: 12px;
-  border: 1px solid var(--soe-line);
+  border: 1px solid #e5e7eb;
   border-radius: 8px;
-  background: rgba(91, 140, 255, 0.08);
+  background: #eff6ff;
 }
 
 .detail-meta strong {
@@ -574,14 +716,36 @@ nav button.active {
 }
 
 .detail-block strong {
-  color: var(--soe-ink);
+  color: #0f172a;
 }
 
 @media (max-width: 1080px) {
-  .admin-shell,
   .admin-panels,
-  .metric-grid {
+  .metric-grid,
+  .quick-admin-links {
     grid-template-columns: 1fr;
+  }
+
+  .admin-topnav {
+    min-height: 56px;
+    height: auto;
+    flex-wrap: wrap;
+    padding: 12px;
+  }
+
+  .admin-menu {
+    order: 3;
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .admin-commandbar {
+    flex-direction: column;
+  }
+
+  .quick-admin-links {
+    width: 100%;
+    min-width: 0;
   }
 }
 </style>

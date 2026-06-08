@@ -58,7 +58,10 @@ npm run dev
 默认地址：
 
 - 前端：`http://localhost:5173`
-- 管理员页：`http://localhost:5173/admin/index.html`
+- 普通用户登录：`http://localhost:5173/user/login`
+- 普通用户工作台：`http://localhost:5173/user/dashboard`
+- 管理员登录：`http://localhost:5173/admin/login`
+- 管理员工作台：`http://localhost:5173/admin/overview`
 - 后端：`http://localhost:8080`
 - 健康检查：`http://localhost:8080/api/health`
 - Knife4j：`http://localhost:8080/doc.html`

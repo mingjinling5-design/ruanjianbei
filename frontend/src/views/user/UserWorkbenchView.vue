@@ -1,6 +1,6 @@
 <!--
   Official ordinary-user competition entry.
-  /#/user is routed here from src/router/index.ts and must stay on this Vue workbench.
+  /user/dashboard is routed here from src/router/index.ts and must stay on this Vue workbench.
   Static HTML drafts are archived under frontend/del and must not be reintroduced.
 -->
 <template>
@@ -12,7 +12,7 @@
       </div>
 
       <div class="topbar-menu" aria-label="普通用户导航">
-        <a v-for="item in navItems" :key="item.label" :href="item.href" :class="{ active: item.active }" @click.prevent="scrollWorkbenchSection(item.target)">{{ item.label }}</a>
+        <router-link v-for="item in navItems" :key="item.label" :to="item.to" :class="{ active: item.page === activeUserPage }">{{ item.label }}</router-link>
       </div>
 
       <div class="topbar-actions">
@@ -32,6 +32,7 @@
 
     <main class="workbench-main">
       <div class="dashboard-scroll">
+        <template v-if="activeUserPage === 'dashboard'">
         <section class="hero-card">
           <div class="hero-content">
             <div>
@@ -56,7 +57,7 @@
           <img class="hero-image" src="https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?ixlib=rb-4.0.3&auto=format&fit=crop&w=500&q=80" alt="" />
         </section>
 
-        <section id="current-workorder" class="current-order">
+        <section id="current-workorder" :class="['current-order', { 'section-highlight': highlightedSectionId === 'current-workorder' }]">
           <div class="order-slide">
             <div class="order-kicker">
               <span>PENDING WORK ORDERS</span>
@@ -69,10 +70,10 @@
             </div>
           </div>
           <div class="order-actions">
-            <button class="square-button" title="上一条" @click="switchCurrentOrder(-1)">
+            <button class="square-button" title="上一条" @click="switchCurrentOrder(-1, true, true)">
               <el-icon><ArrowLeft /></el-icon>
             </button>
-            <button class="square-button" title="下一条" @click="switchCurrentOrder(1)">
+            <button class="square-button" title="下一条" @click="switchCurrentOrder(1, true, true)">
               <el-icon><ArrowRight /></el-icon>
             </button>
             <button class="soft-button primary" @click="viewCurrentWorkOrder">查看工单详情</button>
@@ -85,7 +86,7 @@
             <article class="panel fill">
               <header>
                 <h3>我的待办 <b>{{ formatNumber(totalTodo) }}</b></h3>
-                <a href="/#/user" @click.prevent="scrollWorkbenchSection('current-workorder')">全部待办 <el-icon><ArrowRight /></el-icon></a>
+                <a href="/user/tasks" @click.prevent="navigateUserLink('/user/tasks')">全部待办 <el-icon><ArrowRight /></el-icon></a>
               </header>
               <ul class="todo-list">
                 <li v-for="item in todoItems" :key="item.label">
@@ -102,7 +103,7 @@
             <article class="panel fill">
               <header>
                 <h3>知识推荐</h3>
-                <a href="/#/user" @click.prevent="scrollWorkbenchSection('chat-assistant')">更多 <el-icon><ArrowRight /></el-icon></a>
+                <a href="/user/knowledge" @click.prevent="navigateUserLink('/user/knowledge')">更多 <el-icon><ArrowRight /></el-icon></a>
               </header>
               <ul class="knowledge-list">
                 <li v-for="item in recommendedKnowledge" :key="item.id">
@@ -117,7 +118,7 @@
             <article class="panel fill">
               <header>
                 <h3>今日重点任务</h3>
-                <a href="/#/user" @click.prevent="scrollWorkbenchSection('current-workorder')">更多 <el-icon><ArrowRight /></el-icon></a>
+                <a href="/user/tasks" @click.prevent="navigateUserLink('/user/tasks')">更多 <el-icon><ArrowRight /></el-icon></a>
               </header>
               <div class="timeline">
                 <div v-for="(item, index) in focusTasks" :key="item.time" :class="{ muted: index > 1 }">
@@ -127,7 +128,7 @@
                   <em>{{ item.team }}</em>
                 </div>
               </div>
-              <a class="panel-link" href="/#/user" @click.prevent="scrollWorkbenchSection('current-workorder')">查看任务明细 <el-icon><ArrowRight /></el-icon></a>
+              <a class="panel-link" href="/user/tasks" @click.prevent="navigateUserLink('/user/tasks')">查看任务明细 <el-icon><ArrowRight /></el-icon></a>
             </article>
 
             <article class="panel chart-panel">
@@ -153,7 +154,7 @@
             <article class="panel fill">
               <header>
                 <h3>设备告警</h3>
-                <a href="/#/user" @click.prevent="scrollWorkbenchSection('current-workorder')">更多 <el-icon><ArrowRight /></el-icon></a>
+                <a href="/user/tasks" @click.prevent="navigateUserLink('/user/tasks')">更多 <el-icon><ArrowRight /></el-icon></a>
               </header>
               <ul class="alert-list">
                 <li v-for="order in warningOrders" :key="order.id">
@@ -162,7 +163,7 @@
                   <b :class="statusClass(order.status)">{{ order.status }}</b>
                 </li>
               </ul>
-              <a class="panel-link" href="/#/user" @click.prevent="scrollWorkbenchSection('current-workorder')">查看全部告警 <el-icon><ArrowRight /></el-icon></a>
+              <a class="panel-link" href="/user/tasks" @click.prevent="navigateUserLink('/user/tasks')">查看全部告警 <el-icon><ArrowRight /></el-icon></a>
             </article>
 
             <article class="panel chart-panel single-chart">
@@ -175,15 +176,83 @@
 
         <section class="quick-links">
           <strong>常用入口</strong>
-          <a v-for="item in quickLinks" :key="item.label" :href="item.href" @click.prevent="scrollWorkbenchSection(item.target)">
+          <a v-for="item in quickLinks" :key="item.label" :href="item.to" @click.prevent="navigateUserLink(item.to, item.target)">
             <span :class="item.tone"><el-icon><component :is="item.icon" /></el-icon></span>
             <span><b>{{ item.label }}</b><small>{{ item.desc }}</small></span>
           </a>
         </section>
+        </template>
+
+        <section v-else-if="activeUserPage === 'tasks'" class="subpage-panel">
+          <div class="subpage-head">
+            <div>
+              <span>任务中心</span>
+              <h1>待处理工单与今日检修任务</h1>
+              <p>对应静态“任务中心.html”，保留白底蓝色工作台风格，并从真实工单接口加载。</p>
+            </div>
+            <button class="soft-button primary" @click="router.push('/user/dashboard')">返回工作台</button>
+          </div>
+          <div class="task-grid">
+            <article v-for="order in taskOrders" :key="order.id" class="task-card">
+              <div>
+                <span :class="statusClass(order.status)">{{ order.status }}</span>
+                <b>{{ order.priority }}</b>
+              </div>
+              <h2>{{ order.title }}</h2>
+              <p>{{ order.problemDesc }}</p>
+              <footer>
+                <small>{{ order.code }} / {{ order.submitTime }}</small>
+                <button @click="selectWorkOrder(order.id)">查看</button>
+              </footer>
+            </article>
+          </div>
+        </section>
+
+        <section v-else-if="activeUserPage === 'knowledge'" class="subpage-panel">
+          <div class="subpage-head">
+            <div>
+              <span>AI知识库</span>
+              <h1>检修知识检索与推荐</h1>
+              <p>对应静态“ai知识库.html”，在 Vue 中展示知识条目并保留右侧智能问答入口。</p>
+            </div>
+            <button class="soft-button primary" @click="scrollToChat">打开智能对话</button>
+          </div>
+          <div class="knowledge-grid">
+            <article v-for="item in knowledgeItems" :key="item.id" class="knowledge-card">
+              <small>{{ item.type }} / {{ item.deviceType || item.device }}</small>
+              <h2>{{ item.title }}</h2>
+              <p>{{ item.source || '已从知识库接口加载，可在对话中作为检修证据引用。' }}</p>
+              <button @click="scrollToChat">引用到对话</button>
+            </article>
+          </div>
+        </section>
+
+        <section v-else class="subpage-panel">
+          <div class="subpage-head">
+            <div>
+              <span>设备台账</span>
+              <h1>设备状态、健康分与巡检计划</h1>
+              <p>对应静态“设备台账.html”，展示设备模型、区域、状态和健康风险。</p>
+            </div>
+            <button class="soft-button primary" @click="router.push('/user/dashboard')">返回工作台</button>
+          </div>
+          <div class="device-table">
+            <article v-for="device in devicesForSelect" :key="device.id || device.name" class="device-row-card">
+              <div>
+                <strong>{{ device.name }}</strong>
+                <small>{{ device.model }} / {{ device.type }}</small>
+              </div>
+              <span>{{ device.area }}</span>
+              <b :class="device.health < 75 ? 'danger' : 'success'">{{ device.health || '--' }}%</b>
+              <em>{{ device.status }}</em>
+              <button @click="selectDevice(device.id)">查看上下文</button>
+            </article>
+          </div>
+        </section>
       </div>
 
-      <aside id="chat-assistant" class="chat-assistant">
-        <section id="device-info" class="device-context">
+      <aside id="chat-assistant" :class="['chat-assistant', { 'section-highlight': highlightedSectionId === 'chat-assistant' }]">
+        <section id="device-info" :class="['device-context', { 'section-highlight': highlightedSectionId === 'device-info' }]">
           <div class="assistant-head">
             <div class="assistant-title">
               <span><el-icon><ChatDotRound /></el-icon></span>
@@ -238,17 +307,40 @@
                 </button>
               </div>
               <div v-if="message.role === 'assistant' && !message.content.startsWith('AI 问答接口调用失败')" class="message-actions">
+                <button type="button" @click="copyAssistantMessage(message)">
+                  {{ feedbackState(message.id).copied ? '已复制' : '复制' }}
+                </button>
+                <button type="button" :class="{ active: feedbackState(message.id).sentiment === 'liked' }" @click="setMessageSentiment(message.id, 'liked')">
+                  点赞
+                </button>
+                <button type="button" :class="{ active: feedbackState(message.id).sentiment === 'disliked' }" @click="setMessageSentiment(message.id, 'disliked')">
+                  点踩
+                </button>
                 <button type="button" :disabled="feedbackSubmittingId === message.id" @click="submitAiFeedback(message)">
                   <el-icon><Finished /></el-icon>{{ feedbackSubmittingId === message.id ? '提交中' : '提交AI反馈' }}
                 </button>
+              </div>
+              <div v-if="feedbackState(message.id).sentiment === 'disliked'" class="feedback-panel">
+                <div>这条回复哪里出了问题？</div>
+                <div>
+                  <button
+                    v-for="option in feedbackOptions"
+                    :key="option"
+                    type="button"
+                    :class="{ selected: feedbackState(message.id).options.includes(option) }"
+                    @click="toggleFeedbackOption(message.id, option)"
+                  >
+                    {{ option }}
+                  </button>
+                </div>
               </div>
             </div>
           </article>
           <div v-if="streaming" class="system-message">AI 正在整理检修建议<span class="typing-cursor">...</span></div>
         </section>
 
-        <section id="chat-input-area" class="chat-input-area">
-          <div v-if="selectedFiles.length" class="attachment-list">
+        <section id="chat-input-area" :class="['chat-input-area', { 'section-highlight': highlightedSectionId === 'chat-input-area' }]">
+          <div v-if="selectedFiles.length" id="attachment-area" :class="['attachment-list', { 'section-highlight': highlightedSectionId === 'attachment-area' }]">
             <span v-for="(file, index) in selectedFiles" :key="`${file.name}-${index}`">
               <el-icon><Paperclip /></el-icon>{{ file.name }}
               <button title="移除附件" @click="removeFile(index)">x</button>
@@ -271,6 +363,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import {
   ArrowLeft,
@@ -357,17 +450,31 @@ type ChatMessage = {
   images?: ChatImageEvidence[]
 }
 
+type MessageFeedbackState = {
+  sentiment: 'liked' | 'disliked' | ''
+  options: string[]
+  copied: boolean
+}
+
 const DEVICE_STORAGE_KEY = 'workbench-chat-device-id'
 const DRAFT_STORAGE_KEY = 'workbench-chat-draft'
 const CHAT_MESSAGES_STORAGE_KEY = 'workbench-chat-messages'
+type UserPage = 'dashboard' | 'tasks' | 'knowledge' | 'devices'
+
+const route = useRoute()
+const router = useRouter()
+const activeUserPage = computed<UserPage>(() => {
+  const page = String(route.meta.userPage || 'dashboard')
+  return ['dashboard', 'tasks', 'knowledge', 'devices'].includes(page) ? page as UserPage : 'dashboard'
+})
 
 const navItems = [
-  { label: '首页', href: '/#/user', active: false, target: 'top' },
-  { label: '工作台', href: '/#/user', active: true, target: 'top' },
-  { label: '任务中心', href: '/#/user', active: false, target: 'current-workorder' },
-  { label: 'AI知识库', href: '/#/user', active: false, target: 'chat-assistant' },
-  { label: '设备台账', href: '/#/user', active: false, target: 'device-info' }
-]
+  { label: '首页', to: '/user/dashboard', page: 'home' },
+  { label: '工作台', to: '/user/dashboard', page: 'dashboard' },
+  { label: '任务中心', to: '/user/tasks', page: 'tasks' },
+  { label: 'AI知识库', to: '/user/knowledge', page: 'knowledge' },
+  { label: '设备台账', to: '/user/devices', page: 'devices' }
+] 
 
 const focusTasks = [
   { time: '08:30', title: '1#循环水泵巡检更换', team: '机修班组' },
@@ -377,10 +484,10 @@ const focusTasks = [
 ]
 
 const quickLinks = [
-  { label: '系统能力总览', desc: '了解平台核心能力', href: '/#/user', icon: Monitor, tone: 'blue', target: 'top' },
-  { label: '数据报表中心', desc: '多维度统计分析报表', href: '/#/user', icon: TrendCharts, tone: 'indigo', target: 'top' },
-  { label: '设备健康评估', desc: '设备健康趋势分析', href: '/#/user', icon: Cpu, tone: 'teal', target: 'device-info' },
-  { label: '检修绩效看板', desc: '团队绩效/KPI', href: '/#/user', icon: DataAnalysis, tone: 'blue', target: 'current-workorder' }
+  { label: '系统能力总览', desc: '了解平台核心能力', to: '/user/dashboard', icon: Monitor, tone: 'blue', target: 'top' },
+  { label: '数据报表中心', desc: '多维度统计分析报表', to: '/user/dashboard', icon: TrendCharts, tone: 'indigo', target: 'top' },
+  { label: '设备健康评估', desc: '设备健康趋势分析', to: '/user/devices', icon: Cpu, tone: 'teal', target: 'device-info' },
+  { label: '检修绩效看板', desc: '团队绩效/KPI', to: '/user/tasks', icon: DataAnalysis, tone: 'blue', target: 'current-workorder' }
 ]
 
 const userName = computed(() => {
@@ -400,6 +507,8 @@ const chatMessages = ref<ChatMessage[]>(readChatMessages())
 const selectedFiles = ref<File[]>([])
 const streaming = ref(false)
 const feedbackSubmittingId = ref('')
+const highlightedSectionId = ref('')
+const messageFeedback = ref<Record<string, MessageFeedbackState>>({})
 const fileInputRef = ref<HTMLInputElement>()
 const chatMessagesRef = ref<HTMLElement>()
 const trendChartRef = ref<HTMLElement>()
@@ -410,6 +519,9 @@ let pieChart: echarts.ECharts | null = null
 let barChart: echarts.ECharts | null = null
 let resizeHandler: (() => void) | null = null
 let orderTicker: number | undefined
+let highlightTimer: number | undefined
+
+const feedbackOptions = ['答非所问', '步骤不清晰', '引用资料不准确', '缺少安全提醒']
 
 const pendingOrders = computed(() => {
   const rows = workOrders.value.filter((order) => ['待处理', '处理中', '待确认'].includes(String(order.status)))
@@ -454,6 +566,10 @@ const warningOrders = computed(() => {
   const rows = workOrders.value.filter((order) => ['待处理', '处理中', '待确认'].includes(String(order.status))).slice(0, 5)
   return rows.length ? rows : workOrders.value.slice(0, 5)
 })
+const taskOrders = computed(() => {
+  const rows = workOrders.value.filter((order) => ['待处理', '处理中', '待确认'].includes(String(order.status)))
+  return rows.length ? rows : workOrders.value
+})
 const devicesForSelect = computed(() => devices.value.length ? devices.value : [emptyDevice()])
 const currentDevice = computed(() => devicesForSelect.value.find((item) => item.id === selectedDeviceId.value) || devicesForSelect.value[0])
 const deviceMeta = computed(() => [
@@ -489,6 +605,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   if (resizeHandler) window.removeEventListener('resize', resizeHandler)
   if (orderTicker) window.clearInterval(orderTicker)
+  if (highlightTimer) window.clearTimeout(highlightTimer)
   trendChart?.dispose()
   pieChart?.dispose()
   barChart?.dispose()
@@ -608,10 +725,16 @@ function formatNumber(value: number | string) {
   return Number(value || 0).toLocaleString('zh-CN')
 }
 
-function switchCurrentOrder(step: number, shouldSyncDevice = true) {
+function switchCurrentOrder(step: number, shouldSyncDevice = true, shouldRestartTicker = false) {
   if (!pendingOrders.value.length) return
   currentOrderIndex.value = (currentOrderIndex.value + step + pendingOrders.value.length) % pendingOrders.value.length
   if (shouldSyncDevice) syncCurrentOrderDevice(true)
+  if (shouldRestartTicker) restartWorkOrderTicker()
+}
+
+function restartWorkOrderTicker() {
+  if (orderTicker) window.clearInterval(orderTicker)
+  orderTicker = window.setInterval(() => switchCurrentOrder(1, false), 10000)
 }
 
 function syncCurrentOrderDevice(shouldLocate: boolean) {
@@ -645,19 +768,40 @@ function refreshContext() {
 function viewCurrentDevice() {
   const device = currentDevice.value
   if (!device?.id) return
-  scrollWorkbenchSection('device-info')
-  ElMessage.info(`当前设备：${device.name}，所有详情保留在 Vue 工作台内查看。`)
+  selectDevice(device.id)
 }
 
 function viewCurrentWorkOrder() {
   const order = currentOrder.value
   if (!order?.id) return
-  scrollWorkbenchSection('current-workorder')
-  ElMessage.info(`当前工单：${order.code || order.id}，不再跳转静态详情页。`)
+  selectWorkOrder(order.id)
 }
 
 function scrollToChat() {
-  document.getElementById('chat-assistant')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  scrollWorkbenchSection('chat-assistant')
+}
+
+async function navigateUserLink(to: string, target?: string) {
+  if (route.path !== to) {
+    await router.push(to)
+    await nextTick()
+  }
+  if (target) scrollWorkbenchSection(target)
+}
+
+async function selectWorkOrder(id: string) {
+  const index = pendingOrders.value.findIndex((order) => order.id === id || order.backendId === id)
+  if (index >= 0) {
+    currentOrderIndex.value = index
+    syncCurrentOrderDevice(false)
+  }
+  await navigateUserLink('/user/tasks')
+}
+
+async function selectDevice(id: string) {
+  if (id) selectedDeviceId.value = id
+  rememberDevice()
+  await navigateUserLink('/user/devices')
 }
 
 function scrollWorkbenchSection(target?: string) {
@@ -665,19 +809,34 @@ function scrollWorkbenchSection(target?: string) {
     document.querySelector('.dashboard-scroll')?.scrollTo({ top: 0, behavior: 'smooth' })
     return
   }
-  document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  const element = document.getElementById(target)
+  if (!element) return
+  element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  element.classList.add('section-highlight')
+  highlightedSectionId.value = target
+  if (highlightTimer) window.clearTimeout(highlightTimer)
+  highlightTimer = window.setTimeout(() => {
+    if (highlightedSectionId.value === target) highlightedSectionId.value = ''
+    element.classList.remove('section-highlight')
+  }, 1200)
 }
 
 function quoteCurrentOrder() {
   const order = currentOrder.value
   if (!order) return
+  syncCurrentOrderDevice(false)
   chatDraft.value = `请根据当前工单：${order.device || order.deviceName}运行时出现${order.fault || order.problemDesc || order.title}，帮我分析可能原因并给出检修处理步骤。`
+  scrollWorkbenchSection('current-workorder')
+  window.setTimeout(() => {
+    scrollWorkbenchSection('chat-input-area')
+  }, 520)
 }
 
 function handleFiles(event: Event) {
   const input = event.target as HTMLInputElement
   selectedFiles.value = [...selectedFiles.value, ...Array.from(input.files || [])]
   input.value = ''
+  nextTick(() => scrollWorkbenchSection('attachment-area'))
 }
 
 function removeFile(index: number) {
@@ -792,9 +951,48 @@ function openKnowledge(ref: ChatReferenceEvidence | ChatImageEvidence) {
   ElMessage.info(`知识引用 ${params.get('id')} 已定位，静态详情页已归档到 del。`)
 }
 
+function ensureFeedbackState(messageId: string): MessageFeedbackState {
+  if (!messageFeedback.value[messageId]) {
+    messageFeedback.value[messageId] = { sentiment: '', options: [], copied: false }
+  }
+  return messageFeedback.value[messageId]
+}
+
+function feedbackState(messageId: string) {
+  return ensureFeedbackState(messageId)
+}
+
+async function copyAssistantMessage(message: ChatMessage) {
+  try {
+    await navigator.clipboard.writeText(message.content)
+    const state = ensureFeedbackState(message.id)
+    state.copied = true
+    window.setTimeout(() => {
+      state.copied = false
+    }, 1200)
+  } catch {
+    ElMessage.error('复制失败，请检查浏览器剪贴板权限')
+  }
+}
+
+function setMessageSentiment(messageId: string, sentiment: 'liked' | 'disliked') {
+  const state = ensureFeedbackState(messageId)
+  state.sentiment = state.sentiment === sentiment ? '' : sentiment
+  if (state.sentiment !== 'disliked') state.options = []
+  scrollChatToBottom()
+}
+
+function toggleFeedbackOption(messageId: string, option: string) {
+  const state = ensureFeedbackState(messageId)
+  const index = state.options.indexOf(option)
+  if (index >= 0) state.options.splice(index, 1)
+  else state.options.push(option)
+}
+
 async function submitAiFeedback(message: ChatMessage) {
   if (feedbackSubmittingId.value || message.role !== 'assistant') return
   const questionText = message.questionText || latestUserQuestionBefore(message.id) || '用户通过工作台提交的AI反馈'
+  const state = ensureFeedbackState(message.id)
   feedbackSubmittingId.value = message.id
   try {
     await api.submitAiFeedback({
@@ -803,10 +1001,10 @@ async function submitAiFeedback(message: ChatMessage) {
       deviceId: currentDevice.value.backendId || undefined,
       questionText,
       originalAnswer: message.content,
-      correctedAnswer: `${message.content}\n\n现场反馈：请审核该回答的引用原文、图片证据和检修步骤是否准确，可沉淀为知识库经验。`,
+      correctedAnswer: `${message.content}\n\n现场反馈：${state.sentiment === 'liked' ? '用户点赞该回答。' : '请审核该回答的引用原文、图片证据和检修步骤是否准确，可沉淀为知识库经验。'}${state.options.length ? `\n问题选项：${state.options.join('、')}` : ''}`,
       feedbackType: 'OTHER',
       severity: 'MEDIUM',
-      tags: ['答辩演示', currentDevice.value.model || currentDevice.value.name].filter(Boolean),
+      tags: ['答辩演示', currentDevice.value.model || currentDevice.value.name, ...state.options].filter(Boolean),
       expectedSources: collectSourceLabels(message)
     })
     ElMessage.success('AI反馈已提交审核队列，可到管理员端“审核中心”处理')
@@ -868,27 +1066,45 @@ function renderCharts() {
   barChart ||= echarts.init(barChartRef.value)
   const trend = orderTrend()
   trendChart.setOption({
-    grid: { left: 28, right: 8, top: 24, bottom: 22 },
-    tooltip: { trigger: 'axis' },
-    xAxis: { type: 'category', data: trend.days, axisLabel: { fontSize: 10 }, axisLine: { lineStyle: { color: '#dbe3ef' } } },
-    yAxis: { type: 'value', minInterval: 1, axisLabel: { fontSize: 10 }, splitLine: { lineStyle: { color: '#edf2f7' } } },
+    tooltip: { trigger: 'axis', textStyle: { fontSize: 10 } },
+    grid: { left: '2%', right: '4%', bottom: '0%', top: '10%', containLabel: true },
+    legend: { data: ['新建工单', '处理中'], itemWidth: 8, itemHeight: 8, textStyle: { fontSize: 10, color: '#6b7280' }, top: 0, right: 0 },
+    xAxis: { type: 'category', boundaryGap: false, data: trend.days, axisLine: { lineStyle: { color: '#e5e7eb' } }, axisLabel: { color: '#9ca3af', fontSize: 9 } },
+    yAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { type: 'dashed', color: '#f3f4f6' } }, axisLabel: { color: '#9ca3af', fontSize: 9 } },
     series: [
       { name: '新建工单', type: 'line', smooth: true, symbolSize: 6, data: trend.submitted, itemStyle: { color: '#3b82f6' } },
-      { name: '关闭工单', type: 'line', smooth: true, symbolSize: 6, data: trend.closed, itemStyle: { color: '#10b981' } }
+      { name: '处理中', type: 'line', smooth: true, symbolSize: 6, data: trend.processing, itemStyle: { color: '#10b981' } }
     ]
   })
+  const statusItems = statusDistribution()
+  const totalOrders = statusItems.reduce((sum, item) => sum + item.value, 0)
   pieChart.setOption({
-    tooltip: { trigger: 'item' },
-    legend: { bottom: 0, itemWidth: 8, itemHeight: 8, textStyle: { fontSize: 10 } },
-    series: [{ type: 'pie', radius: ['46%', '70%'], center: ['50%', '43%'], label: { fontSize: 10 }, data: statusDistribution() }]
+    tooltip: { trigger: 'item', textStyle: { fontSize: 10 } },
+    legend: { top: 'center', right: 0, orient: 'vertical', icon: 'circle', itemWidth: 6, itemHeight: 6, textStyle: { fontSize: 10, color: '#6b7280' } },
+    series: [{
+      type: 'pie',
+      radius: ['50%', '70%'],
+      center: ['35%', '50%'],
+      avoidLabelOverlap: false,
+      label: { show: true, position: 'center', formatter: `总数\n${totalOrders}`, fontSize: 12, fontWeight: 'bold', color: '#374151' },
+      labelLine: { show: false },
+      data: statusItems
+    }]
   })
   const alerts = alertTypes()
   barChart.setOption({
-    grid: { left: 28, right: 10, top: 30, bottom: 24 },
-    tooltip: { trigger: 'axis' },
-    xAxis: { type: 'category', data: alerts.labels, axisLabel: { fontSize: 10 }, axisLine: { lineStyle: { color: '#dbe3ef' } } },
-    yAxis: { type: 'value', minInterval: 1, axisLabel: { fontSize: 10 }, splitLine: { lineStyle: { color: '#edf2f7' } } },
-    series: [{ type: 'bar', data: alerts.values, barWidth: 18, itemStyle: { color: '#3b82f6', borderRadius: [4, 4, 0, 0] } }]
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, textStyle: { fontSize: 10 } },
+    grid: { left: '2%', right: '4%', bottom: '0%', top: '15%', containLabel: true },
+    xAxis: { type: 'category', data: alerts.labels, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: '#9ca3af', fontSize: 9 } },
+    yAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { type: 'dashed', color: '#f3f4f6' } }, axisLabel: { color: '#9ca3af', fontSize: 9 } },
+    series: [{
+      name: '告警数',
+      type: 'bar',
+      barWidth: '40%',
+      itemStyle: { color: (params: { dataIndex: number }) => ['#ef4444', '#f59e0b', '#3b82f6', '#10b981', '#9ca3af'][params.dataIndex] || '#3b82f6', borderRadius: [2, 2, 0, 0] },
+      data: alerts.values,
+      label: { show: true, position: 'top', fontSize: 9, color: '#6b7280' }
+    }]
   })
 }
 
@@ -898,13 +1114,20 @@ function orderTrend() {
   return {
     days: effectiveDays,
     submitted: effectiveDays.map((day) => workOrders.value.filter((order) => datePart(order.submittedAt || order.submitTime) === day).length),
-    closed: effectiveDays.map((day) => workOrders.value.filter((order) => datePart(order.closedAt) === day).length)
+    processing: effectiveDays.map((day) => workOrders.value.filter((order) => datePart(order.submittedAt || order.submitTime) === day && String(order.status) === '处理中').length)
   }
 }
 
 function statusDistribution() {
   const statuses = ['待处理', '处理中', '待确认', '已关闭']
-  return statuses.map((name) => ({ name, value: workOrders.value.filter((order) => String(order.status) === name).length }))
+  const values = statuses.map((name) => ({ name, value: workOrders.value.filter((order) => String(order.status) === name).length }))
+  const total = Math.max(values.reduce((sum, item) => sum + item.value, 0), 1)
+  const colors = ['#3b82f6', '#10b981', '#f59e0b', '#9ca3af']
+  return values.map((item, index) => ({
+    value: item.value,
+    name: `${item.name} ${item.value} (${Math.round((item.value / total) * 100)}%)`,
+    itemStyle: { color: colors[index] }
+  }))
 }
 
 function alertTypes() {
@@ -935,9 +1158,51 @@ function datePart(value?: unknown) {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
 }
 
+:global(::-webkit-scrollbar) {
+  width: 6px;
+  height: 6px;
+}
+
+:global(::-webkit-scrollbar-thumb) {
+  background: #d1d5db;
+  border-radius: 4px;
+}
+
+:global(::-webkit-scrollbar-track) {
+  background: transparent;
+}
+
 .workbench-page * {
   box-sizing: border-box;
   letter-spacing: 0;
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.section-highlight {
+  animation: sectionPulse 1.2s ease-out;
+  border-color: rgba(59, 130, 246, 0.55) !important;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18), 0 12px 30px rgba(37, 99, 235, 0.12) !important;
+}
+
+.inline-status {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  border-radius: 999px;
+  padding: 0 8px;
+  background: #eff6ff;
+  color: #2563eb;
+  border: 1px solid #bfdbfe;
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .workbench-topbar {
@@ -1161,14 +1426,16 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 0;
   padding: 16px;
   border-radius: 8px;
   border: 1px solid;
+  overflow: hidden;
 }
 
 .metric-card > div:last-child {
-  min-width: 0;
+  width: 70px;
+  flex-shrink: 0;
   text-align: right;
 }
 
@@ -1210,9 +1477,8 @@ button {
 
 .metric-card p {
   margin: 7px 0 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .metric-card.blue { background: rgba(239, 246, 255, 0.8); border-color: #dbeafe; }
@@ -1531,6 +1797,11 @@ button {
   flex-direction: column;
 }
 
+.chart-panel header {
+  align-items: flex-start;
+  margin-bottom: 8px;
+}
+
 .chart-row {
   flex: 1;
   min-height: 0;
@@ -1661,6 +1932,185 @@ button {
   margin-top: 2px;
   color: #9ca3af;
   font-size: 10px;
+}
+
+.subpage-panel {
+  min-height: calc(100vh - 88px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 0;
+}
+
+.subpage-head,
+.task-card,
+.knowledge-card,
+.device-row-card {
+  border: 1px solid #eef2f7;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+.subpage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 20px;
+}
+
+.subpage-head span {
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.subpage-head h1 {
+  margin: 7px 0 6px;
+  color: #111827;
+  font-size: 22px;
+}
+
+.subpage-head p {
+  margin: 0;
+  color: #6b7280;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.task-grid,
+.knowledge-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.task-card,
+.knowledge-card {
+  min-height: 176px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.task-card > div,
+.task-card footer,
+.device-row-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.task-card span,
+.task-card b,
+.device-row-card b,
+.device-row-card em,
+.knowledge-card small {
+  width: fit-content;
+  border-radius: 999px;
+  padding: 3px 8px;
+  border: 1px solid #dbeafe;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 900;
+}
+
+.task-card span.danger,
+.device-row-card b.danger {
+  border-color: #fee2e2;
+  background: #fef2f2;
+  color: #ef4444;
+}
+
+.task-card span.warning {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #d97706;
+}
+
+.device-row-card b.success {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.task-card h2,
+.knowledge-card h2 {
+  margin: 0;
+  color: #111827;
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+.task-card p,
+.knowledge-card p {
+  flex: 1;
+  margin: 0;
+  color: #6b7280;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.task-card small {
+  min-width: 0;
+  color: #9ca3af;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-card button,
+.knowledge-card button,
+.device-row-card button {
+  min-height: 32px;
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.device-table {
+  display: grid;
+  gap: 10px;
+}
+
+.device-row-card {
+  min-height: 72px;
+  padding: 12px 14px;
+}
+
+.device-row-card div {
+  min-width: 0;
+  flex: 1;
+}
+
+.device-row-card strong,
+.device-row-card small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.device-row-card strong {
+  color: #111827;
+  font-size: 14px;
+}
+
+.device-row-card small,
+.device-row-card > span {
+  color: #6b7280;
+  font-size: 12px;
 }
 
 .chat-assistant {
@@ -1935,6 +2385,81 @@ button {
   font-weight: 800;
 }
 
+.message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.message-actions button {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 8px;
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  color: #6b7280;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 800;
+  transition: 0.18s ease;
+}
+
+.message-actions button:hover,
+.message-actions button.active {
+  color: #2563eb;
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.message-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.feedback-panel {
+  max-width: min(100%, 420px);
+  margin-top: 8px;
+  border-radius: 12px;
+  border: 1px solid #f3f4f6;
+  background: #f9fafb;
+  padding: 12px;
+}
+
+.feedback-panel > div:first-child {
+  margin-bottom: 8px;
+  color: #374151;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.feedback-panel > div:last-child {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.feedback-panel button {
+  min-height: 30px;
+  border-radius: 8px;
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  color: #6b7280;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  transition: 0.18s ease;
+}
+
+.feedback-panel button:hover,
+.feedback-panel button.selected {
+  border-color: #3b82f6;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
 .chat-input-area {
   padding: 16px;
   background: #fff;
@@ -2026,6 +2551,11 @@ button {
 
 @keyframes blink {
   50% { opacity: 0; }
+}
+
+@keyframes sectionPulse {
+  0% { background-color: rgba(239, 246, 255, 0.92); }
+  100% { background-color: transparent; }
 }
 
 @media (max-width: 1180px) {

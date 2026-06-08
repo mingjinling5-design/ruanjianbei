@@ -33,10 +33,10 @@ npm run dev
 
 默认地址：
 
-- 普通用户登录：`http://localhost:5173/#/user/login`
-- 普通用户工作台：`http://localhost:5173/#/user`
-- 管理员登录：`http://localhost:5173/#/admin/login`
-- 管理员工作台：`http://localhost:5173/#/admin`
+- 普通用户登录：`http://localhost:5173/user/login`
+- 普通用户工作台：`http://localhost:5173/user/dashboard`
+- 管理员登录：`http://localhost:5173/admin/login`
+- 管理员工作台：`http://localhost:5173/admin/overview`
 
 ## 构建
 
