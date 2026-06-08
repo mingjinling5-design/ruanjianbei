@@ -1,7 +1,7 @@
 <!--
   Official ordinary-user competition entry.
   /#/user is routed here from src/router/index.ts and must stay on this Vue workbench.
-  Do not replace it with legacy/UserSiteView.vue or legacy/WorkbenchHtmlView.vue.
+  Static HTML drafts are archived under frontend/del and must not be reintroduced.
 -->
 <template>
   <section class="workbench-page">
@@ -360,7 +360,6 @@ type ChatMessage = {
 const DEVICE_STORAGE_KEY = 'workbench-chat-device-id'
 const DRAFT_STORAGE_KEY = 'workbench-chat-draft'
 const CHAT_MESSAGES_STORAGE_KEY = 'workbench-chat-messages'
-const WORKORDER_RETURN_KEY = 'workorder-detail-return'
 
 const navItems = [
   { label: '首页', href: '/#/user', active: false, target: 'top' },
@@ -646,14 +645,15 @@ function refreshContext() {
 function viewCurrentDevice() {
   const device = currentDevice.value
   if (!device?.id) return
-  window.location.href = `/device-detail.html?id=${encodeURIComponent(device.backendId || device.id)}&from=user`
+  scrollWorkbenchSection('device-info')
+  ElMessage.info(`当前设备：${device.name}，所有详情保留在 Vue 工作台内查看。`)
 }
 
 function viewCurrentWorkOrder() {
   const order = currentOrder.value
   if (!order?.id) return
-  sessionStorage.setItem(WORKORDER_RETURN_KEY, JSON.stringify({ url: '/#/user', hash: 'current-workorder', label: '返回工作台' }))
-  window.location.href = `/workorder-detail.html?id=${encodeURIComponent(order.backendId || order.id)}&from=user`
+  scrollWorkbenchSection('current-workorder')
+  ElMessage.info(`当前工单：${order.code || order.id}，不再跳转静态详情页。`)
 }
 
 function scrollToChat() {
@@ -775,7 +775,7 @@ function openKnowledge(ref: ChatReferenceEvidence | ChatImageEvidence) {
   const paramsFromUrl = sourceViewerParams(source?.viewerUrl)
   const docId = ('documentId' in ref ? ref.documentId : undefined) || source?.documentId || paramsFromUrl.documentId
   if (!docId) {
-    if (source?.sourceUrl) window.location.href = source.sourceUrl
+    ElMessage.info('该引用没有可定位的知识文档，已保留在当前 Vue 工作台。')
     return
   }
   const params = new URLSearchParams({ id: String(docId) })
@@ -788,7 +788,8 @@ function openKnowledge(ref: ChatReferenceEvidence | ChatImageEvidence) {
   if (imageId) params.set('imageId', String(imageId))
   if (anchor) params.set('anchor', anchor)
   params.set('from', 'user')
-  window.location.href = `/knowledge-detail.html?${params.toString()}`
+  scrollWorkbenchSection('chat-assistant')
+  ElMessage.info(`知识引用 ${params.get('id')} 已定位，静态详情页已归档到 del。`)
 }
 
 async function submitAiFeedback(message: ChatMessage) {

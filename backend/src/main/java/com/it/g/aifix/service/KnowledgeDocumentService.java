@@ -71,6 +71,11 @@ public class KnowledgeDocumentService {
         }
         try {
             byte[] content = file.getBytes();
+            String contentHash = sha256(content);
+            KnowledgeDocument duplicate = findActiveDuplicate(contentHash, deviceId);
+            if (duplicate != null) {
+                return duplicate;
+            }
             String originalName = file.getOriginalFilename() == null ? "unknown" : file.getOriginalFilename();
             String extension = resolveExtension(originalName);
             String storedName = UUID.randomUUID() + extension;
@@ -90,7 +95,7 @@ public class KnowledgeDocumentService {
             document.setFileName(originalName);
             document.setFileUrl(storageProperties.publicPrefix() + "/" + storedName);
             document.setFileSize(file.getSize());
-            document.setContentHash(sha256(content));
+            document.setContentHash(contentHash);
             document.setUploaderId(UserContextHolder.get().userId());
             document.setDeviceId(deviceId);
             document.setReviewStatus(autoApprove ? ReviewStatus.APPROVED : ReviewStatus.PENDING);
@@ -202,6 +207,11 @@ public class KnowledgeDocumentService {
         }
         try {
             byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+            String contentHash = sha256(bytes);
+            KnowledgeDocument duplicate = findActiveDuplicate(contentHash, deviceId);
+            if (duplicate != null) {
+                return duplicate;
+            }
             String storedName = UUID.randomUUID() + ".txt";
             Path uploadDir = Path.of(storageProperties.uploadDir()).toAbsolutePath().normalize();
             Files.createDirectories(uploadDir);
@@ -214,7 +224,7 @@ public class KnowledgeDocumentService {
             document.setFileName(originalFileName == null || originalFileName.isBlank() ? storedName : originalFileName);
             document.setFileUrl(storageProperties.publicPrefix() + "/" + storedName);
             document.setFileSize((long) bytes.length);
-            document.setContentHash(sha256(bytes));
+            document.setContentHash(contentHash);
             document.setUploaderId(uploaderId);
             document.setDeviceId(deviceId);
             document.setReviewStatus(ReviewStatus.APPROVED);
@@ -319,6 +329,29 @@ public class KnowledgeDocumentService {
             throw new BusinessException("知识库文档不存在");
         }
         return document;
+    }
+
+    private KnowledgeDocument findActiveDuplicate(String contentHash, Long deviceId) {
+        if (contentHash == null || contentHash.isBlank()) {
+            return null;
+        }
+        LambdaQueryWrapper<KnowledgeDocument> wrapper = new LambdaQueryWrapper<KnowledgeDocument>()
+                .eq(KnowledgeDocument::getDeleted, 0)
+                .eq(KnowledgeDocument::getContentHash, contentHash);
+        if (deviceId == null) {
+            wrapper.isNull(KnowledgeDocument::getDeviceId);
+        } else {
+            wrapper.and(condition -> condition
+                    .eq(KnowledgeDocument::getDeviceId, deviceId)
+                    .or()
+                    .isNull(KnowledgeDocument::getDeviceId));
+        }
+        return documentMapper.selectList(wrapper
+                        .orderByAsc(KnowledgeDocument::getId)
+                        .last("LIMIT 1"))
+                .stream()
+                .findFirst()
+                .orElse(null);
     }
 
     private void insertAuditRecord(Long documentId, String action, String fromStatus, String toStatus, String reason, String remark) {

@@ -176,6 +176,25 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
         client().delete(builder.build());
     }
 
+    public CollectionStatus checkCollection() {
+        try {
+            boolean exists = hasCollection();
+            return CollectionStatus.up(
+                    milvusProperties.endpointDescription(),
+                    milvusProperties.resolvedDatabase(),
+                    milvusProperties.resolvedImageCollection(),
+                    exists
+            );
+        } catch (RuntimeException exception) {
+            return CollectionStatus.down(
+                    milvusProperties.endpointDescription(),
+                    milvusProperties.resolvedDatabase(),
+                    milvusProperties.resolvedImageCollection(),
+                    exception.getClass().getSimpleName() + ": " + exception.getMessage()
+            );
+        }
+    }
+
     private void ensureCollection(int vectorDimension) {
         if (vectorDimension <= 0) {
             throw new BusinessException("Image vector dimension is invalid");
@@ -588,6 +607,24 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
         MilvusClientV2 currentClient = client;
         if (currentClient != null) {
             currentClient.close();
+        }
+    }
+
+    public record CollectionStatus(
+            String status,
+            boolean available,
+            String endpoint,
+            String database,
+            String collection,
+            Boolean exists,
+            String error
+    ) {
+        static CollectionStatus up(String endpoint, String database, String collection, boolean exists) {
+            return new CollectionStatus(exists ? "UP" : "MISSING", exists, endpoint, database, collection, exists, null);
+        }
+
+        static CollectionStatus down(String endpoint, String database, String collection, String error) {
+            return new CollectionStatus("DOWN", false, endpoint, database, collection, null, error);
         }
     }
 }

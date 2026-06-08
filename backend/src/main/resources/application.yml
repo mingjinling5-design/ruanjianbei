@@ -157,7 +157,7 @@ aifix:
     token: ${MILVUS_TOKEN:}
     database: ${MILVUS_DATABASE:default}
     collection: ${MILVUS_COLLECTION:aifix_knowledge_chunks_text_embedding_v4_1024}
-    image-collection: ${MILVUS_IMAGE_COLLECTION:aifix_knowledge_chunks_text_embedding_v4_1024}
+    image-collection: ${MILVUS_IMAGE_COLLECTION:aifix_knowledge_images_text_embedding_v4_1024}
     auto-create-collection: ${MILVUS_AUTO_CREATE_COLLECTION:true}
     connect-timeout-ms: ${MILVUS_CONNECT_TIMEOUT_MS:10000}
     rpc-deadline-ms: ${MILVUS_RPC_DEADLINE_MS:60000}

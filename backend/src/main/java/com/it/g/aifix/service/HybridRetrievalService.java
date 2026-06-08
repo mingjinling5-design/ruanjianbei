@@ -28,12 +28,18 @@ import org.springframework.stereotype.Service;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class HybridRetrievalService {
@@ -46,6 +52,9 @@ public class HybridRetrievalService {
     private static final double MIN_RELEVANCE_SCORE = 0.35;
     private static final int RRF_K = 60;
     private static final double EXACT_SIGNAL_BOOST = 1.3;
+    private static final Pattern TECHNICAL_CONSTRAINT_PATTERN = Pattern.compile(
+            "(?i)(?=[A-Z0-9_./:#\\-+\\u00d7\\u00b7]*[A-Z])(?=[A-Z0-9_./:#\\-+\\u00d7\\u00b7]*\\d)[A-Z0-9_./:#\\-+\\u00d7\\u00b7]{2,}"
+    );
 
     private final EmbeddingModelService embeddingModelService;
     private final VectorStoreService vectorStoreService;
@@ -136,8 +145,8 @@ public class HybridRetrievalService {
             RagEvidence textEvidence = toTextEvidence(result, Map.of("source", "text_vector"));
             if (textEvidence != null) {
                 textEvidences.add(textEvidence);
+                imageEvidences.addAll(findImagesByChunk(result.chunkId(), result.score()));
             }
-            imageEvidences.addAll(findImagesByChunk(result.chunkId(), result.score()));
         }
 
         for (ImageVectorSearchResult result : imageResults) {
@@ -165,30 +174,41 @@ public class HybridRetrievalService {
                 : List.of();
 
         boolean exactSignal = keywordSearchService.hasExactMatchSignal(query);
-        List<RagEvidence> fusedTextEvidences = fuseEvidence(
+        List<RagEvidence> fusedTextEvidences = uniqueBySemantic(fuseEvidence(
                 textEvidences,
                 keywordTextEvidences,
                 exactTextEvidences,
                 exactSignal,
                 textLimit
-        );
-        List<RagEvidence> fusedImageEvidences = fuseEvidence(
+        ));
+        List<RagEvidence> fusedImageEvidences = uniqueBySemantic(fuseEvidence(
                 imageEvidences,
                 keywordImageEvidences,
                 exactImageEvidences,
                 exactSignal,
                 imageLimit
-        );
+        ));
+        fusedTextEvidences = completeEvidences(fusedTextEvidences);
+        fusedImageEvidences = completeEvidences(fusedImageEvidences);
+        fusedTextEvidences = filterTextByTechnicalConstraints(query, fusedTextEvidences);
+        fusedImageEvidences = filterImagesByTechnicalConstraints(query, fusedImageEvidences, fusedTextEvidences);
+        fusedImageEvidences = alignImagesToTextEvidence(query, fusedTextEvidences, fusedImageEvidences);
 
         List<RagEvidence> merged = rerank(
                 query,
                 mergeAndSort(fusedTextEvidences, fusedImageEvidences),
                 Math.min(MAX_RERANK_CANDIDATES, textLimit + imageLimit)
         );
+        merged = completeEvidences(merged);
+        merged = filterMergedByTechnicalConstraints(query, merged, fusedTextEvidences);
         double confidence = extractConfidence(merged);
         boolean hasGenuineRerank = hasGenuineRerankScore(merged);
         if (hasGenuineRerank && confidence < MIN_RELEVANCE_SCORE && !hasDeterministicRecallEvidence(merged)) {
             log.info("Retrieval confidence {} below threshold {}, returning empty evidences", confidence, MIN_RELEVANCE_SCORE);
+            return new HybridRetrievalResponse(query, List.of(), List.of(), List.of(), confidence);
+        }
+        if (!supportsTechnicalConstraints(query, merged)) {
+            log.info("Retrieval evidences do not support technical constraints in query, returning empty evidences");
             return new HybridRetrievalResponse(query, List.of(), List.of(), List.of(), confidence);
         }
         return new HybridRetrievalResponse(
@@ -275,7 +295,13 @@ public class HybridRetrievalService {
             return null;
         }
         KnowledgeDocument document = documentMapper.selectById(result.documentId());
+        if (!isSearchableDocument(document)) {
+            return null;
+        }
         KnowledgeDocumentChunk chunk = chunkMapper.selectById(result.chunkId());
+        if (chunk == null || chunk.getDocumentId() == null || !Objects.equals(chunk.getDocumentId(), result.documentId())) {
+            return null;
+        }
         RagSourceLocation sourceLocation = sourceLocation(chunk == null ? sourceLocationFromMetadata(result.metadata()) : sourceLocationFactory.fromChunk(document, chunk));
         String content = firstNonBlank(result.text(), chunk == null ? null : chunk.getChunkText());
         if (content == null || content.isBlank()) {
@@ -311,12 +337,18 @@ public class HybridRetrievalService {
         }
         KnowledgeDocument document = documentMapper.selectById(result.documentId());
         KnowledgeDocumentImage image = imageMapper.selectById(result.imageId());
+        if (!isSearchableDocument(document) || !isActiveImage(image)) {
+            return null;
+        }
+        if (image.getDocumentId() == null || !Objects.equals(image.getDocumentId(), result.documentId())) {
+            return null;
+        }
         RagSourceLocation sourceLocation = sourceLocation(image == null ? sourceLocationFromMetadata(result.metadata()) : sourceLocationFactory.fromImage(document, image));
-        String content = firstNonBlank(
-                result.searchableText(),
+        String content = displayImageContent(
+                image == null ? null : image.getDescription(),
                 result.description(),
-                image == null ? null : image.getSearchableText(),
-                image == null ? null : image.getDescription()
+                result.searchableText(),
+                image == null ? null : image.getSearchableText()
         );
         Map<String, Object> evidenceMetadata = withRetrievalMetadata(
                 metadata,
@@ -386,8 +418,11 @@ public class HybridRetrievalService {
             return null;
         }
         KnowledgeDocument document = documentMapper.selectById(image.getDocumentId());
+        if (!isSearchableDocument(document) || !isActiveImage(image)) {
+            return null;
+        }
         RagSourceLocation sourceLocation = sourceLocationFactory.fromImage(document, image);
-        String content = firstNonBlank(image.getSearchableText(), image.getDescription());
+        String content = displayImageContent(image.getDescription(), image.getSearchableText());
         Map<String, Object> evidenceMetadata = withRetrievalMetadata(
                 metadata,
                 "retrievalScore", safeScore(score) * 0.9D,
@@ -435,7 +470,7 @@ public class HybridRetrievalService {
         List<RagEvidence> merged = new ArrayList<>();
         merged.addAll(textEvidences);
         merged.addAll(imageEvidences);
-        return sortAndLimit(unique(merged), MAX_TOP_K);
+        return sortAndLimit(uniqueBySemantic(unique(merged)), MAX_TOP_K);
     }
 
     private List<RagEvidence> fuseEvidence(
@@ -508,6 +543,121 @@ public class HybridRetrievalService {
         return evidences.stream()
                 .sorted(Comparator.comparing((RagEvidence e) -> safeScore(e.score())).reversed())
                 .toList();
+    }
+
+    private List<RagEvidence> completeEvidences(List<RagEvidence> evidences) {
+        if (evidences == null || evidences.isEmpty()) {
+            return List.of();
+        }
+        return evidences.stream()
+                .map(this::completeEvidence)
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    private RagEvidence completeEvidence(RagEvidence evidence) {
+        if (evidence == null) {
+            return null;
+        }
+        if (evidence.evidenceType() == RagEvidenceType.IMAGE) {
+            return completeImageEvidence(evidence);
+        }
+        return completeTextEvidence(evidence);
+    }
+
+    private RagEvidence completeTextEvidence(RagEvidence evidence) {
+        KnowledgeDocumentChunk chunk = evidence.chunkId() == null ? null : chunkMapper.selectById(evidence.chunkId());
+        KnowledgeDocument document = evidence.documentId() == null ? null : documentMapper.selectById(evidence.documentId());
+        if (evidence.chunkId() != null && chunk == null) {
+            return null;
+        }
+        if (document == null && chunk != null && chunk.getDocumentId() != null) {
+            document = documentMapper.selectById(chunk.getDocumentId());
+        }
+        if (!isSearchableDocument(document)) {
+            return null;
+        }
+        if (chunk != null && document != null && !Objects.equals(chunk.getDocumentId(), document.getId())) {
+            return null;
+        }
+        RagSourceLocation sourceLocation = evidence.sourceLocation();
+        if (sourceLocation == null && chunk != null) {
+            sourceLocation = sourceLocationFactory.fromChunk(document, chunk);
+        }
+        Integer pageNo = firstNonNull(evidence.pageNo(), chunk == null ? null : chunk.getPageNumber());
+        String title = firstNonBlank(evidence.title(), document == null ? null : document.getTitle());
+        String content = firstNonBlank(evidence.content(), chunk == null ? null : chunk.getChunkText());
+        Map<String, Object> metadata = withRetrievalMetadata(
+                evidence.metadata(),
+                "sourceLocation", sourceLocation,
+                "sectionTitle", chunk == null ? null : chunk.getSectionTitle(),
+                "sourceType", chunk == null ? null : chunk.getSourceType(),
+                "pageNo", pageNo
+        );
+        return new RagEvidence(
+                RagEvidenceType.TEXT,
+                firstNonNull(evidence.documentId(), chunk == null ? null : chunk.getDocumentId()),
+                evidence.chunkId(),
+                null,
+                title,
+                content == null ? "" : content,
+                null,
+                pageNo,
+                evidence.score(),
+                sourceLocation,
+                metadata
+        );
+    }
+
+    private RagEvidence completeImageEvidence(RagEvidence evidence) {
+        KnowledgeDocumentImage image = evidence.imageId() == null ? null : imageMapper.selectById(evidence.imageId());
+        KnowledgeDocument document = evidence.documentId() == null ? null : documentMapper.selectById(evidence.documentId());
+        if (evidence.imageId() != null && image == null) {
+            return null;
+        }
+        if (document == null && image != null && image.getDocumentId() != null) {
+            document = documentMapper.selectById(image.getDocumentId());
+        }
+        if (!isSearchableDocument(document) || !isActiveImage(image)) {
+            return null;
+        }
+        if (image != null && document != null && !Objects.equals(image.getDocumentId(), document.getId())) {
+            return null;
+        }
+        RagSourceLocation sourceLocation = evidence.sourceLocation();
+        if (sourceLocation == null && image != null) {
+            sourceLocation = sourceLocationFactory.fromImage(document, image);
+        }
+        Integer pageNo = firstNonNull(evidence.pageNo(), image == null ? null : image.getPageNo());
+        String title = firstNonBlank(evidence.title(), document == null ? null : document.getTitle());
+        String content = displayImageContent(
+                evidence.content(),
+                image == null ? null : image.getDescription(),
+                image == null ? null : image.getSearchableText()
+        );
+        String imageUrl = firstNonBlank(evidence.imageUrl(), image == null ? null : image.getImageUrl());
+        Map<String, Object> metadata = withRetrievalMetadata(
+                evidence.metadata(),
+                "sourceLocation", sourceLocation,
+                "imageType", image == null ? metadataText(evidence, "imageType") : image.getImageType(),
+                "chapterTitle", image == null ? metadataText(evidence, "chapterTitle") : image.getChapterTitle(),
+                "sectionTitle", image == null ? metadataText(evidence, "sectionTitle") : image.getSectionTitle(),
+                "sourceType", "IMAGE_DESCRIPTION",
+                "pageNo", pageNo
+        );
+        return new RagEvidence(
+                RagEvidenceType.IMAGE,
+                firstNonNull(evidence.documentId(), image == null ? null : image.getDocumentId()),
+                firstNonNull(evidence.chunkId(), image == null ? null : image.getChunkId()),
+                evidence.imageId(),
+                title,
+                content == null ? "" : content,
+                imageUrl,
+                pageNo,
+                evidence.score(),
+                sourceLocation,
+                metadata
+        );
     }
 
     private Map<String, Integer> rankMap(List<RagEvidence> sortedEvidences) {
@@ -589,6 +739,154 @@ public class HybridRetrievalService {
         return false;
     }
 
+    private boolean supportsTechnicalConstraints(String query, List<RagEvidence> evidences) {
+        Set<String> constraints = technicalConstraintTokens(query);
+        if (constraints.isEmpty()) {
+            return true;
+        }
+        String evidenceText = normalizeForKey(joinEvidenceSearchText(evidences));
+        if (evidenceText.isBlank()) {
+            return false;
+        }
+        for (String token : constraints) {
+            String normalizedToken = normalizeForKey(token);
+            if (!normalizedToken.isBlank()
+                    && !evidenceText.contains(normalizedToken)
+                    && !evidenceText.replace(" ", "").contains(normalizedToken.replace(" ", ""))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private List<RagEvidence> filterTextByTechnicalConstraints(String query, List<RagEvidence> evidences) {
+        Set<String> constraints = technicalConstraintTokens(query);
+        if (constraints.isEmpty() || evidences == null || evidences.isEmpty()) {
+            return evidences == null ? List.of() : evidences;
+        }
+        return evidences.stream()
+                .filter(evidence -> evidenceSupportsTechnicalConstraints(evidence, constraints))
+                .toList();
+    }
+
+    private List<RagEvidence> filterImagesByTechnicalConstraints(
+            String query,
+            List<RagEvidence> imageEvidences,
+            List<RagEvidence> supportedTextEvidences
+    ) {
+        Set<String> constraints = technicalConstraintTokens(query);
+        if (constraints.isEmpty() || imageEvidences == null || imageEvidences.isEmpty()) {
+            return imageEvidences == null ? List.of() : imageEvidences;
+        }
+        return imageEvidences.stream()
+                .filter(image -> evidenceSupportsTechnicalConstraints(image, constraints)
+                        || isRelatedToAnyTextEvidence(image, supportedTextEvidences))
+                .toList();
+    }
+
+    private List<RagEvidence> filterMergedByTechnicalConstraints(
+            String query,
+            List<RagEvidence> merged,
+            List<RagEvidence> supportedTextEvidences
+    ) {
+        Set<String> constraints = technicalConstraintTokens(query);
+        if (constraints.isEmpty() || merged == null || merged.isEmpty()) {
+            return merged == null ? List.of() : merged;
+        }
+        return merged.stream()
+                .filter(evidence -> evidenceSupportsTechnicalConstraints(evidence, constraints)
+                        || (evidence.evidenceType() == RagEvidenceType.IMAGE
+                        && isRelatedToAnyTextEvidence(evidence, supportedTextEvidences)))
+                .toList();
+    }
+
+    private boolean evidenceSupportsTechnicalConstraints(RagEvidence evidence, Set<String> constraints) {
+        if (constraints == null || constraints.isEmpty()) {
+            return true;
+        }
+        String evidenceText = normalizeForKey(joinEvidenceSearchText(List.of(evidence)));
+        if (evidenceText.isBlank()) {
+            return false;
+        }
+        String compactEvidenceText = evidenceText.replace(" ", "");
+        for (String token : constraints) {
+            String normalizedToken = normalizeForKey(token);
+            if (!normalizedToken.isBlank()
+                    && !evidenceText.contains(normalizedToken)
+                    && !compactEvidenceText.contains(normalizedToken.replace(" ", ""))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean isRelatedToAnyTextEvidence(RagEvidence image, List<RagEvidence> textEvidences) {
+        if (image == null || textEvidences == null || textEvidences.isEmpty()) {
+            return false;
+        }
+        for (RagEvidence text : textEvidences) {
+            if (text == null || !Objects.equals(image.documentId(), text.documentId())) {
+                continue;
+            }
+            if (image.chunkId() != null && Objects.equals(image.chunkId(), text.chunkId())) {
+                return true;
+            }
+            if (image.pageNo() != null && Objects.equals(image.pageNo(), text.pageNo())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Set<String> technicalConstraintTokens(String query) {
+        if (query == null || query.isBlank()) {
+            return Set.of();
+        }
+        Set<String> tokens = new LinkedHashSet<>();
+        Matcher matcher = TECHNICAL_CONSTRAINT_PATTERN.matcher(query);
+        while (matcher.find()) {
+            String token = matcher.group();
+            if (token != null && token.length() >= 2) {
+                tokens.add(token);
+            }
+        }
+        return tokens;
+    }
+
+    private String joinEvidenceSearchText(List<RagEvidence> evidences) {
+        if (evidences == null || evidences.isEmpty()) {
+            return "";
+        }
+        StringBuilder builder = new StringBuilder();
+        for (RagEvidence evidence : evidences) {
+            if (evidence == null) {
+                continue;
+            }
+            appendSearchText(builder, evidence.title());
+            appendSearchText(builder, evidence.content());
+            appendSearchText(builder, evidence.imageUrl());
+            RagSourceLocation location = evidence.sourceLocation();
+            if (location != null) {
+                appendSearchText(builder, location.fileName());
+                appendSearchText(builder, location.sourceType());
+                appendSearchText(builder, location.sourceUrl());
+                appendSearchText(builder, location.viewerUrl());
+            }
+            Map<String, Object> metadata = evidence.metadata();
+            if (metadata != null) {
+                appendSearchText(builder, metadata.get("matchedKeywords"));
+                appendSearchText(builder, metadata.get("sourceLocation"));
+            }
+        }
+        return builder.toString();
+    }
+
+    private void appendSearchText(StringBuilder builder, Object value) {
+        if (value != null) {
+            builder.append('\n').append(value);
+        }
+    }
+
     private List<RagEvidence> rerank(String query, List<RagEvidence> evidences, int topK) {
         if (evidences.isEmpty()) {
             return List.of();
@@ -651,6 +949,63 @@ public class HybridRetrievalService {
         return new ArrayList<>(byId.values());
     }
 
+    private List<RagEvidence> uniqueBySemantic(List<RagEvidence> evidences) {
+        Map<String, RagEvidence> byKey = new LinkedHashMap<>();
+        for (RagEvidence evidence : evidences == null ? List.<RagEvidence>of() : evidences) {
+            if (evidence == null) {
+                continue;
+            }
+            String key = semanticEvidenceKey(evidence);
+            if (key.isBlank()) {
+                key = evidenceKey(evidence);
+            }
+            RagEvidence existing = byKey.get(key);
+            if (existing == null || safeScore(evidence.score()) > safeScore(existing.score())) {
+                byKey.put(key, evidence);
+            }
+        }
+        return new ArrayList<>(byKey.values());
+    }
+
+    private List<RagEvidence> alignImagesToTextEvidence(
+            String query,
+            List<RagEvidence> textEvidences,
+            List<RagEvidence> imageEvidences
+    ) {
+        if (imageEvidences == null || imageEvidences.isEmpty()) {
+            return List.of();
+        }
+        if (hasImageIntent(query) || textEvidences == null || textEvidences.isEmpty()) {
+            return imageEvidences;
+        }
+        List<Integer> evidencePages = textEvidences.stream()
+                .map(RagEvidence::pageNo)
+                .filter(Objects::nonNull)
+                .distinct()
+                .limit(3)
+                .toList();
+        if (evidencePages.isEmpty()) {
+            return imageEvidences;
+        }
+        return imageEvidences.stream()
+                .filter(image -> image.pageNo() != null && evidencePages.contains(image.pageNo()))
+                .toList();
+    }
+
+    private boolean hasImageIntent(String query) {
+        String normalized = query == null ? "" : query.strip().toLowerCase(Locale.ROOT);
+        return normalized.contains("图")
+                || normalized.contains("图片")
+                || normalized.contains("示意")
+                || normalized.contains("标注")
+                || normalized.contains("位置")
+                || normalized.contains("外观")
+                || normalized.contains("照片")
+                || normalized.contains("image")
+                || normalized.contains("picture")
+                || normalized.contains("diagram");
+    }
+
     private List<RagEvidence> sortAndLimit(List<RagEvidence> evidences, int limit) {
         return evidences.stream()
                 .sorted(Comparator.comparing((RagEvidence evidence) -> safeScore(evidence.score())).reversed())
@@ -663,6 +1018,115 @@ public class HybridRetrievalService {
             return "IMAGE:" + nullToString(evidence.imageId());
         }
         return "TEXT:" + nullToString(evidence.chunkId());
+    }
+
+    private String semanticEvidenceKey(RagEvidence evidence) {
+        if (evidence == null || evidence.evidenceType() == null) {
+            return "";
+        }
+        if (evidence.evidenceType() == RagEvidenceType.IMAGE) {
+            String imageSlot = imageSlotKey(evidence);
+            if (!imageSlot.isBlank()) {
+                return "IMAGE:SEM:" + duplicateDocumentKey(evidence.documentId(), evidence.title()) + ":" + imageSlot;
+            }
+        }
+        String content = normalizeForKey(evidence.content());
+        if (content.isBlank()) {
+            return "";
+        }
+        String title = duplicateDocumentKey(evidence.documentId(), evidence.title());
+        String page = evidence.pageNo() == null ? "" : String.valueOf(evidence.pageNo());
+        String contentPrefix = content.length() <= 600 ? content : content.substring(0, 600);
+        return evidence.evidenceType().name() + ":SEM:" + title + ":P" + page + ":" + contentPrefix;
+    }
+
+    private String imageSlotKey(RagEvidence evidence) {
+        if (evidence.imageId() == null) {
+            return "";
+        }
+        KnowledgeDocumentImage image = imageMapper.selectById(evidence.imageId());
+        if (image == null) {
+            return "";
+        }
+        String page = image.getPageNo() == null ? "" : String.valueOf(image.getPageNo());
+        String index = String.valueOf(image.getImageIndex());
+        String fileName = normalizeForKey(image.getFileName());
+        return "P" + page + ":I" + index + ":" + fileName;
+    }
+
+    private String duplicateDocumentKey(Long documentId, String fallbackTitle) {
+        if (documentId != null) {
+            KnowledgeDocument document = documentMapper.selectById(documentId);
+            if (document != null && document.getContentHash() != null && !document.getContentHash().isBlank()) {
+                return "HASH:" + document.getContentHash();
+            }
+        }
+        return normalizeForKey(fallbackTitle);
+    }
+
+    private String displayImageContent(String... candidates) {
+        for (String candidate : candidates) {
+            String cleaned = cleanImageDisplayText(candidate);
+            if (!cleaned.isBlank()) {
+                return cleaned;
+            }
+        }
+        return "";
+    }
+
+    private String cleanImageDisplayText(String value) {
+        if (value == null || value.isBlank()) {
+            return "";
+        }
+        String text = value.strip();
+        int descriptionIndex = indexOfDescriptionBlock(text);
+        if (descriptionIndex >= 0) {
+            text = text.substring(descriptionIndex).strip();
+        }
+        text = text
+                .replaceAll("(?im)^\\s*(imageType|pageNo|imageIndex|imageUrl|score|vectorId|metadata)\\s*[:：].*$", "")
+                .replaceAll("\\n{3,}", "\n\n")
+                .strip();
+        if (text.startsWith("{") || text.startsWith("[")
+                || text.contains("metadataJson")
+                || text.contains("relatedChunkIdsJson")) {
+            return "";
+        }
+        return text;
+    }
+
+    private int indexOfDescriptionBlock(String text) {
+        int colonIndex = text.indexOf("description:");
+        int chineseColonIndex = text.indexOf("description：");
+        if (colonIndex < 0) {
+            return chineseColonIndex < 0 ? -1 : chineseColonIndex + "description：".length();
+        }
+        if (chineseColonIndex < 0) {
+            return colonIndex + "description:".length();
+        }
+        return Math.min(colonIndex + "description:".length(), chineseColonIndex + "description：".length());
+    }
+
+    private String normalizeForKey(String value) {
+        if (value == null || value.isBlank()) {
+            return "";
+        }
+        return Normalizer.normalize(value, Normalizer.Form.NFKC)
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("\\s+", " ")
+                .strip();
+    }
+
+    private boolean isSearchableDocument(KnowledgeDocument document) {
+        if (document == null || Integer.valueOf(1).equals(document.getDeleted())) {
+            return false;
+        }
+        String reviewStatus = document.getReviewStatus();
+        return reviewStatus == null || "APPROVED".equalsIgnoreCase(reviewStatus);
+    }
+
+    private boolean isActiveImage(KnowledgeDocumentImage image) {
+        return image != null && !Integer.valueOf(1).equals(image.getDeleted());
     }
 
     private String candidateText(RagEvidence evidence) {

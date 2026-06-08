@@ -14,11 +14,15 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 @Service
 public class WorkflowService {
 
     private static final Logger log = LoggerFactory.getLogger(WorkflowService.class);
+    private static final long GUIDE_MODEL_TIMEOUT_SECONDS = 6L;
 
     private final SopTemplateMapper sopTemplateMapper;
     private final ObjectMapper objectMapper;
@@ -85,12 +89,20 @@ public class WorkflowService {
                     + "\u8bbe\u5907\u578b\u53f7\uff1a" + deviceModel;
         }
 
+        final String guidePrompt = prompt;
+        CompletableFuture<String> guideFuture = CompletableFuture.supplyAsync(() -> languageModelService.chat(null, guidePrompt));
         try {
-            String llmResult = languageModelService.chat(null, prompt);
+            String llmResult = guideFuture.get(GUIDE_MODEL_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             List<Map<String, Object>> steps = parseGuideSteps(llmResult, basis);
             if (!steps.isEmpty()) {
                 return steps;
             }
+        } catch (TimeoutException e) {
+            guideFuture.cancel(true);
+            log.warn("generateGuide LLM\u8c03\u7528\u8d85\u65f6\uff0c\u5df2\u8fd4\u56de\u6f14\u793a\u5feb\u901fSOP");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.warn("generateGuide LLM\u8c03\u7528\u88ab\u4e2d\u65ad\uff0c\u5df2\u8fd4\u56de\u6f14\u793a\u5feb\u901fSOP");
         } catch (Exception e) {
             log.warn("generateGuide LLM\u8c03\u7528\u5931\u8d25: {}", e.getMessage());
         }

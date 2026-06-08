@@ -76,6 +76,74 @@ function Get-StringList {
     return @($Value | ForEach-Object { [string]$_ } | ForEach-Object { $_.Trim() } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
 }
 
+function Read-Utf8ResponseText {
+    param([object]$Response)
+    $stream = $Response.GetResponseStream()
+    if ($null -eq $stream) {
+        return ""
+    }
+    $memory = New-Object System.IO.MemoryStream
+    try {
+        $stream.CopyTo($memory)
+        return [System.Text.Encoding]::UTF8.GetString($memory.ToArray())
+    } finally {
+        $memory.Dispose()
+        $stream.Dispose()
+    }
+}
+
+function Invoke-JsonUtf8 {
+    param(
+        [string]$Uri,
+        [string]$Method = "GET",
+        [hashtable]$Headers,
+        [string]$ContentType,
+        [string]$Body,
+        [int]$TimeoutSec = 30
+    )
+    $request = [System.Net.WebRequest]::Create($Uri)
+    $request.Method = $Method
+    $request.Timeout = $TimeoutSec * 1000
+    $request.Accept = "application/json"
+    if (-not [string]::IsNullOrWhiteSpace($ContentType)) {
+        $request.ContentType = $ContentType
+    }
+    if ($null -ne $Headers) {
+        foreach ($key in $Headers.Keys) {
+            $request.Headers[[string]$key] = [string]$Headers[$key]
+        }
+    }
+    if (-not [string]::IsNullOrEmpty($Body)) {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($Body)
+        $request.ContentLength = $bytes.Length
+        $requestStream = $request.GetRequestStream()
+        try {
+            $requestStream.Write($bytes, 0, $bytes.Length)
+        } finally {
+            $requestStream.Dispose()
+        }
+    }
+    try {
+        $response = $request.GetResponse()
+    } catch [System.Net.WebException] {
+        $errorResponse = $_.Exception.Response
+        if ($null -ne $errorResponse) {
+            $errorText = Read-Utf8ResponseText -Response $errorResponse
+            throw "HTTP $([int]$errorResponse.StatusCode) $($errorResponse.StatusDescription): $errorText"
+        }
+        throw
+    }
+    try {
+        $text = Read-Utf8ResponseText -Response $response
+    } finally {
+        $response.Dispose()
+    }
+    if ([string]::IsNullOrWhiteSpace($text)) {
+        return $null
+    }
+    return $text | ConvertFrom-Json
+}
+
 function Get-ArrayCount {
     param([object]$Value)
     if ($null -eq $Value) {
@@ -242,6 +310,11 @@ function Get-CasesFromResponse {
 
 function Get-EvalCases {
     param([string]$BaseUrl, [hashtable]$Headers, [string]$CasesFile)
+    if (-not [string]::IsNullOrWhiteSpace($CasesFile) -and (Test-Path -LiteralPath $CasesFile)) {
+        $json = Get-Content -LiteralPath $CasesFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        return @{ source = (Resolve-Path -LiteralPath $CasesFile).Path; cases = @(Get-CasesFromResponse -Response $json) }
+    }
+
     $candidateUrls = @(
         "$BaseUrl/api/eval/cases/enabled",
         "$BaseUrl/api/eval/cases?enabled=true",
@@ -249,7 +322,7 @@ function Get-EvalCases {
     )
     foreach ($url in $candidateUrls) {
         try {
-            $response = Invoke-RestMethod -Uri $url -Method Get -Headers $Headers -TimeoutSec 30
+            $response = Invoke-JsonUtf8 -Uri $url -Method Get -Headers $Headers -TimeoutSec 30
             $cases = Get-CasesFromResponse -Response $response
             if (@($cases).Count -gt 0) {
                 return @{ source = $url; cases = @($cases) }
@@ -257,10 +330,6 @@ function Get-EvalCases {
         } catch {
             # EvalCaseService endpoints are optional in this MVP snapshot.
         }
-    }
-    if (-not [string]::IsNullOrWhiteSpace($CasesFile) -and (Test-Path -LiteralPath $CasesFile)) {
-        $json = Get-Content -LiteralPath $CasesFile -Raw -Encoding UTF8 | ConvertFrom-Json
-        return @{ source = (Resolve-Path -LiteralPath $CasesFile).Path; cases = @(Get-CasesFromResponse -Response $json) }
     }
     throw "No enabled eval cases found from API and no local cases file exists: $CasesFile"
 }
@@ -311,7 +380,8 @@ function Invoke-HybridCase {
         imageTopK = Get-PropertyValue -Value $Case -Name "imageTopK" -DefaultValue 3
     }
     $bodyJson = $body | ConvertTo-Json -Depth 8
-    return Invoke-RestMethod -Uri "$BaseUrl/api/knowledge/search/hybrid" `
+    return Invoke-JsonUtf8 `
+        -Uri "$BaseUrl/api/knowledge/search/hybrid" `
         -Method Post `
         -Headers $Headers `
         -ContentType "application/json; charset=utf-8" `
@@ -326,6 +396,8 @@ function Measure-CaseResult {
     $query = [string](Get-FirstProperty -Value $Case -Names @("query", "text", "question") -DefaultValue "")
     $minKeywordCoverage = [double](Get-PropertyValue -Value $Case -Name "minKeywordCoverage" -DefaultValue 0.5)
     $minCitationCoverage = [double](Get-PropertyValue -Value $Case -Name "minCitationCoverage" -DefaultValue 0.5)
+    $expectNoEvidenceRaw = Get-PropertyValue -Value $Case -Name "expectNoEvidence" -DefaultValue $false
+    $expectNoEvidence = $expectNoEvidenceRaw -eq $true -or [string]$expectNoEvidenceRaw -eq "true"
     $apiCode = Get-PropertyValue -Value $Response -Name "code"
     $responseOk = $null -ne $Response -and $apiCode -eq 200
     $data = Get-PropertyValue -Value $Response -Name "data"
@@ -337,7 +409,7 @@ function Measure-CaseResult {
     $actualAnswer = Join-ActualAnswer -PrimaryEvidences $mergedEvidences -FallbackEvidences $allEvidences
     $evaluationText = "$actualAnswer`n$haystack"
     $actualSources = Get-ActualSources -Evidences $allEvidences
-    $expectedKeywords = Get-StringList -Value (Get-FirstProperty -Value $Case -Names @("expectedKeywords", "keywords"))
+    $expectedKeywords = @(Get-StringList -Value (Get-FirstProperty -Value $Case -Names @("expectedKeywords", "keywords")))
     $foundKeywords = @()
     $missingKeywords = @()
     foreach ($keyword in $expectedKeywords) {
@@ -363,15 +435,20 @@ function Measure-CaseResult {
         }
     }
     $citationCoverage = if ($expectedCitations.Count -eq 0) { 1.0 } else { $foundCitations.Count / [double]$expectedCitations.Count }
-    $forbiddenHits = Get-ForbiddenHits -Haystack $evaluationText -ForbiddenText (Get-FirstProperty -Value $Case -Names @("forbiddenTexts", "forbiddenText"))
-    $answerNonEmptyPassed = -not [string]::IsNullOrWhiteSpace($actualAnswer)
+    $forbiddenHits = @(Get-ForbiddenHits -Haystack $evaluationText -ForbiddenText (Get-FirstProperty -Value $Case -Names @("forbiddenTexts", "forbiddenText")))
+    $evidenceCount = (Get-ArrayCount -Value $mergedEvidences) + (Get-ArrayCount -Value $textEvidences) + (Get-ArrayCount -Value $imageEvidences)
+    $noEvidencePassed = -not $expectNoEvidence -or $evidenceCount -eq 0
+    $answerNonEmptyPassed = $expectNoEvidence -or -not [string]::IsNullOrWhiteSpace($actualAnswer)
     $expectedKeywordHitPassed = $keywordCoverage -ge $minKeywordCoverage
     $sourceHitPassed = $citationCoverage -ge $minCitationCoverage
     $noForbiddenTextPassed = $forbiddenHits.Count -eq 0
+    $answerNonEmptyScore = if ($answerNonEmptyPassed) { 1.0 } else { 0.0 }
+    $noForbiddenTextScore = if ($noForbiddenTextPassed) { 1.0 } else { 0.0 }
+    $noEvidenceScore = if ($noEvidencePassed) { 1.0 } else { 0.0 }
     $scores = [pscustomobject]@{
         answer_non_empty = [pscustomobject]@{
             passed = [bool]$answerNonEmptyPassed
-            score = if ($answerNonEmptyPassed) { 1.0 } else { 0.0 }
+            score = $answerNonEmptyScore
         }
         expected_keyword_hit = [pscustomobject]@{
             passed = [bool]$expectedKeywordHitPassed
@@ -384,12 +461,18 @@ function Measure-CaseResult {
             passed = [bool]$sourceHitPassed
             score = [math]::Round($citationCoverage, 4)
             threshold = $minCitationCoverage
-            missing = @($missingCitations)
+            missing = @($missingCitations.ToArray())
         }
         no_forbidden_text = [pscustomobject]@{
             passed = [bool]$noForbiddenTextPassed
-            score = if ($noForbiddenTextPassed) { 1.0 } else { 0.0 }
+            score = $noForbiddenTextScore
             forbiddenHits = @($forbiddenHits)
+        }
+        no_evidence_expected = [pscustomobject]@{
+            passed = [bool]$noEvidencePassed
+            score = $noEvidenceScore
+            expected = [bool]$expectNoEvidence
+            evidenceCount = $evidenceCount
         }
     }
     $failedMetrics = @()
@@ -404,6 +487,9 @@ function Measure-CaseResult {
     }
     if (-not $noForbiddenTextPassed) {
         $failedMetrics += "no_forbidden_text"
+    }
+    if (-not $noEvidencePassed) {
+        $failedMetrics += "no_evidence_expected"
     }
     $failure = $FailureReason
     if ([string]::IsNullOrWhiteSpace($failure)) {
@@ -426,7 +512,7 @@ function Measure-CaseResult {
         foundKeywords = @($foundKeywords)
         missingKeywords = @($missingKeywords)
         citationCoverage = [math]::Round($citationCoverage, 4)
-        missingCitations = @($missingCitations)
+        missingCitations = @($missingCitations.ToArray())
         textEvidenceCount = Get-ArrayCount -Value $textEvidences
         imageEvidenceCount = Get-ArrayCount -Value $imageEvidences
         mergedEvidenceCount = Get-ArrayCount -Value $mergedEvidences
@@ -498,12 +584,15 @@ function New-MarkdownReport {
         $failure = if ([string]::IsNullOrWhiteSpace($case.failureReason)) { "" } else { $case.failureReason.Replace("|", "/") }
         $lines.Add("| $($case.id) | $result | $($case.keywordCoverage) | $($case.citationCoverage) | $($case.mergedEvidenceCount) | $($case.latencyMs)ms | $failure |")
     }
-    if (@($Report.failures).Count -gt 0) {
+    $failures = @($Report.failures)
+    if ($failures.Count -gt 0) {
         $lines.Add("")
         $lines.Add("## Failures")
         $lines.Add("")
-        foreach ($case in @($Report.failures)) {
-            $lines.Add("- `$($case.caseId)`: $($case.failureReason)")
+        foreach ($failedCase in $failures) {
+            $failureCaseId = [string](Get-FirstProperty -Value $failedCase -Names @("caseId", "id") -DefaultValue "case")
+            $failureReason = [string](Get-PropertyValue -Value $failedCase -Name "failureReason" -DefaultValue "")
+            $lines.Add("- ``$failureCaseId``: $failureReason")
         }
     }
     if ($null -ne $Report.baselineComparison) {
@@ -552,7 +641,7 @@ Write-Host "Min pass rate: $MinPassRate"
 Write-Host "Provider mode: embedding=$($providerSafety.embeddingProvider), rerank=$($providerSafety.rerankProvider), rerankModel=$($providerSafety.rerankModel)"
 
 try {
-    $health = Invoke-RestMethod -Uri "$BaseUrl/api/health" -Method Get -TimeoutSec 15
+    $health = Invoke-JsonUtf8 -Uri "$BaseUrl/api/health" -Method Get -TimeoutSec 15
     if ($health.code -ne 200) {
         throw "health returned code $($health.code)"
     }
@@ -562,7 +651,7 @@ try {
 Write-Host "Health OK"
 
 $loginBody = @{ username = $Username; password = $Password } | ConvertTo-Json
-$login = Invoke-RestMethod -Uri "$BaseUrl/api/auth/login" `
+$login = Invoke-JsonUtf8 -Uri "$BaseUrl/api/auth/login" `
     -Method Post `
     -ContentType "application/json; charset=utf-8" `
     -Body $loginBody `
@@ -601,15 +690,16 @@ foreach ($case in $cases) {
     $caseResults.Add((Measure-CaseResult -Case $case -Response $response -LatencyMs ([int]$stopwatch.ElapsedMilliseconds) -FailureReason $failure))
 }
 
+$caseResultsArray = @($caseResults.ToArray())
 $totalCases = $caseResults.Count
-$responseOkCases = @($caseResults | Where-Object { $_.responseOk }).Count
-$passedCases = @($caseResults | Where-Object { $_.passed }).Count
+$responseOkCases = @($caseResultsArray | Where-Object { $_.responseOk }).Count
+$passedCases = @($caseResultsArray | Where-Object { $_.passed }).Count
 $failedCases = $totalCases - $passedCases
 $passRate = if ($totalCases -eq 0) { 0.0 } else { [math]::Round($passedCases / [double]$totalCases, 4) }
 $runStatus = if ($passRate -ge $MinPassRate) { "PASS" } else { "FAIL" }
 $responseSuccessRate = if ($totalCases -eq 0) { 0.0 } else { [math]::Round($responseOkCases / [double]$totalCases, 4) }
-$averageKeywordCoverage = Get-Average -Values @($caseResults) -PropertyName "keywordCoverage"
-$averageCitationCoverage = Get-Average -Values @($caseResults) -PropertyName "citationCoverage"
+$averageKeywordCoverage = Get-Average -Values $caseResultsArray -PropertyName "keywordCoverage"
+$averageCitationCoverage = Get-Average -Values $caseResultsArray -PropertyName "citationCoverage"
 $timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $jsonPath = Join-Path $OutputDir "quality-regression-$timestamp.json"
 $mdPath = Join-Path $OutputDir "quality-regression-$timestamp.md"
@@ -629,7 +719,7 @@ if ($null -ne $baselineFile) {
         if ($averageCitationCoverage -lt [double]$baseline.summary.averageCitationCoverage) {
             $notes.Add("averageCitationCoverage dropped from $($baseline.summary.averageCitationCoverage) to $averageCitationCoverage")
         }
-        $baselineComparison = [pscustomobject]@{ baselineFile = $baselineFile; regressionDetected = $notes.Count -gt 0; notes = @($notes) }
+        $baselineComparison = [pscustomobject]@{ baselineFile = $baselineFile; regressionDetected = $notes.Count -gt 0; notes = @($notes.ToArray()) }
     } catch {
         $baselineComparison = [pscustomobject]@{ baselineFile = $baselineFile; regressionDetected = $false; notes = @("baseline could not be parsed: $($_.Exception.Message)") }
     }
@@ -656,8 +746,8 @@ $report = [pscustomobject]@{
         averageCitationCoverage = $averageCitationCoverage
         failedCases = $failedCases
     }
-    cases = @($caseResults)
-    failures = @($caseResults | Where-Object { -not $_.passed })
+    cases = @($caseResultsArray)
+    failures = @($caseResultsArray | Where-Object { -not $_.passed })
     baselineComparison = $baselineComparison
 }
 

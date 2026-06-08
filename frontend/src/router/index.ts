@@ -2,14 +2,14 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 import type { Role } from '@/types'
 
 const AuthSiteView = () => import('@/views/AuthSiteView.vue')
-const LegacySiteFrameView = () => import('@/views/LegacySiteFrameView.vue')
+const AdminSiteView = () => import('@/views/AdminSiteView.vue')
 const UserWorkbenchView = () => import('@/views/user/UserWorkbenchView.vue')
 const useMockAuth = import.meta.env.VITE_USE_MOCK === 'true'
 
 // Official entry map:
+// - frontend/index.html is the only browser entry; all pages below are Vue hash routes.
 // - /user must render the blue/white Vue workbench below.
-// - Do not import from @/views/legacy or WorkbenchHtmlView for ordinary-user routes.
-// - Static 工作台.html files are fallback assets only, not the production /user implementation.
+// - Do not import archived legacy views or static HTML wrappers into formal routes.
 
 function clearAuthSession() {
   localStorage.removeItem('token')
@@ -48,7 +48,7 @@ const router = createRouter({
     // Keep this route on UserWorkbenchView only. The legacy dark draft and HTML-injection wrapper are retired.
     { path: '/user', name: 'UserWorkbench', component: UserWorkbenchView, meta: { role: 'user' } },
     { path: '/admin/login', name: 'AdminLogin', component: AuthSiteView, meta: { mode: 'login', public: true, portal: 'admin' } },
-    { path: '/admin', name: 'AdminSite', component: LegacySiteFrameView, meta: { role: 'admin', frameSrc: '/admin/index.html', frameTitle: '智能设备检修系统 - 管理员端' } },
+    { path: '/admin', name: 'AdminSite', component: AdminSiteView, meta: { role: 'admin' } },
     { path: '/:pathMatch(.*)*', redirect: '/user/login' }
   ]
 })

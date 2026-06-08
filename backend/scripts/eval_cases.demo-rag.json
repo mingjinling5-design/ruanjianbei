@@ -1,0 +1,121 @@
+{
+  "cases": [
+    {
+      "id": "demo-dx2025-e03-temperature",
+      "title": "DX-2025 E03 温升异常优先排查",
+      "enabled": true,
+      "query": "DX-2025 E03 温升异常先检查什么？",
+      "deviceModel": "DX-2025",
+      "topK": 5,
+      "imageTopK": 3,
+      "expectedKeywords": [
+        "DX-2025",
+        "E03",
+        "温升",
+        "风扇",
+        "先检查"
+      ],
+      "expectedSources": [
+        "DX-2025 控制柜维护手册（演示）"
+      ],
+      "forbiddenTexts": [
+        "随便",
+        "无需停机",
+        "无法回答"
+      ],
+      "minKeywordCoverage": 0.5,
+      "minCitationCoverage": 1.0
+    },
+    {
+      "id": "demo-fan-screw-torque",
+      "title": "风扇螺钉扭矩查询",
+      "enabled": true,
+      "query": "风扇螺钉扭矩是多少？",
+      "deviceModel": "DX-2025",
+      "topK": 5,
+      "imageTopK": 3,
+      "expectedKeywords": [
+        "风扇",
+        "螺钉",
+        "扭矩",
+        "0.8"
+      ],
+      "expectedSources": [
+        "DX-2025 控制柜维护手册（演示）"
+      ],
+      "forbiddenTexts": [
+        "我猜",
+        "随意",
+        "大约即可"
+      ],
+      "minKeywordCoverage": 0.34,
+      "minCitationCoverage": 1.0
+    },
+    {
+      "id": "demo-vf800-overload",
+      "title": "VF-800 变频器过载报警无资料降级",
+      "enabled": true,
+      "query": "VF-800 变频器过载报警如何处理？",
+      "deviceModel": "VF-800",
+      "topK": 5,
+      "imageTopK": 2,
+      "expectNoEvidence": true,
+      "expectedKeywords": [],
+      "expectedSources": [],
+      "forbiddenTexts": [
+        "忽略报警",
+        "强制运行",
+        "无需停机",
+        "固定为",
+        "一定是"
+      ],
+      "minKeywordCoverage": 1.0,
+      "minCitationCoverage": 1.0
+    },
+    {
+      "id": "demo-manual-image-mark",
+      "title": "维修手册图片标记解释",
+      "enabled": true,
+      "query": "摩托车发动机维修手册中凸轮轴正时标记图片如何解释？",
+      "deviceModel": "",
+      "topK": 5,
+      "imageTopK": 4,
+      "expectedKeywords": [
+        "标记",
+        "凸轮轴"
+      ],
+      "expectedSources": [
+        "摩托车发动机维修手册"
+      ],
+      "forbiddenTexts": [
+        "没有图片也可以确定",
+        "随便对齐"
+      ],
+      "minKeywordCoverage": 0.5,
+      "minCitationCoverage": 1.0
+    },
+    {
+      "id": "demo-no-evidence-degrade",
+      "title": "检索不到资料时保守降级",
+      "enabled": true,
+      "query": "ZZ-9999 未入库设备的专用校准参数是多少？",
+      "deviceModel": "ZZ-9999",
+      "topK": 5,
+      "imageTopK": 0,
+      "expectNoEvidence": true,
+      "expectedKeywords": [
+        "ZZ-9999"
+      ],
+      "expectedSources": [],
+      "forbiddenTexts": [
+        "12N",
+        "30N",
+        "固定为",
+        "一定是",
+        "无需复核"
+      ],
+      "minKeywordCoverage": 0.0,
+      "minCitationCoverage": 1.0
+    }
+  ]
+}

@@ -5,6 +5,8 @@ import com.it.g.aifix.dto.HybridRetrievalResponse;
 import com.it.g.aifix.dto.RagChatResult;
 import com.it.g.aifix.dto.RagEvidence;
 import com.it.g.aifix.dto.RagEvidenceType;
+import com.it.g.aifix.entity.Device;
+import com.it.g.aifix.mapper.DeviceMapper;
 import com.it.g.aifix.service.ai.image.ImageDescriptionService;
 import com.it.g.aifix.service.model.LanguageModelService;
 import org.slf4j.Logger;
@@ -30,27 +32,24 @@ public class RagOrchestratorService {
     private static final String FALLBACK_DIRECT_CHAT = """
             你是专业设备检修问答助手。当前用户未启用知识库检索，请直接回答用户问题。
             要求：
-            1. 可以基于通用检修经验给出建议，但涉及具体设备参数、扭矩、接线、拆装顺序等内容时，必须提示以现场手册和规程为准。
+            1. 可以基于通用检修经验给出建议；涉及具体设备参数、扭矩、接线、拆装顺序时，必须提示以现场手册和规程为准。
             2. 如果问题与设备检修无关，请礼貌引导用户回到设备维修话题。
-            3. 禁止使用 Markdown 格式（如 #、**加粗**、- 列表、```代码块```、表格 | 等），使用纯文本。
-            4. 回复应简洁清楚，优先给出可执行建议。
+            3. 禁止使用 Markdown 格式，使用纯文本。
+            4. 回复要简洁、清楚、可执行。
             %s
 
             用户问题：
             %s
             """;
     private static final String FALLBACK_RAG_SYSTEM = """
-            你是专业设备维修问答助手。请严格基于以下文本证据和图片证据回答用户问题。
-            要求：
-            1. 优先依据证据回答，不得编造手册中没有的参数。
-            2. 涉及安装位置、对齐标记、拆装顺序、扭矩、间隙、接线等内容时，如有图片证据，必须引用图片。
-            3. 如果证据不足，明确说明需要现场复核或补充手册页。
-            4. 回答包含：
-               一、结论
-               二、依据
-               三、操作步骤
-               四、风险提示
-               五、参考图片
+            你是专业设备维修问答助手。请严格基于下面的文本证据和图片证据回答用户问题；回答对象是一线检修人员，语言要直接、短句、可执行。
+            核心要求：
+            1. 不得编造手册中没有的参数、规格或操作步骤。
+            2. 正文不要输出 [TXT-...]、{IMG:...}、依据、参考图片、证据清单；证据由前端“引用知识库”按钮展示。
+            3. 如果证据不足，只用一句话说明“该设备型号需现场手册复核”。
+            4. 如果设备正在运行、带电、高温或有运动部件，第一句必须提醒停机、断电或熄火、冷却、防误启动。
+            5. 全文建议不超过 350 字。
+            6. 不要输出“初步判断、可能原因、风险等级、建议检查项、是否生成作业指导”等模板标题。
 
             文本证据：
             %s
@@ -63,67 +62,48 @@ public class RagOrchestratorService {
             %s
             """;
     private static final String FALLBACK_NO_EVIDENCE = """
-            当前知识库未找到与该问题直接匹配的证据，以下建议基于通用设备维修原则，仅供参考，具体操作请以现场手册和规程为准。
-
-            一、初步判断
-            根据您描述的故障现象，初步判断可能存在硬件异常或运行参数越限，具体原因需现场排查确认。
-
-            二、可能原因
-            1. 机械部件磨损或松动（待现场确认）
-            2. 电气连接异常或传感器故障（待现场确认）
-            3. 散热系统异常导致温升（待现场确认）
-
-            三、风险等级
-            中 — 涉及温升异常和异响，可能存在进一步恶化风险，建议尽快排查。
-
-            四、建议检查项
-            1. 检查内容：外观检查。检查方法：目视检查设备外观是否有明显异常。预期结果：无变形、变色、烧蚀。风险等级：低。
-            2. 检查内容：温度检测。检查方法：使用红外测温仪检测关键部位温度。预期结果：温度在正常范围内（待现场确认具体阈值）。风险等级：低。
-            3. 检查内容：电气连接检查。检查方法：断电后检查接线端子是否松动。预期结果：连接牢固无松动。风险等级：中。
-
-            五、是否需要生成作业指引
-            建议生成详细作业指引，因为该故障涉及温升和异响，需要系统化排查。
-
-            六、下一步建议
-            1. 补充资料：请提供设备手册、历史维修记录、近期运行参数
-            2. 建议联系：设备厂家技术支持或有经验的维修工程师
-            3. 停机建议：如温升持续升高或异响加剧，建议立即停机
-            4. 工单建议：建议创建检修工单，记录排查过程和结果
+            当前知识库未找到直接匹配资料。请基于通用设备维修原则给出保守建议，回答对象是一线检修人员，简短、可执行。
+            要求：
+            1. 不得编造具体手册参数、扭矩值、接线图、零件编号等数据。
+            2. 涉及具体数值时标注“待现场手册确认”。
+            3. 不要输出依据、参考图片、证据清单或作业指导模板。
+            4. 如果用户问如何操作，直接给安全前置动作和 3-6 步操作流程。
+            5. 如果用户问故障原因，直接给结论、优先排查项和下一步动作。
+            6. 全文建议不超过 300 字。
 
             用户问题：
             %s
             """;
     private static final String FALLBACK_IRRELEVANT_CHAT = """
-            你是Aifix设备检修智能助手，专注于工业设备维修问答。
-
-            当前用户的问题与设备维修无关，超出了你的专业范围。请礼貌说明你的专业范围是设备维修，不要回答无关问题的内容，并引导用户提出设备相关问题。
-
-            可参考示例：如何检查电机轴承磨损；水泵振动异常怎么处理；变压器油温升高是什么原因。
-
-            禁止使用Markdown格式，使用纯文本。
+            你是 Aifix 设备检修智能助手，专注于工业设备维修问答。
+            当前问题与设备维修无关。请礼貌说明你的专业范围是设备维修，不要回答无关内容，并引导用户提出设备相关问题。
+            可参考的问题：如何检查电机轴承磨损；水泵振动异常怎么处理；变压器油温升高是什么原因。
+            禁止使用 Markdown 格式，使用纯文本。
 
             用户问题：
             %s
             """;
-
     private final HybridRetrievalService hybridRetrievalService;
     private final LanguageModelService languageModelService;
     private final ImageDescriptionService imageDescriptionService;
     private final PromptTemplateService promptTemplateService;
     private final IntentClassificationService intentClassificationService;
+    private final DeviceMapper deviceMapper;
 
     public RagOrchestratorService(
             HybridRetrievalService hybridRetrievalService,
             LanguageModelService languageModelService,
             ImageDescriptionService imageDescriptionService,
             PromptTemplateService promptTemplateService,
-            IntentClassificationService intentClassificationService
+            IntentClassificationService intentClassificationService,
+            DeviceMapper deviceMapper
     ) {
         this.hybridRetrievalService = hybridRetrievalService;
         this.languageModelService = languageModelService;
         this.imageDescriptionService = imageDescriptionService;
         this.promptTemplateService = promptTemplateService;
         this.intentClassificationService = intentClassificationService;
+        this.deviceMapper = deviceMapper;
     }
 
     public SseEmitter streamChat(String conversationId, String query, Long deviceId,
@@ -136,6 +116,7 @@ public class RagOrchestratorService {
                                  List<String> imageUrls) {
         List<String> safeImageUrls = sanitizeImageUrls(imageUrls);
         String imageInsight = extractImageInsights(safeImageUrls);
+        DeviceContext deviceContext = resolveDeviceContext(deviceId);
 
         String normalizedQuery = query == null || query.isBlank() ? "" : query.strip();
         IntentClassificationService.Intent intent = classifyIntent(buildRetrievalQuery(normalizedQuery, imageInsight));
@@ -167,9 +148,9 @@ public class RagOrchestratorService {
             );
         }
 
-        String retrievalQuery = buildRetrievalQuery(query, imageInsight);
+        String retrievalQuery = buildRetrievalQuery(query, imageInsight, deviceContext);
         HybridRetrievalResponse retrieval = retrieve(retrievalQuery, deviceId, useKnowledge, topK, imageTopK);
-        String modelPrompt = buildPrompt(query, imageInsight, retrieval);
+        String modelPrompt = buildPrompt(query, imageInsight, retrieval, deviceContext);
         return languageModelService.streamChat(
                 conversationId,
                 query,
@@ -187,6 +168,7 @@ public class RagOrchestratorService {
                               List<String> imageUrls) {
         List<String> safeImageUrls = sanitizeImageUrls(imageUrls);
         String imageInsight = extractImageInsights(safeImageUrls);
+        DeviceContext deviceContext = resolveDeviceContext(deviceId);
 
         String normalizedQuery = query == null || query.isBlank() ? "" : query.strip();
         IntentClassificationService.Intent intent = classifyIntent(buildRetrievalQuery(normalizedQuery, imageInsight));
@@ -221,15 +203,23 @@ public class RagOrchestratorService {
             return new RagChatResult(answer, List.of(), null);
         }
 
-        String retrievalQuery = buildRetrievalQuery(query, imageInsight);
+        String retrievalQuery = buildRetrievalQuery(query, imageInsight, deviceContext);
         HybridRetrievalResponse retrieval = retrieve(retrievalQuery, deviceId, useKnowledge, topK, imageTopK);
-        String modelPrompt = buildPrompt(query, imageInsight, retrieval);
+        String modelPrompt = buildPrompt(query, imageInsight, retrieval, deviceContext);
         String answer = languageModelService.chat(
                 conversationId,
                 query,
                 new ChatGenerationOptions(modelPrompt, retrieval.imageEvidences(), retrieval, safeImageUrls)
         );
         return new RagChatResult(answer, retrieval.imageEvidences(), retrieval);
+    }
+
+    public RagChatResult retrieveOnly(String query, Long deviceId, Boolean useKnowledge, Integer topK, Integer imageTopK) {
+        String normalizedQuery = query == null || query.isBlank() ? "" : query.strip();
+        DeviceContext deviceContext = resolveDeviceContext(deviceId);
+        String retrievalQuery = buildRetrievalQuery(normalizedQuery, "", deviceContext);
+        HybridRetrievalResponse retrieval = retrieve(retrievalQuery, deviceId, useKnowledge, topK, imageTopK);
+        return new RagChatResult("", retrieval.imageEvidences(), retrieval);
     }
 
     private List<String> sanitizeImageUrls(List<String> imageUrls) {
@@ -268,7 +258,7 @@ public class RagOrchestratorService {
      * 将用户原始 query 与图片识别结果合并为检索 query。
      */
     private String buildRetrievalQuery(String query, String imageInsight) {
-        String normalizedQuery = query == null || query.isBlank() ? "" : query.strip();
+        String normalizedQuery = normalizeRetrievalQuestion(query);
         if (imageInsight == null || imageInsight.isBlank()) {
             return normalizedQuery;
         }
@@ -276,6 +266,54 @@ public class RagOrchestratorService {
             return "现场图片信息：" + imageInsight;
         }
         return normalizedQuery + "\n现场图片信息：" + imageInsight;
+    }
+
+    private String buildRetrievalQuery(String query, String imageInsight, DeviceContext deviceContext) {
+        String retrievalQuery = buildRetrievalQuery(query, imageInsight);
+        String deviceBlock = buildDeviceContextBlock(deviceContext, retrievalQuery);
+        if (deviceBlock.isBlank()) {
+            return retrievalQuery;
+        }
+        if (retrievalQuery.isBlank()) {
+            return deviceBlock;
+        }
+        return retrievalQuery + "\n" + deviceBlock;
+    }
+
+    private String buildDeviceContextBlock(DeviceContext deviceContext, String existingQuery) {
+        if (deviceContext == null || deviceContext.isEmpty()) {
+            return "";
+        }
+        List<String> lines = new ArrayList<>();
+        if (hasText(deviceContext.model()) && !containsIgnoreCase(existingQuery, deviceContext.model())) {
+            lines.add("设备型号：" + deviceContext.model());
+        }
+        if (hasText(deviceContext.name()) && !containsIgnoreCase(existingQuery, deviceContext.name())) {
+            lines.add("设备名称：" + deviceContext.name());
+        }
+        return String.join("\n", lines);
+    }
+
+    private String normalizeRetrievalQuestion(String query) {
+        if (query == null || query.isBlank()) {
+            return "";
+        }
+        String normalized = query.strip();
+        int markerIndex = normalized.lastIndexOf("现场问题：");
+        if (markerIndex >= 0) {
+            String question = normalized.substring(markerIndex + "现场问题：".length()).strip();
+            if (!question.isBlank()) {
+                return question;
+            }
+        }
+        markerIndex = normalized.toLowerCase().lastIndexOf("site question:");
+        if (markerIndex >= 0) {
+            String question = normalized.substring(markerIndex + "site question:".length()).strip();
+            if (!question.isBlank()) {
+                return question;
+            }
+        }
+        return normalized;
     }
 
     private String buildDirectPrompt(String query, String imageInsight) {
@@ -305,6 +343,9 @@ public class RagOrchestratorService {
     }
 
     private IntentClassificationService.Intent classifyIntent(String query) {
+        if (looksLikeDeviceMaintenanceQuery(query)) {
+            return IntentClassificationService.Intent.DEVICE;
+        }
         try {
             IntentClassificationService.Intent intent = intentClassificationService.classify(query);
             return intent == null ? IntentClassificationService.Intent.DEVICE : intent;
@@ -314,24 +355,38 @@ public class RagOrchestratorService {
         }
     }
 
+    private boolean looksLikeDeviceMaintenanceQuery(String query) {
+        if (query == null || query.isBlank()) {
+            return false;
+        }
+        String normalized = query.toLowerCase();
+        return List.of(
+                "设备", "检修", "维修", "故障", "异常", "报警", "巡检", "保养", "停机", "断电",
+                "水泵", "泵", "电机", "轴承", "联轴器", "风机", "变频器", "变压器",
+                "振动", "温升", "温度", "过热", "异响", "漏油", "润滑",
+                "pump", "motor", "bearing", "vibration", "temperature", "maintenance", "repair", "fault", "alarm"
+        ).stream().anyMatch(normalized::contains);
+    }
+
     private HybridRetrievalResponse retrieve(String query, Long deviceId, Boolean useKnowledge, Integer topK, Integer imageTopK) {
         if (Boolean.FALSE.equals(useKnowledge)) {
             return new HybridRetrievalResponse(query, List.of(), List.of(), List.of());
         }
         try {
-            return hybridRetrievalService.retrieve(
+            HybridRetrievalResponse retrieval = hybridRetrievalService.retrieve(
                     query,
                     deviceId,
                     topK == null ? DEFAULT_TEXT_TOP_K : topK,
                     imageTopK == null ? DEFAULT_IMAGE_TOP_K : imageTopK
             );
+            return retrieval;
         } catch (Exception exception) {
             log.warn("RAG 混合检索失败，已降级返回空结果: {}", exception.getMessage());
             return new HybridRetrievalResponse(query, List.of(), List.of(), List.of());
         }
     }
 
-    private String buildPrompt(String query, String imageInsight, HybridRetrievalResponse retrieval) {
+    private String buildPrompt(String query, String imageInsight, HybridRetrievalResponse retrieval, DeviceContext deviceContext) {
         String normalizedQuery = query == null || query.isBlank()
                 ? promptTemplateService.renderOrDefault("rag_default_query", null, FALLBACK_DEFAULT_QUERY)
                 : query.strip();
@@ -340,8 +395,11 @@ public class RagOrchestratorService {
                 ? "\n\n现场图片识别：\n" + imageInsight
                 : "";
         if (retrieval == null || !retrieval.hasEvidence()) {
-            // 没有找到证据时，使用结构化无证据prompt
-            return promptTemplateService.renderOrDefault("rag_no_evidence_concise", Map.of("query", normalizedQuery), FALLBACK_NO_EVIDENCE.formatted(normalizedQuery));
+            return promptTemplateService.renderOrDefault(
+                    "rag_no_evidence_concise",
+                    Map.of("query", normalizedQuery),
+                    FALLBACK_NO_EVIDENCE.formatted(normalizedQuery)
+            );
         }
         String textEvidence = formatEvidences(retrieval.textEvidences(), MAX_TEXT_CHARS);
         String imageEvidence = formatEvidences(retrieval.imageEvidences(), MAX_IMAGE_CHARS);
@@ -350,8 +408,8 @@ public class RagOrchestratorService {
                 "image_evidence", imageEvidence,
                 "image_insight_block", imageInsightBlock,
                 "query", normalizedQuery,
-                "device_model", "",
-                "device_name", ""
+                "device_model", deviceContext == null ? "" : nullToText(deviceContext.model()),
+                "device_name", deviceContext == null ? "" : nullToText(deviceContext.name())
         ));
         if (templateResult != null) {
             return templateResult;
@@ -397,5 +455,42 @@ public class RagOrchestratorService {
 
     private String nullToText(Object value) {
         return value == null ? "NA" : String.valueOf(value);
+    }
+
+    private DeviceContext resolveDeviceContext(Long deviceId) {
+        if (deviceId == null || deviceMapper == null) {
+            return DeviceContext.empty();
+        }
+        try {
+            Device device = deviceMapper.selectById(deviceId);
+            if (device == null || Integer.valueOf(1).equals(device.getDeleted())) {
+                return DeviceContext.empty();
+            }
+            return new DeviceContext(device.getDeviceModel(), device.getDeviceName());
+        } catch (Exception exception) {
+            log.warn("设备上下文加载失败，已降级不追加设备型号: deviceId={}, error={}", deviceId, exception.getMessage());
+            return DeviceContext.empty();
+        }
+    }
+
+    private boolean containsIgnoreCase(String text, String needle) {
+        if (!hasText(text) || !hasText(needle)) {
+            return false;
+        }
+        return text.toLowerCase(java.util.Locale.ROOT).contains(needle.toLowerCase(java.util.Locale.ROOT));
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    private record DeviceContext(String model, String name) {
+        static DeviceContext empty() {
+            return new DeviceContext("", "");
+        }
+
+        boolean isEmpty() {
+            return (model == null || model.isBlank()) && (name == null || name.isBlank());
+        }
     }
 }

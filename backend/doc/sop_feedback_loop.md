@@ -1,5 +1,7 @@
 # SOP 与 AI 反馈闭环技术说明
 
+更新时间：2026-06-06
+
 ## 1. 适用范围
 
 本文档覆盖以下后端接口与数据闭环：
@@ -13,7 +15,7 @@
 其中 `AiFeedback` 链路已按联调口径统一为：
 
 - 入参、出参字段统一使用 `camelCase`
-- 非 SSE 错误统一返回 `HTTP 200 + {"code","message","data"}`
+- 普通业务错误、参数错误和系统异常统一返回 `{"code","message","data"}`，其中鉴权/权限类错误会带 HTTP `401` / `403`
 - 反馈时间字段统一返回 `yyyy-MM-dd HH:mm:ss`
 
 ## 2. 统一响应与错误码
@@ -50,9 +52,9 @@
 
 联调说明：
 
-- 前端必须优先判断 `body.code`，不要只看 HTTP 状态码。
+- 前端必须优先判断 `body.code`，同时正确处理 HTTP `401` / `403` 登录态和权限异常。
 - 非 SSE 接口失败时固定 `data = null`。
-- 参数校验、业务异常、鉴权异常都统一走同一套 JSON 返回格式。
+- 参数校验、业务异常、鉴权异常都统一走同一套 JSON 返回格式；其中参数校验和普通业务错误通常为 HTTP 200，鉴权和权限错误通常为 HTTP 401/403。
 
 ## 3. 数据表与状态约定
 
@@ -321,10 +323,14 @@ AI 反馈审核通过后，会通过 `indexed_document_id` 关联自动生成的
    - `source_type = AI_FEEDBACK`
    - `review_status = APPROVED`
    - `vector_status = NOT_INDEXED`
-4. 同步创建 `vector_index_tasks`。
-5. 调用 `DocumentIndexingService.processDocument(documentId)`。
-6. 现有索引服务完成文本解析、分块写入 `knowledge_document_chunks`，并通过 `VectorStoreService` 标记向量状态。
-7. `ai_feedbacks.indexed_document_id` 回填生成的知识库文档 ID。
+4. 调用 `DocumentIndexTaskService.createDocumentParseTask(documentId)` 创建 `DOCUMENT_PARSE` 索引任务。
+5. 索引调度器在启动后和定时任务中处理待执行任务：
+   - `DOCUMENT_PARSE`：解析文档，写入 `knowledge_document_chunks`，并创建 `TEXT_CHUNK_INDEX` 与 `IMAGE_EXTRACT`。
+   - `TEXT_CHUNK_INDEX`：将文本 chunk 写入文本向量集合。
+   - `IMAGE_EXTRACT`：提取图片资产，并为每张图片创建 `IMAGE_DESCRIBE`。
+   - `IMAGE_DESCRIBE`：生成图片描述，并创建 `IMAGE_INDEX`。
+   - `IMAGE_INDEX`：将图片描述写入图片向量集合。
+6. `ai_feedbacks.indexed_document_id` 回填生成的知识库文档 ID。
 
 这样可以复用现有知识库审核后入库链路，不绕过统一的文档、分块和向量状态表。
 

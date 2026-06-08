@@ -1,6 +1,8 @@
 package com.it.g.aifix.service;
 
 import com.it.g.aifix.dto.*;
+import com.it.g.aifix.entity.Device;
+import com.it.g.aifix.mapper.DeviceMapper;
 import com.it.g.aifix.service.ai.image.ImageDescriptionService;
 import com.it.g.aifix.service.model.LanguageModelService;
 import org.junit.jupiter.api.DisplayName;
@@ -25,7 +27,24 @@ class RagOrchestratorServiceTest {
                 languageModelService,
                 imageDescriptionService,
                 promptTemplateService,
-                intentClassificationService
+                intentClassificationService,
+                mock(DeviceMapper.class)
+        );
+    }
+
+    private static RagOrchestratorService buildService(PromptTemplateService promptTemplateService,
+                                                       HybridRetrievalService hybridRetrievalService,
+                                                       LanguageModelService languageModelService,
+                                                       ImageDescriptionService imageDescriptionService,
+                                                       IntentClassificationService intentClassificationService,
+                                                       DeviceMapper deviceMapper) {
+        return new RagOrchestratorService(
+                hybridRetrievalService,
+                languageModelService,
+                imageDescriptionService,
+                promptTemplateService,
+                intentClassificationService,
+                deviceMapper
         );
     }
 
@@ -149,5 +168,51 @@ class RagOrchestratorServiceTest {
         assertEquals("no-evidence", result.answer());
         verify(model).chat(eq("conv-3"), eq("pump noise"), argThat(options ->
                 options.effectivePrompt("x").contains("no evidence reply")));
+    }
+
+    @Test
+    @DisplayName("device id should append model to retrieval query without whole-library fallback")
+    void deviceId_shouldAppendDeviceModel_andNotFallbackToWholeLibrary() {
+        PromptTemplateService templates = mock(PromptTemplateService.class);
+        when(templates.renderOrDefault(eq("rag_default_query"), ArgumentMatchers.isNull(), anyString()))
+                .thenReturn("query");
+        when(templates.renderOrDefault(eq("rag_no_evidence_concise"),
+                ArgumentMatchers.<Map<String, String>>any(), anyString()))
+                .thenReturn("no evidence reply");
+
+        HybridRetrievalResponse empty = new HybridRetrievalResponse(
+                "query", List.of(), List.of(), List.of());
+        HybridRetrievalService retrieval = mock(HybridRetrievalService.class);
+        when(retrieval.retrieve(anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt()))
+                .thenReturn(empty);
+
+        LanguageModelService model = mock(LanguageModelService.class);
+        when(model.chat(any(), any(), any())).thenReturn("no-evidence");
+        ImageDescriptionService images = mock(ImageDescriptionService.class);
+        IntentClassificationService intents = mock(IntentClassificationService.class);
+        when(intents.classify(anyString())).thenReturn(IntentClassificationService.Intent.DEVICE);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        when(deviceMapper.selectById(11L)).thenReturn(device("DX-2025", "DX-2025 电机控制柜"));
+
+        RagOrchestratorService service = buildService(templates, retrieval, model, images, intents, deviceMapper);
+        service.chat("conv-device", "风扇螺钉扭矩是多少？", 11L, true, 5, 3);
+
+        verify(retrieval).retrieve(
+                argThat(query -> query.contains("风扇螺钉扭矩是多少？")
+                        && query.contains("设备型号：DX-2025")),
+                eq(11L),
+                eq(5),
+                eq(3)
+        );
+        verify(retrieval, never()).retrieve(anyString(), isNull(Long.class), anyInt(), anyInt());
+    }
+
+    private Device device(String model, String name) {
+        Device device = new Device();
+        device.setId(11L);
+        device.setDeviceModel(model);
+        device.setDeviceName(name);
+        device.setDeleted(0);
+        return device;
     }
 }

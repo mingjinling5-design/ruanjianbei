@@ -286,7 +286,7 @@ public class KeywordSearchService {
         if (image == null || document == null) {
             return null;
         }
-        String content = firstNonBlank(image.getSearchableText(), image.getDescription());
+        String content = displayImageContent(image.getDescription(), image.getSearchableText());
         MatchScore matchScore = score(
                 terms,
                 document.getTitle(),
@@ -322,7 +322,7 @@ public class KeywordSearchService {
         if (image == null || document == null) {
             return null;
         }
-        String content = firstNonBlank(image.getSearchableText(), image.getDescription());
+        String content = displayImageContent(image.getDescription(), image.getSearchableText());
         MatchScore matchScore = scoreExact(
                 terms,
                 document.getTitle(),
@@ -694,6 +694,49 @@ public class KeywordSearchService {
             }
         }
         return null;
+    }
+
+    private String displayImageContent(String... candidates) {
+        for (String candidate : candidates) {
+            String cleaned = cleanImageDisplayText(candidate);
+            if (!cleaned.isBlank()) {
+                return cleaned;
+            }
+        }
+        return "";
+    }
+
+    private String cleanImageDisplayText(String value) {
+        if (value == null || value.isBlank()) {
+            return "";
+        }
+        String text = value.strip();
+        int descriptionIndex = indexOfDescriptionBlock(text);
+        if (descriptionIndex >= 0) {
+            text = text.substring(descriptionIndex).strip();
+        }
+        text = text
+                .replaceAll("(?im)^\\s*(imageType|pageNo|imageIndex|imageUrl|score|vectorId|metadata)\\s*[:：].*$", "")
+                .replaceAll("\\n{3,}", "\n\n")
+                .strip();
+        if (text.startsWith("{") || text.startsWith("[")
+                || text.contains("metadataJson")
+                || text.contains("relatedChunkIdsJson")) {
+            return "";
+        }
+        return text;
+    }
+
+    private int indexOfDescriptionBlock(String text) {
+        int colonIndex = text.indexOf("description:");
+        int chineseColonIndex = text.indexOf("description：");
+        if (colonIndex < 0) {
+            return chineseColonIndex < 0 ? -1 : chineseColonIndex + "description：".length();
+        }
+        if (chineseColonIndex < 0) {
+            return colonIndex + "description:".length();
+        }
+        return Math.min(colonIndex + "description:".length(), chineseColonIndex + "description：".length());
     }
 
     private String nullToString(Object value) {

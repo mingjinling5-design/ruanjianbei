@@ -21,8 +21,11 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ForkJoinPool;
@@ -201,8 +204,22 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
                     currentContext.conversationId(),
                     currentContext.assistantMessageId(),
                     currentContext.userMessageId(),
+                    options.safeTextEvidences(),
                     options.safeImageEvidences()
             ));
+
+            if (hasRetrievalEvidence(options)) {
+                String answer = buildEvidenceModeAnswer(prompt, options);
+                conversationContextService.completeTurn(currentContext, answer, model, true, options.retrievalResponse());
+                sendEvent(emitter, currentContext.conversationId(), "message",
+                        new DeltaEvent(currentContext.conversationId(), currentContext.assistantMessageId(), answer));
+                sendEvent(emitter, currentContext.conversationId(), "done", new DoneEvent(
+                        currentContext.conversationId(), currentContext.assistantMessageId(),
+                        answer, options.safeTextEvidences(), options.safeImageEvidences()
+                ));
+                emitter.complete();
+                return;
+            }
 
             ArrayNode messages = buildMessages(currentContext.messages(), options.safeImageUrls());
             ObjectNode body = objectMapper.createObjectNode();
@@ -223,7 +240,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
             conversationContextService.completeTurn(currentContext, answer.toString(), model, true, options.retrievalResponse());
             sendEvent(emitter, currentContext.conversationId(), "done", new DoneEvent(
                     currentContext.conversationId(), currentContext.assistantMessageId(),
-                    answer.toString(), options.safeImageEvidences()
+                    answer.toString(), options.safeTextEvidences(), options.safeImageEvidences()
             ));
             emitter.complete();
         } catch (BusinessException e) {
@@ -231,6 +248,127 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         } catch (Exception e) {
             sendError(emitter, context, conversationId, "模型连接中断，请稍后重试。");
         }
+    }
+
+    private boolean hasRetrievalEvidence(ChatGenerationOptions options) {
+        return options != null
+                && options.retrievalResponse() != null
+                && options.retrievalResponse().hasEvidence();
+    }
+
+    String buildEvidenceModeAnswer(String prompt, ChatGenerationOptions options) {
+        List<RagEvidence> evidences = options.retrievalResponse().mergedEvidences();
+        RagEvidence first = evidences == null || evidences.isEmpty() ? null : evidences.get(0);
+        String title = first == null || first.title() == null || first.title().isBlank()
+                ? "知识库资料"
+                : first.title().strip();
+        String pageText = first != null && first.pageNo() != null ? "第" + first.pageNo() + "页" : "";
+        String normalizedPrompt = prompt == null || prompt.isBlank() ? "" : prompt.strip();
+        List<String> snippets = evidenceSnippets(normalizedPrompt, evidences);
+
+        StringBuilder answer = new StringBuilder();
+        if (snippets.isEmpty()) {
+            answer.append("当前仅检索到《").append(title).append("》").append(pageText)
+                    .append("，但原文片段不足以直接给出具体参数或步骤；请打开下方引用原文复核后再处理。");
+            return answer.toString();
+        }
+        for (String snippet : snippets) {
+            appendSentence(answer, snippet);
+        }
+        answer.append("打开下方引用原文复核：《").append(title).append("》").append(pageText).append("。");
+        return answer.toString();
+    }
+
+    private List<String> evidenceSnippets(String prompt, List<RagEvidence> evidences) {
+        if (evidences == null || evidences.isEmpty()) {
+            return List.of();
+        }
+        Set<String> snippets = new LinkedHashSet<>();
+        boolean torqueIntent = containsAny(prompt, "扭矩", "力矩", "torque");
+        boolean stepIntent = containsAny(prompt, "先检查", "排查", "如何处理", "怎么处理", "步骤", "异常", "报警", "温升");
+        for (RagEvidence evidence : evidences) {
+            String content = evidence == null ? "" : evidence.content();
+            if (content == null || content.isBlank()) {
+                continue;
+            }
+            List<String> lines = normalizedEvidenceLines(content);
+            if (torqueIntent) {
+                collectMatchingLines(snippets, lines, 3, "扭矩", "力矩", "N·m", "N.m", "N-m", "Nm");
+            }
+            if (stepIntent) {
+                collectMatchingLines(snippets, lines, 5,
+                        "停机", "断电", "挂牌", "绝缘手套", "冷却",
+                        "先检查", "检查散热风扇", "检查风扇线束", "检查进风口", "检查滤网", "检查散热片",
+                        "验证温控传感器", "检查控制柜内部接线端子");
+            }
+            if (!torqueIntent && !stepIntent) {
+                collectMatchingLines(snippets, lines, 4,
+                        "故障代码", "故障现象", "安全前置", "优先排查", "复核要求", "记录");
+            }
+        }
+        return snippets.stream()
+                .filter(line -> !line.isBlank())
+                .limit(6)
+                .toList();
+    }
+
+    private List<String> normalizedEvidenceLines(String content) {
+        List<String> lines = new ArrayList<>();
+        for (String rawLine : content.split("\\R+")) {
+            String line = rawLine == null ? "" : rawLine.strip();
+            if (line.isBlank()) {
+                continue;
+            }
+            line = line.replaceAll("^\\d+[.、]\\s*", "");
+            if (!line.isBlank()) {
+                lines.add(line);
+            }
+        }
+        return lines;
+    }
+
+    private void collectMatchingLines(Set<String> snippets, List<String> lines, int limit, String... keywords) {
+        for (String line : lines) {
+            if (snippets.size() >= limit) {
+                return;
+            }
+            if (containsAny(line, keywords)) {
+                snippets.add(truncate(line, 120));
+            }
+        }
+    }
+
+    private boolean containsAny(String text, String... keywords) {
+        if (text == null || text.isBlank() || keywords == null) {
+            return false;
+        }
+        String normalized = text.toLowerCase(Locale.ROOT);
+        for (String keyword : keywords) {
+            if (keyword != null && !keyword.isBlank()
+                    && normalized.contains(keyword.toLowerCase(Locale.ROOT))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void appendSentence(StringBuilder answer, String text) {
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        answer.append(text.strip());
+        if (!text.endsWith("。") && !text.endsWith("！") && !text.endsWith("？")
+                && !text.endsWith(".") && !text.endsWith("!") && !text.endsWith("?")) {
+            answer.append("。");
+        }
+    }
+
+    private String truncate(String text, int maxLength) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        String normalized = text.strip().replaceAll("\\s+", " ");
+        return normalized.length() <= maxLength ? normalized : normalized.substring(0, maxLength) + "...";
     }
 
     private String callChatApi(ObjectNode body) {
@@ -468,8 +606,8 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         return sseEventStoreService.append(runId, conversationId, eventName, payload).id();
     }
 
-    private record SessionEvent(String conversationId, String messageId, String userMessageId, List<RagEvidence> images) {}
+    private record SessionEvent(String conversationId, String messageId, String userMessageId, List<RagEvidence> references, List<RagEvidence> images) {}
     private record DeltaEvent(String conversationId, String messageId, String content) {}
-    private record DoneEvent(String conversationId, String messageId, String answer, List<RagEvidence> images) {}
+    private record DoneEvent(String conversationId, String messageId, String answer, List<RagEvidence> references, List<RagEvidence> images) {}
     private record ErrorEvent(String conversationId, String messageId, String error) {}
 }

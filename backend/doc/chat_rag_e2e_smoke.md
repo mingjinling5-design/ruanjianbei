@@ -1,4 +1,6 @@
-# Chat and RAG End-to-End Smoke Guide
+# Chat/RAG 端到端 Smoke 指南
+
+更新时间：2026-06-06
 
 本指南面向最小联调验收，覆盖 `/api/chat`、`/api/ai/chat`、`/api/ai/chat/stream`、`/api/knowledge/search/hybrid`。内容按当前后端真实实现编写，不以历史 API First 文档为准。
 
@@ -28,15 +30,13 @@ DASHSCOPE_API_KEY=sk-...
 - 前端：`http://localhost:5173`
 - 演示账号：`admin / 123456`
 
-如果只验证 JWT、SSE 错误事件、RAG 降级和 rerank provider=none，不希望自动化真实调用 DashScope，可在启动前设置：
+如果只验证 JWT、SSE 错误事件、RAG 检索降级和 rerank provider=none，不希望自动化真实调用 DashScope rerank，可在启动前设置：
 
 ```dotenv
-AIFIX_AI_CHAT_PROVIDER=none
-AIFIX_AI_EMBEDDING_PROVIDER=none
 AIFIX_AI_RERANK_PROVIDER=none
 ```
 
-这时聊天接口应返回标准错误或 SSE `error` 事件；hybrid 检索会跳过外部 embedding/rerank，走本地/MySQL 关键词与可用的检索降级路径。
+当前后端没有 chat/embedding 的 no-op provider；`AIFIX_AI_CHAT_PROVIDER=none` 或 `AIFIX_AI_EMBEDDING_PROVIDER=none` 不会真正禁用对应模型，除 `mimo` 外会回落到 Qwen 实现。离线自动化如果没有配置 `DASHSCOPE_API_KEY`，聊天接口应返回标准错误或 SSE `error` 事件；hybrid 检索在 embedding 调用失败后会尽量降级到 MySQL 文本 fallback 和关键词召回。严格避免外部调用时，不要提供真实模型 Key，并在隔离网络或可接受模型错误的环境中运行 smoke。
 
 ## 2. 登录获取 JWT
 
@@ -170,7 +170,8 @@ Invoke-RestMethod -Uri "$BaseUrl/api/knowledge/search/hybrid" `
     "queryText": "DX-2025 E03 温升异常 风扇 扭矩 标记\ndeviceModel: DX-2025",
     "textEvidences": [],
     "imageEvidences": [],
-    "mergedEvidences": []
+    "mergedEvidences": [],
+    "confidence": 0.0
   }
 }
 ```
@@ -180,6 +181,8 @@ Invoke-RestMethod -Uri "$BaseUrl/api/knowledge/search/hybrid" `
 - `textEvidences`：文本 chunk 证据。
 - `imageEvidences`：维修手册图片的 `description/searchableText` 证据，不是原始图片视觉向量。
 - `mergedEvidences`：文本、图片、关键词候选融合后再重排的候选。
+- `confidence`：top evidence 置信度，真实 rerank 低置信且无确定性证据时可能返回空证据。
+- `sourceLocation`：证据溯源定位，包含文档、chunk、图片、页码、`sourceUrl`、`viewerUrl` 等。
 - `metadata.retrievalScore`：召回融合分，必须保留。
 - `metadata.rerankScore`：仅用于重排序展示，不覆盖 `score` 或 `retrievalScore`。
 
@@ -231,4 +234,4 @@ https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank
 - `/api/ai/chat` SSE 事件
 - `/api/ai/chat/stream` SSE 事件
 
-脚本成功不等于 DashScope/Zilliz 已真实可用；它会在输出里标明模型或检索降级原因。若要验证真实 DashScope，需要配置 `DASHSCOPE_API_KEY`，并不要把 `AIFIX_AI_CHAT_PROVIDER`、`AIFIX_AI_EMBEDDING_PROVIDER`、`AIFIX_AI_RERANK_PROVIDER` 设为 `none`。
+脚本成功不等于 DashScope/Zilliz 已真实可用；它会在输出里标明模型或检索降级原因。若要验证真实 DashScope，需要配置 `DASHSCOPE_API_KEY`，并将 chat、embedding、rerank provider 配置为 `qwen`；不要把 chat 或 embedding 写成 `none`，因为当前实现不会把它们切到 no-op。

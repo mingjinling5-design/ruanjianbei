@@ -135,8 +135,8 @@ function Invoke-SseCheck {
             -UseBasicParsing
 
         $content = [string]$response.Content
-        $events = [regex]::Matches($content, "(?m)^event:\s*(\S+)") |
-            ForEach-Object { $_.Groups[1].Value }
+        $events = @([regex]::Matches($content, "(?m)^event:\s*(\S+)") |
+            ForEach-Object { $_.Groups[1].Value })
 
         if ($events.Count -eq 0) {
             Add-Result -Name $Name -Status "FAIL" -Detail "No SSE events returned."
@@ -154,7 +154,7 @@ function Invoke-SseCheck {
             return
         }
 
-        $missing = @("session", "message", "done") | Where-Object { -not ($events -contains $_) }
+        $missing = @(@("session", "message", "done") | Where-Object { -not ($events -contains $_) })
         if ($missing.Count -gt 0) {
             Add-Result -Name $Name -Status "FAIL" -Detail "Missing events: $($missing -join ', '). Got: $eventText"
             return
@@ -325,12 +325,13 @@ if (-not [string]::IsNullOrWhiteSpace($jwtToken)) {
 if (-not [string]::IsNullOrWhiteSpace($jwtToken)) {
     try {
         $feedback = Invoke-SafeRest `
-            -Uri "$BaseUrl/api/ai/feedback/stats" `
+            -Uri "$BaseUrl/api/audit/feedbacks" `
             -Headers $headers `
             -TimeoutSec 15
 
         if ($feedback.code -eq 200) {
-            Add-Result -Name "permission-admin" -Status "PASS" -Detail "Admin endpoint /api/ai/feedback/stats accessible."
+            $count = if ($null -eq $feedback.data) { 0 } else { @($feedback.data).Count }
+            Add-Result -Name "permission-admin" -Status "PASS" -Detail "Admin audit endpoint /api/audit/feedbacks accessible, pending=$count."
         } else {
             Add-Result -Name "permission-admin" -Status "WARN" -Detail "code=$($feedback.code). Endpoint may not exist or user lacks admin role."
         }
@@ -461,10 +462,10 @@ Write-Host "========================================"
 Write-Host " RESULT SUMMARY"
 Write-Host "========================================"
 
-$passCount = ($script:results | Where-Object { $_.Status -eq "PASS" }).Count
-$failCount = ($script:results | Where-Object { $_.Status -eq "FAIL" }).Count
-$warnCount = ($script:results | Where-Object { $_.Status -eq "WARN" }).Count
-$skipCount = ($script:results | Where-Object { $_.Status -eq "SKIP" }).Count
+$passCount = @($script:results | Where-Object { $_.Status -eq "PASS" }).Count
+$failCount = @($script:results | Where-Object { $_.Status -eq "FAIL" }).Count
+$warnCount = @($script:results | Where-Object { $_.Status -eq "WARN" }).Count
+$skipCount = @($script:results | Where-Object { $_.Status -eq "SKIP" }).Count
 
 foreach ($r in $script:results) {
     $detail = ""

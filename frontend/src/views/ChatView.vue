@@ -77,6 +77,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { Promotion, Upload } from '@element-plus/icons-vue'
 import { api } from '@/api/modules'
 import type { ChatImageEvidence, ChatReferenceEvidence } from '@/types'
@@ -105,6 +106,7 @@ type ReferenceItem = {
 
 const CHAT_MESSAGES_STORAGE_KEY = 'aifix:chat-view-messages'
 const CHAT_CONVERSATION_STORAGE_KEY = 'aifix-chat-conversation-id'
+const router = useRouter()
 const generating = ref(false)
 const chatInput = ref('')
 const previewImage = ref<ChatImageEvidence | null>(null)
@@ -196,15 +198,9 @@ function buildReferenceViewerUrl(reference: ChatReferenceEvidence | ChatImageEvi
   const source = reference.sourceLocation
   const paramsFromUrl = sourceViewerParams(source)
   const documentId = ('documentId' in reference ? reference.documentId : undefined) || source?.documentId || paramsFromUrl.documentId
-  const chunkId = ('chunkId' in reference ? reference.chunkId : undefined) || source?.chunkId || paramsFromUrl.chunkId
-  const imageId = ('imageId' in reference ? reference.imageId : undefined) || source?.imageId || paramsFromUrl.imageId
-  const page = reference.pageNo || source?.pageNumber || paramsFromUrl.page
   if (!documentId) return ''
-  const params = new URLSearchParams({ id: String(documentId) })
-  if (page) params.set('page', String(page))
-  if (chunkId) params.set('chunkId', String(chunkId))
-  if (imageId) params.set('imageId', String(imageId))
-  return `knowledge-detail.html?${params.toString()}`
+  // Static detail pages are archived under frontend/del; references stay inside the official Vue workbench.
+  return '/user'
 }
 
 function toReferenceItems(references?: Array<string | ChatReferenceEvidence>, images?: ChatImageEvidence[]): ReferenceItem[] {
@@ -279,8 +275,9 @@ function closeImagePreview() {
   previewImage.value = null
 }
 
-function openReference(url: string) {
-  window.location.href = url
+async function openReference(url: string) {
+  if (!url) return
+  await router.push(url)
 }
 
 function handlePreviewKeydown(event: KeyboardEvent) {

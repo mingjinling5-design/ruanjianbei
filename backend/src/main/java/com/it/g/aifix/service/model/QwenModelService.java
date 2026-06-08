@@ -344,6 +344,7 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
                     currentContext.conversationId(),
                     currentContext.assistantMessageId(),
                     currentContext.userMessageId(),
+                    options.safeTextEvidences(),
                     options.safeImageEvidences()
             ));
             List<Message> messages = buildMessages(currentContext.messages());
@@ -361,6 +362,7 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
                     currentContext.conversationId(),
                     currentContext.assistantMessageId(),
                     answer.toString(),
+                    options.safeTextEvidences(),
                     options.safeImageEvidences()
             ));
             emitter.complete();
@@ -377,7 +379,7 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         try {
             String answer;
             boolean hasImages = imageUrls != null && !imageUrls.isEmpty();
-            if (hasImages || shouldUseMultiModalChat()) {
+            if (hasImages) {
                 String model = chatModel();
                 MultiModalConversationParam param = MultiModalConversationParam.builder()
                         .apiKey(apiKey())
@@ -413,7 +415,7 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
     protected void streamModelResponse(String model, List<Message> messages, List<String> imageUrls, Consumer<String> chunkConsumer)
             throws ApiException, NoApiKeyException, InputRequiredException, UploadFileException {
         boolean hasImages = imageUrls != null && !imageUrls.isEmpty();
-        if (hasImages || shouldUseMultiModalChat()) {
+        if (hasImages) {
             MultiModalConversationParam param = MultiModalConversationParam.builder()
                     .apiKey(apiKey())
                     .model(model)
@@ -660,13 +662,13 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         return sseEventStoreService.append(runId, conversationId, eventName, payload).id();
     }
 
-    private record SessionEvent(String conversationId, String messageId, String userMessageId, List<RagEvidence> images) {
+    private record SessionEvent(String conversationId, String messageId, String userMessageId, List<RagEvidence> references, List<RagEvidence> images) {
     }
 
     private record DeltaEvent(String conversationId, String messageId, String content) {
     }
 
-    private record DoneEvent(String conversationId, String messageId, String answer, List<RagEvidence> images) {
+    private record DoneEvent(String conversationId, String messageId, String answer, List<RagEvidence> references, List<RagEvidence> images) {
     }
 
     private record ErrorEvent(String conversationId, String messageId, String error) {
