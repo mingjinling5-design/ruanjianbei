@@ -7,6 +7,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -54,6 +55,24 @@ public class WorkOrderController {
     @Operation(summary = "创建工单", description = "根据提交的故障信息创建工单。")
     public ApiResponse<Map<String, Object>> createWorkOrder(@RequestBody Map<String, Object> body) {
         return ApiResponse.success(workOrderService.create(body));
+    }
+
+    @PutMapping("/work-orders/{id}")
+    @Operation(summary = "Update work order", description = "Compatibility endpoint for demo work-order status and record updates.")
+    public ApiResponse<Map<String, Object>> updateWorkOrder(
+            @PathVariable String id,
+            @RequestBody Map<String, Object> body
+    ) {
+        return ApiResponse.success(workOrderService.update(id, body));
+    }
+
+    @PostMapping("/work-orders/{id}/close")
+    @Operation(summary = "Close work order", description = "Compatibility endpoint for demo work-order closure.")
+    public ApiResponse<Map<String, Object>> closeWorkOrder(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> body
+    ) {
+        return ApiResponse.success(workOrderService.close(id, body));
     }
 
     @PostMapping("/work-orders/summary")

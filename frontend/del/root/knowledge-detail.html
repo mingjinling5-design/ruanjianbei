@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>知识库详情 - 智能设备检修系统</title>
+  <script src="./cdn-compat.js"></script><script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    body { background:#f0f2f5; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+    .pdf-container { position: relative; width: 100%; height: calc(100vh - 220px); min-height: 720px; overflow: hidden; border-radius: 12px; background: #f8fafc; }
+    .pdf-container iframe { width: 100%; height: 100%; border: none; display: block; }
+    @media (max-width: 768px) { .pdf-container { height: 68vh; min-height: 460px; } }
+  </style>
+</head>
+<body class="min-h-screen text-gray-800">
+  <nav class="h-14 bg-[#16428c] text-white px-6 flex items-center justify-between shadow-md sticky top-0 z-50">
+    <div class="flex items-center gap-3">
+      <i class="fa-solid fa-cube text-2xl"></i>
+      <span class="font-bold text-xl">智能设备检修系统</span>
+    </div>
+    <div class="flex gap-2">
+      <button id="backPrevious" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20">
+        <i class="fa-solid fa-arrow-left mr-1"></i> 返回
+      </button>
+      <a id="knowledgeHome" href="/#/user" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20">
+        <i class="fa-solid fa-database mr-1"></i> 知识库
+      </a>
+    </div>
+  </nav>
+
+  <main class="max-w-[1600px] mx-auto p-4 space-y-4">
+    <!-- 文档信息卡片 -->
+    <section class="rounded-xl bg-white border border-gray-100 shadow-sm p-5">
+      <div class="flex items-start justify-between gap-4">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2 mb-2">
+            <span class="text-xs font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded">知识文档</span>
+            <span id="fileTypeTag" class="text-xs font-bold text-gray-600 bg-gray-50 px-2 py-0.5 rounded">--</span>
+            <span id="vectorTag" class="text-xs font-bold bg-gray-50 px-2 py-0.5 rounded">--</span>
+          </div>
+          <h1 id="kbTitle" class="text-xl font-extrabold text-gray-900">加载中...</h1>
+          <p id="kbSubtitle" class="text-sm text-gray-500 mt-1">--</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-4 gap-3 mt-4">
+        <div class="rounded-lg border border-gray-100 p-3">
+          <div class="text-xs text-gray-500">文档ID</div>
+          <div id="docId" class="font-bold text-gray-900 text-sm mt-0.5">--</div>
+        </div>
+        <div class="rounded-lg border border-gray-100 p-3">
+          <div class="text-xs text-gray-500">文件名</div>
+          <div id="fileName" class="font-bold text-gray-900 text-sm mt-0.5 truncate">--</div>
+        </div>
+        <div class="rounded-lg border border-gray-100 p-3">
+          <div class="text-xs text-gray-500">解析状态</div>
+          <div id="parseStatus" class="font-bold text-gray-900 text-sm mt-0.5">--</div>
+        </div>
+        <div class="rounded-lg border border-gray-100 p-3">
+          <div class="text-xs text-gray-500">向量状态</div>
+          <div id="vectorStatus" class="font-bold text-gray-900 text-sm mt-0.5">--</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PDF查看器 -->
+    <section class="rounded-xl bg-white border border-gray-100 shadow-sm overflow-hidden">
+      <div class="px-5 py-3 border-b border-gray-100 flex items-center justify-between">
+        <h2 class="font-bold text-gray-900"><i class="fa-solid fa-file-pdf mr-2 text-red-500"></i>文档原文</h2>
+        <div class="flex items-center gap-2 text-xs text-gray-500">
+          <span id="loadingStatus">正在加载文档...</span>
+        </div>
+      </div>
+      <div id="pdfViewerContainer" class="p-2">
+        <div class="pdf-container bg-gray-50">
+          <iframe id="pdfViewer" src="" allowfullscreen></iframe>
+        </div>
+      </div>
+      <div id="textContent" class="hidden p-5">
+        <pre class="whitespace-pre-wrap text-sm text-gray-700 leading-7 bg-gray-50 p-4 rounded-lg max-h-[800px] overflow-y-auto"></pre>
+      </div>
+    </section>
+
+    <div id="errorBox" class="hidden rounded-xl border border-red-100 bg-red-50 p-5 text-sm text-red-600"></div>
+  </main>
+
+  <script src="./api-interface.js"></script>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const documentId = params.get('id') || '';
+    const pageNumber = params.get('page') || '';
+    const chunkId = params.get('chunkId') || '';
+    const highlight = params.get('highlight') || '';
+    const sourcePortal = params.get('from') || '';
+
+    function byId(id) {
+      return document.getElementById(id);
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[char]));
+    }
+
+    function unwrap(response) {
+      return response && typeof response === 'object' && 'data' in response ? response.data : response;
+    }
+
+    function sourceHomeUrl() {
+      const role = localStorage.getItem('role') || '';
+      return sourcePortal === 'admin' || (!sourcePortal && role === 'admin') ? '/#/admin' : '/#/user';
+    }
+
+    function returnToSource() {
+      const target = sourceHomeUrl();
+      if (parent && parent !== window) parent.location.href = target;
+      else location.href = target;
+    }
+
+    byId('knowledgeHome').href = sourceHomeUrl();
+
+    // 加载PDF或原文文件
+    async function loadPdfViewer(docId) {
+      const pdfViewer = byId('pdfViewer');
+      const textContent = byId('textContent');
+      const pdfViewerContainer = byId('pdfViewerContainer');
+      const loadingStatus = byId('loadingStatus');
+
+      const targetDocId = docId || documentId;
+      const token = window.MaintenanceApi ? await window.MaintenanceApi.ensureAuthToken() : (localStorage.getItem('token') || localStorage.getItem('aifix-token'));
+
+      try {
+        loadingStatus.textContent = '正在获取文档文件...';
+        const fileUrl = `/api/knowledge/documents/${encodeURIComponent(targetDocId)}/file`;
+        const response = await fetch(fileUrl, {
+          headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+        });
+
+        if (response.ok) {
+          const contentType = response.headers.get('content-type') || '';
+          if (contentType.includes('application/pdf')) {
+            const blob = await response.blob();
+            const blobUrl = URL.createObjectURL(blob);
+            const page = pageNumber || '1';
+            pdfViewer.src = `${blobUrl}#page=${encodeURIComponent(page)}&zoom=page-width`;
+            loadingStatus.textContent = pageNumber ? `已定位到第 ${pageNumber} 页` : 'PDF 文档加载完成';
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 600000);
+            return 'pdf';
+          } else if (contentType.includes('text/')) {
+            const text = await response.text();
+            pdfViewerContainer.classList.add('hidden');
+            textContent.classList.remove('hidden');
+            textContent.querySelector('pre').textContent = text;
+            loadingStatus.textContent = '文本内容加载完成';
+            return 'text';
+          } else {
+            loadingStatus.textContent = '文件格式不支持内联预览';
+            return 'unsupported';
+          }
+        } else {
+          console.warn('文件接口返回 HTTP', response.status);
+          loadingStatus.textContent = '文件不可用，尝试加载 chunk 内容...';
+          return 'unavailable';
+        }
+      } catch (error) {
+        console.error('加载文件失败:', error);
+        loadingStatus.textContent = '文件加载失败，尝试加载 chunk 内容...';
+        return 'error';
+      }
+    }
+
+    // 加载 chunk 真实内容
+    async function loadChunkContent(docId, targetChunkId) {
+      const textContent = byId('textContent');
+      const pdfViewerContainer = byId('pdfViewerContainer');
+      const loadingStatus = byId('loadingStatus');
+
+      if (!targetChunkId) {
+        console.warn('无可用 chunkId，跳过 chunk 内容加载');
+        return;
+      }
+
+      try {
+        loadingStatus.textContent = '正在加载文档原文内容...';
+        const response = await window.MaintenanceApi.getKnowledgeChunkContext(docId, targetChunkId, { before: 2, after: 5 });
+        const data = unwrap(response) || {};
+
+        const targetChunk = data.targetChunk || data.target || {};
+        const contextChunks = data.contextChunks || data.chunks || [];
+        const allChunks = contextChunks.length > 0 ? contextChunks : [targetChunk];
+
+        // 拼接所有 chunk 的真实正文
+        const fullText = allChunks
+          .map(chunk => {
+            const text = chunk.chunkText || chunk.text || chunk.content || '';
+            const section = chunk.sectionTitle ? `[${chunk.sectionTitle}] ` : '';
+            const page = chunk.pageNumber ? `(第${chunk.pageNumber}页) ` : '';
+            return text ? `${section}${page}${text}` : '';
+          })
+          .filter(Boolean)
+          .join('\n\n');
+
+        if (fullText.trim()) {
+          pdfViewerContainer.classList.add('hidden');
+          textContent.classList.remove('hidden');
+          textContent.querySelector('pre').textContent = fullText;
+          loadingStatus.textContent = `已加载 ${allChunks.length} 个 chunk 的真实内容`;
+        } else {
+          loadingStatus.textContent = 'chunk 内容为空';
+        }
+      } catch (error) {
+        console.error('加载 chunk 内容失败:', error);
+        loadingStatus.textContent = '加载 chunk 内容失败: ' + error.message;
+      }
+    }
+
+    async function loadDetail() {
+      if (!documentId) {
+        byId('kbTitle').textContent = '无效的文档ID';
+        byId('loadingStatus').textContent = '缺少文档 ID 参数';
+        return;
+      }
+
+      // 支持纯数字id和KB-xxx格式
+      let actualDocId = documentId;
+      if (/^KB-/i.test(documentId)) {
+        try {
+          const listResult = await window.MaintenanceApi.listKnowledge();
+          const listData = listResult && listResult.data ? listResult.data : listResult;
+          if (Array.isArray(listData)) {
+            const doc = listData[0];
+            if (doc) actualDocId = String(doc.id);
+          }
+        } catch (e) {
+          console.warn('查找文档ID失败:', e);
+        }
+      }
+
+      // 1. 调用 viewer API 获取文档元数据（包含 defaultChunkId）
+      let viewerData = {};
+      let defaultChunkId = null;
+      let defaultPage = null;
+
+      try {
+        const viewerResponse = await window.MaintenanceApi.getKnowledgeDocumentViewer(actualDocId);
+        viewerData = unwrap(viewerResponse) || {};
+
+        defaultChunkId = viewerData.defaultChunkId || null;
+        defaultPage = viewerData.defaultPageNumber || null;
+
+        // 填充文档信息卡片
+        byId('kbTitle').textContent = viewerData.title || '知识文档';
+        byId('kbSubtitle').textContent = viewerData.fileName || '';
+        byId('fileTypeTag').textContent = viewerData.fileType || 'PDF';
+        byId('vectorTag').textContent = viewerData.vectorStatus || '--';
+        byId('docId').textContent = viewerData.documentId || actualDocId;
+        byId('fileName').textContent = viewerData.fileName || '--';
+        byId('parseStatus').textContent = viewerData.parseStatus || '--';
+        byId('vectorStatus').textContent = viewerData.vectorStatus || '--';
+
+        document.title = `${viewerData.title || '知识详情'} - 智能设备检修系统`;
+
+        console.log('[知识详情] viewer API 返回:', viewerData);
+        console.log('[知识详情] defaultChunkId:', defaultChunkId, 'defaultPage:', defaultPage);
+      } catch (error) {
+        console.warn('viewer API 调用失败，尝试降级:', error);
+        // 降级：从列表接口获取基本信息
+        try {
+          const listResult = await window.MaintenanceApi.listKnowledge();
+          const listData = listResult && listResult.data ? listResult.data : listResult;
+          if (Array.isArray(listData)) {
+            const doc = listData.find(item => String(item.id) === String(actualDocId));
+            if (doc) {
+              byId('kbTitle').textContent = doc.title || '知识文档';
+              byId('fileTypeTag').textContent = doc.fileType || doc.type || 'PDF';
+              byId('vectorTag').textContent = doc.vectorStatus || '--';
+              byId('docId').textContent = actualDocId;
+              byId('fileName').textContent = doc.title || '--';
+              byId('parseStatus').textContent = doc.parseStatus || '--';
+              byId('vectorStatus').textContent = doc.vectorStatus || '--';
+              document.title = `${doc.title} - 智能设备检修系统`;
+            }
+          }
+        } catch (e) {
+          console.warn('获取知识列表失败:', e);
+        }
+      }
+
+      // 如果 URL 带了 chunkId 参数，优先使用
+      const effectiveChunkId = chunkId || defaultChunkId;
+
+      // 2. 尝试加载 PDF/原文文件
+      const fileResult = await loadPdfViewer(actualDocId);
+
+      // 3. 如果文件不可用或不支持预览，加载 chunk 真实内容
+      if (!['pdf', 'text'].includes(fileResult) && effectiveChunkId) {
+        await loadChunkContent(actualDocId, effectiveChunkId);
+      } else if (fileResult === 'pdf' || fileResult === 'text') {
+        // 文件预览加载成功，状态已在 loadPdfViewer 中设置
+      } else if (!effectiveChunkId) {
+        byId('loadingStatus').textContent = '该文档暂无可预览的原文或 chunk 内容';
+      }
+    }
+
+    byId('backPrevious').onclick = () => {
+      returnToSource();
+    };
+
+    loadDetail().catch(error => {
+      console.error('页面加载异常:', error);
+      byId('loadingStatus').textContent = '页面加载异常';
+      byId('errorBox').textContent = error.message || '未知错误';
+      byId('errorBox').classList.remove('hidden');
+    });
+  </script>
+</body>
+</html>

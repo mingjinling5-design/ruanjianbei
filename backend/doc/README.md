@@ -1,5 +1,7 @@
 # 后端文档索引
 
+更新时间：2026-06-06
+
 文档按用途保留。在线 Knife4j 和当前 Controller 实现始终优先于 Markdown。
 
 ## 入门
@@ -7,6 +9,7 @@
 | 文档 | 用途 |
 | --- | --- |
 | [../README.md](../README.md) | 后端目录、启动方式和必要配置 |
+| [technical_architecture.md](technical_architecture.md) | 当前项目技术栈、模块边界、核心链路和运行约束 |
 | [ai_core_api_contract.md](ai_core_api_contract.md) | 核心接口摘要和最小联调顺序 |
 | [chat_rag_e2e_smoke.md](chat_rag_e2e_smoke.md) | Chat 与 RAG 手工联调 |
 
@@ -33,3 +36,4 @@
 - 不新增阶段性状态快照、任务提示词集或重复 API 文档。
 - 待办进入 Issue 或项目看板，不写入长期文档。
 - 历史方案从 Git 记录查找，不在当前文档目录保留副本。
+- 比赛或阶段性验证记录过期后应归档或删除，删除前必须由项目负责人确认。

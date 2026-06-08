@@ -42,12 +42,7 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: 'http://localhost:8080',
-        changeOrigin: true,
-        bypass(req) {
-          if (req.url?.startsWith('/api-interface.js')) {
-            return req.url
-          }
-        }
+        changeOrigin: true
       }
     }
   }

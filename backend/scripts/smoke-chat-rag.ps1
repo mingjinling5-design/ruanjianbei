@@ -125,7 +125,7 @@ function Invoke-Sse {
         -UseBasicParsing
 
     $content = [string]$response.Content
-    $events = [regex]::Matches($content, "(?m)^event:\s*(\S+)") | ForEach-Object { $_.Groups[1].Value }
+    $events = @([regex]::Matches($content, "(?m)^event:\s*(\S+)") | ForEach-Object { $_.Groups[1].Value })
     if ($events.Count -eq 0) {
         throw "$Name failed: no SSE events returned."
     }

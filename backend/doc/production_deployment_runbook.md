@@ -1,5 +1,7 @@
 # 生产部署与启动手册
 
+更新时间：2026-06-06
+
 > 目标环境: LoongArch + 银河麒麟 V11/V10 + Java 17  
 > 最终生产不依赖 Docker，仅运行 Spring Boot jar。
 
@@ -64,6 +66,8 @@ mvn clean package -DskipTests
 
 **生产环境必须通过环境变量注入配置，脚本不读取任何 .env 文件。**
 
+当 `SPRING_PROFILES_ACTIVE=prod` 或 `AIFIX_ENV=prod` 时，后端启动会执行强校验：弱 JWT、默认数据库密码、DevAuth 开启、DemoData 开启、Qwen 能力缺少 `DASHSCOPE_API_KEY`、向量检索缺少 `MILVUS_URI`/`MILVUS_TOKEN` 都会拒绝启动。
+
 ### 4.1 必要环境变量
 
 | 变量名 | 说明 | 示例 |
@@ -82,19 +86,33 @@ mvn clean package -DskipTests
 |---|---|---|
 | `SERVER_PORT` | `8080` | 服务端口 |
 | `SPRING_PROFILES_ACTIVE` | `prod` | Spring Profile |
+| `AIFIX_ENV` | 空 | 设为 `prod` 时也会触发生产安全校验 |
 | `AIFIX_LOG_DIR` | `./logs` | 日志目录 |
 | `AIFIX_JAR_PATH` | `./target/Aifix-0.0.1-SNAPSHOT.jar` | jar 路径 |
 | `AIFIX_PID_FILE` | `./aifix.pid` | PID 文件路径 |
 | `MILVUS_DATABASE` | `default` | Milvus 数据库名 |
-| `MILVUS_COLLECTION` | `aifix_knowledge_chunks` | 文本 chunk 集合名 |
-| `MILVUS_IMAGE_COLLECTION` | `aifix_knowledge_images` | 图片描述集合名 |
-| `AIFIX_DEMO_DATA_ENABLED` | `true` | 生产建议设为 `false` |
+| `MILVUS_COLLECTION` | `aifix_knowledge_chunks_text_embedding_v4_1024` | 文本 chunk 集合名 |
+| `MILVUS_IMAGE_COLLECTION` | `aifix_knowledge_images_text_embedding_v4_1024` | 图片描述集合名 |
+| `MILVUS_AUTO_CREATE_COLLECTION` | `true` | 启动时自动确保集合存在 |
+| `AIFIX_DEMO_DATA_ENABLED` | `false` | 生产必须为 `false` |
+| `AIFIX_DEV_AUTH_ENABLED` | `false` | 生产必须为 `false` |
+| `AIFIX_AI_DEFAULT_PROVIDER` | `qwen` | 默认 AI provider，可按能力单独覆盖 |
+| `AIFIX_AI_CHAT_PROVIDER` | `${AIFIX_AI_DEFAULT_PROVIDER}` | 聊天模型 provider，当前有效值为 `qwen` 或 `mimo` |
+| `AIFIX_AI_EMBEDDING_PROVIDER` | `${AIFIX_AI_DEFAULT_PROVIDER}` | 向量模型 provider，当前有效值为 `qwen` 或 `mimo`，生产检索通常为 `qwen` |
+| `AIFIX_AI_RERANK_PROVIDER` | `${AIFIX_AI_DEFAULT_PROVIDER}` | rerank provider，支持 `qwen` 或 `none` |
+| `QWEN_EMBEDDING_MODEL` | `text-embedding-v4` | 文本向量模型 |
+| `QWEN_EMBEDDING_DIMENSIONS` | `1024` | 向量维度 |
+| `QWEN_RERANK_MODEL` | `qwen3-rerank` | rerank 模型 |
+| `MIMO_BASE_URL` | `http://localhost:8317/v1` | OpenAI-compatible Mimo 服务地址 |
+| `MIMO_MODEL` | `mimo-v5.5-pro` | Mimo 聊天模型名 |
 | `AIFIX_AI_OCR_PROVIDER` | `baidu` | OCR 服务商 |
 | `BAIDU_OCR_API_KEY` | 空 | 百度 OCR API Key |
 | `BAIDU_OCR_SECRET_KEY` | 空 | 百度 OCR Secret Key |
 | `OCR_SPACE_API_KEY` | 空 | OCR.space 备用 Key |
 | `REDIS_HOST` | `localhost` | Redis 地址 |
 | `REDIS_PORT` | `6379` | Redis 端口 |
+
+当前 `AiCapabilityConfig` 对 chat、embedding、vision 仅特判 `mimo`，其他 provider 值会回落到 Qwen 实现；生产环境不要把这些能力配置为 `none`。`none` 当前主要用于 rerank no-op、OCR no-op 或图片描述跳过外部调用。
 
 ### 4.3 配置方式示例
 
@@ -111,6 +129,7 @@ DASHSCOPE_API_KEY=your-dashscope-api-key
 MILVUS_URI=your-cloud-vector-uri
 MILVUS_TOKEN=your-cloud-vector-token
 AIFIX_DEMO_DATA_ENABLED=false
+AIFIX_DEV_AUTH_ENABLED=false
 ```
 
 ---
@@ -212,7 +231,8 @@ tail -f /opt/aifix/logs/gc.log
 ### 安全
 
 - `AIFIX_JWT_SECRET` **必须**至少 32 位随机字符串，**禁止**使用默认值 `please-change-this-secret-before-production`，脚本会拒绝启动。
-- `AIFIX_DEMO_DATA_ENABLED` 生产环境建议设为 `false`，避免初始化演示数据。
+- `AIFIX_DEMO_DATA_ENABLED` 生产环境必须设为 `false`，避免初始化演示数据。
+- `AIFIX_DEV_AUTH_ENABLED` 生产环境必须设为 `false`，禁止暴露开发免登 Token。
 - 所有密钥通过环境变量注入，**禁止**写入代码仓库或提交到 Git。
 - 环境变量文件权限设为 `chmod 600`，仅应用用户可读。
 
@@ -245,7 +265,7 @@ tail -f /opt/aifix/logs/gc.log
 
 - [ ] Java 17 已安装，`java -version` 确认
 - [ ] MySQL 已运行，`aifix` 数据库已创建
-- [ ] 7 个必要环境变量已设置
+- [ ] 必要环境变量已设置，且生产安全校验项均满足
 - [ ] `AIFIX_JWT_SECRET` 已更换为强密钥
 - [ ] jar 文件已构建并传输至服务器
 - [ ] `start-prod.sh` 已赋予执行权限 (`chmod +x`)

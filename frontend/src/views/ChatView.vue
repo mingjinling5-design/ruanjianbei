@@ -18,21 +18,31 @@
 
         <div v-for="msg in chatMessages" :key="msg.id" class="chat-message" :class="msg.role">
           <strong>{{ msg.role === 'user' ? '维修人员' : '咨询助手' }}</strong>
-          <p class="message-content">
-            <template v-for="(segment, index) in parseMessageContent(msg)" :key="`${msg.id}-${index}`">
-              <span v-if="segment.type === 'text'">{{ segment.text }}</span>
-              <button
-                v-else
-                type="button"
-                class="image-ref"
-                :title="imageRefTitle(segment.image)"
-                @click="openImagePreview(segment.image)"
-              >
-                <img :src="resolveImageUrl(segment.image.imageUrl)" :alt="segment.image.title || '图片引用'" />
-                <span>查看图片</span>
-              </button>
-            </template>
-          </p>
+          <p class="message-content">{{ cleanMessageContent(msg.content) }}</p>
+          <div v-if="msg.role === 'assistant' && !msg.streaming" class="knowledge-reference-box">
+            <button type="button" @click="msg.referencesOpen = !msg.referencesOpen">
+              <span>引用知识库</span>
+              <em>{{ msg.referencesOpen ? '收起' : '展开' }}</em>
+            </button>
+            <div v-if="msg.referencesOpen" class="reference-list">
+              <article v-for="item in displayReferences(msg)" :key="`${item.title}-${item.section}-${item.imageUrl || ''}`" class="reference-card">
+                <button v-if="item.image" type="button" class="reference-image" @click="openImagePreview(item.image)">
+                  <img :src="resolveImageUrl(item.image.imageUrl)" :alt="item.title" />
+                </button>
+                <div class="reference-card-body">
+                  <div class="reference-meta">
+                    <b :class="item.kind === 'image' ? 'image' : 'text'">{{ item.kind === 'image' ? '图片' : '文本' }}</b>
+                    <span v-if="item.section">{{ item.section }}</span>
+                  </div>
+                  <strong>{{ item.title }}</strong>
+                  <em>{{ item.source }}</em>
+                  <p>{{ item.summary }}</p>
+                  <button v-if="item.viewerUrl" type="button" class="reference-open" @click="openReference(item.viewerUrl)">查看原文</button>
+                </div>
+              </article>
+              <div v-if="!displayReferences(msg).length" class="reference-empty">本轮未返回可展示的知识库引用。</div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -66,23 +76,37 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { Promotion, Upload } from '@element-plus/icons-vue'
 import { api } from '@/api/modules'
-import type { ChatImageEvidence } from '@/types'
+import type { ChatImageEvidence, ChatReferenceEvidence } from '@/types'
 
 let messageId = 1
 type ChatUiMessage = {
   id: number
   role: 'user' | 'assistant'
   content: string
+  streaming?: boolean
+  referencesOpen?: boolean
+  references?: ReferenceItem[]
   imageEvidences?: ChatImageEvidence[]
 }
 
-type MessageSegment =
-  | { type: 'text'; text: string }
-  | { type: 'image'; image: ChatImageEvidence }
+type ReferenceItem = {
+  title: string
+  source: string
+  section: string
+  summary: string
+  kind: 'text' | 'image'
+  imageUrl?: string
+  viewerUrl?: string
+  image?: ChatImageEvidence
+}
 
+const CHAT_MESSAGES_STORAGE_KEY = 'aifix:chat-view-messages'
+const CHAT_CONVERSATION_STORAGE_KEY = 'aifix-chat-conversation-id'
+const router = useRouter()
 const generating = ref(false)
 const chatInput = ref('')
 const previewImage = ref<ChatImageEvidence | null>(null)
@@ -95,39 +119,147 @@ const chatMessages = ref<ChatUiMessage[]>([
   { id: messageId++, role: 'assistant', content: '请描述设备型号、故障现象、报警码或上传图片，我将结合知识库给出检修建议。' }
 ])
 
-function findImageEvidence(msg: ChatUiMessage, imageId: string) {
-  return msg.imageEvidences?.find((image) => String(image.imageId) === imageId)
+function cleanMessageContent(content: string) {
+  const cleaned = String(content || '')
+    .replace(/\r/g, '')
+    .replace(/\{\{\s*IMG\s*:\s*[^}]+\s*\}\}/g, '')
+    .replace(/\[TXT-[^\]]+\]/g, '')
+    .replace(/\n?七、依据[\s\S]*?(?=\n八、参考图片|\n[一二三四五六七八九十]、|$)/g, '')
+    .replace(/\n?八、参考图片[\s\S]*$/g, '')
+    .replace(/\n?(依据|参考图片|引用知识来源)：[^\n]*/g, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+  return compactLegacyDiagnostic(cleaned)
+    .replace(/^(回复正文|初步判断|可能原因|风险等级|建议检查项|是否需要生成作业指引|下一步建议)：/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
 }
 
-function parseMessageContent(msg: ChatUiMessage): MessageSegment[] {
-  const segments: MessageSegment[] = []
-  const pattern = /\{\{\s*IMG\s*:\s*(\d+)\s*\}\}/g
-  let lastIndex = 0
+function compactLegacyDiagnostic(content: string) {
+  if (!(/[一二三四五六七八九十]+、(初步判断|可能原因|风险等级|建议检查项|下一步建议)/.test(content) || /回复正文：[\s\S]*初步判断：/.test(content))) return content
+  const section = (title: string) => {
+    const pattern = new RegExp(`(?:^|\\n)[一二三四五六七八九十]+、${title}\\n?([\\s\\S]*?)(?=\\n[一二三四五六七八九十]+、|$)`)
+    const match = content.match(pattern)
+    return match ? match[1].replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim() : ''
+  }
+  const truncate = (value: string, limit: number) => value.length > limit ? `${value.slice(0, limit)}...` : value
+  const cleanLine = (value: string) => String(value || '')
+    .replace(/风险等级：\S+/g, '')
+    .replace(/预期结果：.*$/g, '')
+    .replace(/检查方法：/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const firstUseful = content
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .find((line) => line && !/^[一二三四五六七八九十]+、/.test(line) && !/^（/.test(line)) || ''
+  const initial = section('初步判断')
+  const checks = section('建议检查项')
+  const next = section('下一步建议')
+  const methods: string[] = []
+  const methodPattern = /检查内容：([^。]*?)\s*检查方法：([\s\S]*?)(?=预期结果：|风险等级：|检查内容：|$)/g
   let match: RegExpExecArray | null
-
-  while ((match = pattern.exec(msg.content)) !== null) {
-    if (match.index > lastIndex) {
-      segments.push({ type: 'text', text: msg.content.slice(lastIndex, match.index) })
-    }
-
-    const image = findImageEvidence(msg, match[1])
-    if (image?.imageUrl) {
-      segments.push({ type: 'image', image })
-    } else {
-      segments.push({ type: 'text', text: match[0] })
-    }
-    lastIndex = pattern.lastIndex
+  while ((match = methodPattern.exec(checks))) {
+    const title = cleanLine(match[1])
+    const method = cleanLine(match[2])
+    if (method && !/安全停机|冷却|停机与冷却/.test(title + method)) methods.push(method)
   }
-
-  if (lastIndex < msg.content.length) {
-    segments.push({ type: 'text', text: msg.content.slice(lastIndex) })
+  const safety = /运行中|高温|带电|停机|冷却/.test(content)
+    ? '先停机、断电或熄火并等待冷却，确认无法误启动后再操作。'
+    : truncate(firstUseful || initial, 120)
+  if (methods.length) {
+    return [
+      safety,
+      ...methods.slice(0, 6).map((item, index) => `${index + 1}. ${truncate(item, 120)}`),
+      next ? `工单记录：${truncate(next, 120)}` : ''
+    ].filter(Boolean).join('\n')
   }
-  return segments.length ? segments : [{ type: 'text', text: msg.content }]
+  return [safety, truncate(initial || firstUseful, 220)].filter(Boolean).join('\n')
+}
+
+function sourceViewerParams(source?: ChatReferenceEvidence['sourceLocation']) {
+  const viewerUrl = source?.viewerUrl || ''
+  if (!viewerUrl) return {} as Record<string, string>
+  try {
+    const parsed = new URL(viewerUrl, window.location.origin)
+    return {
+      documentId: parsed.searchParams.get('documentId') || parsed.searchParams.get('id') || '',
+      page: parsed.searchParams.get('page') || '',
+      chunkId: parsed.searchParams.get('chunkId') || '',
+      imageId: parsed.searchParams.get('imageId') || ''
+    }
+  } catch {
+    return {} as Record<string, string>
+  }
+}
+
+function buildReferenceViewerUrl(reference: ChatReferenceEvidence | ChatImageEvidence) {
+  const source = reference.sourceLocation
+  const paramsFromUrl = sourceViewerParams(source)
+  const documentId = ('documentId' in reference ? reference.documentId : undefined) || source?.documentId || paramsFromUrl.documentId
+  if (!documentId) return ''
+  // Static detail pages are archived under frontend/del; references stay inside the official Vue workbench.
+  return '/user'
+}
+
+function toReferenceItems(references?: Array<string | ChatReferenceEvidence>, images?: ChatImageEvidence[]): ReferenceItem[] {
+  const textItems = (references || []).map((reference, index) => {
+    if (typeof reference === 'string') {
+      return {
+        title: reference,
+        section: `来源 ${index + 1}`,
+        source: '知识库',
+        summary: reference,
+        kind: 'text' as const
+      }
+    }
+    return {
+      title: reference.title || `知识片段 ${reference.chunkId || index + 1}`,
+      section: reference.pageNo ? `第 ${reference.pageNo} 页` : (reference.chunkId ? `片段 ${reference.chunkId}` : `来源 ${index + 1}`),
+      source: reference.pageNo ? `知识库文档第 ${reference.pageNo} 页` : '知识库文本',
+      summary: cleanReferenceSummary(reference.content, '已命中相关文本依据，可在知识库中查看原文。'),
+      viewerUrl: buildReferenceViewerUrl(reference),
+      kind: 'text' as const
+    }
+  })
+  const imageItems = (images || []).map((image, index) => ({
+    title: image.title || `图片 ${image.imageId || index + 1}`,
+    section: image.pageNo ? `第 ${image.pageNo} 页` : `图片 ${image.imageId || index + 1}`,
+    source: image.pageNo ? `知识库图片，第 ${image.pageNo} 页` : '知识库图片',
+    summary: cleanReferenceSummary(image.content || image.sourceLocation?.sectionTitle, '知识库图片原文，点击查看所在文档页面。'),
+    kind: 'image' as const,
+    imageUrl: image.imageUrl,
+    viewerUrl: buildReferenceViewerUrl(image),
+    image
+  }))
+  return [...textItems, ...imageItems]
+}
+
+function displayReferences(msg: ChatUiMessage) {
+  return msg.references || []
 }
 
 function resolveImageUrl(url: string) {
-  if (/^(https?:|data:|blob:)/i.test(url) || url.startsWith('/')) return url
-  return `/${url.replace(/^\/+/, '')}`
+  const value = String(url || '').trim()
+  if (!value || /^\{/.test(value)) return ''
+  if (/\/api\/knowledge\/images\/\d+$/i.test(value)) return ''
+  if (/^(https?:|data:|blob:)/i.test(value) || value.startsWith('/')) return value
+  return `/${value.replace(/^\/+/, '')}`
+}
+
+function cleanReferenceSummary(value: string | undefined, fallback: string) {
+  let text = String(value || '').trim()
+  const descriptionMatch = text.match(/(?:^|\n)\s*description\s*[:：]\s*([\s\S]*)$/i)
+  if (descriptionMatch) text = descriptionMatch[1].trim()
+  text = text
+    .replace(/(?:^|\n)\s*(imageType|pageNo|imageIndex|imageUrl|score|vectorId|metadata)\s*[:：].*/gi, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+  if (!text || /^\s*[\{\[]/.test(text) || /\b(sourceLocation|metadataJson|bboxJson|relatedChunkIdsJson)\b/i.test(text)) {
+    return fallback
+  }
+  return text.length > 180 ? `${text.slice(0, 180)}...` : text
 }
 
 function imageRefTitle(image: ChatImageEvidence) {
@@ -143,6 +275,11 @@ function closeImagePreview() {
   previewImage.value = null
 }
 
+async function openReference(url: string) {
+  if (!url) return
+  await router.push(url)
+}
+
 function handlePreviewKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && previewImage.value) {
     closeImagePreview()
@@ -153,30 +290,55 @@ async function sendChat() {
   if (!chatInput.value.trim() || generating.value) return
   const message = chatInput.value
   chatMessages.value.push({ id: messageId++, role: 'user', content: message })
-  const reply: ChatUiMessage = { id: messageId++, role: 'assistant', content: '' }
+  const reply: ChatUiMessage = { id: messageId++, role: 'assistant', content: '', streaming: true, references: [], referencesOpen: false }
   chatMessages.value.push(reply)
   generating.value = true
   chatInput.value = ''
   try {
-    const result = await api.chat({ message })
+    const result = await api.chat({ message, conversationId: localStorage.getItem(CHAT_CONVERSATION_STORAGE_KEY) || undefined })
     const text = result.reply
+    if (result.conversationId) localStorage.setItem(CHAT_CONVERSATION_STORAGE_KEY, result.conversationId)
     reply.imageEvidences = result.images || []
+    reply.references = toReferenceItems(result.references, result.images)
     let i = 0
     const timer = window.setInterval(() => {
       reply.content += text[i] || ''
       i += 1
       if (i >= text.length) {
         window.clearInterval(timer)
+        reply.streaming = false
         generating.value = false
       }
     }, 22)
   } catch (error) {
-    reply.content = error instanceof Error ? error.message : 'AI 瀵硅瘽璇锋眰澶辫触'
+    reply.content = error instanceof Error ? error.message : 'AI 对话请求失败'
+    reply.streaming = false
     generating.value = false
   }
 }
 
+function restoreMessages() {
+  try {
+    const rows = JSON.parse(localStorage.getItem(CHAT_MESSAGES_STORAGE_KEY) || '[]') as ChatUiMessage[]
+    if (Array.isArray(rows) && rows.length) {
+      chatMessages.value = rows.map((item) => ({ ...item, streaming: false, referencesOpen: false }))
+      messageId = Math.max(...chatMessages.value.map((item) => Number(item.id) || 0), 0) + 1
+    }
+  } catch {
+    localStorage.removeItem(CHAT_MESSAGES_STORAGE_KEY)
+  }
+}
+
+watch(chatMessages, (rows) => {
+  const persistable = rows
+    .filter((item) => !item.streaming)
+    .slice(-30)
+    .map((item) => ({ ...item, referencesOpen: false }))
+  localStorage.setItem(CHAT_MESSAGES_STORAGE_KEY, JSON.stringify(persistable))
+}, { deep: true })
+
 onMounted(() => {
+  restoreMessages()
   window.addEventListener('keydown', handlePreviewKeydown)
 })
 
@@ -269,6 +431,157 @@ onBeforeUnmount(() => {
 
 .message-content {
   white-space: pre-wrap;
+}
+
+.knowledge-reference-box {
+  margin-top: 12px;
+  border-top: 1px solid var(--soe-line);
+  padding-top: 10px;
+}
+
+.knowledge-reference-box > button {
+  width: 100%;
+  min-height: 34px;
+  border: 1px solid rgba(69, 220, 180, 0.24);
+  border-radius: 8px;
+  background: rgba(69, 220, 180, 0.08);
+  color: var(--soe-ink);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  font-weight: 900;
+}
+
+.knowledge-reference-box em {
+  color: var(--soe-accent);
+  font-style: normal;
+  font-size: 12px;
+}
+
+.reference-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.reference-card,
+.reference-empty {
+  padding: 10px;
+  border: 1px solid rgba(191, 219, 254, 0.7);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.04);
+}
+
+.reference-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.reference-card-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.reference-card strong {
+  display: block;
+  overflow: hidden;
+  color: var(--soe-ink);
+  font-size: 13px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reference-card em {
+  display: block;
+  margin-top: 2px;
+  color: var(--soe-ink-soft);
+  font-size: 12px;
+  font-style: normal;
+}
+
+.reference-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+  flex-wrap: wrap;
+}
+
+.reference-meta b,
+.reference-meta span {
+  min-height: 18px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.08);
+  color: var(--soe-ink-muted);
+  font-size: 10px;
+}
+
+.reference-meta b.text {
+  border: 1px solid rgba(59, 130, 246, 0.18);
+  background: rgba(59, 130, 246, 0.08);
+  color: #1d4ed8;
+}
+
+.reference-meta b.image {
+  border: 1px solid rgba(245, 158, 11, 0.2);
+  background: rgba(245, 158, 11, 0.1);
+  color: #b45309;
+}
+
+.reference-list p {
+  display: -webkit-box;
+  margin: 6px 0 0;
+  overflow: hidden;
+  color: var(--soe-ink-muted);
+  font-size: 12px;
+  line-height: 1.6;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.reference-open {
+  margin-top: 8px;
+  min-height: 26px;
+  padding: 3px 8px;
+  border: 1px solid rgba(59, 130, 246, 0.18);
+  border-radius: 6px;
+  background: rgba(59, 130, 246, 0.08);
+  color: #1d4ed8;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.reference-image {
+  width: 80px;
+  height: 64px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 1px solid var(--soe-line);
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.reference-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.reference-empty {
+  color: var(--soe-ink-soft);
+  font-size: 12px;
 }
 
 .image-ref {

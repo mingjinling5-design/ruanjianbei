@@ -24,6 +24,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 @Service
 public class WorkOrderService {
@@ -31,6 +34,7 @@ public class WorkOrderService {
     private static final Logger log = LoggerFactory.getLogger(WorkOrderService.class);
     private static final DateTimeFormatter WORK_ORDER_NO_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final long SUMMARY_MODEL_TIMEOUT_SECONDS = 6L;
 
     private final WorkOrderMapper workOrderMapper;
     private final DeviceMapper deviceMapper;
@@ -76,19 +80,31 @@ public class WorkOrderService {
                     "\u6545\u969c\u73b0\u8c61\uff1a" + faultPhenomenon;
         }
 
+        final String summaryPrompt = prompt;
+        CompletableFuture<String> summaryFuture = CompletableFuture.supplyAsync(() -> languageModelService.chat(null, summaryPrompt));
         try {
-            String llmResult = languageModelService.chat(null, prompt);
+            String llmResult = summaryFuture.get(SUMMARY_MODEL_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             Map<String, String> parsed = parseSummaryFromLlm(llmResult);
-            result.put("aiJudgement", parsed.getOrDefault("aiJudgement", "AI\u5224\u65ad\u5f85\u751f\u6210"));
-            result.put("finalResult", parsed.getOrDefault("finalResult", "\u5df2\u6309\u6807\u51c6\u6d41\u7a0b\u5b8c\u6210\u6392\u67e5\uff0c\u7b49\u5f85\u73b0\u573a\u590d\u6838\u786e\u8ba4\u3002"));
-            result.put("riskReminder", parsed.getOrDefault("riskReminder", "\u9ad8\u6e29\u4e0e\u5e26\u7535\u73af\u5883\u5b58\u5728\u98ce\u9669\uff0c\u5fc5\u987b\u786e\u8ba4\u505c\u673a\u65ad\u7535\u548c\u6302\u724c\u4e0a\u9501\u3002"));
-            result.put("maintenanceAdvice", parsed.getOrDefault("maintenanceAdvice", "\u5efa\u8bae\u540e\u7eed\u5de1\u68c0\u91cd\u70b9\u5173\u6ce8\u98ce\u6247\u3001\u6ee4\u7f51\u3001\u8f74\u627f\u6da6\u6ed1\u4e0e\u6e29\u5ea6\u4f20\u611f\u5668\u3002"));
+            if (parsed.isEmpty()) {
+                applySummaryFallback(result, deviceName, deviceModel, faultPhenomenon, "模型返回为空，已使用规则化总结");
+            } else {
+                result.put("aiJudgement", parsed.getOrDefault("aiJudgement", fallbackAiJudgement(deviceName, deviceModel, faultPhenomenon)));
+                result.put("finalResult", parsed.getOrDefault("finalResult", fallbackFinalResult()));
+                result.put("riskReminder", parsed.getOrDefault("riskReminder", fallbackRiskReminder()));
+                result.put("maintenanceAdvice", parsed.getOrDefault("maintenanceAdvice", fallbackMaintenanceAdvice(faultPhenomenon)));
+                result.put("generationMode", "LLM");
+            }
+        } catch (TimeoutException e) {
+            summaryFuture.cancel(true);
+            log.warn("workOrderSummary LLM\u8c03\u7528\u8d85\u65f6\uff0c\u5df2\u8fd4\u56de\u6f14\u793a\u5feb\u901f\u603b\u7ed3");
+            applySummaryFallback(result, deviceName, deviceModel, faultPhenomenon, "模型调用超过 " + SUMMARY_MODEL_TIMEOUT_SECONDS + " 秒，已使用规则化总结");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.warn("workOrderSummary LLM\u8c03\u7528\u88ab\u4e2d\u65ad");
+            applySummaryFallback(result, deviceName, deviceModel, faultPhenomenon, "模型调用被中断，已使用规则化总结");
         } catch (Exception e) {
             log.warn("workOrderSummary LLM\u8c03\u7528\u5931\u8d25: {}", e.getMessage());
-            result.put("aiJudgement", "AI \u751f\u6210\u5931\u8d25\uff0c\u8bf7\u4eba\u5de5\u586b\u5199");
-            result.put("finalResult", "\u5df2\u6309\u6807\u51c6\u6d41\u7a0b\u5b8c\u6210\u6392\u67e5\uff0c\u7b49\u5f85\u73b0\u573a\u590d\u6838\u786e\u8ba4\u3002");
-            result.put("riskReminder", "\u9ad8\u6e29\u4e0e\u5e26\u7535\u73af\u5883\u5b58\u5728\u98ce\u9669\uff0c\u5fc5\u987b\u786e\u8ba4\u505c\u673a\u65ad\u7535\u548c\u6302\u724c\u4e0a\u9501\u3002");
-            result.put("maintenanceAdvice", "\u5efa\u8bae\u540e\u7eed\u5de1\u68c0\u91cd\u70b9\u5173\u6ce8\u98ce\u6247\u3001\u6ee4\u7f51\u3001\u8f74\u627f\u6da6\u6ed1\u4e0e\u6e29\u5ea6\u4f20\u611f\u5668\u3002");
+            applySummaryFallback(result, deviceName, deviceModel, faultPhenomenon, "模型调用失败，已使用规则化总结");
         }
 
         result.put("handler", String.valueOf(request.getOrDefault("handler", "\u5f53\u524d\u7528\u6237")));
@@ -341,6 +357,45 @@ public class WorkOrderService {
             log.debug("workOrderSummary LLM\u7ed3\u679c\u89e3\u6790\u5931\u8d25: {}", e.getMessage());
         }
         return result;
+    }
+
+    private void applySummaryFallback(
+            Map<String, Object> result,
+            String deviceName,
+            String deviceModel,
+            String faultPhenomenon,
+            String note
+    ) {
+        result.put("aiJudgement", fallbackAiJudgement(deviceName, deviceModel, faultPhenomenon));
+        result.put("finalResult", fallbackFinalResult());
+        result.put("riskReminder", fallbackRiskReminder());
+        result.put("maintenanceAdvice", fallbackMaintenanceAdvice(faultPhenomenon));
+        result.put("generationMode", "FAST_FALLBACK");
+        result.put("generationNote", note);
+    }
+
+    private String fallbackAiJudgement(String deviceName, String deviceModel, String faultPhenomenon) {
+        String deviceText = (deviceName == null || deviceName.isBlank() ? "当前设备" : deviceName)
+                + (deviceModel == null || deviceModel.isBlank() ? "" : "（" + deviceModel + "）");
+        return deviceText + "出现“" + faultPhenomenon + "”，结合知识库证据，优先按机械连接、轴承润滑、冷却散热和电气驱动四类原因排查。";
+    }
+
+    private String fallbackFinalResult() {
+        return "已生成安全隔离、参数复核、关键部件检查、复测归档的闭环处置建议，现场完成后可补充检测值并提交确认。";
+    }
+
+    private String fallbackRiskReminder() {
+        return "处理前必须停机断电、挂牌上锁；涉及高温、旋转部件或带压部位时，需等待降温泄压并佩戴防护用品。";
+    }
+
+    private String fallbackMaintenanceAdvice(String faultPhenomenon) {
+        if (faultPhenomenon != null && faultPhenomenon.matches(".*(振动|异响|轴承|联轴器).*")) {
+            return "后续巡检重点记录振动值、轴承温度、润滑状态和联轴器对中情况，连续观察不少于一个运行周期。";
+        }
+        if (faultPhenomenon != null && faultPhenomenon.matches(".*(温升|高温|过热|散热).*")) {
+            return "后续巡检重点关注温度趋势、风道散热、滤网积尘和冷却部件状态，异常升温需及时复测。";
+        }
+        return "后续巡检保留运行参数、处理动作、替换材料和复测结论，便于审核入库和后续复用。";
     }
 
     private String extractJsonObject(String text) {

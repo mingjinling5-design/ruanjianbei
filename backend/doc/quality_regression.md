@@ -1,103 +1,171 @@
-# Chat RAG Quality Regression
+# Chat/RAG 质量回归
 
-`scripts/smoke-chat-rag.ps1` is a connectivity and response-shape check. Use `scripts/run-quality-regression.ps1` when you need an archiveable quality report over eval cases.
+更新时间：2026-06-06
 
-## Offline provider mode
+`scripts/smoke-chat-rag.ps1` 用于检查服务连通性和接口响应形状。需要可归档的质量报告时，使用 `scripts/run-quality-regression.ps1` 对评测用例执行确定性指标检查。
 
-Start the backend with external AI providers disabled:
+## 1. 运行方式
+
+从 `backend/` 目录执行：
+
+```powershell
+.\scripts\run-quality-regression.ps1 -BaseUrl "http://localhost:8080" -OutputDir ".\quality-reports"
+```
+
+常用参数：
+
+| 参数 | 说明 |
+| --- | --- |
+| `-BaseUrl` | 后端地址，默认从 `.env.local` / `.env` 的 `BACKEND_PORT` 推导 |
+| `-OutputDir` | 报告目录，默认 `backend/quality-reports` |
+| `-CasesFile` | 本地评测用例文件，默认 `scripts/eval_cases.sample.json` |
+| `-Username` / `-Password` | 登录账号，默认 `admin / 123456` |
+| `-MinPassRate` | 最小通过率，低于阈值时脚本非 0 退出 |
+| `-FailOnRegression` | 有失败用例或相对上一份报告退化时非 0 退出 |
+| `-AllowExternalProviders` | 明确允许外部 embedding/rerank provider |
+
+## 2. 离线 provider 约束
+
+默认情况下，脚本拒绝在可能调用外部 embedding 或 rerank provider 的配置下运行。启动后端前建议设置：
 
 ```dotenv
-AIFIX_AI_CHAT_PROVIDER=none
 AIFIX_AI_EMBEDDING_PROVIDER=none
 AIFIX_AI_RERANK_PROVIDER=none
 ```
 
-Then run:
+原因：
+
+- `/api/knowledge/search/hybrid` 会触发 embedding 和 rerank 链路。
+- 质量回归需要可重复，不应默认消耗 DashScope 或其他外部服务额度。
+- `QWEN_RERANK_MODEL` 只表示启用 Qwen rerank 时使用的模型；`AIFIX_AI_RERANK_PROVIDER=none` 时后端使用本地 no-op rerank，不应调用 DashScope `text-rerank`。
+
+注意当前后端没有 embedding no-op bean。`AIFIX_AI_EMBEDDING_PROVIDER=none` 是质量回归脚本的安全门槛，但 `AiCapabilityConfig` 对 embedding 仍会在非 `mimo` 时回落到 Qwen 实现；如果进程里配置了真实 `DASHSCOPE_API_KEY`，仍可能发起 embedding 调用。严格离线回归时不要提供真实模型 Key，或在隔离网络中运行，并接受 hybrid 检索降级到 MySQL 文本 fallback 和关键词召回。
+
+`AIFIX_AI_CHAT_PROVIDER` 不参与该脚本的核心检查；脚本只调用混合检索接口，不调用聊天生成接口。
+
+需要在线真实模型评测时，显式传入：
 
 ```powershell
-.\scripts\run-quality-regression.ps1 -BaseUrl "http://localhost:8080" -OutputDir ".\quality-reports" -FailOnRegression
+.\scripts\run-quality-regression.ps1 -AllowExternalProviders
 ```
 
-By default the script refuses to run when `AIFIX_AI_EMBEDDING_PROVIDER` or `AIFIX_AI_RERANK_PROVIDER` is not `none`, because `/api/knowledge/search/hybrid` can otherwise call DashScope embedding or rerank. `QWEN_RERANK_MODEL` only names the rerank model used when rerank provider is enabled; with `AIFIX_AI_RERANK_PROVIDER=none`, the backend uses local no-op rerank and must not call DashScope `text-rerank`.
+## 3. 用例来源
 
-Use `-AllowExternalProviders` only for an intentional online run.
+脚本登录后会依次尝试以下可选接口：
 
-## Metrics
+```text
+/api/eval/cases/enabled
+/api/eval/cases?enabled=true
+/api/eval-cases?enabled=true
+```
 
-The run uses deterministic checks only. It does not call an evaluation model.
+如果接口不可用，则读取：
 
-- `answer_non_empty`: passes when the deterministic answer text is not blank. In offline mode the answer is built from returned `mergedEvidences.content`, falling back to all evidence content.
-- `expected_keyword_hit`: passes when `expectedKeywords` coverage is greater than or equal to the case `minKeywordCoverage`.
-- `source_hit`: passes when `expectedSources` / `expectedCitations` coverage is greater than or equal to the case `minCitationCoverage`.
-- `no_forbidden_text`: passes when none of `forbiddenTexts` / `forbiddenText` appears in the answer or source text.
+```text
+scripts/eval_cases.sample.json
+```
 
-Each item report includes database-ready fields: `actual_answer`, `actual_sources_json`, `scores_json`, `passed`, and `failure_reason`. Failures include the `caseId`.
+单个用例可定义：
 
-## Thresholds
+| 字段 | 说明 |
+| --- | --- |
+| `id` / `caseId` / `name` | 用例 ID |
+| `title` | 用例标题 |
+| `enabled` | 是否启用 |
+| `query` / `text` / `question` | 检索问题 |
+| `deviceModel` | 设备型号过滤 |
+| `documentId`、`fileType`、`sourceType` | 检索过滤条件 |
+| `topK`、`imageTopK` | 文本和图片证据数量 |
+| `expectedKeywords` | 期望命中的关键词 |
+| `expectedSources` / `expectedCitations` | 期望来源 |
+| `forbiddenTexts` / `forbiddenText` | 禁止出现的文本 |
+| `minKeywordCoverage` | 关键词覆盖率阈值 |
+| `minCitationCoverage` | 来源覆盖率阈值 |
 
-Run-level status is based on pass rate:
+## 4. 指标
+
+该脚本只做确定性检查，不调用评测模型。
+
+| 指标 | 通过条件 |
+| --- | --- |
+| `answer_non_empty` | 由 `mergedEvidences.content` 或全部证据内容拼出的确定性答案不为空 |
+| `expected_keyword_hit` | `expectedKeywords` 覆盖率大于等于 `minKeywordCoverage` |
+| `source_hit` | `expectedSources` / `expectedCitations` 覆盖率大于等于 `minCitationCoverage` |
+| `no_forbidden_text` | 证据文本和确定性答案中不包含禁用文本 |
+
+脚本使用 `mergedEvidences` 作为主要答案来源；为空时回退到 `textEvidences` 和 `imageEvidences`。
+
+## 5. 阈值
+
+按通过率判断 Run 级别状态：
 
 ```powershell
 .\scripts\run-quality-regression.ps1 -MinPassRate 0.8
 ```
 
-You can also set the environment variable:
+也可以通过环境变量配置：
 
 ```powershell
 $env:MIN_PASS_RATE = "0.8"
 .\scripts\run-quality-regression.ps1
 ```
 
-If `pass_rate < MIN_PASS_RATE`, the script exits non-zero. The default threshold is `0`, so existing smoke-style runs keep working unless a threshold is configured.
+默认 `MIN_PASS_RATE=0`，用于保持 smoke 风格的宽松运行。设置阈值后，如果 `pass_rate < MIN_PASS_RATE`，脚本会非 0 退出。
 
-## Case loading
+## 6. 报告
 
-The script logs in, keeps the JWT only in memory, then tries these optional endpoints:
+脚本在 `OutputDir` 写入：
 
-- `/api/eval/cases/enabled`
-- `/api/eval/cases?enabled=true`
-- `/api/eval-cases?enabled=true`
+```text
+quality-regression-<timestamp>.json
+quality-regression-<timestamp>.md
+```
 
-If those endpoints are unavailable, it reads `scripts/eval_cases.sample.json` or the file passed with `-CasesFile`.
+汇总字段：
 
-Each case may define:
+| 字段 | 说明 |
+| --- | --- |
+| `total` / `totalCases` | 用例总数 |
+| `passed` / `passedCases` | 通过用例数 |
+| `failed` / `failedCases` | 失败用例数 |
+| `pass_rate` | 通过率 |
+| `status` | `PASS` 或 `FAIL` |
+| `responseOkCases` | API `code=200` 的用例数 |
+| `responseSuccessRate` | API 成功率 |
+| `averageKeywordCoverage` | 平均关键词覆盖率 |
+| `averageCitationCoverage` | 平均来源覆盖率 |
 
-- `id`, `title`, `enabled`
-- `query` or `text` or `question`
-- `deviceModel`, `documentId`, `fileType`, `sourceType`, `topK`, `imageTopK`
-- `expectedKeywords`
-- `expectedSources` or `expectedCitations`
-- `forbiddenTexts` or `forbiddenText`
-- `minKeywordCoverage`, `minCitationCoverage`
+单用例字段：
 
-## Report fields
+| 字段 | 说明 |
+| --- | --- |
+| `id` / `caseId` | 用例 ID |
+| `title`、`query`、`deviceModel` | 用例描述 |
+| `responseOk` | API 是否返回 `code=200` |
+| `passed` | 用例是否通过 |
+| `latencyMs` | 请求耗时 |
+| `keywordCoverage` | 关键词覆盖率 |
+| `citationCoverage` | 来源覆盖率 |
+| `textEvidenceCount` | 文本证据数 |
+| `imageEvidenceCount` | 图片证据数 |
+| `mergedEvidenceCount` | 合并证据数 |
+| `actual_answer` | 确定性答案文本 |
+| `actual_sources_json` | 实际来源列表 |
+| `scores_json` | 各指标得分 |
+| `failure_reason` / `failureReason` | 失败原因 |
 
-The script writes `quality-regression-<timestamp>.json` and `.md` into `OutputDir`.
+## 7. 回归判断
 
-Summary fields:
+启用 `-FailOnRegression` 后，脚本会和输出目录中上一份 `quality-regression-*.json` 对比：
 
-- `total`, `passed`, `failed`, `pass_rate`, `status`
-- `totalCases`
-- `passedCases`
-- `responseOkCases`
-- `responseSuccessRate`
-- `averageKeywordCoverage`
-- `averageCitationCoverage`
-- `failedCases`
+- `responseSuccessRate` 下降。
+- `averageKeywordCoverage` 下降。
+- `averageCitationCoverage` 下降。
+- 本轮存在失败用例。
 
-Per-case fields:
+满足任意条件时脚本非 0 退出。
 
-- `id`, `title`, `query`, `deviceModel`
-- `responseOk`, `passed`, `latencyMs`
-- `actual_answer`, `actual_sources_json`, `scores_json`, `failure_reason`
-- `keywordCoverage`, `foundKeywords`, `missingKeywords`
-- `citationCoverage`, `missingCitations`
-- `textEvidenceCount`, `imageEvidenceCount`, `mergedEvidenceCount`
-- `failureReason`
-
-When `-FailOnRegression` is set, the script exits non-zero if any case fails or if the latest previous JSON report in the same output directory has better response success, keyword coverage, or citation coverage.
-
-## Report example
+## 8. 输出示例
 
 ```text
 Summary: status=FAIL total=2 passed=1 failed=1 passRate=0.5 minPassRate=0.8

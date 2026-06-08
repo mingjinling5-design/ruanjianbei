@@ -3,6 +3,7 @@ import { mockApi } from './mock'
 import type {
   ChatRequest,
   ChatImageEvidence,
+  ChatReferenceEvidence,
   ChatResult,
   ChatStreamCallbacks,
   ChatStreamDone,
@@ -58,6 +59,7 @@ export const apiRoutes = {
   },
   knowledge: {
     getKnowledgeList: { method: 'GET', path: '/knowledge' },
+    listKnowledge: { method: 'GET', path: '/knowledge/documents' },
     getKnowledgeDetail: { method: 'GET', path: '/knowledge/{id}' },
     searchKnowledge: { method: 'POST', path: '/knowledge/search' },
     getKnowledgeLibraries: { method: 'GET', path: '/knowledge/libraries' },
@@ -68,7 +70,9 @@ export const apiRoutes = {
     deleteKnowledgeItem: { method: 'DELETE', path: '/knowledge/items/{id}' },
     uploadKnowledgeDocument: { method: 'POST', path: '/knowledge/documents' },
     getKnowledgeDocumentViewer: { method: 'GET', path: '/knowledge/documents/{id}/viewer' },
-    getKnowledgeDocumentFile: { method: 'GET', path: '/knowledge/documents/{id}/file' }
+    getKnowledgeDocumentFile: { method: 'GET', path: '/knowledge/documents/{id}/file' },
+    getKnowledgeChunkContext: { method: 'GET', path: '/knowledge/documents/{documentId}/chunks/{chunkId}/context' },
+    getKnowledgeImage: { method: 'GET', path: '/knowledge/images/{imageId}' }
   },
   ai: {
     chat: { method: 'POST', path: '/ai/chat' },
@@ -102,10 +106,12 @@ export const apiRoutes = {
     submitExperience: { method: 'POST', path: '/experiences' },
     getExperienceSubmissions: { method: 'GET', path: '/experiences' },
     approveExperience: { method: 'POST', path: '/experiences/{id}/approve' },
-    rejectExperience: { method: 'POST', path: '/experiences/{id}/reject' }
+    rejectExperience: { method: 'POST', path: '/experiences/{id}/reject' },
+    deleteExperience: { method: 'DELETE', path: '/experiences/{id}' }
   },
   admin: {
     getUsers: { method: 'GET', path: '/users' },
+    createUser: { method: 'POST', path: '/admin/users' },
     updateUserStatus: { method: 'PATCH', path: '/users/{id}/status' },
     getAdminLogs: { method: 'GET', path: '/admin/logs' },
     createAdminLog: { method: 'POST', path: '/admin/logs' },
@@ -114,6 +120,15 @@ export const apiRoutes = {
   notifications: {
     getNotifications: { method: 'GET', path: '/notifications' },
     markNotificationRead: { method: 'POST', path: '/notifications/{id}/read' }
+  },
+  agent: {
+    createAgentRun: { method: 'POST', path: '/agent/work-orders/draft' },
+    streamAgentRun: { method: 'POST', path: '/agent/work-orders/draft/stream' },
+    getAgentRun: { method: 'GET', path: '/agent/runs/{runId}' },
+    streamAgentRunById: { method: 'GET', path: '/agent/runs/{runId}/stream' },
+    listPendingConfirmations: { method: 'GET', path: '/agent/tool-confirmations/pending' },
+    confirmTool: { method: 'POST', path: '/agent/tool-confirmations/{confirmationId}/confirm' },
+    rejectTool: { method: 'POST', path: '/agent/tool-confirmations/{confirmationId}/reject' }
   }
 } as const
 
@@ -176,17 +191,28 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 function normalizeImageEvidence(value: unknown): ChatImageEvidence | undefined {
   const record = asRecord(value)
   if (!record) return undefined
-  const rawImageId = record.imageId ?? record.id
-  const imageUrl = record.imageUrl ?? record.url ?? record.src
+  const sourceLocation = asRecord(record.sourceLocation)
+  const rawImageId = record.imageId ?? sourceLocation?.imageId ?? record.id
+  const imageUrl = record.imageUrl ?? record.url ?? record.src ?? sourceLocation?.sourceUrl
   if (rawImageId == null || imageUrl == null) return undefined
-  const rawPageNo = record.pageNo ?? record.page
+  const rawPageNo = record.pageNo ?? record.page ?? sourceLocation?.pageNumber
   const pageNo = rawPageNo == null || rawPageNo === '' ? undefined : Number(rawPageNo)
   return {
     imageId: typeof rawImageId === 'number' ? rawImageId : String(rawImageId),
     imageUrl: String(imageUrl),
-    title: record.title == null ? undefined : String(record.title),
+    title: record.title == null && sourceLocation?.fileName == null ? undefined : String(record.title ?? sourceLocation?.fileName),
     pageNo: Number.isFinite(pageNo) ? pageNo : undefined,
-    content: record.content == null ? undefined : String(record.content)
+    content: record.content == null ? undefined : String(record.content),
+    sourceLocation: sourceLocation ? {
+      documentId: sourceLocation.documentId == null ? undefined : String(sourceLocation.documentId),
+      chunkId: sourceLocation.chunkId == null ? undefined : String(sourceLocation.chunkId),
+      imageId: sourceLocation.imageId == null ? undefined : String(sourceLocation.imageId),
+      pageNumber: Number.isFinite(Number(sourceLocation.pageNumber)) ? Number(sourceLocation.pageNumber) : undefined,
+      fileName: sourceLocation.fileName == null ? undefined : String(sourceLocation.fileName),
+      sectionTitle: sourceLocation.sectionTitle == null ? undefined : String(sourceLocation.sectionTitle),
+      sourceUrl: sourceLocation.sourceUrl == null ? undefined : String(sourceLocation.sourceUrl),
+      viewerUrl: sourceLocation.viewerUrl == null ? undefined : String(sourceLocation.viewerUrl)
+    } : undefined
   }
 }
 
@@ -201,6 +227,53 @@ function imagesFromRecord(record?: Record<string, unknown>) {
   return normalizeImageEvidences(record.images ?? record.imageEvidences)
 }
 
+function normalizeReferenceEvidence(value: unknown): ChatReferenceEvidence | undefined {
+  const record = asRecord(value)
+  if (!record) return undefined
+  const sourceLocation = asRecord(record.sourceLocation)
+  const evidenceType = record.evidenceType == null ? undefined : String(record.evidenceType)
+  const chunkId = record.chunkId ?? sourceLocation?.chunkId ?? record.id
+  const imageId = record.imageId ?? sourceLocation?.imageId
+  const content = record.content ?? record.summary ?? record.text
+  if (chunkId == null && imageId == null && content == null && record.title == null) return undefined
+  const rawPageNo = record.pageNo ?? record.page ?? sourceLocation?.pageNumber
+  const pageNo = rawPageNo == null || rawPageNo === '' ? undefined : Number(rawPageNo)
+  const rawScore = record.score
+  const score = rawScore == null || rawScore === '' ? undefined : Number(rawScore)
+  return {
+    evidenceType,
+    documentId: record.documentId == null && sourceLocation?.documentId == null ? undefined : String(record.documentId ?? sourceLocation?.documentId),
+    chunkId: chunkId == null ? undefined : String(chunkId),
+    imageId: imageId == null ? undefined : String(imageId),
+    title: record.title == null && sourceLocation?.fileName == null ? undefined : String(record.title ?? sourceLocation?.fileName),
+    content: content == null ? undefined : String(content),
+    imageUrl: record.imageUrl == null && sourceLocation?.sourceUrl == null ? undefined : String(record.imageUrl ?? sourceLocation?.sourceUrl),
+    pageNo: Number.isFinite(pageNo) ? pageNo : undefined,
+    score: Number.isFinite(score) ? score : undefined,
+    sourceLocation: sourceLocation ? {
+      documentId: sourceLocation.documentId == null ? undefined : String(sourceLocation.documentId),
+      chunkId: sourceLocation.chunkId == null ? undefined : String(sourceLocation.chunkId),
+      imageId: sourceLocation.imageId == null ? undefined : String(sourceLocation.imageId),
+      pageNumber: Number.isFinite(Number(sourceLocation.pageNumber)) ? Number(sourceLocation.pageNumber) : undefined,
+      fileName: sourceLocation.fileName == null ? undefined : String(sourceLocation.fileName),
+      sectionTitle: sourceLocation.sectionTitle == null ? undefined : String(sourceLocation.sectionTitle),
+      sourceUrl: sourceLocation.sourceUrl == null ? undefined : String(sourceLocation.sourceUrl),
+      viewerUrl: sourceLocation.viewerUrl == null ? undefined : String(sourceLocation.viewerUrl)
+    } : undefined
+  }
+}
+
+function normalizeReferenceEvidences(value: unknown): ChatReferenceEvidence[] {
+  return Array.isArray(value)
+    ? value.map(normalizeReferenceEvidence).filter((item): item is ChatReferenceEvidence => Boolean(item))
+    : []
+}
+
+function referencesFromRecord(record?: Record<string, unknown>) {
+  if (!record) return []
+  return normalizeReferenceEvidences(record.references ?? record.textEvidences)
+}
+
 function mergeImages(target: ChatImageEvidence[], incoming: ChatImageEvidence[]) {
   for (const image of incoming) {
     const key = String(image.imageId)
@@ -209,6 +282,18 @@ function mergeImages(target: ChatImageEvidence[], incoming: ChatImageEvidence[])
       target.push(image)
     } else {
       target[index] = { ...target[index], ...image }
+    }
+  }
+}
+
+function mergeReferences(target: ChatReferenceEvidence[], incoming: ChatReferenceEvidence[]) {
+  for (const reference of incoming) {
+    const key = `${reference.evidenceType || 'TEXT'}:${reference.chunkId || reference.imageId || reference.title || reference.content}`
+    const index = target.findIndex((item) => `${item.evidenceType || 'TEXT'}:${item.chunkId || item.imageId || item.title || item.content}` === key)
+    if (index === -1) {
+      target.push(reference)
+    } else {
+      target[index] = { ...target[index], ...reference }
     }
   }
 }
@@ -346,6 +431,7 @@ async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbac
   let conversationId: string | undefined
   let messageId: string | undefined
   const images: ChatImageEvidence[] = []
+  const references: ChatReferenceEvidence[] = []
 
   const consume = (block: string) => {
     const parsed = parseSseBlock(block)
@@ -353,22 +439,24 @@ async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbac
 
     if (parsed.event === 'session') {
       const normalized = normalizeSseEvent(parsed.event, parsed.data)
+      mergeReferences(references, referencesFromRecord(normalized.record))
       mergeImages(images, imagesFromRecord(normalized.record))
       const session = normalized.record as unknown as ChatStreamSession
       conversationId = session.conversationId || conversationId
       messageId = session.messageId || messageId
-      callbacks.onSession?.({ ...session, images: session.images || [...images] })
+      callbacks.onSession?.({ ...session, references: session.references || [...references], images: session.images || [...images] })
       return
     }
 
     if (parsed.event === 'done') {
       const normalized = normalizeSseEvent(parsed.event, parsed.data)
+      mergeReferences(references, referencesFromRecord(normalized.record))
       mergeImages(images, imagesFromRecord(normalized.record))
       const done = normalized.record as unknown as ChatStreamDone
       conversationId = done.conversationId || conversationId
       messageId = done.messageId || messageId
       if (done.answer) reply = done.answer
-      callbacks.onDone?.({ ...done, images: done.images || [...images] })
+      callbacks.onDone?.({ ...done, references: done.references || [...references], images: done.images || [...images] })
       return
     }
 
@@ -409,11 +497,121 @@ async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbac
     signal?.removeEventListener('abort', cancelReader)
   }
 
-  return { reply, references: [], images, conversationId, messageId }
+  return { reply, references, images, conversationId, messageId }
+}
+
+type AgentStreamCallbacks = {
+  signal?: AbortSignal
+  onRun?: (event: Record<string, unknown>) => void
+  onStepStarted?: (event: Record<string, unknown>) => void
+  onStepFinished?: (event: Record<string, unknown>) => void
+  onConfirmationRequired?: (event: Record<string, unknown>) => void
+  onDone?: (event: Record<string, unknown>) => void
+  onError?: (error: Error) => void
+}
+
+async function streamAgentRequest(
+  path: string,
+  options: { method?: 'GET' | 'POST'; data?: Record<string, unknown>; callbacks?: AgentStreamCallbacks } = {}
+) {
+  const callbacks = options.callbacks || {}
+  const { signal } = callbacks
+  if (useMock) {
+    return reservedPayload<{ runId: string; result: Record<string, unknown> | null }>(`${options.method || 'POST'} ${path}`, options.data)
+  }
+
+  const response = await fetch(apiUrl(path), {
+    method: options.method || 'POST',
+    headers: authHeaders(),
+    signal,
+    body: options.method === 'GET' ? undefined : JSON.stringify(options.data || {})
+  })
+
+  if (!response.ok || !response.body) {
+    throw new Error(await response.text() || `Agent stream request failed: ${response.status}`)
+  }
+
+  if (!String(response.headers.get('content-type') || '').includes('text/event-stream')) {
+    const text = await response.text()
+    try {
+      unwrapPayload(parsePayload(text))
+    } catch (error) {
+      throw error
+    }
+    throw new Error(text || 'Agent stream did not return text/event-stream')
+  }
+
+  const reader = response.body.getReader()
+  const cancelReader = () => {
+    reader.cancel().catch(() => undefined)
+  }
+  signal?.addEventListener('abort', cancelReader, { once: true })
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let runId = ''
+  let result: Record<string, unknown> | null = null
+
+  const consume = (block: string) => {
+    const parsed = parseSseBlock(block)
+    if (!parsed.data) return
+    const normalized = normalizeSseEvent(parsed.event, parsed.data)
+    const event = (normalized.record || {}) as Record<string, unknown>
+    if (typeof event.runId === 'string') runId = event.runId
+
+    if (parsed.event === 'run') callbacks.onRun?.(event)
+    else if (parsed.event === 'step_started') callbacks.onStepStarted?.(event)
+    else if (parsed.event === 'step_finished') callbacks.onStepFinished?.(event)
+    else if (parsed.event === 'confirmation_required') callbacks.onConfirmationRequired?.(event)
+    else if (parsed.event === 'done') {
+      result = event
+      callbacks.onDone?.(event)
+    } else if (parsed.event === 'error') {
+      const error = new Error(String(event.error || event.message || 'Agent stream failed'))
+      callbacks.onError?.(error)
+      throw error
+    }
+  }
+
+  try {
+    while (true) {
+      throwIfAborted(signal)
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let separator = nextSseSeparator(buffer)
+      while (separator !== -1) {
+        const block = buffer.slice(0, separator).trim()
+        buffer = buffer.slice(separator + sseSeparatorLength(buffer, separator))
+        if (block) consume(block)
+        separator = nextSseSeparator(buffer)
+      }
+    }
+
+    throwIfAborted(signal)
+    buffer += decoder.decode()
+    if (buffer.trim()) consume(buffer.trim())
+  } finally {
+    signal?.removeEventListener('abort', cancelReader)
+  }
+
+  return { runId, result }
 }
 
 export const api = {
   routes: apiRoutes,
+
+  getEndpoint: (name: string) => {
+    for (const group of Object.values(apiRoutes)) {
+      const route = (group as Record<string, ApiRoute>)[name]
+      if (route) return `${route.method} /api${route.path}`
+    }
+    return ''
+  },
+
+  ensureAuthToken: () => {
+    const token = localStorage.getItem('token')
+    return token ? Promise.resolve(token) : Promise.reject(new Error('请先登录后再访问系统数据'))
+  },
 
   login: (data: { username: string; password: string; portal?: 'user' | 'admin' }) =>
     request<LoginResult>(() => mockApi.login(data), () => http.post('/auth/login', { username: data.username, password: data.password })),
@@ -443,6 +641,9 @@ export const api = {
     routeRequest(apiRoutes.dashboard.getChartData, { params }),
 
   getWorkOrders: (params?: Record<string, unknown>) =>
+    request<WorkOrderRow[]>(() => mockApi.getWorkOrders(params), () => http.get('/work-orders', { params })),
+
+  listWorkOrders: (params?: Record<string, unknown>) =>
     request<WorkOrderRow[]>(() => mockApi.getWorkOrders(params), () => http.get('/work-orders', { params })),
 
   listMyWorkOrders: (params?: Record<string, unknown>) =>
@@ -478,10 +679,16 @@ export const api = {
   getKnowledgeList: (params?: Record<string, unknown>) =>
     request<KnowledgeRow[]>(() => mockApi.getKnowledgeList(params), () => http.get('/knowledge', { params })),
 
+  listKnowledge: (params?: Record<string, unknown>) =>
+    routeRequest<KnowledgeRow[]>(apiRoutes.knowledge.listKnowledge, { params }),
+
   getKnowledgeDetail: (id: string) =>
     routeRequest<KnowledgeRow>(apiRoutes.knowledge.getKnowledgeDetail, { pathParams: { id } }),
 
   getKnowledgeLibraries: (params?: Record<string, unknown>) =>
+    routeRequest(apiRoutes.knowledge.getKnowledgeLibraries, { params }),
+
+  listKnowledgeLibraries: (params?: Record<string, unknown>) =>
     routeRequest(apiRoutes.knowledge.getKnowledgeLibraries, { params }),
 
   createKnowledgeLibrary: (data: Record<string, unknown>) =>
@@ -517,10 +724,22 @@ export const api = {
   getKnowledgeDocumentFile: (id: string) =>
     routeRequest(apiRoutes.knowledge.getKnowledgeDocumentFile, { pathParams: { id } }),
 
+  getKnowledgeDocumentFileUrl: (id: string) =>
+    apiUrl(fillPath(apiRoutes.knowledge.getKnowledgeDocumentFile.path, { id })),
+
+  getKnowledgeChunkContext: (documentId: string, chunkId: string, params?: Record<string, unknown>) =>
+    routeRequest(apiRoutes.knowledge.getKnowledgeChunkContext, { pathParams: { documentId, chunkId }, params }),
+
+  getKnowledgeImage: (imageId: string) =>
+    routeRequest(apiRoutes.knowledge.getKnowledgeImage, { pathParams: { imageId } }),
+
   submitExperience: (data: SubmitExperienceRequest) =>
     request<ExperienceSubmission>(() => mockApi.submitExperience(data), () => http.post('/experiences', data)),
 
   getExperienceSubmissions: (params?: Record<string, unknown>) =>
+    request<ExperienceSubmission[]>(() => mockApi.getExperienceSubmissions(params), () => http.get('/experiences', { params })),
+
+  listExperienceSubmissions: (params?: Record<string, unknown>) =>
     request<ExperienceSubmission[]>(() => mockApi.getExperienceSubmissions(params), () => http.get('/experiences', { params })),
 
   approveExperience: (id: string) =>
@@ -529,11 +748,20 @@ export const api = {
   rejectExperience: (id: string) =>
     request(() => mockApi.rejectExperience(id), () => http.post(`/experiences/${id}/reject`)),
 
+  deleteExperience: (id: string) =>
+    routeRequest(apiRoutes.experiences.deleteExperience, { pathParams: { id } }),
+
   submitAiFeedback: (data: Record<string, unknown>) =>
     routeRequest(apiRoutes.ai.submitAiFeedback, { data }),
 
   getUsers: () =>
     request<UserRow[]>(() => mockApi.getUsers(), () => http.get('/users')),
+
+  listUsers: (params?: Record<string, unknown>) =>
+    routeRequest<UserRow[]>(apiRoutes.admin.getUsers, { params }),
+
+  createUser: (data: Record<string, unknown>) =>
+    routeRequest(apiRoutes.admin.createUser, { data }),
 
   updateUserStatus: (id: string, status: string) =>
     routeRequest(apiRoutes.admin.updateUserStatus, { pathParams: { id }, data: { status } }),
@@ -555,6 +783,9 @@ export const api = {
         : []
     }),
 
+  listDevices: (params?: Record<string, unknown>) =>
+    routeRequest<DeviceRow[]>(apiRoutes.devices.getDevices, { params }),
+
   getDeviceDetail: (id: string) =>
     routeRequest<DeviceRow>(apiRoutes.devices.getDeviceDetail, { pathParams: { id } }),
 
@@ -569,6 +800,9 @@ export const api = {
 
   getEquipmentModels: () =>
     request<EquipmentModel[]>(() => mockApi.getEquipmentModels(), () => http.get('/equipment/models')),
+
+  listEquipmentModels: (params?: Record<string, unknown>) =>
+    routeRequest<EquipmentModel[]>(apiRoutes.devices.getEquipmentModels, { params }),
 
   getRepairSteps: () =>
     request<RepairStep[]>(() => mockApi.getRepairSteps(), () => http.get('/workflow/repair-steps')),
@@ -603,6 +837,9 @@ export const api = {
   getAdminLogs: (params?: Record<string, unknown>) =>
     routeRequest(apiRoutes.admin.getAdminLogs, { params }),
 
+  listAdminLogs: (params?: Record<string, unknown>) =>
+    routeRequest(apiRoutes.admin.getAdminLogs, { params }),
+
   createAdminLog: (data: Record<string, unknown>) =>
     routeRequest(apiRoutes.admin.createAdminLog, { data }),
 
@@ -612,6 +849,33 @@ export const api = {
   getNotifications: (params?: Record<string, unknown>) =>
     routeRequest(apiRoutes.notifications.getNotifications, { params }),
 
+  listNotifications: (params?: Record<string, unknown>) =>
+    routeRequest(apiRoutes.notifications.getNotifications, { params }),
+
   markNotificationRead: (id: string) =>
-    routeRequest(apiRoutes.notifications.markNotificationRead, { pathParams: { id } })
+    routeRequest(apiRoutes.notifications.markNotificationRead, { pathParams: { id } }),
+
+  createAgentRun: (data: Record<string, unknown>) =>
+    routeRequest(apiRoutes.agent.createAgentRun, { data }),
+
+  streamAgentRun: (data: Record<string, unknown>, callbacks?: AgentStreamCallbacks) =>
+    streamAgentRequest(apiRoutes.agent.streamAgentRun.path, { data, callbacks }),
+
+  startAgentRun: (data: Record<string, unknown>, callbacks?: AgentStreamCallbacks) =>
+    streamAgentRequest(apiRoutes.agent.streamAgentRun.path, { data, callbacks }),
+
+  getAgentRun: (runId: string) =>
+    routeRequest(apiRoutes.agent.getAgentRun, { pathParams: { runId } }),
+
+  streamAgentRunById: (runId: string, callbacks?: AgentStreamCallbacks) =>
+    streamAgentRequest(fillPath(apiRoutes.agent.streamAgentRunById.path, { runId }), { method: 'GET', callbacks }),
+
+  listPendingConfirmations: (runId?: string) =>
+    routeRequest(apiRoutes.agent.listPendingConfirmations, { params: runId ? { runId } : undefined }),
+
+  confirmTool: (confirmationId: string) =>
+    routeRequest(apiRoutes.agent.confirmTool, { pathParams: { confirmationId } }),
+
+  rejectTool: (confirmationId: string, reason?: string) =>
+    routeRequest(apiRoutes.agent.rejectTool, { pathParams: { confirmationId }, data: { reason } })
 }

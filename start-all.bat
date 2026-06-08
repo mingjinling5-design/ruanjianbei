@@ -15,7 +15,8 @@ if not "%EXIT_CODE%"=="0" (
 
 echo Startup finished.
 echo Frontend: http://localhost:5173
-echo Admin:    http://localhost:5173/admin/index.html
+echo User:     http://localhost:5173/user/login
+echo Admin:    http://localhost:5173/admin/login
 echo Backend:  http://localhost:8080
 echo.
 pause

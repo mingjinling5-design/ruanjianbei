@@ -2,7 +2,7 @@
 
 > 适用范围：Aifix 后端生产 / 预发布环境的 MySQL 数据库迁移操作。  
 > 权威依据：`AGENTS.md`、`application.yml`、`pom.xml`、`src/main/resources/db/migration/`。  
-> 最后更新：2026-05-24。
+> 最后更新：2026-06-06。
 
 ---
 
@@ -38,6 +38,17 @@ V10__extend_agent_tool_confirmations_audit_payload.sql
 V11__extend_ai_feedback_classification.sql
 V12__create_eval_run_tables.sql
 V13__create_task_alerts.sql
+V14__ensure_sop_and_audit_tables.sql
+V15__create_frontend_integration_tables.sql
+V16__remove_demo_knowledge_libraries.sql
+V17__add_knowledge_document_metadata.sql
+V18__approve_frontend_uploads_for_indexing.sql
+V19__reset_vectors_for_text_embedding_v4.sql
+V20__retry_image_vectors_after_shared_collection.sql
+V21__retry_image_vectors_after_shared_schema.sql
+V22__retry_image_vectors_after_chunk_text_truncate.sql
+V23__retry_image_vectors_after_description_truncate.sql
+V24__retry_image_descriptions_after_truncate.sql
 ```
 
 **V2 特殊说明：** `V2__chat_session_schema_fix.sql` 是历史失败点的幂等修复脚本。它通过 `information_schema` 动态判断列是否存在，使用 `PREPARE/EXECUTE` 执行条件 DDL。`FlywayRepairConfig` 在启动时先执行 `repair()` 清除 V2 的历史失败标记，再执行 `migrate()`，确保新旧库均能平滑通过。
@@ -92,7 +103,7 @@ mysqldump \
 ```bash
 # 检查备份文件非空且包含关键表
 grep -c "CREATE TABLE" aifix_backup_*.sql
-# 预期：>= 当前表数量（当前约 15+ 张表）
+# 预期：>= 当前表数量（当前约 20+ 张表）
 
 # 可选：恢复到测试库验证
 mysql -h <TEST_HOST> -u ${MYSQL_USERNAME} -p aifix_test < aifix_backup_*.sql
@@ -259,7 +270,7 @@ java -jar Aifix-<previous_version>.SNAPSHOT.jar
 V{序号}__{描述}.sql
 ```
 
-- 序号：递增整数，当前最大为 `V13`，下一个为 `V14`。
+- 序号：递增整数，当前最大为 `V24`，下一个为 `V25`。
 - 描述：小写字母 + 下划线，简明描述变更内容。
 - 分隔符：**双下划线** `__` 分隔序号和描述。
 - **V 脚本一旦执行成功，不可修改内容。**
@@ -267,8 +278,8 @@ V{序号}__{描述}.sql
 示例：
 
 ```
-V14__add_document_review_status.sql
-V15__create_knowledge_tags_table.sql
+V25__add_document_review_status.sql
+V26__create_knowledge_tags_table.sql
 ```
 
 ### 8.2 可重复脚本（Repeatable）

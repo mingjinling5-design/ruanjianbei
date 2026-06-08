@@ -52,12 +52,12 @@
     type WorkOrderStatus = "处理中" | "待确认" | "已关闭"
     ```
 - **路由规范**：
-  - 普通用户登录：`/#/user/login`
-  - 普通用户注册：`/#/user/register`
-  - 普通用户找回密码：`/#/user/forgot`
-  - 普通用户网页：`/#/user`
-  - 管理员登录：`/#/admin/login`
-  - 管理员网页：`/#/admin`
+  - 普通用户登录：`/user/login`
+  - 普通用户注册：`/user/register`
+  - 普通用户找回密码：`/user/forgot`
+  - 普通用户网页：`/user/dashboard`
+  - 管理员登录：`/admin/login`
+  - 管理员网页：`/admin/overview`
 
 ## 5. AI 与大模型交互规范
 - 智能对话必须服务于设备检修，不能做成普通聊天页。

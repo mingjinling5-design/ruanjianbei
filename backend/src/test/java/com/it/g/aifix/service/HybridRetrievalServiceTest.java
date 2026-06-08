@@ -151,6 +151,7 @@ class HybridRetrievalServiceTest {
         when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
         when(documentMapper.selectById(10L)).thenReturn(document);
         when(chunkMapper.selectById(100L)).thenReturn(vectorChunk);
+        when(chunkMapper.selectById(101L)).thenReturn(keywordChunk);
         when(imageMapper.selectList(any())).thenReturn(List.of());
 
         KeywordSearchService keywordSearchService = new KeywordSearchService(documentMapper, chunkMapper, imageMapper) {
@@ -219,6 +220,8 @@ class HybridRetrievalServiceTest {
         when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(2))).thenReturn(List.of());
         when(vectorStoreService.searchByText(any(), any(VectorSearchFilter.class), eq(2))).thenReturn(List.of());
         when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
+        when(documentMapper.selectById(10L)).thenReturn(document);
+        when(chunkMapper.selectById(101L)).thenReturn(keywordChunk);
 
         KeywordSearchService keywordSearchService = new KeywordSearchService(documentMapper, chunkMapper, imageMapper) {
             @Override
@@ -274,6 +277,187 @@ class HybridRetrievalServiceTest {
         assertThat(response.hasEvidence()).isTrue();
         assertThat(response.confidence()).isEqualTo(0.05D);
         assertThat(response.mergedEvidences()).anyMatch(evidence -> Long.valueOf(101L).equals(evidence.chunkId()));
+    }
+
+    @Test
+    void retrieveDeduplicatesSameManualPageAcrossDuplicateDocuments() {
+        EmbeddingModelService embeddingModelService = mock(EmbeddingModelService.class);
+        VectorStoreService vectorStoreService = mock(VectorStoreService.class);
+        ImageVectorStoreService imageVectorStoreService = mock(ImageVectorStoreService.class);
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+
+        String samePageText = "3.3 Install the engine. Add engine oil and tighten drain bolts to the specified torque.";
+        KnowledgeDocument firstDocument = new KnowledgeDocument();
+        firstDocument.setId(3L);
+        firstDocument.setTitle("Motorcycle engine manual");
+        KnowledgeDocument secondDocument = new KnowledgeDocument();
+        secondDocument.setId(4L);
+        secondDocument.setTitle("Motorcycle engine manual");
+        KnowledgeDocumentChunk firstChunk = new KnowledgeDocumentChunk();
+        firstChunk.setId(301L);
+        firstChunk.setDocumentId(3L);
+        firstChunk.setChunkText(samePageText);
+        firstChunk.setPageNumber(8);
+        KnowledgeDocumentChunk secondChunk = new KnowledgeDocumentChunk();
+        secondChunk.setId(401L);
+        secondChunk.setDocumentId(4L);
+        secondChunk.setChunkText(samePageText);
+        secondChunk.setPageNumber(8);
+        KeywordSearchService keywordSearchService = new KeywordSearchService(documentMapper, chunkMapper, imageMapper) {
+            @Override
+            public boolean hasExactMatchSignal(String query) {
+                return true;
+            }
+
+            @Override
+            public List<RagEvidence> searchTextChunks(String query, VectorSearchFilter filter, int topK) {
+                return List.of(
+                        new RagEvidence(RagEvidenceType.TEXT, 3L, 301L, null,
+                                "Motorcycle engine manual", samePageText, null, 8, 1.0D,
+                                Map.of("source", "keyword_text")),
+                        new RagEvidence(RagEvidenceType.TEXT, 4L, 401L, null,
+                                "Motorcycle engine manual", samePageText, null, 8, 0.98D,
+                                Map.of("source", "keyword_text"))
+                );
+            }
+
+            @Override
+            public List<RagEvidence> searchImageDescriptions(String query, VectorSearchFilter filter, int topK) {
+                return List.of();
+            }
+        };
+
+        when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(5))).thenReturn(List.of());
+        when(vectorStoreService.searchByText(any(), any(VectorSearchFilter.class), eq(5))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
+        when(documentMapper.selectById(3L)).thenReturn(firstDocument);
+        when(documentMapper.selectById(4L)).thenReturn(secondDocument);
+        when(chunkMapper.selectById(301L)).thenReturn(firstChunk);
+        when(chunkMapper.selectById(401L)).thenReturn(secondChunk);
+
+        HybridRetrievalService service = service(
+                embeddingModelService,
+                vectorStoreService,
+                imageVectorStoreService,
+                keywordSearchService,
+                documentMapper,
+                chunkMapper,
+                imageMapper
+        );
+
+        var response = service.retrieve("install engine oil", (Long) null, 5, 1);
+
+        assertThat(response.textEvidences()).hasSize(1);
+        assertThat(response.mergedEvidences()).hasSize(1);
+        assertThat(response.mergedEvidences().get(0).pageNo()).isEqualTo(8);
+    }
+
+    @Test
+    void retrieveDropsEvidenceWhenTechnicalModelTokenIsUnsupported() {
+        EmbeddingModelService embeddingModelService = mock(EmbeddingModelService.class);
+        VectorStoreService vectorStoreService = mock(VectorStoreService.class);
+        ImageVectorStoreService imageVectorStoreService = mock(ImageVectorStoreService.class);
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+        KeywordSearchService keywordSearchService = emptyKeywordSearchService(documentMapper, chunkMapper, imageMapper);
+
+        KnowledgeDocument document = new KnowledgeDocument();
+        document.setId(10L);
+        document.setTitle("DX-2025 maintenance manual");
+
+        KnowledgeDocumentChunk chunk = new KnowledgeDocumentChunk();
+        chunk.setId(100L);
+        chunk.setDocumentId(10L);
+        chunk.setChunkText("DX-2025 E03 fan temperature rise: inspect airflow and fan harness first.");
+        chunk.setPageNumber(3);
+
+        when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(3))).thenReturn(List.of(
+                new VectorSearchResult(10L, 100L, 0.92D, chunk.getChunkText())
+        ));
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
+        when(documentMapper.selectById(10L)).thenReturn(document);
+        when(chunkMapper.selectById(100L)).thenReturn(chunk);
+        when(imageMapper.selectList(any())).thenReturn(List.of());
+
+        HybridRetrievalService service = service(
+                embeddingModelService,
+                vectorStoreService,
+                imageVectorStoreService,
+                keywordSearchService,
+                documentMapper,
+                chunkMapper,
+                imageMapper
+        );
+
+        var response = service.retrieve("ZZ-9999 专用校准参数是多少？", (Long) null, 3, 1);
+
+        assertThat(response.hasEvidence()).isFalse();
+        assertThat(response.textEvidences()).isEmpty();
+        assertThat(response.imageEvidences()).isEmpty();
+    }
+
+    @Test
+    void retrieveFiltersIndividualEvidenceMissingTechnicalConstraints() {
+        EmbeddingModelService embeddingModelService = mock(EmbeddingModelService.class);
+        VectorStoreService vectorStoreService = mock(VectorStoreService.class);
+        ImageVectorStoreService imageVectorStoreService = mock(ImageVectorStoreService.class);
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+        KeywordSearchService keywordSearchService = emptyKeywordSearchService(documentMapper, chunkMapper, imageMapper);
+
+        KnowledgeDocument dxDocument = new KnowledgeDocument();
+        dxDocument.setId(10L);
+        dxDocument.setTitle("DX-2025 maintenance manual");
+
+        KnowledgeDocument unrelatedDocument = new KnowledgeDocument();
+        unrelatedDocument.setId(20L);
+        unrelatedDocument.setTitle("Generic engine manual");
+
+        KnowledgeDocumentChunk dxChunk = new KnowledgeDocumentChunk();
+        dxChunk.setId(100L);
+        dxChunk.setDocumentId(10L);
+        dxChunk.setChunkText("DX-2025 E03 temperature rise: inspect fan airflow first.");
+        dxChunk.setPageNumber(3);
+
+        KnowledgeDocumentChunk unrelatedChunk = new KnowledgeDocumentChunk();
+        unrelatedChunk.setId(200L);
+        unrelatedChunk.setDocumentId(20L);
+        unrelatedChunk.setChunkText("General fan torque table for unrelated equipment.");
+        unrelatedChunk.setPageNumber(8);
+
+        when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(5))).thenReturn(List.of(
+                new VectorSearchResult(10L, 100L, 0.91D, dxChunk.getChunkText()),
+                new VectorSearchResult(20L, 200L, 0.89D, unrelatedChunk.getChunkText())
+        ));
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
+        when(documentMapper.selectById(10L)).thenReturn(dxDocument);
+        when(documentMapper.selectById(20L)).thenReturn(unrelatedDocument);
+        when(chunkMapper.selectById(100L)).thenReturn(dxChunk);
+        when(chunkMapper.selectById(200L)).thenReturn(unrelatedChunk);
+        when(imageMapper.selectList(any())).thenReturn(List.of());
+
+        HybridRetrievalService service = service(
+                embeddingModelService,
+                vectorStoreService,
+                imageVectorStoreService,
+                keywordSearchService,
+                documentMapper,
+                chunkMapper,
+                imageMapper
+        );
+
+        var response = service.retrieve("DX-2025 E03 温升异常先检查什么？", (Long) null, 5, 1);
+
+        assertThat(response.hasEvidence()).isTrue();
+        assertThat(response.textEvidences()).extracting(RagEvidence::chunkId).containsExactly(100L);
+        assertThat(response.mergedEvidences()).extracting(RagEvidence::chunkId).containsExactly(100L);
     }
 
     @Test

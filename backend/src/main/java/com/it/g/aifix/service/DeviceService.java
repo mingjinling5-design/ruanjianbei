@@ -8,6 +8,8 @@ import com.it.g.aifix.entity.Device;
 import com.it.g.aifix.mapper.DeviceMapper;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -76,6 +78,45 @@ public class DeviceService {
         return device;
     }
 
+    public Device update(Long id, Map<String, Object> body) {
+        Device device = getById(id);
+        if (body == null) {
+            return device;
+        }
+        if (body.containsKey("deviceCode")) device.setDeviceCode(text(body.get("deviceCode"), device.getDeviceCode()));
+        if (body.containsKey("code")) device.setDeviceCode(text(body.get("code"), device.getDeviceCode()));
+        if (body.containsKey("deviceName")) device.setDeviceName(text(body.get("deviceName"), device.getDeviceName()));
+        if (body.containsKey("name")) device.setDeviceName(text(body.get("name"), device.getDeviceName()));
+        if (body.containsKey("deviceModel")) device.setDeviceModel(text(body.get("deviceModel"), device.getDeviceModel()));
+        if (body.containsKey("model")) device.setDeviceModel(text(body.get("model"), device.getDeviceModel()));
+        if (body.containsKey("category")) device.setCategory(text(body.get("category"), device.getCategory()));
+        if (body.containsKey("type")) device.setCategory(text(body.get("type"), device.getCategory()));
+        if (body.containsKey("manufacturer")) device.setManufacturer(text(body.get("manufacturer"), device.getManufacturer()));
+        if (body.containsKey("area")) device.setManufacturer(text(body.get("area"), device.getManufacturer()));
+        if (body.containsKey("description")) device.setDescription(text(body.get("description"), device.getDescription()));
+        if (body.containsKey("status")) device.setStatus(statusValue(body.get("status"), device.getStatus()));
+        device.setUpdatedAt(LocalDateTime.now());
+        deviceMapper.updateById(device);
+        return device;
+    }
+
+    public Map<String, Object> health(Long id) {
+        Device device = getById(id);
+        int score = Integer.valueOf(1).equals(device.getStatus()) ? 92 : 48;
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("deviceId", device.getId());
+        payload.put("deviceCode", device.getDeviceCode());
+        payload.put("deviceName", device.getDeviceName());
+        payload.put("score", score);
+        payload.put("status", score >= 80 ? "HEALTHY" : "ATTENTION");
+        payload.put("riskLevel", score >= 80 ? "low" : "medium");
+        payload.put("indicators", List.of(
+                Map.of("name", "runningStatus", "value", Integer.valueOf(1).equals(device.getStatus()) ? "enabled" : "disabled", "score", score),
+                Map.of("name", "inspectionAdvice", "value", score >= 80 ? "scheduled inspection" : "review device status", "score", score)
+        ));
+        return payload;
+    }
+
     public List<Map<String, String>> listEquipmentModels() {
         List<Device> devices = deviceMapper.selectList(new LambdaQueryWrapper<Device>()
                 .eq(Device::getDeleted, 0)
@@ -91,5 +132,21 @@ public class DeviceService {
                         "level", "A"
                 ))
                 .toList();
+    }
+
+    private String text(Object value, String fallback) {
+        if (value == null) return fallback;
+        String text = String.valueOf(value).trim();
+        return text.isEmpty() ? fallback : text;
+    }
+
+    private Integer statusValue(Object value, Integer fallback) {
+        if (value == null) return fallback;
+        if (value instanceof Number number) return number.intValue();
+        String text = String.valueOf(value).trim();
+        if (text.matches("-?\\d+")) return Integer.parseInt(text);
+        if ("启用".equals(text) || "运行中".equals(text) || "A".equalsIgnoreCase(text) || "active".equalsIgnoreCase(text)) return 1;
+        if ("停用".equals(text) || "B".equalsIgnoreCase(text) || "inactive".equalsIgnoreCase(text)) return 0;
+        return fallback;
     }
 }

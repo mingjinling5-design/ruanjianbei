@@ -28,6 +28,13 @@ public record ChatGenerationOptions(
         return imageEvidences == null ? List.of() : imageEvidences;
     }
 
+    public List<RagEvidence> safeTextEvidences() {
+        if (retrievalResponse == null || retrievalResponse.textEvidences() == null) {
+            return List.of();
+        }
+        return retrievalResponse.textEvidences();
+    }
+
     public List<String> safeImageUrls() {
         return imageUrls == null ? List.of() : imageUrls;
     }

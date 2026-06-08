@@ -275,6 +275,25 @@ public class MilvusVectorStoreService implements VectorStoreService {
         }
     }
 
+    public CollectionStatus checkCollection() {
+        try {
+            boolean exists = hasCollection();
+            return CollectionStatus.up(
+                    milvusProperties.endpointDescription(),
+                    milvusProperties.resolvedDatabase(),
+                    milvusProperties.resolvedCollection(),
+                    exists
+            );
+        } catch (RuntimeException exception) {
+            return CollectionStatus.down(
+                    milvusProperties.endpointDescription(),
+                    milvusProperties.resolvedDatabase(),
+                    milvusProperties.resolvedCollection(),
+                    exception.getClass().getSimpleName() + ": " + exception.getMessage()
+            );
+        }
+    }
+
     private double score(String queryText, String chunkText) {
         String query = queryText.toLowerCase(Locale.ROOT);
         String text = chunkText == null ? "" : chunkText.toLowerCase(Locale.ROOT);
@@ -709,5 +728,23 @@ public class MilvusVectorStoreService implements VectorStoreService {
     }
 
     private record VectorRow(KnowledgeDocumentChunk chunk, String vectorId, List<Double> embedding) {
+    }
+
+    public record CollectionStatus(
+            String status,
+            boolean available,
+            String endpoint,
+            String database,
+            String collection,
+            Boolean exists,
+            String error
+    ) {
+        static CollectionStatus up(String endpoint, String database, String collection, boolean exists) {
+            return new CollectionStatus(exists ? "UP" : "MISSING", exists, endpoint, database, collection, exists, null);
+        }
+
+        static CollectionStatus down(String endpoint, String database, String collection, String error) {
+            return new CollectionStatus("DOWN", false, endpoint, database, collection, null, error);
+        }
     }
 }

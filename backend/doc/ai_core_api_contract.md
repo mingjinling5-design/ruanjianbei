@@ -1,5 +1,7 @@
 # 后端核心 API 摘要
 
+更新时间：2026-06-06
+
 适用范围：前后端联调、接口定位和手工验证。
 
 在线 Knife4j 和当前 Controller 实现优先于本文档：
@@ -32,6 +34,8 @@ REST 接口统一返回：
 }
 ```
 
+普通业务错误、参数错误和系统异常通常也返回统一 JSON，其中 `code != 200`、`data = null`。鉴权和权限类 `BusinessException` 会使用对应 HTTP 状态 `401` 或 `403`，同时返回同样结构的 JSON。
+
 SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 
 角色：
@@ -48,7 +52,7 @@ SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `GET` | `/api/health` | 应用和 Redis 健康状态 |
+| `GET` | `/api/health` | 应用、Redis、文本向量集合和图片向量集合健康状态；依赖异常时整体状态为 `DEGRADED` |
 
 ### 认证
 
@@ -58,6 +62,15 @@ SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 | `POST` | `/api/auth/login` | 登录并返回 JWT |
 | `POST` | `/api/auth/refresh` | 刷新 JWT |
 | `POST` | `/api/auth/logout` | 注销当前会话 |
+
+### 开发免登
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/dev/auth/token?role=user|admin` | 本地开发免登 Token，仅 `AIFIX_DEV_AUTH_ENABLED=true` 时启用 |
+| `POST` | `/api/dev/auth/token?role=user|admin` | 同上 |
+
+生产环境必须关闭 `AIFIX_DEV_AUTH_ENABLED`。
 
 ### 设备
 
@@ -113,6 +126,7 @@ SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | `GET` | `/api/dashboard` | 首页聚合数据 |
+| `GET` | `/api/dashboard/charts` | 首页图表序列数据 |
 | `GET` | `/api/work-orders` | 工单列表 |
 | `GET` | `/api/work-orders/my` | 当前用户工单 |
 | `GET` | `/api/work-orders/{id}` | 工单详情 |
@@ -167,6 +181,44 @@ SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | `POST` | `/api/upload` | 通用文件上传 |
+
+### 前端集成与管理补充接口
+
+这些接口服务 Vue 页面和旧版静态页面的统一联调层，详细字段以 Knife4j 和 `FrontendIntegrationController` 为准。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/admin/overview` | 管理员总览，审核员或管理员 |
+| `GET` | `/api/user/overview` | 普通用户工作台总览 |
+| `GET` | `/api/knowledge/libraries` | 知识库目录 |
+| `POST` | `/api/knowledge/libraries` | 创建知识库目录 |
+| `PUT` | `/api/knowledge/libraries/{id}` | 更新知识库目录 |
+| `GET` | `/api/knowledge/{id}` | 前端知识条目详情 |
+| `POST` | `/api/knowledge/items` | 新增文本知识条目 |
+| `PUT` | `/api/knowledge/items/{id}` | 更新知识条目 |
+| `DELETE` | `/api/knowledge/items/{id}` | 删除知识条目 |
+| `POST` | `/api/attachments` | 创建附件记录 |
+| `POST` | `/api/attachments/upload` | 上传附件 |
+| `GET` | `/api/attachments/{id}` | 附件详情 |
+| `DELETE` | `/api/attachments/{id}` | 删除附件 |
+| `POST` | `/api/experiences` | 提交个人经验 |
+| `GET` | `/api/experiences` | 查询个人经验 |
+| `POST` | `/api/experiences/{id}/approve` | 审核通过个人经验 |
+| `POST` | `/api/experiences/{id}/reject` | 驳回个人经验 |
+| `DELETE` | `/api/experiences/{id}` | 删除个人经验 |
+| `PATCH` | `/api/users/{id}/status` | 更新用户启停状态，管理员 |
+| `POST` | `/api/admin/users` | 新增普通用户，管理员 |
+| `GET` | `/api/admin/logs` | 查询管理员操作日志 |
+| `POST` | `/api/admin/logs` | 记录管理员操作日志 |
+| `POST` | `/api/admin/export` | 生成数据导出摘要 |
+| `GET` | `/api/notifications` | 查询通知 |
+| `POST` | `/api/notifications/{id}/read` | 标记通知已读 |
+
+### 兼容检索入口
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `POST` | `/api/search/multimodal` | 旧前端多模态检索兼容入口 |
 
 ## 最小联调顺序
 
