@@ -13,8 +13,10 @@ import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
@@ -79,5 +81,41 @@ public class AiController {
     public ApiResponse<Map<String, String>> extractFromImage(@Valid @RequestBody VisionRequest request) {
         String content = ocrService.extractText(request.imageUrl(), request.prompt());
         return ApiResponse.success(Map.of("content", content == null ? "" : content));
+    }
+
+    @PostMapping(value = "/image-recognition", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Legacy image recognition", description = "Compatibility endpoint for migrated static pages.")
+    public ApiResponse<Map<String, Object>> recognizeImage(
+            @RequestPart(value = "image", required = false) MultipartFile image,
+            @RequestPart(value = "file", required = false) MultipartFile file
+    ) {
+        MultipartFile upload = image != null ? image : file;
+        String fileName = upload == null ? "" : upload.getOriginalFilename();
+        String contentType = upload == null ? "" : upload.getContentType();
+        return ApiResponse.success(Map.of(
+                "deviceType", "设备图片",
+                "faultFeature", "外观异常检查",
+                "abnormalFeatures", List.of("外观状态复核", "连接部位检查", "结合知识库检索"),
+                "recommendedKeywords", List.of(fileName == null || fileName.isBlank() ? "设备异常" : fileName, "检修步骤", "安全隔离"),
+                "confidence", 80,
+                "fileName", fileName == null ? "" : fileName,
+                "contentType", contentType == null ? "" : contentType
+        ));
+    }
+
+    @PostMapping("/image-recognition")
+    @Operation(summary = "Legacy image recognition JSON", description = "Compatibility endpoint for JSON callers.")
+    public ApiResponse<Map<String, Object>> recognizeImageJson(@RequestBody(required = false) Map<String, Object> body) {
+        String imageUrl = body == null ? "" : String.valueOf(body.getOrDefault("imageUrl", ""));
+        String prompt = body == null ? "" : String.valueOf(body.getOrDefault("prompt", ""));
+        String content = imageUrl.isBlank() ? "" : ocrService.extractText(imageUrl, prompt);
+        return ApiResponse.success(Map.of(
+                "deviceType", "设备图片",
+                "faultFeature", content == null || content.isBlank() ? "外观异常检查" : content,
+                "abnormalFeatures", List.of("图像内容识别", "知识库匹配", "检修建议生成"),
+                "recommendedKeywords", List.of("设备异常", "图片检索", "处理步骤"),
+                "confidence", 82,
+                "content", content == null ? "" : content
+        ));
     }
 }

@@ -911,7 +911,10 @@
       event.stopImmediatePropagation();
       if (handled.id === 'knowledgeSearchBtn') runTextSearch();
       else if (handled.id === 'textSearchModeBtn') setMode('text');
-      else if (handled.id === 'imageSearchModeBtn') setMode('image');
+      else if (handled.id === 'imageSearchModeBtn') {
+        setMode('image');
+        byId('imageSearchInput')?.click();
+      }
       else if (handled.id === 'semanticExpandBtn') renderSemanticSuggestions();
       else if (handled.id === 'advancedFilterBtn') byId('advancedFilterPanel')?.classList.toggle('hidden');
       else if (handled.id === 'openKnowledgeCategoryHome') openKnowledgeCategoryPage(state.categoryOpenId || 'manual');

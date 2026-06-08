@@ -17,6 +17,7 @@ import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -99,6 +100,26 @@ public class DeviceController {
             @PathVariable Long id
     ) {
         return ApiResponse.success(deviceService.getById(id));
+    }
+
+    @PutMapping("/devices/{id}")
+    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @Operation(summary = "Update device", description = "Compatibility endpoint for migrated admin device management.")
+    public ApiResponse<Device> update(
+            @Parameter(description = "Device ID", example = "1")
+            @PathVariable Long id,
+            @RequestBody Map<String, Object> body
+    ) {
+        return ApiResponse.success(deviceService.update(id, body));
+    }
+
+    @GetMapping("/devices/{id}/health")
+    @Operation(summary = "Device health", description = "Compatibility health summary for migrated device detail pages.")
+    public ApiResponse<Map<String, Object>> health(
+            @Parameter(description = "Device ID", example = "1")
+            @PathVariable Long id
+    ) {
+        return ApiResponse.success(deviceService.health(id));
     }
 
     @GetMapping("/equipment/models")

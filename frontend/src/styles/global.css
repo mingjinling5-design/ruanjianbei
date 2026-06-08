@@ -147,6 +147,36 @@ select {
   font-family: inherit;
 }
 
+.legacy-static-page {
+  color-scheme: light;
+}
+
+.legacy-static-page :where(
+  input:not([type="button"]):not([type="checkbox"]):not([type="color"]):not([type="file"]):not([type="image"]):not([type="radio"]):not([type="range"]):not([type="reset"]):not([type="submit"]),
+  textarea,
+  select
+) {
+  color: #111827;
+  caret-color: #2563eb;
+}
+
+.legacy-static-page :where(
+  input:not([class*="bg-"]):not([type="button"]):not([type="checkbox"]):not([type="color"]):not([type="file"]):not([type="image"]):not([type="radio"]):not([type="range"]):not([type="reset"]):not([type="submit"]),
+  textarea:not([class*="bg-"]),
+  select:not([class*="bg-"])
+) {
+  background-color: #ffffff;
+}
+
+.legacy-static-page :where(input, textarea)::placeholder {
+  color: #9ca3af;
+  opacity: 1;
+}
+
+.legacy-static-page :where(input, textarea, select):focus {
+  color: #111827;
+}
+
 .el-card {
   overflow: hidden;
   border-radius: 8px;

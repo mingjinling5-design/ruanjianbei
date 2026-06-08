@@ -8,6 +8,35 @@ declare global {
   }
 }
 
+type LegacyEventRecord = {
+  target: EventTarget
+  type: string
+  listener: EventListenerOrEventListenerObject | null
+  options?: boolean | AddEventListenerOptions
+}
+
+type LegacyScope = {
+  active: boolean
+  cleaned: boolean
+  listeners: LegacyEventRecord[]
+  intervals: number[]
+  timeouts: number[]
+  frames: number[]
+}
+
+type LegacyNavigationSession = {
+  scriptCleanups: Set<() => void>
+}
+
+let currentNavigationSession: LegacyNavigationSession | null = null
+let currentRecordingScope: LegacyScope | null = null
+let activeScopeCount = 0
+let globalsPatched = false
+let originalAddEventListener: typeof EventTarget.prototype.addEventListener
+let originalSetInterval: typeof window.setInterval
+let originalSetTimeout: typeof window.setTimeout
+let originalRequestAnimationFrame: typeof window.requestAnimationFrame | undefined
+
 const pageRoutes: Record<string, string> = {
   '1.html': '/user/home',
   '工作台.html': '/user/workbench',
@@ -49,7 +78,138 @@ function rewriteLocationAssignments(source: string) {
     .replace(/location\.href\s*=\s*'工作台\.html';/g, "if (window.LegacyVueNavigate && window.LegacyVueNavigate('工作台.html')) return; location.href = '工作台.html';")
 }
 
+function patchLegacyGlobals() {
+  if (globalsPatched) return
+  globalsPatched = true
+  originalAddEventListener = EventTarget.prototype.addEventListener
+  originalSetInterval = window.setInterval
+  originalSetTimeout = window.setTimeout
+  originalRequestAnimationFrame = window.requestAnimationFrame
+
+  EventTarget.prototype.addEventListener = function patchedAddEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject | null,
+    options?: boolean | AddEventListenerOptions
+  ) {
+    const scope = currentRecordingScope
+    if (!scope || scope.cleaned || !listener) {
+      return originalAddEventListener.call(this, type, listener, options)
+    }
+    const wrappedListener = wrapLegacyListener(scope, listener)
+    scope.listeners.push({ target: this, type, listener: wrappedListener, options })
+    return originalAddEventListener.call(this, type, wrappedListener, options)
+  }
+
+  window.setInterval = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+    const scope = currentRecordingScope
+    const scopedHandler = scope && !scope.cleaned ? wrapLegacyTimerHandler(scope, handler) : handler
+    const id = originalSetInterval(scopedHandler, timeout, ...args)
+    if (scope && !scope.cleaned) scope.intervals.push(id)
+    return id
+  }) as typeof window.setInterval
+
+  window.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+    const scope = currentRecordingScope
+    const scopedHandler = scope && !scope.cleaned ? wrapLegacyTimerHandler(scope, handler) : handler
+    const id = originalSetTimeout(scopedHandler, timeout, ...args)
+    if (scope && !scope.cleaned) scope.timeouts.push(id)
+    return id
+  }) as typeof window.setTimeout
+
+  const requestAnimationFrameRef = originalRequestAnimationFrame
+  if (requestAnimationFrameRef) {
+    window.requestAnimationFrame = ((callback: FrameRequestCallback) => {
+      const scope = currentRecordingScope
+      const scopedCallback = scope && !scope.cleaned
+        ? ((time: DOMHighResTimeStamp) => runWithLegacyScope(scope, () => callback(time)))
+        : callback
+      const id = requestAnimationFrameRef.call(window, scopedCallback)
+      if (scope && !scope.cleaned) scope.frames.push(id)
+      return id
+    }) as typeof window.requestAnimationFrame
+  }
+}
+
+function restoreLegacyGlobalsIfIdle() {
+  if (!globalsPatched || activeScopeCount > 0) return
+  EventTarget.prototype.addEventListener = originalAddEventListener
+  window.setInterval = originalSetInterval
+  window.setTimeout = originalSetTimeout
+  if (originalRequestAnimationFrame) {
+    window.requestAnimationFrame = originalRequestAnimationFrame
+  }
+  globalsPatched = false
+}
+
+function runWithLegacyScope<T>(scope: LegacyScope, callback: () => T) {
+  if (scope.cleaned) return callback()
+  const previousScope = currentRecordingScope
+  currentRecordingScope = scope
+  try {
+    return callback()
+  } finally {
+    currentRecordingScope = previousScope
+  }
+}
+
+function wrapLegacyListener(scope: LegacyScope, listener: EventListenerOrEventListenerObject) {
+  if (typeof listener === 'function') {
+    return function wrappedLegacyListener(this: EventTarget, event: Event) {
+      return runWithLegacyScope(scope, () => listener.call(this, event))
+    }
+  }
+
+  return {
+    handleEvent(event: Event) {
+      return runWithLegacyScope(scope, () => listener.handleEvent(event))
+    }
+  }
+}
+
+function wrapLegacyTimerHandler(scope: LegacyScope, handler: TimerHandler) {
+  if (typeof handler !== 'function') return handler
+  return ((...args: unknown[]) => runWithLegacyScope(scope, () => handler(...args))) as TimerHandler
+}
+
+function createLegacyScope() {
+  const scope: LegacyScope = {
+    active: true,
+    cleaned: false,
+    listeners: [],
+    intervals: [],
+    timeouts: [],
+    frames: []
+  }
+
+  activeScopeCount += 1
+  patchLegacyGlobals()
+
+  const cleanup = () => {
+    if (scope.cleaned) return
+    scope.cleaned = true
+    scope.active = false
+    scope.listeners.forEach(({ target, type, listener, options }) => {
+      target.removeEventListener(type, listener, options)
+    })
+    scope.intervals.forEach(id => window.clearInterval(id))
+    scope.timeouts.forEach(id => window.clearTimeout(id))
+    scope.frames.forEach(id => window.cancelAnimationFrame(id))
+    scope.listeners = []
+    scope.intervals = []
+    scope.timeouts = []
+    scope.frames = []
+    activeScopeCount = Math.max(0, activeScopeCount - 1)
+    restoreLegacyGlobalsIfIdle()
+  }
+
+  return { scope, cleanup }
+}
+
 export function installLegacyNavigation(router: Router) {
+  const navigationSession: LegacyNavigationSession = {
+    scriptCleanups: new Set()
+  }
+  currentNavigationSession = navigationSession
   window.echarts = echarts
   window.LegacyVueNavigate = (target: string) => {
     const route = legacyTargetToRoute(target)
@@ -70,24 +230,43 @@ export function installLegacyNavigation(router: Router) {
   }
 
   document.addEventListener('click', handleClick, true)
-  return () => document.removeEventListener('click', handleClick, true)
+  return () => {
+    document.removeEventListener('click', handleClick, true)
+    navigationSession.scriptCleanups.forEach(cleanup => cleanup())
+    navigationSession.scriptCleanups.clear()
+    if (currentNavigationSession === navigationSession) {
+      currentNavigationSession = null
+      window.LegacyVueNavigate = undefined
+    }
+  }
 }
 
 export function runLegacyScripts(scripts: Array<{ name: string; source: string }>, options: { domReady?: boolean } = {}) {
+  const { scope, cleanup: cleanupLegacyScope } = createLegacyScope()
+  const navigationSession = currentNavigationSession
+  navigationSession?.scriptCleanups.add(cleanupLegacyScope)
+  const cleanup = () => {
+    cleanupLegacyScope()
+    navigationSession?.scriptCleanups.delete(cleanupLegacyScope)
+  }
   window.echarts = echarts
-  scripts.forEach(({ name, source }) => {
-    try {
-      const patchedSource = rewriteLocationAssignments(source)
-      const run = new Function(`${patchedSource}\n//# sourceURL=${name}`)
-      run()
-    } catch (error) {
-      console.error(`[legacy:${name}]`, error)
+  runWithLegacyScope(scope, () => {
+    scripts.forEach(({ name, source }) => {
+      try {
+        const patchedSource = rewriteLocationAssignments(source)
+        const run = new Function(`${patchedSource}\n//# sourceURL=${name}`)
+        run()
+      } catch (error) {
+        console.error(`[legacy:${name}]`, error)
+      }
+    })
+
+    if (options.domReady !== false) {
+      window.setTimeout(() => {
+        document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true, cancelable: true }))
+      }, 0)
     }
   })
 
-  if (options.domReady !== false) {
-    window.setTimeout(() => {
-      document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true, cancelable: true }))
-    }, 0)
-  }
+  return cleanup
 }
