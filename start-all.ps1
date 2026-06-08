@@ -227,6 +227,209 @@ function Show-ContainerStatus {
     }
 }
 
+function Test-HttpAvailable {
+    param([string]$Url)
+
+    try {
+        Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 5 | Out-Null
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+function Invoke-FullDockerComposeStartup {
+    param(
+        [string]$BackendRoot,
+        [string]$EffectiveEnvFile
+    )
+
+    Push-Location $BackendRoot
+    try {
+        Write-Host "Recreating backend container so Docker DNS/env changes are applied..."
+        docker compose --env-file $EffectiveEnvFile rm -sf backend *> $null
+        Write-Host "Backend container cleanup finished."
+
+        $composeOutput = docker compose --env-file $EffectiveEnvFile up -d --build --remove-orphans --pull never 2>&1
+        $composeExitCode = $LASTEXITCODE
+        if ($composeOutput) {
+            $composeOutput | ForEach-Object { Write-Host $_ }
+        }
+        if ($composeExitCode -ne 0) {
+            throw "Docker Compose startup failed."
+        }
+        return $true
+    } catch {
+        Write-Warning ("Docker Compose full startup failed: {0}" -f $_.Exception.Message)
+        Write-Warning "This is usually caused by Docker Hub access failure while pulling mysql/redis/node/nginx/java images."
+        return $false
+    } finally {
+        Pop-Location
+    }
+}
+
+function Get-ContainerPublishedPort {
+    param(
+        [string]$ContainerName,
+        [int]$ContainerPort,
+        [string]$DefaultPort
+    )
+
+    $published = docker port $ContainerName "$ContainerPort/tcp" 2>$null | Select-Object -First 1
+    if ([string]::IsNullOrWhiteSpace($published)) {
+        return $DefaultPort
+    }
+
+    $portText = ($published -split ":")[-1].Trim()
+    if ($portText -match "^\d+$") {
+        return $portText
+    }
+
+    return $DefaultPort
+}
+
+function Start-DockerDataServicesOffline {
+    param(
+        [string]$BackendRoot,
+        [string]$EffectiveEnvFile
+    )
+
+    Push-Location $BackendRoot
+    try {
+        Write-Host "Starting cached Docker data services only: MySQL, Redis..."
+        $existingDataContainers = docker ps -a --format "{{.Names}}" 2>$null
+        if ($existingDataContainers -contains "aifix-mysql" -and $existingDataContainers -contains "aifix-redis") {
+            docker start aifix-mysql aifix-redis | ForEach-Object { Write-Host $_ }
+            if ($LASTEXITCODE -ne 0) {
+                throw "Existing MySQL/Redis containers could not be started."
+            }
+            Write-Host "Reused existing containers: aifix-mysql, aifix-redis."
+            return
+        }
+
+        $dataOutput = docker compose --env-file $EffectiveEnvFile up -d --no-build --pull never mysql redis mysql-setup 2>&1
+        $dataExitCode = $LASTEXITCODE
+        if ($dataOutput) {
+            $dataOutput | ForEach-Object { Write-Host $_ }
+        }
+        if ($dataExitCode -ne 0) {
+            throw "Cached MySQL/Redis startup failed. Docker needs cached mysql:8.4 and redis:7.4 images, or existing aifix-mysql/aifix-redis containers."
+        }
+    } finally {
+        Pop-Location
+    }
+}
+
+function Start-LocalBackend {
+    param(
+        [string]$BackendRoot,
+        [string]$BackendPort,
+        [string]$MysqlPort,
+        [string]$MysqlDatabase,
+        [string]$MysqlUser,
+        [string]$MysqlPassword,
+        [string]$RedisPort
+    )
+
+    $jarPath = Join-Path $BackendRoot "target\Aifix-0.0.1-SNAPSHOT.jar"
+    if (-not (Test-Path -LiteralPath $jarPath)) {
+        throw "Backend jar was not found: $jarPath"
+    }
+    if ($null -eq (Get-Command java -ErrorAction SilentlyContinue)) {
+        throw "Local Java was not found. Install Java 17+ or fix Docker Hub access so the backend container can start."
+    }
+
+    Stop-BackendJarProcesses -BackendRoot $BackendRoot
+
+    $uploadDir = Join-Path $BackendRoot "storage\uploads"
+    New-Item -ItemType Directory -Force -Path $uploadDir | Out-Null
+
+    [Environment]::SetEnvironmentVariable("SERVER_PORT", $BackendPort, "Process")
+    [Environment]::SetEnvironmentVariable("MYSQL_URL", "jdbc:mysql://localhost:${MysqlPort}/${MysqlDatabase}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false", "Process")
+    [Environment]::SetEnvironmentVariable("MYSQL_USERNAME", $MysqlUser, "Process")
+    [Environment]::SetEnvironmentVariable("MYSQL_PASSWORD", $MysqlPassword, "Process")
+    [Environment]::SetEnvironmentVariable("REDIS_HOST", "localhost", "Process")
+    [Environment]::SetEnvironmentVariable("REDIS_PORT", $RedisPort, "Process")
+    [Environment]::SetEnvironmentVariable("AIFIX_UPLOAD_DIR", $uploadDir, "Process")
+    [Environment]::SetEnvironmentVariable("AIFIX_FILE_PUBLIC_PREFIX", "/files", "Process")
+
+    Write-Host "Starting backend locally with Java..."
+    $stdout = Join-Path $repoRoot "backend.local.out.log"
+    $stderr = Join-Path $repoRoot "backend.local.err.log"
+    Start-Process -FilePath "java" `
+        -ArgumentList @("-jar", $jarPath) `
+        -WorkingDirectory $BackendRoot `
+        -RedirectStandardOutput $stdout `
+        -RedirectStandardError $stderr `
+        -WindowStyle Hidden | Out-Null
+}
+
+function Start-LocalFrontend {
+    param(
+        [string]$FrontendRoot,
+        [string]$FrontendPort,
+        [string]$BackendPort
+    )
+
+    $frontendUrl = "http://localhost:$FrontendPort/"
+    if (Test-HttpAvailable -Url $frontendUrl) {
+        Write-Host ("Frontend is already running at {0}" -f $frontendUrl)
+        return
+    }
+    if ($null -eq (Get-Command npm.cmd -ErrorAction SilentlyContinue)) {
+        throw "npm was not found. Install Node.js/npm or fix Docker Hub access so the frontend container can start."
+    }
+
+    Write-Host "Starting frontend locally with Vite..."
+    [Environment]::SetEnvironmentVariable("VITE_BACKEND_PROXY_TARGET", "http://localhost:$BackendPort", "Process")
+    [Environment]::SetEnvironmentVariable("VITE_FRONTEND_PORT", $FrontendPort, "Process")
+    $stdout = Join-Path $repoRoot "frontend.local.out.log"
+    $stderr = Join-Path $repoRoot "frontend.local.err.log"
+    Start-Process -FilePath "npm.cmd" `
+        -ArgumentList @("run", "dev", "--", "--host", "0.0.0.0", "--port", $FrontendPort) `
+        -WorkingDirectory $FrontendRoot `
+        -RedirectStandardOutput $stdout `
+        -RedirectStandardError $stderr `
+        -WindowStyle Hidden | Out-Null
+}
+
+function Start-LocalFallbackStack {
+    param(
+        [string]$BackendRoot,
+        [string]$FrontendRoot,
+        [string]$EffectiveEnvFile,
+        [string]$BackendPort,
+        [string]$FrontendPort,
+        [string]$MysqlPort,
+        [string]$MysqlDatabase,
+        [string]$MysqlUser,
+        [string]$MysqlPassword,
+        [string]$RedisPort
+    )
+
+    Write-Host ""
+    Write-Host "Using local fallback startup to avoid Docker Hub pulls." -ForegroundColor Yellow
+    Write-Host "Docker will only run cached MySQL/Redis. Backend and frontend will run locally."
+    Start-DockerDataServicesOffline -BackendRoot $BackendRoot -EffectiveEnvFile $EffectiveEnvFile
+    $actualMysqlPort = Get-ContainerPublishedPort -ContainerName "aifix-mysql" -ContainerPort 3306 -DefaultPort $MysqlPort
+    $actualRedisPort = Get-ContainerPublishedPort -ContainerName "aifix-redis" -ContainerPort 6379 -DefaultPort $RedisPort
+    if ($actualMysqlPort -ne $MysqlPort) {
+        Write-Warning ("MYSQL_PORT in env is {0}, but existing aifix-mysql is published on {1}. Using {1} for local backend." -f $MysqlPort, $actualMysqlPort)
+    }
+    if ($actualRedisPort -ne $RedisPort) {
+        Write-Warning ("REDIS_PORT in env is {0}, but existing aifix-redis is published on {1}. Using {1} for local backend." -f $RedisPort, $actualRedisPort)
+    }
+    Start-LocalBackend `
+        -BackendRoot $BackendRoot `
+        -BackendPort $BackendPort `
+        -MysqlPort $actualMysqlPort `
+        -MysqlDatabase $MysqlDatabase `
+        -MysqlUser $MysqlUser `
+        -MysqlPassword $MysqlPassword `
+        -RedisPort $actualRedisPort
+    Start-LocalFrontend -FrontendRoot $FrontendRoot -FrontendPort $FrontendPort -BackendPort $BackendPort
+}
+
 $envFile = Join-Path $backendRoot ".env"
 $envLocalFile = Join-Path $backendRoot ".env.local"
 $effectiveEnvFile = if (Test-Path -LiteralPath $envLocalFile) { $envLocalFile } else { $envFile }
@@ -241,6 +444,7 @@ $mysqlPort = Get-ConfigValue -EnvMap $envMap -Name "MYSQL_PORT" -DefaultValue "3
 $redisPort = Get-ConfigValue -EnvMap $envMap -Name "REDIS_PORT" -DefaultValue "6379"
 $mysqlDatabase = Get-ConfigValue -EnvMap $envMap -Name "MYSQL_DATABASE" -DefaultValue "aifix"
 $mysqlUser = Get-ConfigValue -EnvMap $envMap -Name "MYSQL_USER" -DefaultValue "aifix"
+$mysqlPassword = Get-ConfigValue -EnvMap $envMap -Name "MYSQL_PASSWORD" -DefaultValue "aifix123"
 
 Write-Host ""
 Write-Host "Aifix full project startup" -ForegroundColor Cyan
@@ -280,20 +484,19 @@ Invoke-BackendPackage -BackendRoot $backendRoot
 
 Write-Host ""
 Write-Host "Starting Docker Compose services: MySQL, Redis, backend, frontend..."
-Push-Location $backendRoot
-try {
-    Write-Host "Recreating backend container so Docker DNS/env changes are applied..."
-    docker compose --env-file $effectiveEnvFile rm -sf backend
-    if ($LASTEXITCODE -ne 0) {
-        throw "Docker Compose backend cleanup failed."
-    }
-
-    docker compose --env-file $effectiveEnvFile up -d --build --remove-orphans
-    if ($LASTEXITCODE -ne 0) {
-        throw "Docker Compose startup failed."
-    }
-} finally {
-    Pop-Location
+$composeStarted = Invoke-FullDockerComposeStartup -BackendRoot $backendRoot -EffectiveEnvFile $effectiveEnvFile
+if (-not $composeStarted) {
+    Start-LocalFallbackStack `
+        -BackendRoot $backendRoot `
+        -FrontendRoot $frontendRoot `
+        -EffectiveEnvFile $effectiveEnvFile `
+        -BackendPort $backendPort `
+        -FrontendPort $frontendPort `
+        -MysqlPort $mysqlPort `
+        -MysqlDatabase $mysqlDatabase `
+        -MysqlUser $mysqlUser `
+        -MysqlPassword $mysqlPassword `
+        -RedisPort $redisPort
 }
 
 Write-Host ""
