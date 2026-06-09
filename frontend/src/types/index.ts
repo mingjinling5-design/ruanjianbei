@@ -198,6 +198,21 @@ export interface DeviceRow {
   area?: string
   status?: string
   level: string
+  dept?: string
+  manufacturer?: string
+  serialNo?: string
+  location?: string
+  owner?: string
+  installDate?: string
+  lastRepair?: string
+  nextMaintenance?: string
+  updatedAt?: string
+  health?: number
+  risk?: '高' | '中' | '低' | string
+  description?: string
+  maintenancePlan?: string
+  documents?: string[]
+  lifecycle?: Array<{ time: string; title: string; desc: string }>
 }
 
 export interface DeviceInfo extends DeviceRow {

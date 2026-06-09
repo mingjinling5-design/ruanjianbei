@@ -26,6 +26,94 @@ const mockWorkOrders: WorkOrderDetail[] = workOrderRows.map((item) => ({ ...item
 const mockKnowledge: KnowledgeRow[] = knowledgeRows.map((item) => ({ ...item }))
 const mockExperiences: ExperienceSubmission[] = experienceRows.map((item) => ({ ...item }))
 
+const deviceDetailSeed: Record<string, Partial<DeviceRow>> = {
+  'device-001': {
+    code: 'EQ-DX-2025-001',
+    name: 'DX-2025 电机控制柜',
+    area: '动力车间 / 3 号线',
+    status: '运行中',
+    dept: '设备管理部',
+    manufacturer: '东辰自动化',
+    serialNo: 'SN-DX2025-0618',
+    location: '动力车间 A 区 3 号线',
+    owner: '张工程师',
+    installDate: '2024-08-12',
+    lastRepair: '2026-05-16',
+    nextMaintenance: '2026-06-18',
+    updatedAt: '2026-06-09 14:30:00',
+    health: 82,
+    risk: '中',
+    description: '关键产线控制柜，近期出现过 E03 温升告警，需重点关注散热风扇和温度传感器。',
+    maintenancePlan: '每 30 天清洁滤网并复核风扇轴承，每季度校验温度传感器。',
+    documents: ['DX-2025 维护手册.pdf', 'E03 告警处理经验.md'],
+    lifecycle: [
+      { time: '2024-08-12', title: '安装投运', desc: '完成接线、调试和初始参数归档。' },
+      { time: '2026-05-16', title: '检修记录', desc: '处理 E03 温升告警，检查散热风扇与滤网。' },
+      { time: '2026-06-18', title: '计划保养', desc: '执行滤网清洁、风扇轴承润滑和传感器复核。' }
+    ]
+  },
+  'device-002': {
+    code: 'EQ-GX-420-014',
+    name: 'GX-420 高压泵站',
+    area: '动力站 / 北区',
+    status: '检修中',
+    dept: '动力保障班',
+    manufacturer: '恒压装备',
+    serialNo: 'SN-GX420-0521',
+    location: '动力站北区 B2',
+    owner: '王工程师',
+    installDate: '2023-11-02',
+    lastRepair: '2026-05-15',
+    nextMaintenance: '2026-06-12',
+    updatedAt: '2026-06-09 14:30:00',
+    health: 68,
+    risk: '高',
+    description: '泵体底部曾出现油迹和压力波动，当前处于复测确认阶段。',
+    maintenancePlan: '每 15 天复核密封件、接头扭矩和压力曲线。',
+    documents: ['GX-420 密封件更换 SOP.docx', '压力复测记录.csv'],
+    lifecycle: [
+      { time: '2023-11-02', title: '安装投运', desc: '完成泵站安装和压力标定。' },
+      { time: '2026-05-15', title: '更换密封圈', desc: '处理底部渗漏并完成压力复测。' },
+      { time: '2026-06-12', title: '计划复检', desc: '复核密封件状态和压力波动。' }
+    ]
+  },
+  'device-003': {
+    code: 'EQ-LS-800-006',
+    name: 'LS-800 传感器模块',
+    area: '仓储区 / 冷链',
+    status: '运行中',
+    dept: '仓储运维组',
+    manufacturer: '灵敏仪控',
+    serialNo: 'SN-LS800-0217',
+    location: '冷链仓储区 C1',
+    owner: '陈工程师',
+    installDate: '2025-02-17',
+    lastRepair: '2026-05-13',
+    nextMaintenance: '2026-07-01',
+    updatedAt: '2026-06-09 14:30:00',
+    health: 91,
+    risk: '低',
+    description: '冷链读数采集模块，完成重新标定后运行稳定。',
+    maintenancePlan: '每 60 天校验读数偏差并检查防潮封装。',
+    documents: ['LS-800 标定记录.pdf'],
+    lifecycle: [
+      { time: '2025-02-17', title: '安装投运', desc: '完成采集模块安装和基准标定。' },
+      { time: '2026-05-13', title: '重新标定', desc: '处理读数偏移，补充防潮封装。' },
+      { time: '2026-07-01', title: '计划点检', desc: '复核读数偏差和环境湿度。' }
+    ]
+  }
+}
+
+function enrichDevice(row: DeviceRow): DeviceRow {
+  return {
+    ...row,
+    ...(deviceDetailSeed[row.id] || {}),
+    name: deviceDetailSeed[row.id]?.name || row.name || row.model,
+    code: deviceDetailSeed[row.id]?.code || row.code || row.id,
+    status: deviceDetailSeed[row.id]?.status || row.status || '运行中'
+  }
+}
+
 function clone<T>(data: T): T {
   return JSON.parse(JSON.stringify(data)) as T
 }
@@ -214,7 +302,7 @@ export const mockApi = {
   },
 
   getDevices() {
-    return wait<DeviceRow[]>(deviceRows)
+    return wait<DeviceRow[]>(deviceRows.map(enrichDevice))
   },
 
   getEquipmentModels() {

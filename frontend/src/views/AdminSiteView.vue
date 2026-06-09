@@ -147,12 +147,28 @@
 
       <section v-if="active === 'devices'" class="admin-content">
         <section class="admin-panel">
-          <div class="panel-head"><div><div class="section-label">DEVICES</div><h2>设备管理</h2></div><el-button type="primary">新增设备</el-button></div>
-          <el-table :data="devices" stripe>
-            <el-table-column prop="model" label="设备型号" />
-            <el-table-column prop="type" label="类型" />
-            <el-table-column prop="level" label="检修等级" />
-            <el-table-column label="操作"><template #default><el-button link type="primary">维护</el-button></template></el-table-column>
+          <div class="panel-head">
+            <div><div class="section-label">DEVICES</div><h2>设备台账</h2></div>
+            <el-button type="primary">新增设备</el-button>
+          </div>
+          <el-table :data="devices" stripe @row-click="viewDeviceDetail">
+            <el-table-column prop="code" label="设备编号" min-width="150" />
+            <el-table-column prop="name" label="设备名称" min-width="180" />
+            <el-table-column prop="model" label="规格型号" min-width="130" />
+            <el-table-column prop="type" label="类型" min-width="130" />
+            <el-table-column prop="area" label="所属区域" min-width="160" />
+            <el-table-column prop="status" label="状态" width="110">
+              <template #default="scope">
+                <el-tag :type="deviceStatusType(scope.row.status)">{{ scope.row.status || '未登记' }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="level" label="检修等级" width="110" />
+            <el-table-column label="操作" width="150">
+              <template #default="scope">
+                <el-button link type="primary" @click.stop="viewDeviceDetail(scope.row)">查看</el-button>
+                <el-button link type="primary" @click.stop="openDeviceEdit(scope.row)">编辑</el-button>
+              </template>
+            </el-table-column>
           </el-table>
         </section>
       </section>
@@ -228,11 +244,131 @@
         <el-empty v-else description="请选择一条工单" />
       </div>
     </el-dialog>
+
+    <el-dialog v-model="deviceDetailDialogOpen" title="设备详情" width="820px" destroy-on-close>
+      <div class="admin-device-detail">
+        <div class="detail-hero">
+          <div v-if="selectedDevice">
+            <div class="section-label">DEVICE DETAIL</div>
+            <h2>{{ selectedDevice.name || selectedDevice.model }}</h2>
+            <span>{{ selectedDevice.code || selectedDevice.id }} · {{ selectedDevice.location || selectedDevice.area || '未登记位置' }}</span>
+          </div>
+          <el-tag v-if="selectedDevice" :type="deviceStatusType(selectedDevice.status)" effect="dark">{{ selectedDevice.status || '未登记' }}</el-tag>
+        </div>
+
+        <template v-if="selectedDevice">
+          <div class="device-detail-layout">
+            <div class="device-health-panel">
+              <span>健康评分</span>
+              <strong>{{ selectedDevice.health || 0 }}</strong>
+              <el-progress :percentage="selectedDevice.health || 0" :stroke-width="10" :show-text="false" />
+              <em>风险等级：{{ selectedDevice.risk || '未评估' }}</em>
+            </div>
+            <div class="detail-meta">
+              <div><span>设备编号</span><strong>{{ selectedDevice.code || selectedDevice.id }}</strong></div>
+              <div><span>规格型号</span><strong>{{ selectedDevice.model }}</strong></div>
+              <div><span>设备类型</span><strong>{{ selectedDevice.type }}</strong></div>
+              <div><span>检修等级</span><strong>{{ selectedDevice.level || '未登记' }}</strong></div>
+              <div><span>使用部门</span><strong>{{ selectedDevice.dept || '未登记' }}</strong></div>
+              <div><span>责任人</span><strong>{{ selectedDevice.owner || '未登记' }}</strong></div>
+              <div><span>制造商</span><strong>{{ selectedDevice.manufacturer || '未登记' }}</strong></div>
+              <div><span>出厂编号</span><strong>{{ selectedDevice.serialNo || '未登记' }}</strong></div>
+            </div>
+          </div>
+
+          <div class="detail-block">
+            <h3>运维信息</h3>
+            <p><strong>安装日期：</strong>{{ selectedDevice.installDate || '未登记' }}</p>
+            <p><strong>最近检修：</strong>{{ selectedDevice.lastRepair || '未登记' }}</p>
+            <p><strong>下次保养：</strong>{{ selectedDevice.nextMaintenance || '未登记' }}</p>
+            <p><strong>修改时间：</strong>{{ selectedDevice.updatedAt || '未登记' }}</p>
+            <p><strong>保养计划：</strong>{{ selectedDevice.maintenancePlan || '暂无保养计划' }}</p>
+          </div>
+
+          <div class="detail-block">
+            <h3>设备说明</h3>
+            <p>{{ selectedDevice.description || '暂无设备说明。' }}</p>
+          </div>
+
+          <div class="detail-block">
+            <h3>资料与履历</h3>
+            <div class="document-list">
+              <span v-for="doc in selectedDevice.documents" :key="doc">{{ doc }}</span>
+              <span v-if="!selectedDevice.documents?.length">暂无附件资料</span>
+            </div>
+            <el-timeline class="device-timeline">
+              <el-timeline-item
+                v-for="item in selectedDevice.lifecycle"
+                :key="`${item.time}-${item.title}`"
+                :timestamp="item.time"
+              >
+                <strong>{{ item.title }}</strong>
+                <p>{{ item.desc }}</p>
+              </el-timeline-item>
+            </el-timeline>
+          </div>
+        </template>
+        <el-empty v-else description="请选择一条设备记录" />
+      </div>
+    </el-dialog>
+
+    <el-dialog v-model="deviceEditDialogOpen" title="编辑设备" width="760px" destroy-on-close>
+      <el-form class="device-edit-form" label-position="top" @submit.prevent>
+        <div class="device-edit-grid">
+          <el-form-item label="设备编号">
+            <el-input v-model="deviceEditForm.code" placeholder="设备编号" />
+          </el-form-item>
+          <el-form-item label="设备名称">
+            <el-input v-model="deviceEditForm.name" placeholder="设备名称" />
+          </el-form-item>
+          <el-form-item label="规格型号">
+            <el-input v-model="deviceEditForm.model" placeholder="规格型号" />
+          </el-form-item>
+          <el-form-item label="设备类型">
+            <el-input v-model="deviceEditForm.type" placeholder="设备类型" />
+          </el-form-item>
+          <el-form-item label="所属区域">
+            <el-input v-model="deviceEditForm.area" placeholder="所属区域" />
+          </el-form-item>
+          <el-form-item label="使用部门">
+            <el-input v-model="deviceEditForm.dept" placeholder="使用部门" />
+          </el-form-item>
+          <el-form-item label="运行状态">
+            <el-select v-model="deviceEditForm.status" class="w-full" placeholder="运行状态">
+              <el-option label="运行中" value="运行中" />
+              <el-option label="检修中" value="检修中" />
+              <el-option label="异常" value="异常" />
+              <el-option label="停用" value="停用" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="检修等级">
+            <el-input v-model="deviceEditForm.level" placeholder="检修等级" />
+          </el-form-item>
+          <el-form-item label="责任人">
+            <el-input v-model="deviceEditForm.owner" placeholder="责任人" />
+          </el-form-item>
+          <el-form-item label="下次保养">
+            <el-date-picker v-model="deviceEditForm.nextMaintenance" class="w-full" type="date" value-format="YYYY-MM-DD" placeholder="下次保养" />
+          </el-form-item>
+        </div>
+        <el-form-item label="保养计划">
+          <el-input v-model="deviceEditForm.maintenancePlan" type="textarea" :rows="3" placeholder="填写保养计划" />
+        </el-form-item>
+        <el-form-item label="设备说明">
+          <el-input v-model="deviceEditForm.description" type="textarea" :rows="3" placeholder="填写设备说明" />
+        </el-form-item>
+        <div class="edit-time-note">保存时会自动写入系统当前时间：{{ currentSystemTime }}</div>
+        <div class="dialog-actions">
+          <el-button @click="deviceEditDialogOpen = false">取消</el-button>
+          <el-button type="primary" :loading="deviceEditSaving" @click="saveDeviceEdit">保存修改</el-button>
+        </div>
+      </el-form>
+    </el-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/modules'
@@ -274,11 +410,18 @@ const detailLoading = ref(false)
 const experiences = ref<ExperienceSubmission[]>([])
 const users = ref<UserRow[]>([])
 const devices = ref<DeviceRow[]>([])
+const selectedDevice = ref<DeviceRow>()
+const deviceDetailDialogOpen = ref(false)
+const deviceEditDialogOpen = ref(false)
+const deviceEditSaving = ref(false)
+const deviceEditForm = ref<Partial<DeviceRow>>({})
 const knowledge = ref<KnowledgeRow[]>([])
 const fileInput = ref<HTMLInputElement>()
 const experienceStatus = ref('全部')
 const experienceStatusOptions = ['全部', '待审核', '已通过', '已驳回']
 const experienceKeyword = ref('')
+const currentSystemTime = ref(formatSystemTime())
+let systemTimeTimer: number | undefined
 
 const pageTitle = computed(() => ({
   overview: '管理总览',
@@ -307,6 +450,74 @@ function statusType(value: WorkOrderStatus) {
   if (value === '处理中') return 'warning'
   if (value === '待确认') return 'primary'
   return 'success'
+}
+
+function deviceStatusType(value?: string) {
+  if (!value) return 'info'
+  if (value.includes('检修') || value.includes('停用')) return 'warning'
+  if (value.includes('异常')) return 'danger'
+  if (value.includes('运行') || value.includes('启用')) return 'success'
+  return 'info'
+}
+
+function viewDeviceDetail(row: DeviceRow) {
+  selectedDevice.value = row
+  deviceDetailDialogOpen.value = true
+}
+
+function formatSystemTime(date = new Date()) {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return [
+    date.getFullYear(),
+    pad(date.getMonth() + 1),
+    pad(date.getDate())
+  ].join('-') + ` ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
+function refreshSystemTime() {
+  currentSystemTime.value = formatSystemTime()
+}
+
+function refreshPageAfterChange() {
+  window.setTimeout(() => {
+    window.location.reload()
+  }, 700)
+}
+
+function openDeviceEdit(row: DeviceRow) {
+  refreshSystemTime()
+  deviceEditForm.value = { ...row }
+  deviceEditDialogOpen.value = true
+}
+
+async function saveDeviceEdit() {
+  if (!deviceEditForm.value.id) return
+  const updatedAt = formatSystemTime()
+  currentSystemTime.value = updatedAt
+  const payload: DeviceRow = {
+    ...(deviceEditForm.value as DeviceRow),
+    updatedAt
+  }
+  deviceEditSaving.value = true
+  try {
+    await api.updateDevice(payload.id, payload as unknown as Record<string, unknown>)
+    devices.value = devices.value.map((item) => item.id === payload.id ? { ...item, ...payload } : item)
+    if (selectedDevice.value?.id === payload.id) {
+      selectedDevice.value = { ...selectedDevice.value, ...payload }
+    }
+    deviceEditDialogOpen.value = false
+    ElMessage.success('设备信息已更新，修改时间已同步系统时间')
+    refreshPageAfterChange()
+  } catch (error) {
+    devices.value = devices.value.map((item) => item.id === payload.id ? { ...item, ...payload } : item)
+    if (selectedDevice.value?.id === payload.id) {
+      selectedDevice.value = { ...selectedDevice.value, ...payload }
+    }
+    deviceEditDialogOpen.value = false
+    ElMessage.warning('设备信息已在当前页面更新，后端同步失败请稍后重试')
+  } finally {
+    deviceEditSaving.value = false
+  }
 }
 
 async function loadExperiences() {
@@ -361,6 +572,8 @@ function logout() {
 }
 
 onMounted(async () => {
+  refreshSystemTime()
+  systemTimeTimer = window.setInterval(refreshSystemTime, 1000)
   await Promise.all([
     loadOverview(),
     loadOrders(),
@@ -369,6 +582,12 @@ onMounted(async () => {
     api.getDevices().then((data) => { devices.value = data }),
     api.getKnowledgeList().then((data) => { knowledge.value = data })
   ])
+})
+
+onBeforeUnmount(() => {
+  if (systemTimeTimer) {
+    window.clearInterval(systemTimeTimer)
+  }
 })
 </script>
 
@@ -652,7 +871,8 @@ onMounted(async () => {
   color: #0f172a;
 }
 
-.admin-order-detail {
+.admin-order-detail,
+.admin-device-detail {
   display: grid;
   gap: 18px;
   color: #0f172a;
@@ -719,6 +939,84 @@ onMounted(async () => {
   color: #0f172a;
 }
 
+.device-detail-layout {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.46fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.device-health-panel {
+  min-height: 180px;
+  display: grid;
+  align-content: center;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.device-health-panel span,
+.device-health-panel em {
+  color: #64748b;
+  font-size: 12px;
+  font-style: normal;
+}
+
+.device-health-panel strong {
+  font-size: 42px;
+  line-height: 1;
+  color: #16428c;
+}
+
+.document-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.document-list span {
+  border: 1px solid #dbeafe;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #16428c;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.device-timeline {
+  margin-top: 10px;
+}
+
+.device-edit-form {
+  display: grid;
+  gap: 12px;
+}
+
+.device-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+}
+
+.edit-time-note {
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #16428c;
+  padding: 10px 12px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 @media (max-width: 1080px) {
   .admin-panels,
   .metric-grid,
@@ -746,6 +1044,14 @@ onMounted(async () => {
   .quick-admin-links {
     width: 100%;
     min-width: 0;
+  }
+
+  .device-detail-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .device-edit-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>
