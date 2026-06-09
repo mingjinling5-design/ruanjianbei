@@ -850,31 +850,49 @@ async function sendQuestion() {
   chatDraft.value = ''
   selectedFiles.value = []
   streaming.value = true
+  const assistantMessage: ChatMessage = {
+    id: `assistant-${Date.now()}`,
+    role: 'assistant',
+    content: '',
+    questionText: question,
+    references: [],
+    images: []
+  }
+  chatMessages.value.push(assistantMessage)
   scrollChatToBottom()
   try {
-    const result = await api.sendChatMessage({
+    const result = await api.streamChat({
       message: buildQuestionWithContext(question),
       deviceId: currentDevice.value.backendId || currentDevice.value.id,
       deviceName: currentDevice.value.name,
       deviceModel: currentDevice.value.model
+    }, {
+      onSession(event) {
+        assistantMessage.conversationId = event.conversationId
+        assistantMessage.messageId = event.messageId
+        assistantMessage.references = normalizeReferences(event.references || [])
+        assistantMessage.images = event.images || []
+      },
+      onDelta(content) {
+        assistantMessage.content += content
+        scrollChatToBottom()
+      },
+      onDone(event) {
+        assistantMessage.conversationId = event.conversationId || assistantMessage.conversationId
+        assistantMessage.messageId = event.messageId || assistantMessage.messageId
+        assistantMessage.references = normalizeReferences(event.references || assistantMessage.references || [])
+        assistantMessage.images = event.images || assistantMessage.images || []
+        if (!assistantMessage.content && event.answer) assistantMessage.content = event.answer
+      }
     })
-    chatMessages.value.push({
-      id: `assistant-${Date.now()}`,
-      role: 'assistant',
-      content: result.reply || 'AI 已返回证据，但未返回可展示的回答正文。请检查 /api/ai/chat 的 done 事件。',
-      questionText: question,
-      conversationId: result.conversationId,
-      messageId: result.messageId,
-      references: normalizeReferences(result.references),
-      images: result.images || []
-    })
+    assistantMessage.content = assistantMessage.content || result.reply || 'AI 已返回证据，但未返回可展示的回答正文。请检查 /api/ai/chat 的 done 事件。'
+    assistantMessage.conversationId = result.conversationId || assistantMessage.conversationId
+    assistantMessage.messageId = result.messageId || assistantMessage.messageId
+    assistantMessage.references = normalizeReferences(result.references || assistantMessage.references || [])
+    assistantMessage.images = result.images || assistantMessage.images || []
   } catch (error) {
     const message = error instanceof Error ? error.message : 'AI 问答接口调用失败'
-    chatMessages.value.push({
-      id: `assistant-${Date.now()}`,
-      role: 'assistant',
-      content: `AI 问答接口调用失败，未生成本地替代回答。\n\n错误信息：${message}\n\n请先确认后端 /api/ai/chat、模型 Key、知识库检索和 SSE 返回状态。`
-    })
+    assistantMessage.content = `AI 问答接口调用失败，未生成本地替代回答。\n\n错误信息：${message}\n\n请先确认后端 /api/ai/chat、模型 Key、知识库检索和 SSE 返回状态。`
     ElMessage.error(message)
   } finally {
     streaming.value = false

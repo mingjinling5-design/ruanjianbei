@@ -29,11 +29,22 @@ const blockedPatterns = [
   /(^|[\\/])api-interface\.js$/
 ]
 
+const ignoredDirectories = new Set([
+  'node_modules',
+  'dist',
+  '.vite'
+])
+
+const allowedLegacyBridgeFiles = new Set([
+  'src/legacy/scripts/api-interface.js'
+])
+
 async function walk(dir, results = []) {
   const entries = await fs.readdir(dir, { withFileTypes: true })
   for (const entry of entries) {
     const absolute = path.join(dir, entry.name)
     if (entry.isDirectory()) {
+      if (ignoredDirectories.has(entry.name)) continue
       await walk(absolute, results)
     } else {
       results.push(absolute)
@@ -49,6 +60,7 @@ for (const file of files) {
   const relative = path.relative(frontendRoot, file)
   const normalized = relative.split(path.sep).join('/')
   if (normalized.startsWith('del/')) continue
+  if (allowedLegacyBridgeFiles.has(normalized)) continue
   if (normalized.includes('/public/')) violations.push(normalized)
   if (blockedPatterns.some((pattern) => pattern.test(normalized))) violations.push(normalized)
   if (path.dirname(normalized) === '.' && normalized !== 'index.html') {

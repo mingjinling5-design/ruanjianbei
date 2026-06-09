@@ -619,7 +619,7 @@ export const api = {
   register: (data: RegisterRequest) =>
     request<LoginResult>(() => mockApi.register(data), () => http.post('/auth/register', data)),
 
-  resetPassword: (data: { phone: string }) =>
+  resetPassword: (data: { username?: string; phone: string }) =>
     request(() => mockApi.resetPassword(data), () => http.post('/auth/reset-password', data)),
 
   logout: () =>

@@ -55,6 +55,9 @@
           </template>
 
           <template v-else-if="mode === 'forgot'">
+            <el-form-item label="登录账号">
+              <el-input v-model="form.username" size="large" placeholder="请输入登录账号" />
+            </el-form-item>
             <el-form-item label="手机号">
               <el-input v-model="form.phone" size="large" placeholder="请输入注册手机号" />
             </el-form-item>
@@ -134,7 +137,9 @@ async function submit() {
       return
     }
     if (mode.value === 'forgot') {
-      ElMessage.info('演示模式：找回密码未接入后端，请使用默认账号登录')
+      const result = await api.resetPassword({ username: form.username, phone: form.phone })
+      const response = result as { message?: string; accepted?: boolean }
+      ElMessage.info(response?.message || '找回密码请求已提交，请根据后端返回状态继续处理')
       router.push('/user/login')
       return
     }

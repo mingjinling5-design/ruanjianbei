@@ -12,8 +12,6 @@ const WorkOrderDetailCompleteView = () => import('@/views/user/WorkOrderDetailCo
 const DeviceDetailCompleteView = () => import('@/views/user/DeviceDetailCompleteView.vue')
 const KnowledgeDetailCompleteView = () => import('@/views/user/KnowledgeDetailCompleteView.vue')
 const KnowledgeCategoryCompleteView = () => import('@/views/user/KnowledgeCategoryCompleteView.vue')
-const KnowledgeItemCreateCompleteView = () => import('@/views/user/KnowledgeItemCreateCompleteView.vue')
-const KnowledgeLibraryCreateCompleteView = () => import('@/views/user/KnowledgeLibraryCreateCompleteView.vue')
 const AttachmentDetailCompleteView = () => import('@/views/user/AttachmentDetailCompleteView.vue')
 const AdminCompleteView = () => import('@/views/admin/AdminCompleteView.vue')
 
@@ -72,8 +70,8 @@ const router = createRouter({
     { path: '/user/device-detail', name: 'DeviceDetail', component: DeviceDetailCompleteView, meta: { role: 'user' } },
     { path: '/user/knowledge-detail', name: 'KnowledgeDetail', component: KnowledgeDetailCompleteView, meta: { role: 'user' } },
     { path: '/user/knowledge-category', name: 'KnowledgeCategory', component: KnowledgeCategoryCompleteView, meta: { role: 'user' } },
-    { path: '/user/knowledge-item-create', name: 'KnowledgeItemCreate', component: KnowledgeItemCreateCompleteView, meta: { role: 'user' } },
-    { path: '/user/knowledge-library-create', name: 'KnowledgeLibraryCreate', component: KnowledgeLibraryCreateCompleteView, meta: { role: 'user' } },
+    { path: '/user/knowledge-item-create', redirect: '/user/knowledge' },
+    { path: '/user/knowledge-library-create', redirect: '/user/knowledge' },
     { path: '/user/attachment-detail', name: 'AttachmentDetail', component: AttachmentDetailCompleteView, meta: { role: 'user' } },
     { path: '/admin/login', name: 'AdminLogin', component: AuthSiteView, meta: { mode: 'login', public: true, portal: 'admin' } },
     { path: '/admin', redirect: '/admin/overview' },
