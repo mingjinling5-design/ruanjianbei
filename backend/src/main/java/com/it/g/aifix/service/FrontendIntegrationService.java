@@ -433,6 +433,7 @@ public class FrontendIntegrationService {
         row.put("aiOriginal", text(metadata, "aiOriginal", ""));
         row.put("manualCorrection", text(metadata, "manualCorrection", ""));
         row.put("relatedOrder", text(metadata, "relatedOrder", ""));
+        row.put("source", text(metadata, "source", text(metadata, "relatedOrder", "").isBlank() ? "知识" : "工单"));
         row.put("submitter", uploaderName(item.getUploaderId()));
         row.put("submitTime", item.getCreatedAt() == null ? "" : item.getCreatedAt().format(DATE_TIME));
         row.put("status", resolveExperienceStatus(item.getReviewStatus()));

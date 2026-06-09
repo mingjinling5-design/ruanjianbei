@@ -10,6 +10,7 @@ import com.it.g.aifix.mapper.KnowledgeDocumentMapper;
 import com.it.g.aifix.mapper.UserMapper;
 import com.it.g.aifix.security.AuthPrincipal;
 import com.it.g.aifix.security.UserContextHolder;
+import com.it.g.aifix.service.document.TxtDocumentTextExtractor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -79,6 +80,31 @@ class KnowledgeDocumentServiceTest {
         verify(fixture.documentIndexTaskService, never()).createDocumentParseTask(any());
     }
 
+    @Test
+    void localMarkdownUploadIsParsedAndSavedAsPendingKnowledge() {
+        Fixture fixture = new Fixture(uploadDir);
+        fixture.assignInsertedId(123L);
+        UserContextHolder.set(new AuthPrincipal(9L, "worker", List.of("USER")));
+
+        KnowledgeDocument document = fixture.service.uploadLocalFile(
+                new MockMultipartFile(
+                        "file",
+                        "pump-check.md",
+                        "text/markdown",
+                        "# Pump check\n\nRecord bearing temperature and vibration."
+                                .getBytes()
+                ),
+                "",
+                null
+        );
+
+        assertThat(document.getTitle()).isEqualTo("pump-check");
+        assertThat(document.getSourceType()).isEqualTo("local_file");
+        assertThat(document.getFileName()).isEqualTo("pump-check.md");
+        assertThat(document.getReviewStatus()).isEqualTo(ReviewStatus.PENDING);
+        verify(fixture.documentIndexTaskService, never()).createDocumentParseTask(any());
+    }
+
     private MockMultipartFile file() {
         return new MockMultipartFile(
                 "file",
@@ -112,7 +138,8 @@ class KnowledgeDocumentServiceTest {
                             1_000L,
                             1_000L
                     ),
-                    documentIndexTaskService
+                    documentIndexTaskService,
+                    List.of(new TxtDocumentTextExtractor())
             );
         }
 

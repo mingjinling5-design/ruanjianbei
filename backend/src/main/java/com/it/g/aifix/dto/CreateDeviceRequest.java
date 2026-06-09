@@ -5,9 +5,14 @@ import jakarta.validation.constraints.NotBlank;
 public record CreateDeviceRequest(
         @NotBlank String deviceCode,
         @NotBlank String deviceName,
-        @NotBlank String deviceModel,
+        String deviceModel,
         String category,
         String manufacturer,
+        String area,
+        String department,
+        String runningStatus,
+        String lastInspectionAt,
+        String nextMaintenanceAt,
         String description
 ) {
 }

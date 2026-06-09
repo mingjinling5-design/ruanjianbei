@@ -1,6 +1,8 @@
+name: ruanjianbei
+
 services:
   mysql:
-    image: mysql:8.4
+    image: ${MYSQL_IMAGE:-m.daocloud.io/docker.io/library/mysql:8.4}
     container_name: aifix-mysql
     restart: unless-stopped
     environment:
@@ -22,7 +24,7 @@ services:
       start_period: 20s
 
   mysql-setup:
-    image: mysql:8.4
+    image: ${MYSQL_IMAGE:-m.daocloud.io/docker.io/library/mysql:8.4}
     container_name: aifix-mysql-setup
     restart: "no"
     depends_on:
@@ -39,7 +41,7 @@ services:
       - ./docker/mysql/init-user.sh:/docker/mysql/init-user.sh:ro
 
   redis:
-    image: redis:7.4
+    image: ${REDIS_IMAGE:-m.daocloud.io/docker.io/library/redis:7.4}
     container_name: aifix-redis
     restart: unless-stopped
     ports:
@@ -49,6 +51,8 @@ services:
     build:
       context: .
       dockerfile: docker/backend.Dockerfile
+      args:
+        BACKEND_BASE_IMAGE: ${BACKEND_BASE_IMAGE:-m.daocloud.io/docker.io/library/eclipse-temurin:17-jre-jammy}
     container_name: aifix-backend
     restart: unless-stopped
     dns:
@@ -117,9 +121,15 @@ services:
       - "${BACKEND_PORT:-8080}:8080"
     volumes:
       - backend_storage:/app/storage
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 45s
 
   frontend-builder:
-    image: node:20-alpine
+    image: ${FRONTEND_BUILDER_IMAGE:-m.daocloud.io/docker.io/library/node:20-alpine}
     container_name: aifix-frontend-builder
     restart: "no"
     working_dir: /workspace
@@ -137,7 +147,7 @@ services:
       - frontend_dist:/out
 
   frontend:
-    image: nginx:1.27-alpine
+    image: ${FRONTEND_IMAGE:-m.daocloud.io/docker.io/library/nginx:1.27-alpine}
     container_name: aifix-frontend
     restart: unless-stopped
     depends_on:

@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 
 @TableName("devices")
 public class Device {
@@ -16,6 +17,13 @@ public class Device {
     private String deviceModel;
     private String category;
     private String manufacturer;
+    private String area;
+    private String department;
+    private String runningStatus;
+    private LocalDate lastInspectionAt;
+    private LocalDate nextMaintenanceAt;
+    private String attachmentOriginalName;
+    private String attachmentUrl;
     private String description;
     private Integer status;
     private LocalDateTime createdAt;
@@ -68,6 +76,62 @@ public class Device {
 
     public void setManufacturer(String manufacturer) {
         this.manufacturer = manufacturer;
+    }
+
+    public String getArea() {
+        return area;
+    }
+
+    public void setArea(String area) {
+        this.area = area;
+    }
+
+    public String getDepartment() {
+        return department;
+    }
+
+    public void setDepartment(String department) {
+        this.department = department;
+    }
+
+    public String getRunningStatus() {
+        return runningStatus;
+    }
+
+    public void setRunningStatus(String runningStatus) {
+        this.runningStatus = runningStatus;
+    }
+
+    public LocalDate getLastInspectionAt() {
+        return lastInspectionAt;
+    }
+
+    public void setLastInspectionAt(LocalDate lastInspectionAt) {
+        this.lastInspectionAt = lastInspectionAt;
+    }
+
+    public LocalDate getNextMaintenanceAt() {
+        return nextMaintenanceAt;
+    }
+
+    public void setNextMaintenanceAt(LocalDate nextMaintenanceAt) {
+        this.nextMaintenanceAt = nextMaintenanceAt;
+    }
+
+    public String getAttachmentOriginalName() {
+        return attachmentOriginalName;
+    }
+
+    public void setAttachmentOriginalName(String attachmentOriginalName) {
+        this.attachmentOriginalName = attachmentOriginalName;
+    }
+
+    public String getAttachmentUrl() {
+        return attachmentUrl;
+    }
+
+    public void setAttachmentUrl(String attachmentUrl) {
+        this.attachmentUrl = attachmentUrl;
     }
 
     public String getDescription() {

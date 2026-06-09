@@ -92,22 +92,46 @@
         <button id="confirmNextStepBtn" class="rounded-lg px-3 py-2 text-sm font-bold ${action.nextStatus ? 'bg-blue-600 text-white hover:bg-blue-700' : 'cursor-not-allowed border border-gray-200 bg-gray-100 text-gray-400'}" ${action.nextStatus ? '' : 'disabled'}><i class="fa-solid fa-check mr-1.5"></i>${action.nextLabel || '已完成归档'}</button>
       </div>`;
     byId('rollbackStepBtn').addEventListener('click', () => action.prevStatus && updateStatus(action.prevStatus));
-    byId('confirmNextStepBtn').addEventListener('click', () => action.nextStatus && updateStatus(action.nextStatus));
+    byId('confirmNextStepBtn').addEventListener('click', () => {
+      if (!action.nextStatus) return;
+      if (order.status === '处理中' && action.nextStatus === '待确认') submitProcessingResult();
+      else updateStatus(action.nextStatus);
+    });
   }
 
-  async function updateStatus(nextStatus) {
+  function mergeUpdatedOrder(response, fallbackStatus) {
+    order = {
+      ...order,
+      ...window.MaintenanceChartData.normalizeWorkOrder(unwrap(response)),
+      status: fallbackStatus,
+      progress: progress(fallbackStatus)
+    };
+    renderHeader();
+    renderTimeline();
+    renderStepAction();
+  }
+
+  async function updateStatus(nextStatus, extraPayload = {}) {
     const targetId = order.backendId || order.id;
     try {
       const response = nextStatus === '已关闭'
         ? await window.MaintenanceApi.closeWorkOrder(targetId)
-        : await window.MaintenanceApi.updateWorkOrder(targetId, { status: nextStatus });
-      order = { ...order, ...window.MaintenanceChartData.normalizeWorkOrder(unwrap(response)), status: nextStatus, progress: progress(nextStatus) };
-      renderHeader();
-      renderTimeline();
-      renderStepAction();
+        : await window.MaintenanceApi.updateWorkOrder(targetId, { status: nextStatus, ...extraPayload });
+      mergeUpdatedOrder(response, nextStatus);
+      return true;
     } catch (error) {
       byId('stepActionPanel').insertAdjacentHTML('beforeend', `<p class="mt-2 text-xs text-red-600">${escapeHtml(error.message || '状态更新失败')}</p>`);
+      return false;
     }
+  }
+
+  async function submitProcessingResult() {
+    const process = byId('auditNote').value.trim() || `当前工单状态：${order.status}，处理进度：${order.progress}%。现场处理结果待管理员确认。`;
+    const updated = await updateStatus('待确认', {
+      record: process,
+      finalResult: process
+    });
+    if (updated) byId('auditHint').textContent = '处理结果已提交，管理员端工单监管将同步显示为待确认。';
   }
 
   function renderAudit() {
@@ -135,7 +159,11 @@
   async function submitAudit() {
     try {
       const process = byId('auditNote').value.trim() || `当前工单状态：${order.status}，处理进度：${order.progress}%。`;
-      await window.MaintenanceApi.updateWorkOrder(order.backendId || order.id, { record: process });
+      const statusPayload = order.status === '处理中'
+        ? { status: '待确认', record: process, finalResult: process }
+        : { record: process, finalResult: process };
+      const response = await window.MaintenanceApi.updateWorkOrder(order.backendId || order.id, statusPayload);
+      if (statusPayload.status) mergeUpdatedOrder(response, statusPayload.status);
       auditRow = unwrap(await window.MaintenanceApi.submitExperience({
         title: `${order.device} ${order.fault}处理复盘`,
         deviceName: order.device,
@@ -143,10 +171,11 @@
         faultPhenomenon: order.fault,
         process,
         summary: '现场人员已完成处理记录提交，等待管理员审核。',
-        relatedOrder: order.id
+        relatedOrder: order.id,
+        source: '工单'
       }));
       renderAudit();
-      byId('auditHint').textContent = '已提交到管理员端经验审核。';
+      byId('auditHint').textContent = '已提交到管理员端经验审核，并同步更新工单处理结果。';
     } catch (error) {
       byId('auditHint').textContent = error.message || '提交审核失败';
     }

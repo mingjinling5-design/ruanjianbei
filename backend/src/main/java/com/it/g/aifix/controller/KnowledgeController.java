@@ -1,7 +1,10 @@
 package com.it.g.aifix.controller;
 
 import com.it.g.aifix.common.ApiResponse;
+import com.it.g.aifix.domain.RoleCodes;
+import com.it.g.aifix.entity.KnowledgeDocument;
 import com.it.g.aifix.dto.response.KnowledgeListItemResponse;
+import com.it.g.aifix.security.RequireRoles;
 import com.it.g.aifix.service.KnowledgeDocumentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -9,9 +12,12 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -47,5 +53,16 @@ public class KnowledgeController {
             @RequestParam(required = false) String keyword
     ) {
         return ApiResponse.success(knowledgeDocumentService.listForMvp(keyword));
+    }
+
+    @PostMapping("/upload")
+    @RequireRoles({RoleCodes.USER, RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @Operation(summary = "上传本地文件入库", description = "接收本地文件，解析文本后作为已审核知识保存。支持 .txt、.md、.pdf、.docx。")
+    public ApiResponse<KnowledgeDocument> uploadLocalFile(
+            @RequestPart("file") MultipartFile file,
+            @RequestParam(required = false) String title,
+            @RequestParam(required = false) Long deviceId
+    ) {
+        return ApiResponse.success(knowledgeDocumentService.uploadLocalFile(file, title, deviceId));
     }
 }

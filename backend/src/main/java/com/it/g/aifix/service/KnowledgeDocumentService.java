@@ -15,6 +15,7 @@ import com.it.g.aifix.mapper.DeviceMapper;
 import com.it.g.aifix.mapper.KnowledgeDocumentMapper;
 import com.it.g.aifix.mapper.UserMapper;
 import com.it.g.aifix.security.UserContextHolder;
+import com.it.g.aifix.service.document.DocumentTextExtractor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -26,6 +27,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
@@ -37,6 +39,9 @@ public class KnowledgeDocumentService {
 
     private static final DateTimeFormatter AUDIT_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final String SOURCE_FRONTEND_UPLOAD = "FRONTEND_UPLOAD";
+    private static final String SOURCE_LOCAL_FILE = "local_file";
+    private static final long LOCAL_FILE_MAX_BYTES = 20L * 1024L * 1024L;
+    private static final List<String> LOCAL_FILE_EXTENSIONS = List.of(".txt", ".md", ".pdf", ".docx");
 
     private final KnowledgeDocumentMapper documentMapper;
     private final AuditRecordMapper auditRecordMapper;
@@ -45,6 +50,7 @@ public class KnowledgeDocumentService {
     private final StorageProperties storageProperties;
     private final MilvusProperties milvusProperties;
     private final DocumentIndexTaskService documentIndexTaskService;
+    private final List<DocumentTextExtractor> textExtractors;
 
     public KnowledgeDocumentService(
             KnowledgeDocumentMapper documentMapper,
@@ -53,7 +59,8 @@ public class KnowledgeDocumentService {
             UserMapper userMapper,
             StorageProperties storageProperties,
             MilvusProperties milvusProperties,
-            DocumentIndexTaskService documentIndexTaskService
+            DocumentIndexTaskService documentIndexTaskService,
+            List<DocumentTextExtractor> textExtractors
     ) {
         this.documentMapper = documentMapper;
         this.auditRecordMapper = auditRecordMapper;
@@ -62,6 +69,7 @@ public class KnowledgeDocumentService {
         this.storageProperties = storageProperties;
         this.milvusProperties = milvusProperties;
         this.documentIndexTaskService = documentIndexTaskService;
+        this.textExtractors = textExtractors == null ? List.of() : List.copyOf(textExtractors);
     }
 
     @Transactional
@@ -164,6 +172,26 @@ public class KnowledgeDocumentService {
                     );
                 })
                 .toList();
+    }
+
+    @Transactional
+    public KnowledgeDocument uploadLocalFile(MultipartFile file, String title, Long deviceId) {
+        validateLocalFile(file);
+        String originalName = normalizeOriginalName(file.getOriginalFilename());
+        String extension = resolveExtension(originalName);
+        String parsedText = extractLocalFileText(file, originalName, extension);
+        if (parsedText.isBlank()) {
+            throw new BusinessException("文件未解析出有效文本内容");
+        }
+        String documentTitle = title == null || title.isBlank() ? stripExtension(originalName) : title.strip();
+        return createPendingTextDocument(
+                documentTitle,
+                SOURCE_LOCAL_FILE,
+                UserContextHolder.get().userId(),
+                deviceId,
+                parsedText,
+                originalName
+        );
     }
 
     public List<AuditListItemResponse> listPendingForAudit(String type) {
@@ -346,12 +374,88 @@ public class KnowledgeDocumentService {
                     .or()
                     .isNull(KnowledgeDocument::getDeviceId));
         }
-        return documentMapper.selectList(wrapper
+        List<KnowledgeDocument> matches = documentMapper.selectList(wrapper
                         .orderByAsc(KnowledgeDocument::getId)
-                        .last("LIMIT 1"))
-                .stream()
+                        .last("LIMIT 1"));
+        if (matches == null) {
+            return null;
+        }
+        return matches.stream()
                 .findFirst()
                 .orElse(null);
+    }
+
+    private void validateLocalFile(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("上传文件不能为空");
+        }
+        if (file.getSize() > LOCAL_FILE_MAX_BYTES) {
+            throw new BusinessException("上传文件不能超过 20MB");
+        }
+        String originalName = normalizeOriginalName(file.getOriginalFilename());
+        String extension = resolveExtension(originalName);
+        if (!LOCAL_FILE_EXTENSIONS.contains(extension)) {
+            throw new BusinessException("仅支持上传 .txt、.md、.pdf、.docx 文件");
+        }
+    }
+
+    private String extractLocalFileText(MultipartFile file, String originalName, String extension) {
+        if (".txt".equals(extension) || ".md".equals(extension)) {
+            try {
+                return new String(file.getBytes(), StandardCharsets.UTF_8).strip();
+            } catch (Exception exception) {
+                throw new BusinessException("文本文件读取失败，请确认文件为 UTF-8 编码");
+            }
+        }
+
+        Path tempFile = null;
+        try {
+            tempFile = Files.createTempFile("aifix-knowledge-upload-", extension);
+            try (InputStream inputStream = file.getInputStream()) {
+                Files.copy(inputStream, tempFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            KnowledgeDocument probe = new KnowledgeDocument();
+            probe.setFileName(originalName);
+            probe.setFileType(resolveFileType(extension));
+            List<String> errors = new ArrayList<>();
+            for (DocumentTextExtractor extractor : textExtractors) {
+                if (!extractor.supports(probe, tempFile)) {
+                    continue;
+                }
+                try {
+                    return extractor.extractDocumentText(probe, tempFile).fullText().strip();
+                } catch (Exception exception) {
+                    errors.add(exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage());
+                }
+            }
+            if (errors.isEmpty()) {
+                throw new BusinessException("当前文件类型暂无可用解析器");
+            }
+            throw new BusinessException("文件解析失败：" + String.join("；", errors));
+        } catch (BusinessException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new BusinessException("文件解析失败");
+        } finally {
+            if (tempFile != null) {
+                try {
+                    Files.deleteIfExists(tempFile);
+                } catch (Exception ignored) {
+                    // Temporary parse files are best-effort cleanup.
+                }
+            }
+        }
+    }
+
+    private String normalizeOriginalName(String originalName) {
+        String value = originalName == null ? "" : Path.of(originalName).getFileName().toString().strip();
+        return value.isBlank() ? "local-file.txt" : value;
+    }
+
+    private String stripExtension(String fileName) {
+        int index = fileName.lastIndexOf(".");
+        String title = index > 0 ? fileName.substring(0, index) : fileName;
+        return trimTitle(title);
     }
 
     private void insertAuditRecord(Long documentId, String action, String fromStatus, String toStatus, String reason, String remark) {
@@ -375,7 +479,7 @@ public class KnowledgeDocumentService {
         return switch (extension) {
             case ".pdf" -> "PDF";
             case ".doc", ".docx" -> "WORD";
-            case ".txt" -> "TXT";
+            case ".txt", ".md" -> "TXT";
             case ".jpg", ".jpeg", ".png", ".bmp", ".webp" -> "IMAGE";
             default -> "UNKNOWN";
         };

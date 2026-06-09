@@ -62,24 +62,76 @@
     };
   }
 
+  function normalizeDeviceStatus(row = {}) {
+    const raw = row.deviceStatus ?? row.statusText ?? row.runStatus ?? row.runningStatus ?? row.status;
+    if (raw === undefined || raw === null || raw === '') return '运行中';
+    if (typeof raw === 'number') {
+      if (raw === 0) return '停用';
+      if (raw === 2) return '检修中';
+      if (raw === 3) return '异常';
+      return '运行中';
+    }
+    const value = String(raw).trim();
+    const upper = value.toUpperCase();
+    const aliases = {
+      ENABLED: '运行中',
+      ENABLE: '运行中',
+      RUNNING: '运行中',
+      NORMAL: '运行中',
+      DISABLED: '停用',
+      STOPPED: '停用',
+      REPAIRING: '检修中',
+      MAINTENANCE: '检修中',
+      FAULT: '异常',
+      ABNORMAL: '异常',
+      ERROR: '异常',
+      启用: '运行中',
+      正常: '运行中',
+      运行: '运行中',
+      运行中: '运行中',
+      检修: '检修中',
+      检修中: '检修中',
+      异常: '异常',
+      停用: '停用'
+    };
+    return aliases[upper] || aliases[value] || value;
+  }
+
+  function parseDateValue(value) {
+    const raw = text(value);
+    if (!raw || raw === '--') return null;
+    const date = raw.length <= 10 ? new Date(`${raw}T00:00:00`) : new Date(raw.replace(' ', 'T'));
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  function daysUntil(value) {
+    const date = parseDateValue(value);
+    if (!date) return Number.POSITIVE_INFINITY;
+    const today = new Date();
+    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    return Math.ceil((date.getTime() - start.getTime()) / 86400000);
+  }
+
   function normalizeDevice(row = {}) {
-    const enabled = Number(row.status) === 1 || row.status === true || row.status === '启用' || row.status === '运行中';
+    const status = normalizeDeviceStatus(row);
+    const healthFromRow = row.health === undefined || row.health === null || row.health === '' ? null : Number(row.health);
+    const nextMaintenance = text(row.nextMaintenance || row.nextMaintenanceDate || row.maintenanceDate, '--');
     return {
       id: text(row.deviceCode || row.code || row.id),
       backendId: text(row.id),
       code: text(row.deviceCode || row.code || row.id),
       name: text(row.deviceName || row.name || row.model, '未命名设备'),
       model: text(row.deviceModel || row.model, '--'),
-      type: text(row.type || row.category, '设备'),
-      status: enabled ? '运行中' : '停用',
-      area: text(row.area || row.manufacturer, '未分配'),
-      dept: text(row.dept || row.department, '--'),
-      health: enabled ? 100 : 0,
-      nextMaintenanceDays: Number.POSITIVE_INFINITY,
-      lastRepair: text(row.lastRepair, '--'),
-      nextMaintenance: text(row.nextMaintenance, '--'),
-      risk: enabled ? '低' : '高',
-      runtime: [enabled ? 100 : 0]
+      type: text(row.type || row.category || row.deviceType, '设备'),
+      status,
+      area: text(row.area || row.region || row.manufacturer, '未分配'),
+      dept: text(row.dept || row.department || row.useDepartment, '--'),
+      health: healthFromRow === null ? (status.includes('异常') ? 45 : status.includes('检修') ? 72 : status.includes('停用') ? 0 : 100) : healthFromRow,
+      nextMaintenanceDays: row.nextMaintenanceDays == null ? daysUntil(nextMaintenance) : Number(row.nextMaintenanceDays),
+      lastRepair: text(row.lastRepair || row.lastMaintenanceDate || row.lastInspectionAt || row.updatedAt, '--'),
+      nextMaintenance,
+      risk: row.risk || (status.includes('异常') || status.includes('停用') ? '高' : status.includes('检修') ? '中' : '低'),
+      runtime: [status.includes('停用') ? 0 : status.includes('检修') ? 68 : status.includes('异常') ? 42 : 100]
     };
   }
 

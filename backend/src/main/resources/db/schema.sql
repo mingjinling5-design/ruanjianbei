@@ -48,6 +48,13 @@ CREATE TABLE IF NOT EXISTS devices (
     device_model VARCHAR(120) NOT NULL COMMENT '设备型号',
     category VARCHAR(100) NULL COMMENT '设备分类',
     manufacturer VARCHAR(120) NULL COMMENT '生产厂商',
+    area VARCHAR(120) NULL COMMENT '所属区域',
+    department VARCHAR(120) NULL COMMENT '使用部门',
+    running_status VARCHAR(30) NULL COMMENT '运行状态：运行中/检修中/异常/停用',
+    last_inspection_at DATE NULL COMMENT '最近检修日期',
+    next_maintenance_at DATE NULL COMMENT '下次保养日期',
+    attachment_original_name VARCHAR(255) NULL COMMENT '附件原始文件名',
+    attachment_url VARCHAR(500) NULL COMMENT '附件访问URL',
     description TEXT NULL COMMENT '设备描述',
     status TINYINT NOT NULL DEFAULT 1 COMMENT '状态：0停用，1启用',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -55,7 +62,11 @@ CREATE TABLE IF NOT EXISTS devices (
     deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0未删除，1已删除',
     UNIQUE KEY uk_devices_code (device_code),
     KEY idx_devices_model (device_model),
-    KEY idx_devices_status (status)
+    KEY idx_devices_status (status),
+    KEY idx_devices_area (area),
+    KEY idx_devices_department (department),
+    KEY idx_devices_running_status (running_status),
+    KEY idx_devices_next_maintenance_at (next_maintenance_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='设备表';
 
 CREATE TABLE IF NOT EXISTS knowledge_documents (

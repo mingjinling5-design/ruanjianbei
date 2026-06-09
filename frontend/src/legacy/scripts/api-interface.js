@@ -37,6 +37,7 @@
       createKnowledgeItem: 'POST /api/knowledge/items',
       updateKnowledgeItem: 'PUT /api/knowledge/items/{id}',
       deleteKnowledgeItem: 'DELETE /api/knowledge/items/{id}',
+      uploadLocalKnowledgeFile: 'POST /api/knowledge/upload',
       uploadKnowledgeDocument: 'POST /api/knowledge/documents',
       getKnowledgeDocumentViewer: 'GET /api/knowledge/documents/{id}/viewer',
       getKnowledgeDocumentFile: 'GET /api/knowledge/documents/{id}/file',
@@ -62,6 +63,11 @@
       getDeviceDetail: 'GET /api/devices/{id}',
       createDevice: 'POST /api/devices',
       updateDevice: 'PUT /api/devices/{id}',
+      deleteDevice: 'DELETE /api/devices/{id}',
+      batchDevices: 'POST /api/devices/batch',
+      exportDevices: 'GET /api/devices/export',
+      getDeviceStatistics: 'GET /api/devices/statistics',
+      uploadDeviceAttachment: 'POST /api/devices/{id}/attachments',
       listEquipmentModels: 'GET /api/equipment/models',
       getDeviceHealth: 'GET /api/devices/{id}/health'
     },
@@ -681,6 +687,14 @@
       return toApiResponse(unwrapPayload(payload), 'uploaded');
     },
 
+    async uploadLocalKnowledgeFile({ title, deviceId, file }) {
+      const form = new FormData();
+      if (title) form.append('title', title);
+      if (deviceId) form.append('deviceId', deviceId);
+      if (file) form.append('file', file);
+      return requestEndpoint('uploadLocalKnowledgeFile', { data: form });
+    },
+
     listKnowledgeLibraries() {
       return requestEndpoint('listKnowledgeLibraries');
     },
@@ -824,6 +838,29 @@
 
     updateDevice(id, payload = {}) {
       return requestEndpoint('updateDevice', { pathParams: { id }, data: payload });
+    },
+
+    deleteDevice(id) {
+      return requestEndpoint('deleteDevice', { pathParams: { id } });
+    },
+
+    batchDevices(payload = {}) {
+      return requestEndpoint('batchDevices', { data: payload });
+    },
+
+    getDeviceStatistics(params = {}) {
+      return requestEndpoint('getDeviceStatistics', { params });
+    },
+
+    async uploadDeviceAttachment(id, file) {
+      const form = new FormData();
+      if (file) form.append('file', file);
+      return requestEndpoint('uploadDeviceAttachment', { pathParams: { id }, data: form });
+    },
+
+    getDeviceExportUrl(params = {}) {
+      const query = new URLSearchParams(params).toString();
+      return apiUrl(`/devices/export${query ? `?${query}` : ''}`);
     },
 
     listEquipmentModels(params = {}) {
