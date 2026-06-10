@@ -98,6 +98,74 @@
           <div class="mt-5 flex justify-end gap-2"><button id="cancelCreateBtn" type="button" class="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600">取消</button><button id="createSubmitBtn" type="submit" class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300">提交工单</button></div>
         </form>
       </div>
+
+      <div id="detailDrawerBackdrop" class="fixed inset-0 z-40 hidden bg-slate-900/35"></div>
+      <aside id="detailDrawer" class="fixed right-0 top-0 z-50 flex h-screen w-full max-w-[760px] translate-x-full flex-col bg-[#f8fafc] shadow-2xl transition-transform duration-300">
+        <header class="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-5">
+          <div class="min-w-0">
+            <div class="text-[11px] font-extrabold uppercase tracking-wide text-blue-600">WORK ORDER COPILOT</div>
+            <h2 id="drawerTitle" class="truncate text-base font-extrabold text-slate-900">工单详情</h2>
+          </div>
+          <button id="closeDetailDrawerBtn" class="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800" aria-label="关闭工单详情"><i class="fa-solid fa-xmark"></i></button>
+        </header>
+        <div id="drawerLoading" class="hidden border-b border-blue-100 bg-blue-50 px-5 py-2 text-xs font-bold text-blue-700">正在加载工单详情...</div>
+        <div class="flex-1 overflow-y-auto p-5">
+          <section class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+            <div class="flex items-start justify-between gap-4">
+              <div class="min-w-0">
+                <p id="drawerCode" class="font-mono text-xs font-bold text-slate-400"></p>
+                <h3 id="drawerHeadline" class="mt-2 text-xl font-extrabold text-slate-900"></h3>
+              </div>
+              <div class="flex shrink-0 gap-2">
+                <span id="drawerPriorityTag" class="rounded-full border px-3 py-1 text-xs font-bold"></span>
+                <span id="drawerStatusTag" class="rounded-full border px-3 py-1 text-xs font-bold"></span>
+              </div>
+            </div>
+            <div class="mt-5 grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
+              <div class="rounded-lg border border-blue-100 bg-blue-50 p-3"><span class="text-xs text-slate-500">设备</span><b id="drawerDeviceName" class="mt-1 block truncate"></b></div>
+              <div class="rounded-lg border border-slate-100 bg-slate-50 p-3"><span class="text-xs text-slate-500">班组</span><b id="drawerTeam" class="mt-1 block truncate"></b></div>
+              <div class="rounded-lg border border-slate-100 bg-slate-50 p-3"><span class="text-xs text-slate-500">提交时间</span><b id="drawerSubmittedAt" class="mt-1 block truncate"></b></div>
+              <div class="rounded-lg border border-slate-100 bg-slate-50 p-3"><span class="text-xs text-slate-500">进度</span><b id="drawerProgressText" class="mt-1 block text-blue-600"></b></div>
+            </div>
+            <div class="mt-4 h-2 overflow-hidden rounded-full bg-slate-100"><div id="drawerProgressBar" class="h-full rounded-full bg-blue-600"></div></div>
+          </section>
+
+          <section class="mt-4 grid gap-4 lg:grid-cols-[1fr_260px]">
+            <article class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+              <h3 class="font-bold text-slate-900">故障描述</h3>
+              <p id="drawerFault" class="mt-3 leading-7 text-slate-600"></p>
+              <div id="drawerTags" class="mt-4 flex flex-wrap gap-2"></div>
+
+              <h3 class="mt-6 font-bold text-slate-900">现场处理建议</h3>
+              <ol class="mt-3 list-decimal space-y-2 rounded-lg border border-slate-100 bg-slate-50 p-4 pl-8 text-sm leading-6 text-slate-600">
+                <li>确认设备运行状态和现场风险，必要时先停机、断电并挂牌。</li>
+                <li>记录温度、电流、振动、压力或报警码等关键检测值。</li>
+                <li>处理完成后补充复测结果，并推进工单状态。</li>
+              </ol>
+
+              <section class="mt-6 rounded-lg border border-indigo-100 bg-indigo-50/60 p-4">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 class="font-bold text-slate-900">经验审核</h3>
+                    <p class="mt-1 text-xs text-slate-500">提交后管理员端可审核并入库。</p>
+                  </div>
+                  <span id="drawerAuditStatusTag" class="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-slate-500">未提交</span>
+                </div>
+                <textarea id="drawerAuditNote" class="mt-3 h-24 w-full rounded-lg border border-indigo-100 bg-white p-3 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" placeholder="补充现场处理过程、检测数据、复测结论等"></textarea>
+                <div class="mt-3 flex items-center justify-between gap-3">
+                  <p id="drawerAuditHint" class="text-xs text-slate-500"></p>
+                  <button id="drawerSubmitAuditBtn" class="shrink-0 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-700"><i class="fa-solid fa-paper-plane mr-1.5"></i>提交</button>
+                </div>
+              </section>
+            </article>
+            <aside class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+              <h3 class="font-bold text-slate-900">处理进度</h3>
+              <div id="drawerTimeline" class="mt-4 space-y-5 text-sm"></div>
+              <div id="drawerStepActionPanel" class="mt-5 rounded-lg border border-blue-100 bg-blue-50/60 p-4"></div>
+            </aside>
+          </section>
+        </div>
+      </aside>
   </div>
 </template>
 
@@ -134,4 +202,6 @@ onBeforeUnmount(() => {
 .legacy-static-page { background: #f0f2f5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     .custom-table th { padding: 12px 14px; background: #f8fafc; color: #64748b; font-size: 12px; text-align: left; }
     .custom-table td { padding: 13px 14px; border-top: 1px solid #f1f5f9; font-size: 13px; }
+    .drawer-timeline::before { content: ""; position: absolute; left: 10px; top: 22px; bottom: -20px; width: 2px; background: #dbeafe; }
+    .drawer-timeline:last-child::before { display: none; }
 </style>

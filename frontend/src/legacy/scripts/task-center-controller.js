@@ -3,6 +3,15 @@
   const chartData = window.MaintenanceChartData;
   let statusChart;
   let trendChart;
+  let drawerOrder = null;
+  let drawerAuditRow = null;
+
+  const statusFlow = {
+    '待处理': { nextStatus: '处理中', nextLabel: '开始现场处理' },
+    '处理中': { prevStatus: '待处理', nextStatus: '待确认', prevLabel: '退回待处理', nextLabel: '提交处理结果' },
+    '待确认': { prevStatus: '处理中', nextStatus: '已关闭', prevLabel: '退回继续处理', nextLabel: '确认闭环归档' },
+    '已关闭': { prevStatus: '待确认', prevLabel: '退回待确认' }
+  };
 
   function escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -43,9 +52,162 @@
     feedback.className = `mt-3 text-xs ${tone === 'success' ? 'text-green-600' : 'text-red-600'}`;
   }
 
-  function openDetail(id) {
-    if (parent && parent !== window) parent.location.hash = '#/workorders/' + encodeURIComponent(id);
-    else location.href = `workorder-detail.html?id=${encodeURIComponent(id)}`;
+  function unwrap(response) {
+    return response && response.data !== undefined ? response.data : response;
+  }
+
+  function progress(status) {
+    return { '待处理': 20, '处理中': 55, '待确认': 90, '已关闭': 100 }[status] || 0;
+  }
+
+  function setDrawerOpen(open) {
+    byId('detailDrawer').classList.toggle('translate-x-full', !open);
+    byId('detailDrawerBackdrop').classList.toggle('hidden', !open);
+    document.body.classList.toggle('overflow-hidden', open);
+  }
+
+  function setDrawerLoading(loading) {
+    byId('drawerLoading').classList.toggle('hidden', !loading);
+  }
+
+  function renderDrawerHeader() {
+    byId('drawerTitle').textContent = drawerOrder.id || '工单详情';
+    byId('drawerCode').textContent = drawerOrder.id || '';
+    byId('drawerHeadline').textContent = `${drawerOrder.device || '--'}：${drawerOrder.fault || '--'}`;
+    byId('drawerDeviceName').textContent = drawerOrder.device || '--';
+    byId('drawerTeam').textContent = drawerOrder.team || '--';
+    byId('drawerSubmittedAt').textContent = drawerOrder.submittedAt || '--';
+    byId('drawerProgressText').textContent = `${drawerOrder.progress}%`;
+    byId('drawerProgressBar').style.width = `${drawerOrder.progress}%`;
+    byId('drawerPriorityTag').textContent = drawerOrder.priority || '--';
+    byId('drawerPriorityTag').className = `rounded-full border px-3 py-1 text-xs font-bold ${priorityClass(drawerOrder.priority)}`;
+    byId('drawerStatusTag').textContent = drawerOrder.status || '--';
+    byId('drawerStatusTag').className = `rounded-full border px-3 py-1 text-xs font-bold ${statusClass(drawerOrder.status)}`;
+    byId('drawerFault').textContent = drawerOrder.fault || '--';
+    byId('drawerTags').innerHTML = String(drawerOrder.fault || '').split(/[，、；;]/).map(item => item.trim()).filter(Boolean).slice(0, 6)
+      .map(item => `<span class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs text-blue-600">${escapeHtml(item)}</span>`).join('');
+  }
+
+  function renderDrawerTimeline() {
+    const steps = [
+      ['工单创建', drawerOrder.submittedAt || '--', 0],
+      ['现场处理', drawerOrder.status === '待处理' ? '等待开始' : '处理中', 30],
+      ['结果确认', ['待确认', '已关闭'].includes(drawerOrder.status) ? '已提交' : '等待提交', 70],
+      ['闭环归档', drawerOrder.status === '已关闭' ? '已归档' : '等待归档', 100]
+    ];
+    byId('drawerTimeline').innerHTML = steps.map((step, index) => {
+      const done = drawerOrder.progress >= step[2];
+      return `<div class="drawer-timeline relative pl-8">
+        <span class="absolute left-0 top-1 flex h-5 w-5 items-center justify-center rounded-full text-[10px] ${done ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-500'}">${index + 1}</span>
+        <b class="${done ? 'text-blue-700' : 'text-gray-500'}">${step[0]}</b>
+        <p class="mt-1 text-xs text-gray-400">${escapeHtml(step[1])}</p>
+      </div>`;
+    }).join('');
+  }
+
+  function renderDrawerStepAction() {
+    const action = statusFlow[drawerOrder.status] || {};
+    byId('drawerStepActionPanel').innerHTML = `
+      <p class="text-xs leading-5 text-blue-700">状态变更会同步到后端，管理员端和员工端会看到一致结果。</p>
+      <div class="mt-3 grid grid-cols-2 gap-2">
+        <button id="drawerRollbackStepBtn" class="rounded-lg border px-3 py-2 text-sm font-bold ${action.prevStatus ? 'border-orange-200 bg-white text-orange-600 hover:bg-orange-50' : 'cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400'}" ${action.prevStatus ? '' : 'disabled'}><i class="fa-solid fa-arrow-rotate-left mr-1.5"></i>${action.prevLabel || '不可回退'}</button>
+        <button id="drawerConfirmNextStepBtn" class="rounded-lg px-3 py-2 text-sm font-bold ${action.nextStatus ? 'bg-blue-600 text-white hover:bg-blue-700' : 'cursor-not-allowed border border-gray-200 bg-gray-100 text-gray-400'}" ${action.nextStatus ? '' : 'disabled'}><i class="fa-solid fa-check mr-1.5"></i>${action.nextLabel || '已完成归档'}</button>
+      </div>`;
+    byId('drawerRollbackStepBtn').addEventListener('click', () => action.prevStatus && updateDrawerStatus(action.prevStatus));
+    byId('drawerConfirmNextStepBtn').addEventListener('click', () => action.nextStatus && updateDrawerStatus(action.nextStatus));
+  }
+
+  function renderDrawerAudit() {
+    const status = drawerAuditRow?.status || '未提交';
+    const styles = {
+      '待审核': 'border-orange-200 bg-orange-50 text-orange-600',
+      '已通过': 'border-green-200 bg-green-50 text-green-600',
+      '已驳回': 'border-red-200 bg-red-50 text-red-600'
+    };
+    byId('drawerAuditStatusTag').textContent = status;
+    byId('drawerAuditStatusTag').className = `rounded-full border px-3 py-1 text-xs font-bold ${styles[status] || 'border-slate-200 bg-white text-slate-500'}`;
+    byId('drawerAuditHint').textContent = drawerAuditRow
+      ? `最近提交：${drawerAuditRow.submitTime || '--'}，审核状态：${status}`
+      : '填写处理记录后可提交管理员审核。';
+  }
+
+  async function loadDrawerAudit() {
+    try {
+      const rows = unwrap(await window.MaintenanceApi.listExperienceSubmissions({ keyword: drawerOrder.id }));
+      drawerAuditRow = Array.isArray(rows) ? rows.find(item => item.relatedOrder === drawerOrder.id) || null : null;
+      renderDrawerAudit();
+    } catch (error) {
+      byId('drawerAuditHint').textContent = error.message || '审核状态加载失败';
+    }
+  }
+
+  function syncDrawerOrder(nextOrder) {
+    drawerOrder = { ...nextOrder, progress: Number(nextOrder.progress ?? progress(nextOrder.status)) };
+    const index = chartData.workOrders.findIndex(item => item.id === drawerOrder.id || item.backendId === drawerOrder.backendId);
+    if (index >= 0) chartData.workOrders[index] = { ...chartData.workOrders[index], ...drawerOrder };
+  }
+
+  async function updateDrawerStatus(nextStatus) {
+    if (!drawerOrder) return;
+    const targetId = drawerOrder.backendId || drawerOrder.id;
+    try {
+      const response = nextStatus === '已关闭'
+        ? await window.MaintenanceApi.closeWorkOrder(targetId)
+        : await window.MaintenanceApi.updateWorkOrder(targetId, { status: nextStatus });
+      syncDrawerOrder({ ...drawerOrder, ...chartData.normalizeWorkOrder(unwrap(response)), status: nextStatus, progress: progress(nextStatus) });
+      renderDrawerHeader();
+      renderDrawerTimeline();
+      renderDrawerStepAction();
+      renderMetrics();
+      renderTable();
+      renderCharts();
+    } catch (error) {
+      byId('drawerStepActionPanel').insertAdjacentHTML('beforeend', `<p class="mt-2 text-xs text-red-600">${escapeHtml(error.message || '状态更新失败')}</p>`);
+    }
+  }
+
+  async function submitDrawerAudit() {
+    if (!drawerOrder) return;
+    try {
+      const process = byId('drawerAuditNote').value.trim() || `当前工单状态：${drawerOrder.status}，处理进度：${drawerOrder.progress}%。`;
+      await window.MaintenanceApi.updateWorkOrder(drawerOrder.backendId || drawerOrder.id, { record: process });
+      drawerAuditRow = unwrap(await window.MaintenanceApi.submitExperience({
+        title: `${drawerOrder.device} ${drawerOrder.fault}处理复盘`,
+        deviceName: drawerOrder.device,
+        deviceModel: drawerOrder.type,
+        faultPhenomenon: drawerOrder.fault,
+        process,
+        summary: '现场人员已完成处理记录提交，等待管理员审核。',
+        relatedOrder: drawerOrder.id
+      }));
+      renderDrawerAudit();
+      byId('drawerAuditHint').textContent = '已提交到管理员端经验审核。';
+    } catch (error) {
+      byId('drawerAuditHint').textContent = error.message || '提交审核失败';
+    }
+  }
+
+  async function openDetail(id) {
+    setDrawerOpen(true);
+    setDrawerLoading(true);
+    byId('drawerTitle').textContent = id;
+    byId('drawerHeadline').textContent = '正在加载工单';
+    byId('drawerFault').textContent = '';
+    try {
+      const cached = chartData.workOrders.find(item => item.id === id || item.backendId === id);
+      const row = cached || chartData.normalizeWorkOrder(unwrap(await window.MaintenanceApi.getWorkOrderDetail(id)));
+      syncDrawerOrder(row);
+      renderDrawerHeader();
+      renderDrawerTimeline();
+      renderDrawerStepAction();
+      renderDrawerAudit();
+      await loadDrawerAudit();
+    } catch (error) {
+      byId('drawerHeadline').textContent = '工单加载失败';
+      byId('drawerFault').textContent = error.message || '未找到对应工单。';
+    } finally {
+      setDrawerLoading(false);
+    }
   }
 
   function filteredRows() {
@@ -202,6 +364,12 @@
   byId('closeCreateBtn').addEventListener('click', () => toggleModal(false));
   byId('cancelCreateBtn').addEventListener('click', () => toggleModal(false));
   byId('createForm').addEventListener('submit', createOrder);
+  byId('closeDetailDrawerBtn').addEventListener('click', () => setDrawerOpen(false));
+  byId('detailDrawerBackdrop').addEventListener('click', () => setDrawerOpen(false));
+  byId('drawerSubmitAuditBtn').addEventListener('click', submitDrawerAudit);
+  window.addEventListener('keydown', event => {
+    if (event.key === 'Escape') setDrawerOpen(false);
+  });
   window.addEventListener('resize', () => { if (typeof echarts !== 'undefined') { statusChart?.resize(); trendChart?.resize(); } });
   refresh().catch(error => { byId('emptyState').textContent = `工单加载失败：${error.message || '未知错误'}`; byId('emptyState').classList.remove('hidden'); });
 })();
