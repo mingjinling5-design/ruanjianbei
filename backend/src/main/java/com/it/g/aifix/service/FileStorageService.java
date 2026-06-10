@@ -52,6 +52,14 @@ public class FileStorageService {
             return "";
         }
         String extension = filename.substring(index).toLowerCase(Locale.ROOT);
+        if (extension.equals(".html")
+                || extension.equals(".htm")
+                || extension.equals(".svg")
+                || extension.equals(".js")
+                || extension.equals(".mjs")
+                || extension.equals(".css")) {
+            return "";
+        }
         return extension.length() > 16 ? "" : extension;
     }
 }

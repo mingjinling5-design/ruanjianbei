@@ -27,6 +27,9 @@ public class DashboardService {
 
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("MM-dd");
+    private static final String STATUS_COMPLETED = "已完成";
+    private static final String STATUS_CLOSED = "已关闭";
+    private static final String PRIORITY_HIGH = "高";
 
     private final WorkOrderMapper workOrderMapper;
     private final KnowledgeDocumentMapper knowledgeDocumentMapper;
@@ -51,16 +54,11 @@ public class DashboardService {
     public Map<String, Object> dashboard() {
         // stats
         long pendingWorkOrders = workOrderMapper.selectCount(
-                new LambdaQueryWrapper<WorkOrder>()
-                        .ne(WorkOrder::getStatus, "\u5df2\u5b8c\u6210")
-                        .eq(WorkOrder::getDeleted, 0));
+                activeWorkOrderQuery());
         long totalDocuments = knowledgeDocumentMapper.selectCount(
                 new LambdaQueryWrapper<KnowledgeDocument>()
                         .eq(KnowledgeDocument::getDeleted, 0));
-        long highRiskDevices = deviceMapper.selectCount(
-                new LambdaQueryWrapper<Device>()
-                        .eq(Device::getStatus, 1)
-                        .eq(Device::getDeleted, 0));
+        long highRiskDevices = countHighRiskDevices();
         String avgResponse = computeAverageResponseTime();
 
         List<Map<String, String>> stats = List.of(
@@ -102,7 +100,7 @@ public class DashboardService {
     private String computeAverageResponseTime() {
         List<WorkOrder> completedOrders = workOrderMapper.selectList(
                 new LambdaQueryWrapper<WorkOrder>()
-                        .eq(WorkOrder::getStatus, "\u5df2\u5b8c\u6210")
+                        .in(WorkOrder::getStatus, List.of(STATUS_COMPLETED, STATUS_CLOSED))
                         .eq(WorkOrder::getDeleted, 0)
                         .isNotNull(WorkOrder::getFinishTime));
         if (completedOrders.isEmpty()) {
@@ -149,6 +147,23 @@ public class DashboardService {
         result.put("days", days);
         result.put("bars", bars);
         return result;
+    }
+
+    private long countHighRiskDevices() {
+        List<WorkOrder> highRiskOrders = workOrderMapper.selectList(
+                activeWorkOrderQuery()
+                        .eq(WorkOrder::getPriority, PRIORITY_HIGH));
+        return highRiskOrders.stream()
+                .map(WorkOrder::getDeviceId)
+                .filter(id -> id != null && id > 0)
+                .distinct()
+                .count();
+    }
+
+    private LambdaQueryWrapper<WorkOrder> activeWorkOrderQuery() {
+        return new LambdaQueryWrapper<WorkOrder>()
+                .eq(WorkOrder::getDeleted, 0)
+                .notIn(WorkOrder::getStatus, List.of(STATUS_COMPLETED, STATUS_CLOSED, "CLOSED"));
     }
 
     private List<Map<String, Object>> buildAssets() {

@@ -42,7 +42,7 @@ public class KnowledgeViewerController {
      * @return viewer metadata wrapped by the unified API response
      */
     @GetMapping("/{documentId}/viewer")
-    @RequireRoles({RoleCodes.USER, RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
     @Operation(summary = "获取文档预览元数据", description = "返回原文件地址、viewer 路由、默认页码和预览能力标记。")
     public ApiResponse<KnowledgeViewerResponse> viewer(
             @Parameter(description = "Knowledge document id", example = "1")
@@ -58,20 +58,33 @@ public class KnowledgeViewerController {
      * @return original document file resource
      */
     @GetMapping("/{documentId}/file")
-    @RequireRoles({RoleCodes.USER, RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
     @Operation(summary = "获取知识库原文件", description = "以 inline 方式返回 PDF/Word/TXT/图片原始文件。")
     public ResponseEntity<Resource> file(
             @Parameter(description = "Knowledge document id", example = "1")
             @PathVariable Long documentId
     ) {
         KnowledgeViewerService.DocumentFilePayload payload = knowledgeViewerService.documentFile(documentId);
+        ContentDisposition contentDisposition = safeInline(payload.contentType())
+                ? ContentDisposition.inline()
+                .filename(payload.fileName(), StandardCharsets.UTF_8)
+                .build()
+                : ContentDisposition.attachment()
+                .filename(payload.fileName(), StandardCharsets.UTF_8)
+                .build();
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(payload.contentType()))
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
-                        .filename(payload.fileName(), StandardCharsets.UTF_8)
-                        .build()
-                        .toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .header(HttpHeaders.CONTENT_DISPOSITION, contentDisposition.toString())
                 .body(payload.resource());
+    }
+
+    private boolean safeInline(String contentType) {
+        if (contentType == null || contentType.isBlank()) {
+            return false;
+        }
+        MediaType mediaType = MediaType.parseMediaType(contentType);
+        return !MediaType.APPLICATION_OCTET_STREAM.includes(mediaType);
     }
 
     /**
@@ -84,7 +97,7 @@ public class KnowledgeViewerController {
      * @return chunk context wrapped by the unified API response
      */
     @GetMapping("/{documentId}/chunks/{chunkId}/context")
-    @RequireRoles({RoleCodes.USER, RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
     @Operation(summary = "获取 chunk 上下文", description = "返回目标 chunk、前后文、定位信息和相关图片。")
     public ApiResponse<KnowledgeChunkContextResponse> chunkContext(
             @Parameter(description = "Knowledge document id", example = "1")
@@ -105,7 +118,7 @@ public class KnowledgeViewerController {
      * @return page OCR metadata wrapped by the unified API response
      */
     @GetMapping("/{documentId}/pages/{pageNumber}/ocr")
-    @RequireRoles({RoleCodes.USER, RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
     @Operation(summary = "获取页面 OCR/bbox", description = "返回指定页的 chunk、OCR 元数据、bbox 高亮和抽取图片。")
     public ApiResponse<KnowledgePageOcrResponse> pageOcr(
             @Parameter(description = "Knowledge document id", example = "1")
@@ -123,7 +136,7 @@ public class KnowledgeViewerController {
      * @return document outline wrapped by the unified API response
      */
     @GetMapping("/{documentId}/outline")
-    @RequireRoles({RoleCodes.USER, RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
     @Operation(summary = "获取文档目录/章节", description = "基于 sectionTitle、页码和段落 anchor 生成 viewer 导航目录。")
     public ApiResponse<KnowledgeDocumentOutlineResponse> outline(
             @Parameter(description = "Knowledge document id", example = "1")

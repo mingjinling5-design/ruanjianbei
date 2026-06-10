@@ -157,9 +157,6 @@ public class AuthService {
         if (roles.contains(RoleCodes.ADMINISTRATOR)) {
             return "admin";
         }
-        if (roles.contains(RoleCodes.REVIEWER)) {
-            return "admin";
-        }
         return "user";
     }
 

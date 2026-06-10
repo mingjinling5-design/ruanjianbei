@@ -1,6 +1,7 @@
 package com.it.g.aifix.service;
 
 import com.it.g.aifix.domain.ReviewStatus;
+import com.it.g.aifix.dto.RagEvidence;
 import com.it.g.aifix.dto.RagEvidenceType;
 import com.it.g.aifix.entity.KnowledgeDocument;
 import com.it.g.aifix.entity.KnowledgeDocumentChunk;
@@ -125,6 +126,44 @@ class KeywordSearchServiceTest {
         assertThat(results.get(0).metadata()).containsEntry("source", "exact_text");
         assertThat(results.get(0).metadata()).containsEntry("exactMatch", true);
         assertThat(results.get(0).sourceLocation().viewerUrl()).isEqualTo("/knowledge/viewer?documentId=10&page=9&chunkId=101&anchor=page-9%3Atext-0-46");
+    }
+
+    @Test
+    void searchExactTextChunksPrefersDocumentTitleMatch() {
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+
+        KnowledgeDocument titleMatchedDocument = document();
+        titleMatchedDocument.setId(10L);
+        titleMatchedDocument.setTitle("VF-800 inverter safety review");
+        KnowledgeDocument bodyMatchedDocument = document();
+        bodyMatchedDocument.setId(20L);
+        bodyMatchedDocument.setTitle("General inverter notes");
+
+        KnowledgeDocumentChunk bodyMatchedChunk = new KnowledgeDocumentChunk();
+        bodyMatchedChunk.setId(201L);
+        bodyMatchedChunk.setDocumentId(20L);
+        bodyMatchedChunk.setChunkText("VF-800 inverter safety review is mentioned only as a cross reference.");
+        bodyMatchedChunk.setSourceType("PDF_NATIVE_TEXT");
+
+        KnowledgeDocumentChunk titleMatchedChunk = new KnowledgeDocumentChunk();
+        titleMatchedChunk.setId(101L);
+        titleMatchedChunk.setDocumentId(10L);
+        titleMatchedChunk.setChunkText("Stop the machine, isolate power, wait for cooling, then inspect the fan bearing.");
+        titleMatchedChunk.setSourceType("PDF_NATIVE_TEXT");
+
+        when(documentMapper.selectList(any())).thenReturn(List.of(titleMatchedDocument, bodyMatchedDocument));
+        when(chunkMapper.selectList(any())).thenReturn(List.of(bodyMatchedChunk), List.of(titleMatchedChunk));
+
+        KeywordSearchService service = new KeywordSearchService(documentMapper, chunkMapper, imageMapper);
+
+        var results = service.searchExactTextChunks("VF-800 inverter safety review", (Long) null, 5);
+
+        assertThat(results).extracting(RagEvidence::documentId).containsExactly(10L, 20L);
+        assertThat(results.get(0).metadata()).containsEntry("exactMatch", true);
+        assertThat((Double) results.get(0).metadata().get("rawExactScore"))
+                .isGreaterThan((Double) results.get(1).metadata().get("rawExactScore"));
     }
 
     private KnowledgeDocument document() {

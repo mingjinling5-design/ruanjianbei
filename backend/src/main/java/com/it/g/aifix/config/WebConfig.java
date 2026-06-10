@@ -7,11 +7,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.filter.CorsFilter;
-import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
-import java.nio.file.Path;
 import java.util.List;
 
 @Configuration
@@ -19,16 +17,13 @@ public class WebConfig implements WebMvcConfigurer {
 
     private final JwtAuthInterceptor jwtAuthInterceptor;
     private final RateLimitInterceptor rateLimitInterceptor;
-    private final StorageProperties storageProperties;
 
     public WebConfig(
             JwtAuthInterceptor jwtAuthInterceptor,
-            RateLimitInterceptor rateLimitInterceptor,
-            StorageProperties storageProperties
+            RateLimitInterceptor rateLimitInterceptor
     ) {
         this.jwtAuthInterceptor = jwtAuthInterceptor;
         this.rateLimitInterceptor = rateLimitInterceptor;
-        this.storageProperties = storageProperties;
     }
 
     /**
@@ -78,13 +73,5 @@ public class WebConfig implements WebMvcConfigurer {
                         "/webjars/**",
                         "/error"
                 );
-    }
-
-    @Override
-    public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        String publicPrefix = storageProperties.publicPrefix();
-        String pattern = publicPrefix.endsWith("/") ? publicPrefix + "**" : publicPrefix + "/**";
-        String location = Path.of(storageProperties.uploadDir()).toAbsolutePath().normalize().toUri().toString();
-        registry.addResourceHandler(pattern).addResourceLocations(location);
     }
 }

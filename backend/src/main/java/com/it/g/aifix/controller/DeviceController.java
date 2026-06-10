@@ -44,7 +44,7 @@ public class DeviceController {
      * @return 统一响应包装的设备实体
      */
     @PostMapping("/devices")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(
             summary = "创建设备",
             description = "写入设备基础信息，返回新建设备实体。",
@@ -103,7 +103,7 @@ public class DeviceController {
     }
 
     @PutMapping("/devices/{id}")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "Update device", description = "Compatibility endpoint for migrated admin device management.")
     public ApiResponse<Device> update(
             @Parameter(description = "Device ID", example = "1")

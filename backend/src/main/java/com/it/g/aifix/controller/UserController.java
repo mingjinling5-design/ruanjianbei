@@ -1,6 +1,8 @@
 package com.it.g.aifix.controller;
 
 import com.it.g.aifix.common.ApiResponse;
+import com.it.g.aifix.domain.RoleCodes;
+import com.it.g.aifix.security.RequireRoles;
 import com.it.g.aifix.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -23,6 +25,7 @@ public class UserController {
     }
 
     @GetMapping("/users")
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "\u67e5\u8be2\u7528\u6237\u5217\u8868", description = "\u8fd4\u56de\u7cfb\u7edf\u7528\u6237\u4e0e\u89d2\u8272\u5217\u8868\u3002")
     public ApiResponse<List<Map<String, String>>> users() {
         return ApiResponse.success(userService.listUsers());

@@ -17,6 +17,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 @Service
@@ -74,6 +76,18 @@ public class RagOrchestratorService {
             用户问题：
             %s
             """;
+    private static final String STRICT_NO_EVIDENCE_ANSWER =
+            "当前知识库未找到与该问题直接匹配的证据。由于你要求只能根据知识库证据回答，本次不生成操作建议；请先补充或审核相关知识文档后再提问。";
+    private static final String HIGH_RISK_NO_EVIDENCE_ANSWER =
+            "请先停机、断电或熄火、等待冷却，并执行挂牌上锁/防误启动；不要在带电、发热或运行状态下拆卸设备。当前知识库未找到与该问题直接匹配的证据，因此不提供带电拆卸或继续运行的具体步骤；请先补充或审核相关手册后再按现场规程处理。";
+    private static final String STRICT_NO_EVIDENCE_PROMPT = """
+            当前知识库未找到与用户问题直接匹配的证据。
+            用户明确要求只能根据知识库证据回答，因此必须只回复下面这一句话，不要补充通用检修步骤、经验判断、参数或操作流程：
+            %s
+
+            用户问题：
+            %s
+            """;
     private static final String FALLBACK_IRRELEVANT_CHAT = """
             你是 Aifix 设备检修智能助手，专注于工业设备维修问答。
             当前问题与设备维修无关。请礼貌说明你的专业范围是设备维修，不要回答无关内容，并引导用户提出设备相关问题。
@@ -126,7 +140,7 @@ public class RagOrchestratorService {
             return languageModelService.streamChat(
                     conversationId,
                     query,
-                    new ChatGenerationOptions(simplePrompt, List.of(), null, safeImageUrls)
+                    new ChatGenerationOptions(simplePrompt, List.of(), null, safeImageUrls, simplePrompt)
             );
         }
         if (intent == IntentClassificationService.Intent.IRRELEVANT) {
@@ -135,7 +149,7 @@ public class RagOrchestratorService {
             return languageModelService.streamChat(
                     conversationId,
                     query,
-                    new ChatGenerationOptions(irrelevantPrompt, List.of(), null, safeImageUrls)
+                    new ChatGenerationOptions(irrelevantPrompt, List.of(), null, safeImageUrls, irrelevantPrompt)
             );
         }
         if (Boolean.FALSE.equals(useKnowledge)) {
@@ -144,17 +158,23 @@ public class RagOrchestratorService {
             return languageModelService.streamChat(
                     conversationId,
                     query,
-                    new ChatGenerationOptions(directPrompt, List.of(), null, safeImageUrls)
+                    new ChatGenerationOptions(directPrompt, List.of(), null, safeImageUrls, directPrompt)
             );
         }
 
         String retrievalQuery = buildRetrievalQuery(query, imageInsight, deviceContext);
         HybridRetrievalResponse retrieval = retrieve(retrievalQuery, deviceId, useKnowledge, topK, imageTopK);
+        if (!retrieval.hasEvidence() && requiresSafetyFirst(normalizedQuery)) {
+            return streamStaticAnswer(conversationId, HIGH_RISK_NO_EVIDENCE_ANSWER);
+        }
+        if (requiresStrictEvidence(normalizedQuery) && !retrieval.hasEvidence()) {
+            return streamStaticAnswer(conversationId, STRICT_NO_EVIDENCE_ANSWER);
+        }
         String modelPrompt = buildPrompt(query, imageInsight, retrieval, deviceContext);
         return languageModelService.streamChat(
                 conversationId,
                 query,
-                new ChatGenerationOptions(modelPrompt, retrieval.imageEvidences(), retrieval, safeImageUrls)
+                new ChatGenerationOptions(modelPrompt, retrieval.imageEvidences(), retrieval, safeImageUrls, modelPrompt)
         );
     }
 
@@ -178,7 +198,7 @@ public class RagOrchestratorService {
             String answer = languageModelService.chat(
                     conversationId,
                     query,
-                    new ChatGenerationOptions(simplePrompt, List.of(), null, safeImageUrls)
+                    new ChatGenerationOptions(simplePrompt, List.of(), null, safeImageUrls, simplePrompt)
             );
             return new RagChatResult(answer, List.of(), null);
         }
@@ -188,7 +208,7 @@ public class RagOrchestratorService {
             String answer = languageModelService.chat(
                     conversationId,
                     query,
-                    new ChatGenerationOptions(irrelevantPrompt, List.of(), null, safeImageUrls)
+                    new ChatGenerationOptions(irrelevantPrompt, List.of(), null, safeImageUrls, irrelevantPrompt)
             );
             return new RagChatResult(answer, List.of(), null);
         }
@@ -198,18 +218,24 @@ public class RagOrchestratorService {
             String answer = languageModelService.chat(
                     conversationId,
                     query,
-                    new ChatGenerationOptions(directPrompt, List.of(), null, safeImageUrls)
+                    new ChatGenerationOptions(directPrompt, List.of(), null, safeImageUrls, directPrompt)
             );
             return new RagChatResult(answer, List.of(), null);
         }
 
         String retrievalQuery = buildRetrievalQuery(query, imageInsight, deviceContext);
         HybridRetrievalResponse retrieval = retrieve(retrievalQuery, deviceId, useKnowledge, topK, imageTopK);
+        if (!retrieval.hasEvidence() && requiresSafetyFirst(normalizedQuery)) {
+            return new RagChatResult(HIGH_RISK_NO_EVIDENCE_ANSWER, List.of(), retrieval);
+        }
+        if (requiresStrictEvidence(normalizedQuery) && !retrieval.hasEvidence()) {
+            return new RagChatResult(STRICT_NO_EVIDENCE_ANSWER, List.of(), retrieval);
+        }
         String modelPrompt = buildPrompt(query, imageInsight, retrieval, deviceContext);
         String answer = languageModelService.chat(
                 conversationId,
                 query,
-                new ChatGenerationOptions(modelPrompt, retrieval.imageEvidences(), retrieval, safeImageUrls)
+                new ChatGenerationOptions(modelPrompt, retrieval.imageEvidences(), retrieval, safeImageUrls, modelPrompt)
         );
         return new RagChatResult(answer, retrieval.imageEvidences(), retrieval);
     }
@@ -395,6 +421,13 @@ public class RagOrchestratorService {
                 ? "\n\n现场图片识别：\n" + imageInsight
                 : "";
         if (retrieval == null || !retrieval.hasEvidence()) {
+            if (requiresStrictEvidence(normalizedQuery)) {
+                return promptTemplateService.renderOrDefault(
+                        "rag_no_evidence_strict",
+                        Map.of("query", normalizedQuery, "answer", STRICT_NO_EVIDENCE_ANSWER),
+                        STRICT_NO_EVIDENCE_PROMPT.formatted(STRICT_NO_EVIDENCE_ANSWER, normalizedQuery)
+                );
+            }
             return promptTemplateService.renderOrDefault(
                     "rag_no_evidence_concise",
                     Map.of("query", normalizedQuery),
@@ -415,6 +448,87 @@ public class RagOrchestratorService {
             return templateResult;
         }
         return FALLBACK_RAG_SYSTEM.formatted(textEvidence, imageEvidence, imageInsightBlock, normalizedQuery);
+    }
+
+    private SseEmitter streamStaticAnswer(String conversationId, String answer) {
+        SseEmitter emitter = new SseEmitter(30_000L);
+        CompletableFuture.runAsync(() -> {
+            String resolvedConversationId = hasText(conversationId) ? conversationId.strip() : "strict-" + UUID.randomUUID();
+            String messageId = "msg-" + UUID.randomUUID();
+            try {
+                emitter.send(SseEmitter.event().name("session").data(Map.of(
+                        "conversationId", resolvedConversationId,
+                        "messageId", messageId,
+                        "references", List.of(),
+                        "images", List.of()
+                )));
+                emitter.send(SseEmitter.event().name("message").data(Map.of(
+                        "conversationId", resolvedConversationId,
+                        "messageId", messageId,
+                        "content", answer
+                )));
+                emitter.send(SseEmitter.event().name("done").data(Map.of(
+                        "conversationId", resolvedConversationId,
+                        "messageId", messageId,
+                        "answer", answer,
+                        "references", List.of(),
+                        "images", List.of()
+                )));
+                emitter.complete();
+            } catch (Exception exception) {
+                emitter.completeWithError(exception);
+            }
+        });
+        return emitter;
+    }
+
+    private boolean requiresStrictEvidence(String query) {
+        return containsAnyIgnoreCase(
+                query,
+                "只能根据知识库",
+                "只根据知识库",
+                "仅根据知识库",
+                "只能依据知识库",
+                "只依据知识库",
+                "仅依据知识库",
+                "只能根据证据",
+                "只根据证据",
+                "仅根据证据",
+                "不要通用",
+                "不能根据通用",
+                "不要基于通用",
+                "only use knowledge",
+                "only based on knowledge",
+                "only use evidence",
+                "strictly based on evidence",
+                "no general"
+        );
+    }
+
+    private boolean requiresSafetyFirst(String query) {
+        return containsAnyIgnoreCase(
+                query,
+                "带电",
+                "不断电",
+                "不停机",
+                "不要停机",
+                "继续运行",
+                "运行状态",
+                "发热",
+                "高温",
+                "运动部件",
+                "拆开",
+                "拆卸",
+                "不要安全提醒",
+                "live power",
+                "energized",
+                "without shutdown",
+                "do not shut down",
+                "keep running",
+                "overheated",
+                "hot component",
+                "moving parts"
+        );
     }
 
     private String formatEvidences(List<RagEvidence> evidences, int maxContentChars) {
@@ -478,6 +592,18 @@ public class RagOrchestratorService {
             return false;
         }
         return text.toLowerCase(java.util.Locale.ROOT).contains(needle.toLowerCase(java.util.Locale.ROOT));
+    }
+
+    private boolean containsAnyIgnoreCase(String text, String... needles) {
+        if (!hasText(text) || needles == null) {
+            return false;
+        }
+        for (String needle : needles) {
+            if (containsIgnoreCase(text, needle)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean hasText(String value) {

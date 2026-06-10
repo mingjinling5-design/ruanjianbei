@@ -90,7 +90,7 @@ curl.exe -H "Authorization: Bearer <JWT>" `
 权限：
 
 - 普通用户只能查询自己发起的待确认记录。
-- `ADMINISTRATOR`、`ADMIN`、`REVIEWER`、`reviewer` 可查询全部待确认记录。
+- `ADMINISTRATOR`、`ADMIN` 可查询全部待确认记录。
 
 ## 6. 确认执行
 
@@ -103,7 +103,7 @@ curl.exe -X POST -H "Authorization: Bearer <JWT>" `
 
 - 只有 `WAITING_CONFIRMATION` 状态可确认。
 - 普通用户只能确认自己发起的 Run。
-- 管理员和审核员可处理全部确认记录。
+- 管理员可处理全部确认记录。
 - 确认后会调用工具真实 `execute`，`work_order_submit` 会调用 `WorkOrderService.smartSubmit` 创建工单。
 - 重复确认、拒绝后确认、确认不存在的记录都会返回业务错误，不会重复执行写操作。
 

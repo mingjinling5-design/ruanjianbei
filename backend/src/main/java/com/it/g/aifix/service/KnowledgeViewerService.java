@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.config.StorageProperties;
+import com.it.g.aifix.domain.ReviewStatus;
 import com.it.g.aifix.dto.RagSourceLocation;
 import com.it.g.aifix.dto.response.KnowledgeChunkContextResponse;
 import com.it.g.aifix.dto.response.KnowledgeDocumentImageResponse;
@@ -17,6 +18,7 @@ import com.it.g.aifix.entity.KnowledgeDocumentImage;
 import com.it.g.aifix.mapper.KnowledgeDocumentChunkMapper;
 import com.it.g.aifix.mapper.KnowledgeDocumentImageMapper;
 import com.it.g.aifix.mapper.KnowledgeDocumentMapper;
+import com.it.g.aifix.security.UserContextHolder;
 import org.springframework.core.io.PathResource;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
@@ -207,6 +209,9 @@ public class KnowledgeViewerService {
         KnowledgeDocument document = documentMapper.selectById(documentId);
         if (document == null || Integer.valueOf(1).equals(document.getDeleted())) {
             throw BusinessException.badRequest("知识库文档不存在");
+        }
+        if (!UserContextHolder.get().isAdministrator() && !ReviewStatus.APPROVED.equals(document.getReviewStatus())) {
+            throw BusinessException.forbidden("Permission denied");
         }
         return document;
     }

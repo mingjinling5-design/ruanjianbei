@@ -5,6 +5,8 @@
   let trendChart;
   let drawerOrder = null;
   let drawerAuditRow = null;
+  let activeMoreMenuId = '';
+  let activeCaseOrder = null;
 
   const statusFlow = {
     '待处理': { nextStatus: '处理中', nextLabel: '开始现场处理' },
@@ -21,11 +23,33 @@
 
   function statusClass(status) {
     return {
+      '未确认': 'border-orange-200 bg-orange-50 text-orange-600',
       '待处理': 'border-orange-200 bg-orange-50 text-orange-600',
       '处理中': 'border-blue-200 bg-blue-50 text-blue-600',
       '待确认': 'border-purple-200 bg-purple-50 text-purple-600',
       '已关闭': 'border-green-200 bg-green-50 text-green-600'
     }[status] || 'border-gray-200 bg-gray-50 text-gray-600';
+  }
+
+  function displayStatus(status) {
+    return ['待处理', '待确认'].includes(status) ? '未确认' : (status || '--');
+  }
+
+  function isClosed(order) {
+    return displayStatus(order?.status) === '已关闭';
+  }
+
+  function orderKey(order) {
+    return String(order?.id || order?.backendId || '');
+  }
+
+  function findOrder(id) {
+    return chartData.workOrders.find(item => item.id === id || item.backendId === id) || null;
+  }
+
+  function closeMoreMenu() {
+    activeMoreMenuId = '';
+    renderTable();
   }
 
   function priorityClass(priority) {
@@ -81,8 +105,8 @@
     byId('drawerProgressBar').style.width = `${drawerOrder.progress}%`;
     byId('drawerPriorityTag').textContent = drawerOrder.priority || '--';
     byId('drawerPriorityTag').className = `rounded-full border px-3 py-1 text-xs font-bold ${priorityClass(drawerOrder.priority)}`;
-    byId('drawerStatusTag').textContent = drawerOrder.status || '--';
-    byId('drawerStatusTag').className = `rounded-full border px-3 py-1 text-xs font-bold ${statusClass(drawerOrder.status)}`;
+    byId('drawerStatusTag').textContent = displayStatus(drawerOrder.status);
+    byId('drawerStatusTag').className = `rounded-full border px-3 py-1 text-xs font-bold ${statusClass(displayStatus(drawerOrder.status))}`;
     byId('drawerFault').textContent = drawerOrder.fault || '--';
     byId('drawerTags').innerHTML = String(drawerOrder.fault || '').split(/[，、；;]/).map(item => item.trim()).filter(Boolean).slice(0, 6)
       .map(item => `<span class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs text-blue-600">${escapeHtml(item)}</span>`).join('');
@@ -187,6 +211,24 @@
     }
   }
 
+  function prepareCaseForm(order, mode = 'detail') {
+    activeCaseOrder = order;
+    const note = byId('drawerAuditNote');
+    if (note) {
+      const defaultText = [
+        `关联工单：${order.id}`,
+        `设备：${order.device || '--'}`,
+        `故障现象：${order.fault || '--'}`,
+        '',
+        '经典案例处理过程：'
+      ].join('\n');
+      note.value = mode === 'menu' || !note.value.trim() ? defaultText : note.value;
+    }
+    const hint = byId('drawerAuditHint');
+    if (hint) hint.textContent = '已预填工单信息，请补充经典案例处理过程后提交管理员审核。';
+    byId('drawerCaseUploadPanel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
   async function openDetail(id) {
     setDrawerOpen(true);
     setDrawerLoading(true);
@@ -202,11 +244,47 @@
       renderDrawerStepAction();
       renderDrawerAudit();
       await loadDrawerAudit();
+      if (activeCaseOrder && orderKey(activeCaseOrder) === orderKey(drawerOrder)) {
+        prepareCaseForm(drawerOrder, 'menu');
+      }
     } catch (error) {
       byId('drawerHeadline').textContent = '工单加载失败';
       byId('drawerFault').textContent = error.message || '未找到对应工单。';
     } finally {
       setDrawerLoading(false);
+    }
+  }
+
+  async function openCaseUpload(id) {
+    const cached = findOrder(id);
+    activeCaseOrder = cached || { id };
+    await openDetail(id);
+    if (drawerOrder) prepareCaseForm(drawerOrder, 'menu');
+  }
+
+  async function cancelOrder(id) {
+    const order = findOrder(id);
+    if (!order || isClosed(order)) return;
+    const confirmed = window.confirm(`确认撤单 ${order.id} 吗？撤单后工单将进入已关闭状态。`);
+    if (!confirmed) return;
+    const targetId = order.backendId || order.id;
+    try {
+      const response = await window.MaintenanceApi.closeWorkOrder(targetId, { record: '员工端撤单，工单关闭。' });
+      const normalized = chartData.normalizeWorkOrder(unwrap(response));
+      const index = chartData.workOrders.findIndex(item => item.id === order.id || item.backendId === order.backendId);
+      if (index >= 0) chartData.workOrders[index] = { ...chartData.workOrders[index], ...normalized, status: '已关闭', progress: 100 };
+      if (drawerOrder && (drawerOrder.id === order.id || drawerOrder.backendId === order.backendId)) {
+        syncDrawerOrder(chartData.workOrders[index]);
+        renderDrawerHeader();
+        renderDrawerTimeline();
+        renderDrawerStepAction();
+      }
+      activeMoreMenuId = '';
+      renderMetrics();
+      renderTable();
+      renderCharts();
+    } catch (error) {
+      window.alert(`撤单失败：${error.message || '未知错误'}`);
     }
   }
 
@@ -216,32 +294,46 @@
     const priority = byId('priorityFilter').value;
     return chartData.workOrders.filter(order => {
       const haystack = `${order.id} ${order.device} ${order.fault} ${order.team}`;
-      return (!keyword || haystack.includes(keyword)) && (!status || order.status === status) && (!priority || order.priority === priority);
+      return (!keyword || haystack.includes(keyword)) && (!status || displayStatus(order.status) === status) && (!priority || order.priority === priority);
     });
   }
 
   function renderMetrics() {
-    const counts = chartData.countBy(chartData.workOrders, 'status');
+    const counts = chartData.countBy(chartData.workOrders, item => displayStatus(item.status));
     const items = [
       ['全部工单', chartData.workOrders.length, 'text-blue-600 bg-blue-50'],
-      ['待处理', counts['待处理'] || 0, 'text-orange-600 bg-orange-50'],
+      ['未确认', counts['未确认'] || 0, 'text-orange-600 bg-orange-50'],
       ['处理中', counts['处理中'] || 0, 'text-indigo-600 bg-indigo-50'],
-      ['待确认', counts['待确认'] || 0, 'text-purple-600 bg-purple-50']
+      ['已关闭', counts['已关闭'] || 0, 'text-green-600 bg-green-50']
     ];
     byId('metricGrid').innerHTML = items.map(item => `<div class="rounded-xl border border-gray-100 bg-white p-4 shadow-sm"><div class="text-xs font-bold text-gray-500">${item[0]}</div><div class="mt-2 text-3xl font-extrabold ${item[2]} inline-block rounded-lg px-2">${item[1]}</div></div>`).join('');
   }
 
   function renderTable() {
     const rows = filteredRows();
-    byId('orderRows').innerHTML = rows.map(order => `<tr>
+    byId('orderRows').innerHTML = rows.map(order => {
+      const key = orderKey(order);
+      const closed = isClosed(order);
+      const menuOpen = activeMoreMenuId === key;
+      return `<tr>
       <td class="font-mono text-xs text-gray-500">${escapeHtml(order.id)}</td>
       <td><b>${escapeHtml(order.device)}</b><div class="mt-1 text-xs text-gray-400">${escapeHtml(order.type)}</div></td>
       <td class="max-w-[340px] truncate">${escapeHtml(order.fault)}</td>
       <td><span class="rounded border px-2 py-1 text-xs font-bold ${priorityClass(order.priority)}">${escapeHtml(order.priority)}</span></td>
-      <td><span class="rounded border px-2 py-1 text-xs font-bold ${statusClass(order.status)}">${escapeHtml(order.status)}</span></td>
+      <td><span class="rounded border px-2 py-1 text-xs font-bold ${statusClass(displayStatus(order.status))}">${escapeHtml(displayStatus(order.status))}</span></td>
       <td>${escapeHtml(order.team)}</td><td class="text-xs text-gray-500">${escapeHtml(order.submittedAt)}</td>
-      <td><button data-order-id="${escapeHtml(order.id)}" class="font-bold text-blue-600 hover:underline">查看详情</button></td>
-    </tr>`).join('');
+      <td>
+        <div class="relative flex items-center gap-2 whitespace-nowrap">
+          <button data-action="view" data-order-id="${escapeHtml(order.id)}" class="font-bold text-blue-600 hover:underline">查看</button>
+          <button data-action="cancel" data-order-id="${escapeHtml(order.id)}" class="${closed ? 'cursor-not-allowed text-gray-300' : 'font-bold text-red-500 hover:underline'}" ${closed ? 'disabled' : ''}>撤单</button>
+          <button data-action="more" data-order-id="${escapeHtml(order.id)}" class="rounded border border-gray-200 px-2 py-1 text-xs font-bold text-gray-600 hover:bg-gray-50">更多</button>
+          <div class="${menuOpen ? '' : 'hidden'} absolute right-0 top-8 z-30 w-40 rounded-lg border border-gray-100 bg-white p-1 text-left shadow-lg">
+            <button data-action="case-upload" data-order-id="${escapeHtml(order.id)}" class="block w-full rounded-md px-3 py-2 text-left text-xs font-bold text-gray-700 hover:bg-blue-50 hover:text-blue-700">反馈的经典案例上传</button>
+          </div>
+        </div>
+      </td>
+    </tr>`;
+    }).join('');
     byId('emptyState').textContent = '暂无符合条件的工单';
     byId('emptyState').classList.toggle('hidden', rows.length > 0);
     byId('tableSummary').textContent = `共 ${rows.length} 条`;
@@ -253,10 +345,12 @@
       return;
     }
     const distribution = chartData.statusDistribution();
+    const displayCounts = chartData.countBy(chartData.workOrders, item => displayStatus(item.status));
+    const displayDistribution = ['未确认', '处理中', '已关闭'].map(status => ({ name: status, value: displayCounts[status] || 0 }));
     const trend = chartData.orderTrend();
     statusChart ||= echarts.init(byId('statusChart'));
     trendChart ||= echarts.init(byId('trendChart'));
-    statusChart.setOption({ tooltip: { trigger: 'item' }, legend: { bottom: 0 }, series: [{ type: 'pie', radius: ['44%', '68%'], data: distribution }] });
+    statusChart.setOption({ tooltip: { trigger: 'item' }, legend: { bottom: 0 }, series: [{ type: 'pie', radius: ['44%', '68%'], data: displayDistribution.length ? displayDistribution : distribution }] });
     trendChart.setOption({ tooltip: { trigger: 'axis' }, grid: { left: 35, right: 18, top: 15, bottom: 25 }, xAxis: { type: 'category', data: trend.days }, yAxis: { type: 'value', minInterval: 1 }, series: [{ name: '提交工单', type: 'line', smooth: true, data: trend.submitted, itemStyle: { color: '#2563eb' } }] });
   }
 
@@ -356,7 +450,25 @@
 
   byId('orderRows').addEventListener('click', event => {
     const button = event.target.closest('[data-order-id]');
-    if (button) openDetail(button.dataset.orderId);
+    if (!button) return;
+    const action = button.dataset.action || 'view';
+    const id = button.dataset.orderId;
+    if (action === 'view') openDetail(id);
+    if (action === 'cancel') cancelOrder(id);
+    if (action === 'more') {
+      activeMoreMenuId = activeMoreMenuId === id ? '' : id;
+      renderTable();
+    }
+    if (action === 'case-upload') {
+      activeMoreMenuId = '';
+      renderTable();
+      openCaseUpload(id);
+    }
+  });
+  document.addEventListener('click', event => {
+    if (!event.target.closest('[data-action="more"]') && !event.target.closest('[data-action="case-upload"]')) {
+      if (activeMoreMenuId) closeMoreMenu();
+    }
   });
   ['keywordInput', 'statusFilter', 'priorityFilter'].forEach(id => byId(id).addEventListener(id === 'keywordInput' ? 'input' : 'change', renderTable));
   byId('refreshBtn').addEventListener('click', refresh);

@@ -72,6 +72,7 @@ public class StartupSafetyCheck implements ApplicationRunner {
         validateDemoData(failures);
         validateDevAuth(failures);
         validateQwenApiKey(failures);
+        validateMimo(failures);
         validateMilvus(failures);
 
         if (!failures.isEmpty()) {
@@ -139,6 +140,21 @@ public class StartupSafetyCheck implements ApplicationRunner {
         }
     }
 
+    private void validateMimo(List<String> failures) {
+        if (!isMimoRequired()) {
+            return;
+        }
+        AiProperties.MimoProvider mimo = aiProperties == null || aiProperties.providers() == null
+                ? null
+                : aiProperties.providers().mimo();
+        if (mimo == null || isBlank(mimo.apiKey())) {
+            failures.add("MIMO_API_KEY must be configured when mimo chat provider is enabled");
+        }
+        if (mimo == null || isBlank(mimo.baseUrl())) {
+            failures.add("MIMO_BASE_URL must be configured when mimo chat provider is enabled");
+        }
+    }
+
     private void validateMilvus(List<String> failures) {
         if (!isVectorRetrievalRequired()) {
             return;
@@ -160,6 +176,10 @@ public class StartupSafetyCheck implements ApplicationRunner {
                 || isProvider(aiProperties == null ? null : aiProperties.imageDescription(), "qwen")
                 || isProvider(aiProperties == null ? null : aiProperties.imageEdit(), "qwen")
                 || isProvider(aiProperties == null ? null : aiProperties.rerank(), "qwen");
+    }
+
+    private boolean isMimoRequired() {
+        return isProvider(aiProperties == null ? null : aiProperties.chat(), "mimo");
     }
 
     private boolean isVectorRetrievalRequired() {

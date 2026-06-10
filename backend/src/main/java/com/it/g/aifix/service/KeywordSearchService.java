@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -127,18 +128,21 @@ public class KeywordSearchService {
             return List.of();
         }
         Map<Long, KnowledgeDocument> documentsById = toDocumentMap(documents);
-        List<KnowledgeDocumentChunk> chunks = chunkMapper.selectList(new LambdaQueryWrapper<KnowledgeDocumentChunk>()
+        List<KnowledgeDocumentChunk> chunks = uniqueChunks(
+                chunkMapper.selectList(new LambdaQueryWrapper<KnowledgeDocumentChunk>()
                 .in(KnowledgeDocumentChunk::getDocumentId, documentsById.keySet())
                 .eq(filter != null && hasText(filter.sourceType()), KnowledgeDocumentChunk::getSourceType, filter == null ? null : filter.sourceType())
                 .and(wrapper -> applyTextExactLike(wrapper, terms.exactSqlTerms()))
-                .last("LIMIT " + candidateLimit(topK)));
+                .last("LIMIT " + candidateLimit(topK))),
+                findTitleMatchedTextChunks(documents, terms, filter, topK)
+        );
         if (chunks == null || chunks.isEmpty()) {
             return List.of();
         }
         return chunks.stream()
                 .map(chunk -> toExactTextEvidence(chunk, documentsById.get(chunk.getDocumentId()), terms))
                 .filter(Objects::nonNull)
-                .sorted(Comparator.comparing((RagEvidence evidence) -> safeScore(evidence.score())).reversed())
+                .sorted(exactEvidenceComparator())
                 .limit(normalizeTopK(topK))
                 .toList();
     }
@@ -156,18 +160,21 @@ public class KeywordSearchService {
             return List.of();
         }
         Map<Long, KnowledgeDocument> documentsById = toDocumentMap(documents);
-        List<KnowledgeDocumentImage> images = imageMapper.selectList(new LambdaQueryWrapper<KnowledgeDocumentImage>()
+        List<KnowledgeDocumentImage> images = uniqueImages(
+                imageMapper.selectList(new LambdaQueryWrapper<KnowledgeDocumentImage>()
                 .eq(KnowledgeDocumentImage::getDeleted, 0)
                 .in(KnowledgeDocumentImage::getDocumentId, documentsById.keySet())
                 .and(wrapper -> applyImageLike(wrapper, terms.exactSqlTerms()))
-                .last("LIMIT " + candidateLimit(topK)));
+                .last("LIMIT " + candidateLimit(topK))),
+                findTitleMatchedImages(documents, terms, topK)
+        );
         if (images == null || images.isEmpty()) {
             return List.of();
         }
         return images.stream()
                 .map(image -> toExactImageEvidence(image, documentsById.get(image.getDocumentId()), terms))
                 .filter(Objects::nonNull)
-                .sorted(Comparator.comparing((RagEvidence evidence) -> safeScore(evidence.score())).reversed())
+                .sorted(exactEvidenceComparator())
                 .limit(normalizeTopK(topK))
                 .toList();
     }
@@ -441,6 +448,19 @@ public class KeywordSearchService {
         double score = 0.0D;
         Set<String> matchedTerms = new LinkedHashSet<>();
 
+        if (!terms.normalizedRawQuery().isBlank()) {
+            if (containsToken(normalizedBody, terms.rawQuery())) {
+                score += 2.0D;
+                matchedTerms.add(terms.rawQuery());
+            }
+            if (containsToken(normalizedTitle, terms.rawQuery())
+                    || containsToken(normalizedChapter, terms.rawQuery())
+                    || containsToken(normalizedSection, terms.rawQuery())) {
+                score += 6.0D;
+                matchedTerms.add(terms.rawQuery());
+            }
+        }
+
         for (String token : terms.exactTokens()) {
             if (containsToken(normalizedBody, token)) {
                 score += exactTokenWeight(token, false);
@@ -473,6 +493,29 @@ public class KeywordSearchService {
 
     private double normalizeExactScore(double rawScore) {
         return Math.min(1.0D, rawScore / 8.0D);
+    }
+
+    private Comparator<RagEvidence> exactEvidenceComparator() {
+        return Comparator.comparingDouble((RagEvidence evidence) -> safeScore(evidence.score())).reversed()
+                .thenComparing(Comparator.comparingDouble((RagEvidence evidence) -> metadataScore(evidence, "rawExactScore")).reversed());
+    }
+
+    private double metadataScore(RagEvidence evidence, String key) {
+        if (evidence == null || evidence.metadata() == null) {
+            return 0.0D;
+        }
+        Object value = evidence.metadata().get(key);
+        if (value instanceof Number number) {
+            return number.doubleValue();
+        }
+        if (value instanceof String text) {
+            try {
+                return Double.parseDouble(text);
+            } catch (NumberFormatException ignored) {
+                return 0.0D;
+            }
+        }
+        return 0.0D;
     }
 
     private double exactTokenWeight(String token, boolean headingMatch) {
@@ -631,6 +674,136 @@ public class KeywordSearchService {
         }
         wrapper.like(column, term);
         count[0]++;
+    }
+
+    private List<KnowledgeDocumentChunk> findTitleMatchedTextChunks(
+            List<KnowledgeDocument> documents,
+            KeywordTerms terms,
+            VectorSearchFilter filter,
+            int topK
+    ) {
+        List<Long> documentIds = titleMatchedDocumentIds(documents, terms);
+        if (documentIds.isEmpty()) {
+            return List.of();
+        }
+        List<KnowledgeDocumentChunk> chunks = chunkMapper.selectList(new LambdaQueryWrapper<KnowledgeDocumentChunk>()
+                .in(KnowledgeDocumentChunk::getDocumentId, documentIds)
+                .eq(filter != null && hasText(filter.sourceType()), KnowledgeDocumentChunk::getSourceType, filter == null ? null : filter.sourceType())
+                .last("LIMIT " + candidateLimit(topK)));
+        return chunks == null ? List.of() : chunks;
+    }
+
+    private List<KnowledgeDocumentImage> findTitleMatchedImages(
+            List<KnowledgeDocument> documents,
+            KeywordTerms terms,
+            int topK
+    ) {
+        List<Long> documentIds = titleMatchedDocumentIds(documents, terms);
+        if (documentIds.isEmpty()) {
+            return List.of();
+        }
+        List<KnowledgeDocumentImage> images = imageMapper.selectList(new LambdaQueryWrapper<KnowledgeDocumentImage>()
+                .eq(KnowledgeDocumentImage::getDeleted, 0)
+                .in(KnowledgeDocumentImage::getDocumentId, documentIds)
+                .last("LIMIT " + candidateLimit(topK)));
+        return images == null ? List.of() : images;
+    }
+
+    private List<Long> titleMatchedDocumentIds(List<KnowledgeDocument> documents, KeywordTerms terms) {
+        if (documents == null || documents.isEmpty() || terms == null || !terms.hasExactTerms()) {
+            return List.of();
+        }
+        return documents.stream()
+                .filter(document -> document != null && document.getId() != null)
+                .filter(document -> titleMatchesExactTerms(document.getTitle(), terms))
+                .map(KnowledgeDocument::getId)
+                .toList();
+    }
+
+    private boolean titleMatchesExactTerms(String title, KeywordTerms terms) {
+        String normalizedTitle = normalize(title);
+        if (normalizedTitle.isBlank()) {
+            return false;
+        }
+        if (!terms.rawQuery().isBlank() && containsToken(normalizedTitle, terms.rawQuery())) {
+            return true;
+        }
+        int strongMatches = 0;
+        for (String token : terms.exactTokens()) {
+            if (!isStrongTitleToken(token)) {
+                continue;
+            }
+            if (containsToken(normalizedTitle, token)) {
+                strongMatches++;
+            }
+        }
+        return strongMatches >= 2 || (strongMatches == 1 && terms.exactTokens().size() == 1);
+    }
+
+    private boolean isStrongTitleToken(String token) {
+        String normalized = normalize(token);
+        return normalized.length() >= 4 || isTechnicalToken(token);
+    }
+
+    private List<KnowledgeDocumentChunk> uniqueChunks(
+            List<KnowledgeDocumentChunk> primary,
+            List<KnowledgeDocumentChunk> secondary
+    ) {
+        Map<String, KnowledgeDocumentChunk> byKey = new LinkedHashMap<>();
+        addChunks(byKey, primary);
+        addChunks(byKey, secondary);
+        return new ArrayList<>(byKey.values());
+    }
+
+    private void addChunks(Map<String, KnowledgeDocumentChunk> byKey, List<KnowledgeDocumentChunk> chunks) {
+        if (chunks == null || chunks.isEmpty()) {
+            return;
+        }
+        for (KnowledgeDocumentChunk chunk : chunks) {
+            if (chunk != null) {
+                byKey.putIfAbsent(chunkKey(chunk), chunk);
+            }
+        }
+    }
+
+    private String chunkKey(KnowledgeDocumentChunk chunk) {
+        if (chunk.getId() != null) {
+            return "ID:" + chunk.getId();
+        }
+        return "DOC:" + nullToString(chunk.getDocumentId())
+                + ":IDX:" + nullToString(chunk.getChunkIndex())
+                + ":TEXT:" + normalize(chunk.getChunkText());
+    }
+
+    private List<KnowledgeDocumentImage> uniqueImages(
+            List<KnowledgeDocumentImage> primary,
+            List<KnowledgeDocumentImage> secondary
+    ) {
+        Map<String, KnowledgeDocumentImage> byKey = new LinkedHashMap<>();
+        addImages(byKey, primary);
+        addImages(byKey, secondary);
+        return new ArrayList<>(byKey.values());
+    }
+
+    private void addImages(Map<String, KnowledgeDocumentImage> byKey, List<KnowledgeDocumentImage> images) {
+        if (images == null || images.isEmpty()) {
+            return;
+        }
+        for (KnowledgeDocumentImage image : images) {
+            if (image != null) {
+                byKey.putIfAbsent(imageKey(image), image);
+            }
+        }
+    }
+
+    private String imageKey(KnowledgeDocumentImage image) {
+        if (image.getId() != null) {
+            return "ID:" + image.getId();
+        }
+        return "DOC:" + nullToString(image.getDocumentId())
+                + ":CHUNK:" + nullToString(image.getChunkId())
+                + ":PAGE:" + nullToString(image.getPageNo())
+                + ":FILE:" + normalize(image.getFileName());
     }
 
     private Map<Long, KnowledgeDocument> toDocumentMap(List<KnowledgeDocument> documents) {

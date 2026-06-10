@@ -2,6 +2,7 @@ package com.it.g.aifix.service;
 
 import com.it.g.aifix.config.MilvusProperties;
 import com.it.g.aifix.config.StorageProperties;
+import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.domain.ReviewStatus;
 import com.it.g.aifix.entity.KnowledgeDocument;
 import com.it.g.aifix.mapper.AuditRecordMapper;
@@ -20,6 +21,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -37,7 +39,7 @@ class KnowledgeDocumentServiceTest {
     }
 
     @Test
-    void frontendUploadIsApprovedAndQueuedForIndexing() {
+    void frontendUploadRemainsPendingUntilAudit() {
         Fixture fixture = new Fixture(uploadDir);
         fixture.assignInsertedId(88L);
         UserContextHolder.set(new AuthPrincipal(7L, "frontend-user", List.of("USER")));
@@ -49,12 +51,12 @@ class KnowledgeDocumentServiceTest {
                 file()
         );
 
-        assertThat(document.getReviewStatus()).isEqualTo(ReviewStatus.APPROVED);
-        assertThat(document.getApprovedAt()).isNotNull();
+        assertThat(document.getReviewStatus()).isEqualTo(ReviewStatus.PENDING);
+        assertThat(document.getApprovedAt()).isNull();
         assertThat(document.getUploaderId()).isEqualTo(7L);
         assertThat(document.getDeviceId()).isEqualTo(3L);
         assertThat(document.getVectorCollection()).isEqualTo("test_chunks");
-        verify(fixture.documentIndexTaskService).createDocumentParseTask(88L);
+        verify(fixture.documentIndexTaskService, never()).createDocumentParseTask(88L);
 
         ArgumentCaptor<KnowledgeDocument> documentCaptor = ArgumentCaptor.forClass(KnowledgeDocument.class);
         verify(fixture.documentMapper).insert(documentCaptor.capture());
@@ -65,7 +67,7 @@ class KnowledgeDocumentServiceTest {
     void adminUploadRemainsPendingUntilAudit() {
         Fixture fixture = new Fixture(uploadDir);
         fixture.assignInsertedId(99L);
-        UserContextHolder.set(new AuthPrincipal(8L, "admin-user", List.of("ADMIN")));
+        UserContextHolder.set(new AuthPrincipal(8L, "admin-user", List.of("ADMINISTRATOR")));
 
         KnowledgeDocument document = fixture.service.upload(
                 "audit manual",
@@ -79,6 +81,62 @@ class KnowledgeDocumentServiceTest {
         verify(fixture.documentIndexTaskService, never()).createDocumentParseTask(any());
     }
 
+    @Test
+    void ordinaryUserCannotListPendingDocuments() {
+        Fixture fixture = new Fixture(uploadDir);
+        UserContextHolder.set(new AuthPrincipal(7L, "frontend-user", List.of("USER")));
+
+        assertThatThrownBy(() -> fixture.service.list(ReviewStatus.PENDING))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(403));
+    }
+
+    @Test
+    void ordinaryUserCannotReadPendingDocumentDetail() {
+        Fixture fixture = new Fixture(uploadDir);
+        KnowledgeDocument document = new KnowledgeDocument();
+        document.setId(77L);
+        document.setReviewStatus(ReviewStatus.PENDING);
+        document.setDeleted(0);
+        when(fixture.documentMapper.selectById(77L)).thenReturn(document);
+        UserContextHolder.set(new AuthPrincipal(7L, "frontend-user", List.of("USER")));
+
+        assertThatThrownBy(() -> fixture.service.detail(77L))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(403));
+    }
+
+    @Test
+    void adminCanReadPendingDocumentDetail() {
+        Fixture fixture = new Fixture(uploadDir);
+        KnowledgeDocument document = new KnowledgeDocument();
+        document.setId(77L);
+        document.setReviewStatus(ReviewStatus.PENDING);
+        document.setDeleted(0);
+        when(fixture.documentMapper.selectById(77L)).thenReturn(document);
+        UserContextHolder.set(new AuthPrincipal(1L, "admin", List.of("ADMINISTRATOR")));
+
+        assertThat(fixture.service.detail(77L)).isSameAs(document);
+    }
+
+    @Test
+    void approveRejectRequirePendingDocument() {
+        Fixture fixture = new Fixture(uploadDir);
+        UserContextHolder.set(new AuthPrincipal(1L, "admin", List.of("ADMINISTRATOR")));
+        KnowledgeDocument approved = document(10L, ReviewStatus.APPROVED);
+        when(fixture.documentMapper.selectById(10L)).thenReturn(approved);
+        KnowledgeDocument rejected = document(11L, ReviewStatus.REJECTED);
+        when(fixture.documentMapper.selectById(11L)).thenReturn(rejected);
+
+        assertThatThrownBy(() -> fixture.service.approve(10L, "again"))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(400));
+        assertThatThrownBy(() -> fixture.service.reject(11L, "again", "again"))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(400));
+        verify(fixture.documentMapper, never()).updateById(any(KnowledgeDocument.class));
+    }
+
     private MockMultipartFile file() {
         return new MockMultipartFile(
                 "file",
@@ -86,6 +144,14 @@ class KnowledgeDocumentServiceTest {
                 "text/plain",
                 "chapter one spark plug replacement".getBytes()
         );
+    }
+
+    private KnowledgeDocument document(Long id, String reviewStatus) {
+        KnowledgeDocument document = new KnowledgeDocument();
+        document.setId(id);
+        document.setReviewStatus(reviewStatus);
+        document.setDeleted(0);
+        return document;
     }
 
     private static class Fixture {

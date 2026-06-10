@@ -19,8 +19,10 @@ import com.it.g.aifix.dto.AgentRunDetailResponse;
 import com.it.g.aifix.dto.AgentRunStartResponse;
 import com.it.g.aifix.entity.AgentRun;
 import com.it.g.aifix.entity.AgentRunStep;
+import com.it.g.aifix.entity.ChatSession;
 import com.it.g.aifix.mapper.AgentRunMapper;
 import com.it.g.aifix.mapper.AgentRunStepMapper;
+import com.it.g.aifix.mapper.ChatSessionMapper;
 import com.it.g.aifix.security.AuthPrincipal;
 import com.it.g.aifix.security.UserContextHolder;
 import com.it.g.aifix.service.model.LanguageModelService;
@@ -40,6 +42,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -59,6 +62,9 @@ public class AgentOrchestratorService {
     private static final String STATUS_WAITING_CONFIRMATION = "WAITING_CONFIRMATION";
     private static final String STATUS_SUCCEEDED = "SUCCEEDED";
     private static final String STATUS_PARTIAL_SUCCESS = "PARTIAL_SUCCESS";
+    private static final String SESSION_MODE_CHAT = "CHAT";
+    private static final String SESSION_STATUS_ACTIVE = "ACTIVE";
+    private static final String SESSION_SOURCE_AGENT = "AGENT";
     private static final int MAX_ERROR_LENGTH = 500;
     private static final int MAX_DYNAMIC_PLAN_STEPS = 10;
     private static final DateTimeFormatter RUN_ID_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
@@ -67,9 +73,11 @@ public class AgentOrchestratorService {
     );
     private static final Pattern PHONE_PATTERN = Pattern.compile("(?<!\\d)1[3-9]\\d{9}(?!\\d)");
     private static final Pattern EMAIL_PATTERN = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
+    private static final Pattern TEAM_PATTERN = Pattern.compile("(?:责任班组|处理班组|维修班组|班组|team)[:：\\s]*([^,，。；;\\s]+(?:\\s*[^,，。；;\\s]+)?)", Pattern.CASE_INSENSITIVE);
 
     private final AgentRunMapper agentRunMapper;
     private final AgentRunStepMapper agentRunStepMapper;
+    private final ChatSessionMapper chatSessionMapper;
     private final AgentToolRegistry agentToolRegistry;
     private final AgentToolConfirmationService agentToolConfirmationService;
     private final LanguageModelService languageModelService;
@@ -82,18 +90,20 @@ public class AgentOrchestratorService {
     public AgentOrchestratorService(
             AgentRunMapper agentRunMapper,
             AgentRunStepMapper agentRunStepMapper,
+            ChatSessionMapper chatSessionMapper,
             AgentToolRegistry agentToolRegistry,
             AgentToolConfirmationService agentToolConfirmationService,
             LanguageModelService languageModelService,
             ObjectMapper objectMapper,
             PromptTemplateService promptTemplateService
     ) {
-        this(agentRunMapper, agentRunStepMapper, agentToolRegistry, agentToolConfirmationService, languageModelService, objectMapper, ForkJoinPool.commonPool(), promptTemplateService);
+        this(agentRunMapper, agentRunStepMapper, chatSessionMapper, agentToolRegistry, agentToolConfirmationService, languageModelService, objectMapper, ForkJoinPool.commonPool(), promptTemplateService);
     }
 
     AgentOrchestratorService(
             AgentRunMapper agentRunMapper,
             AgentRunStepMapper agentRunStepMapper,
+            ChatSessionMapper chatSessionMapper,
             AgentToolRegistry agentToolRegistry,
             AgentToolConfirmationService agentToolConfirmationService,
             LanguageModelService languageModelService,
@@ -103,6 +113,7 @@ public class AgentOrchestratorService {
     ) {
         this.agentRunMapper = agentRunMapper;
         this.agentRunStepMapper = agentRunStepMapper;
+        this.chatSessionMapper = chatSessionMapper;
         this.agentToolRegistry = agentToolRegistry;
         this.agentToolConfirmationService = agentToolConfirmationService;
         this.languageModelService = languageModelService;
@@ -201,7 +212,7 @@ public class AgentOrchestratorService {
         AgentToolContext context = new AgentToolContext(
                 userId,
                 role,
-                normalized.conversationId(),
+                run.getConversationId(),
                 state.runId(),
                 UUID.randomUUID().toString(),
                 Map.of("agentType", AGENT_TYPE_WORK_ORDER_DRAFT)
@@ -267,14 +278,15 @@ public class AgentOrchestratorService {
 
     private AgentRun insertRun(String runId, AgentRunCreateRequest request, Long userId) {
         LocalDateTime now = LocalDateTime.now();
+        String conversationId = ensureAgentConversation(request.conversationId(), userId, normalizedQuery(request), now);
         AgentRun run = new AgentRun();
         run.setRunId(runId);
-        run.setConversationId(blankToNull(request.conversationId()));
+        run.setConversationId(conversationId);
         run.setUserId(userId);
         run.setAgentType(AGENT_TYPE_WORK_ORDER_DRAFT);
         run.setStatus(STATUS_CREATED);
         Map<String, Object> input = new LinkedHashMap<>();
-        input.put("conversationId", nullToEmpty(request.conversationId()));
+        input.put("conversationId", nullToEmpty(conversationId));
         input.put("query", normalizedQuery(request));
         input.put("deviceId", request.deviceId());
         input.put("deviceModel", nullToEmpty(request.deviceModel()));
@@ -287,6 +299,47 @@ public class AgentOrchestratorService {
         run.setDeleted(0);
         agentRunMapper.insert(run);
         return run;
+    }
+
+    private String ensureAgentConversation(String requestedConversationId, Long userId, String query, LocalDateTime now) {
+        if (userId == null) {
+            throw BusinessException.unauthorized("用户未登录");
+        }
+        String conversationId = normalizeConversationId(requestedConversationId);
+        ChatSession existing = chatSessionMapper.selectOne(new LambdaQueryWrapper<ChatSession>()
+                .eq(ChatSession::getConversationId, conversationId)
+                .eq(ChatSession::getDeleted, 0)
+                .last("LIMIT 1"));
+        if (existing != null) {
+            if (!Objects.equals(existing.getUserId(), userId)) {
+                throw BusinessException.forbidden("无权访问该会话");
+            }
+            return existing.getConversationId();
+        }
+
+        ChatSession created = new ChatSession();
+        created.setConversationId(conversationId);
+        created.setUserId(userId);
+        created.setTitle(buildConversationTitle(query));
+        created.setMode(SESSION_MODE_CHAT);
+        created.setStatus(SESSION_STATUS_ACTIVE);
+        created.setSource(SESSION_SOURCE_AGENT);
+        created.setCreatedAt(now);
+        created.setUpdatedAt(now);
+        created.setDeleted(0);
+        chatSessionMapper.insert(created);
+        return conversationId;
+    }
+
+    private String normalizeConversationId(String requestedConversationId) {
+        if (requestedConversationId == null || requestedConversationId.isBlank()) {
+            return generateConversationId();
+        }
+        String normalized = requestedConversationId.strip();
+        if ("mvp-chat".equalsIgnoreCase(normalized) || "default".equalsIgnoreCase(normalized)) {
+            return generateConversationId();
+        }
+        return normalized;
     }
 
     private List<PlannedStep> fixedPlan(AgentRunCreateRequest request) {
@@ -309,7 +362,7 @@ public class AgentOrchestratorService {
                 log.warn("动态规划返回空响应，降级为固定计划");
                 return fixedPlan(request);
             }
-            List<PlannedStep> toolSteps = parsePlanFromLlm(request, llmResponse);
+            List<PlannedStep> toolSteps = ensureSubmitStepForWorkOrderIntent(parsePlanFromLlm(request, llmResponse), request);
             if (toolSteps.isEmpty()) {
                 log.warn("动态规划未解析出有效工具步骤，降级为固定计划");
                 return fixedPlan(request);
@@ -381,6 +434,34 @@ public class AgentOrchestratorService {
             log.warn("解析 LLM 规划 JSON 失败: {}", e.getMessage());
             return List.of();
         }
+    }
+
+    private List<PlannedStep> ensureSubmitStepForWorkOrderIntent(List<PlannedStep> steps, AgentRunCreateRequest request) {
+        if (!requiresWorkOrderSubmit(request) || containsTool(steps, WorkOrderSubmitAgentTool.TOOL_NAME)) {
+            return steps;
+        }
+        List<PlannedStep> corrected = new ArrayList<>(steps);
+        corrected.add(new PlannedStep(corrected.size() + 1, "TOOL_CALL", WorkOrderSubmitAgentTool.TOOL_NAME, workOrderSubmitInput(request, null)));
+        return corrected;
+    }
+
+    private boolean requiresWorkOrderSubmit(AgentRunCreateRequest request) {
+        return containsAny(
+                normalizedQuery(request),
+                "\u5de5\u5355",
+                "\u5f00\u5355",
+                "\u6d3e\u5355",
+                "\u62a5\u4fee\u5355",
+                "work order",
+                "ticket"
+        );
+    }
+
+    private boolean containsTool(List<PlannedStep> steps, String toolName) {
+        if (steps == null || toolName == null) {
+            return false;
+        }
+        return steps.stream().anyMatch(step -> toolName.equals(step.toolName()));
     }
 
     private String extractJsonArray(String text) {
@@ -584,7 +665,12 @@ public class AgentOrchestratorService {
         input.put("deviceModel", firstNotBlank(request.deviceModel(), discoveredDeviceModel, ""));
         input.put("faultPhenomenon", normalizedQuery(request));
         input.put("aiJudgement", promptTemplateService.renderOrDefault("agent_judgement", null, "Agent 已完成知识、设备和 SOP 查询，请人工确认后提交正式工单。"));
-        input.put("priority", "中");
+        input.put("priority", resolveWorkOrderPriority(request));
+        String team = resolveWorkOrderTeam(request);
+        if (team != null) {
+            input.put("team", team);
+            input.put("contact", team);
+        }
         input.put("source", "AI Agent 待确认提交");
         input.put("metadata", Map.of(
                 "conversationId", nullToEmpty(request.conversationId()),
@@ -646,9 +732,7 @@ public class AgentOrchestratorService {
         long failCount = executions.stream().filter(e -> !e.success()).count();
         boolean hasKnowledge = executions.stream()
                 .filter(e -> "knowledge_search".equals(e.plannedStep().toolName()))
-                .anyMatch(e -> e.success() && e.response() instanceof AgentToolResult result 
-                        && result.data() instanceof Map<?, ?> map 
-                        && Boolean.TRUE.equals(map.get("hasEvidence")));
+                .anyMatch(this::hasKnowledgeEvidence);
         
         // 根据查询内容和执行结果生成摘要
         if (query != null && !query.isBlank()) {
@@ -721,6 +805,13 @@ public class AgentOrchestratorService {
         return null;
     }
 
+    private boolean hasKnowledgeEvidence(StepExecution execution) {
+        if (!execution.success() || !(execution.response() instanceof AgentToolResult result)) {
+            return false;
+        }
+        return Boolean.TRUE.equals(findBooleanDeep(result.data(), "hasEvidence"));
+    }
+
     @SuppressWarnings("unchecked")
     private String findStringDeep(Object value, String key) {
         if (value == null) {
@@ -745,6 +836,40 @@ public class AgentOrchestratorService {
         if (converted instanceof Iterable<?> values) {
             for (Object child : values) {
                 String found = findStringDeep(child, key);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private Boolean findBooleanDeep(Object value, String key) {
+        if (value == null) {
+            return null;
+        }
+        Object converted = value;
+        if (!(value instanceof Map<?, ?>) && !(value instanceof Iterable<?>)) {
+            converted = objectMapper.convertValue(value, Object.class);
+        }
+        if (converted instanceof Map<?, ?> map) {
+            Object direct = map.get(key);
+            if (direct instanceof Boolean bool) {
+                return bool;
+            }
+            if (direct != null) {
+                return Boolean.valueOf(String.valueOf(direct));
+            }
+            for (Object child : map.values()) {
+                Boolean found = findBooleanDeep(child, key);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        if (converted instanceof Iterable<?> values) {
+            for (Object child : values) {
+                Boolean found = findBooleanDeep(child, key);
                 if (found != null) {
                     return found;
                 }
@@ -970,6 +1095,63 @@ public class AgentOrchestratorService {
 
     private String normalizedInspectionLevel(AgentRunCreateRequest request) {
         return firstNotBlank(request.inspectionLevel(), "A");
+    }
+
+    private String resolveWorkOrderPriority(AgentRunCreateRequest request) {
+        String level = normalizedInspectionLevel(request).toUpperCase(Locale.ROOT);
+        String query = normalizedQuery(request);
+        if (level.contains("P0") || level.contains("HIGH") || level.contains("URGENT")
+                || containsAny(query, "P0", "紧急", "优先级高", "高优先级", "priority high")) {
+            return "高";
+        }
+        if (level.contains("LOW") || containsAny(query, "优先级低", "低优先级", "priority low")) {
+            return "低";
+        }
+        return "中";
+    }
+
+    private String resolveWorkOrderTeam(AgentRunCreateRequest request) {
+        if (request.metadata() != null) {
+            String metadataTeam = firstNotBlank(
+                    stringValue(request.metadata().get("team")),
+                    stringValue(request.metadata().get("contact")),
+                    stringValue(request.metadata().get("handler"))
+            );
+            if (!metadataTeam.isBlank()) {
+                return metadataTeam;
+            }
+        }
+        String query = normalizedQuery(request);
+        java.util.regex.Matcher matcher = TEAM_PATTERN.matcher(query);
+        if (matcher.find()) {
+            String value = matcher.group(1);
+            return value == null || value.isBlank() ? null : value.strip();
+        }
+        return null;
+    }
+
+    private boolean containsAny(String value, String... needles) {
+        String normalized = value == null ? "" : value.toLowerCase(Locale.ROOT);
+        for (String needle : needles) {
+            if (needle != null && normalized.contains(needle.toLowerCase(Locale.ROOT))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String stringValue(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private String generateConversationId() {
+        return "agent-" + LocalDateTime.now().format(RUN_ID_TIME_FORMAT) + "-"
+                + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toLowerCase(Locale.ROOT);
+    }
+
+    private String buildConversationTitle(String query) {
+        String title = firstNotBlank(query, "Agent work order draft");
+        return title.length() <= 60 ? title : title.substring(0, 60);
     }
 
     private String firstNotBlank(String... values) {

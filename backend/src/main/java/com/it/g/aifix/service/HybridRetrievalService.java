@@ -534,14 +534,14 @@ public class HybridRetrievalService {
                             "fusionMethod", "RRF"
                     ));
                 })
-                .sorted(Comparator.comparing((RagEvidence evidence) -> safeScore(evidence.score())).reversed())
+                .sorted(evidenceScoreComparator())
                 .limit(Math.max(0, limit))
                 .toList();
     }
 
     private List<RagEvidence> sortDesc(List<RagEvidence> evidences) {
         return evidences.stream()
-                .sorted(Comparator.comparing((RagEvidence e) -> safeScore(e.score())).reversed())
+                .sorted(evidenceScoreComparator())
                 .toList();
     }
 
@@ -1008,7 +1008,7 @@ public class HybridRetrievalService {
 
     private List<RagEvidence> sortAndLimit(List<RagEvidence> evidences, int limit) {
         return evidences.stream()
-                .sorted(Comparator.comparing((RagEvidence evidence) -> safeScore(evidence.score())).reversed())
+                .sorted(evidenceScoreComparator())
                 .limit(Math.max(0, limit))
                 .toList();
     }
@@ -1158,6 +1158,29 @@ public class HybridRetrievalService {
 
     private double safeScore(Double score) {
         return score == null ? 0.0D : score;
+    }
+
+    private Comparator<RagEvidence> evidenceScoreComparator() {
+        return Comparator.comparingDouble((RagEvidence evidence) -> safeScore(evidence.score())).reversed()
+                .thenComparing(Comparator.comparingDouble((RagEvidence evidence) -> metadataScore(evidence, "rawExactScore")).reversed());
+    }
+
+    private double metadataScore(RagEvidence evidence, String key) {
+        if (evidence == null || evidence.metadata() == null) {
+            return 0.0D;
+        }
+        Object value = evidence.metadata().get(key);
+        if (value instanceof Number number) {
+            return number.doubleValue();
+        }
+        if (value instanceof String text) {
+            try {
+                return Double.parseDouble(text);
+            } catch (NumberFormatException ignored) {
+                return 0.0D;
+            }
+        }
+        return 0.0D;
     }
 
     private double normalizedScore(Double score) {

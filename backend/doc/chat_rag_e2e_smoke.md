@@ -144,7 +144,7 @@ Invoke-WebRequest -Uri "$BaseUrl/api/ai/chat/stream" `
 
 ## 6. `/api/knowledge/search/hybrid` 混合检索
 
-定位：RAG 调试接口，用于验证文本 chunk、图片描述和合并重排证据。需要 `USER`、`REVIEWER` 或 `ADMINISTRATOR` 角色。
+定位：RAG 调试接口，用于验证文本 chunk、图片描述和合并重排证据。需要 `USER` 或 `ADMINISTRATOR` 角色。
 
 ```powershell
 $hybridBody = @{

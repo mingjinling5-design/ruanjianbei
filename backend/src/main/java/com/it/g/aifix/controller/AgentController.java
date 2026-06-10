@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicLong;
 @RequestMapping("/api/agent")
 @Tag(name = "Agent 工具确认", description = "Agent 运行与有副作用工具的人工确认接口")
 public class AgentController {
+    private static final String TEXT_EVENT_STREAM_UTF8 = "text/event-stream;charset=UTF-8";
 
     private final AgentOrchestratorService agentOrchestratorService;
     private final AgentToolConfirmationService confirmationService;
@@ -54,7 +55,7 @@ public class AgentController {
         return ApiResponse.success(agentOrchestratorService.startRunAsync(request));
     }
 
-    @PostMapping(value = "/work-orders/draft/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @PostMapping(value = "/work-orders/draft/stream", produces = TEXT_EVENT_STREAM_UTF8)
     @Operation(summary = "启动并订阅智能开单 Agent", description = "创建 Agent run 并返回 run/step/done/error SSE 事件。")
     public SseEmitter streamWorkOrderAgentRun(@RequestBody(required = false) AgentRunCreateRequest request) {
         SseEmitter emitter = new SseEmitter(60_000L);
@@ -68,7 +69,7 @@ public class AgentController {
         return ApiResponse.success(agentOrchestratorService.getRunDetailForCurrentUser(runId));
     }
 
-    @GetMapping(value = "/runs/{runId}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @GetMapping(value = "/runs/{runId}/stream", produces = TEXT_EVENT_STREAM_UTF8)
     @Operation(summary = "订阅 Agent run 流", description = "按 runId 订阅当前 MySQL 状态变化；断线后可重新查询 run 详情。")
     public SseEmitter streamRun(@PathVariable String runId) {
         SseEmitter emitter = new SseEmitter(60_000L);
@@ -77,7 +78,7 @@ public class AgentController {
     }
 
     @GetMapping("/tool-confirmations/pending")
-    @Operation(summary = "查询待确认工具记录", description = "普通用户只能查看自己的待确认记录，管理员和审核员可查看全部。")
+    @Operation(summary = "查询待确认工具记录", description = "普通用户只能查看自己的待确认记录，管理员可查看全部。")
     public ApiResponse<List<AgentToolConfirmationResponse>> pendingConfirmations(
             @RequestParam(required = false) String runId
     ) {

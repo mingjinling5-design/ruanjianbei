@@ -146,7 +146,9 @@ public class FrontendIntegrationService {
     }
 
     public Map<String, Object> knowledgeDetail(Long id) {
-        return documentRow(requireDocument(id));
+        KnowledgeDocument document = requireDocument(id);
+        knowledgeDocumentService.assertCanRead(document);
+        return documentRow(document);
     }
 
     @Transactional
@@ -221,6 +223,7 @@ public class FrontendIntegrationService {
         if (record == null || Integer.valueOf(1).equals(record.getDeleted())) {
             throw new BusinessException("附件不存在");
         }
+        assertCanAccessAttachment(record);
         return attachmentRow(record);
     }
 
@@ -230,6 +233,7 @@ public class FrontendIntegrationService {
         if (record == null || Integer.valueOf(1).equals(record.getDeleted())) {
             throw new BusinessException("附件不存在");
         }
+        assertCanAccessAttachment(record);
         record.setStatus("DELETED");
         record.setDeleted(1);
         attachmentMapper.updateById(record);
@@ -252,6 +256,10 @@ public class FrontendIntegrationService {
                 .eq(KnowledgeDocument::getDeleted, 0)
                 .eq(KnowledgeDocument::getSourceType, "CASE")
                 .orderByDesc(KnowledgeDocument::getId);
+        AuthPrincipal principal = UserContextHolder.get();
+        if (!principal.isAdministrator()) {
+            query.eq(KnowledgeDocument::getUploaderId, principal.userId());
+        }
         if (status != null && !status.isBlank() && !"全部".equals(status)) query.eq(KnowledgeDocument::getReviewStatus, status);
         if (keyword != null && !keyword.isBlank()) {
             query.and(wrapper -> wrapper
@@ -276,6 +284,9 @@ public class FrontendIntegrationService {
         KnowledgeDocument document = requireDocument(id);
         if (!"CASE".equals(document.getSourceType())) {
             throw new BusinessException("只能删除经验审核记录");
+        }
+        if (ReviewStatus.APPROVED.equals(document.getReviewStatus())) {
+            throw BusinessException.badRequest("Approved experiences cannot be deleted");
         }
         document.setDeleted(1);
         documentMapper.updateById(document);
@@ -360,6 +371,17 @@ public class FrontendIntegrationService {
     private long countDevices() { return deviceMapper.selectCount(new LambdaQueryWrapper<Device>().eq(Device::getDeleted, 0)); }
     private long countDocuments() { return documentMapper.selectCount(new LambdaQueryWrapper<KnowledgeDocument>().eq(KnowledgeDocument::getDeleted, 0)); }
     private long countWorkOrders() { return workOrderMapper.selectCount(new LambdaQueryWrapper<WorkOrder>().eq(WorkOrder::getDeleted, 0)); }
+
+    private void assertCanAccessAttachment(AttachmentRecord record) {
+        AuthPrincipal principal = UserContextHolder.get();
+        if (principal.isAdministrator()) {
+            return;
+        }
+        if (record.getUploaderId() != null && record.getUploaderId().equals(principal.userId())) {
+            return;
+        }
+        throw BusinessException.forbidden("Permission denied");
+    }
 
     private KnowledgeLibrary requireLibrary(Long id) {
         KnowledgeLibrary library = libraryMapper.selectById(id);

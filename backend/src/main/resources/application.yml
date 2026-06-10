@@ -46,6 +46,7 @@ aifix:
     enabled: ${AIFIX_DEMO_DATA_ENABLED:false}
   dev-auth:
     enabled: ${AIFIX_DEV_AUTH_ENABLED:false}
+    key: ${AIFIX_DEV_AUTH_KEY:}
     user-username: ${AIFIX_DEV_AUTH_USER_USERNAME:worker}
     user-password: ${AIFIX_DEV_AUTH_USER_PASSWORD:123456}
     admin-username: ${AIFIX_DEV_AUTH_ADMIN_USERNAME:admin}
@@ -116,6 +117,7 @@ aifix:
         base-url: ${MIMO_BASE_URL:http://localhost:8317/v1}
         model: ${MIMO_MODEL:mimo-v5.5-pro}
         timeout: ${MIMO_TIMEOUT_SECONDS:120}
+        evidence-mode-enabled: ${MIMO_EVIDENCE_MODE_ENABLED:false}
       baidu-ocr:
         api-key: ${BAIDU_OCR_API_KEY:}
         secret-key: ${BAIDU_OCR_SECRET_KEY:}

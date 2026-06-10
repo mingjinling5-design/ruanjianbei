@@ -114,11 +114,14 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         ChatGenerationOptions safeOptions = options == null ? ChatGenerationOptions.none() : options;
         ensureApiKeyConfigured("未配置 DASHSCOPE_API_KEY，无法调用通义千问对话模型。");
         String model = chatModel();
+        String systemPrompt = safeOptions.effectiveSystemPrompt();
+        String turnPrompt = systemPrompt == null ? safeOptions.effectivePrompt(prompt) : prompt;
         ConversationContextService.ChatTurnContext context = conversationContextService.startTurn(
                 conversationId,
                 prompt,
                 model,
-                safeOptions.effectivePrompt(prompt)
+                turnPrompt,
+                systemPrompt
         );
         String answer = executeChat(context.prompt(), buildMessages(context.messages()), safeOptions.safeImageUrls());
         conversationContextService.completeTurn(context, answer, model, false, safeOptions.retrievalResponse());
@@ -338,7 +341,9 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         try {
             ensureApiKeyConfigured("未配置 DASHSCOPE_API_KEY，无法调用通义千问对话模型。");
             String model = chatModel();
-            context = conversationContextService.startTurn(conversationId, prompt, model, options.effectivePrompt(prompt));
+            String systemPrompt = options.effectiveSystemPrompt();
+            String turnPrompt = systemPrompt == null ? options.effectivePrompt(prompt) : prompt;
+            context = conversationContextService.startTurn(conversationId, prompt, model, turnPrompt, systemPrompt);
             ConversationContextService.ChatTurnContext currentContext = context;
             sendEvent(emitter, currentContext.conversationId(), "session", new SessionEvent(
                     currentContext.conversationId(),

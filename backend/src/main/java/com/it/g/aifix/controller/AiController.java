@@ -26,6 +26,7 @@ import java.util.Map;
 @RequestMapping("/api/ai")
 @Tag(name = "AI 能力", description = "大模型对话、向量化与图像识别接口")
 public class AiController {
+    private static final String TEXT_EVENT_STREAM_UTF8 = "text/event-stream;charset=UTF-8";
 
     private final RagOrchestratorService ragOrchestratorService;
     private final EmbeddingModelService embeddingModelService;
@@ -41,7 +42,7 @@ public class AiController {
         this.ocrService = ocrService;
     }
 
-    @PostMapping(value = "/chat", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @PostMapping(value = "/chat", produces = TEXT_EVENT_STREAM_UTF8)
     @Operation(summary = "流式智能问答", description = "基于通义千问模型返回流式诊断问答结果。")
     public SseEmitter chat(@Valid @RequestBody ChatRequest request) {
         return ragOrchestratorService.streamChat(

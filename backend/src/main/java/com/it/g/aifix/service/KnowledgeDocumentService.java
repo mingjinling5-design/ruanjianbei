@@ -36,7 +36,6 @@ import java.util.UUID;
 public class KnowledgeDocumentService {
 
     private static final DateTimeFormatter AUDIT_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-    private static final String SOURCE_FRONTEND_UPLOAD = "FRONTEND_UPLOAD";
 
     private final KnowledgeDocumentMapper documentMapper;
     private final AuditRecordMapper auditRecordMapper;
@@ -80,7 +79,6 @@ public class KnowledgeDocumentService {
             String extension = resolveExtension(originalName);
             String storedName = UUID.randomUUID() + extension;
             String normalizedSourceType = sourceType == null || sourceType.isBlank() ? "UPLOAD" : sourceType.strip();
-            boolean autoApprove = SOURCE_FRONTEND_UPLOAD.equalsIgnoreCase(normalizedSourceType);
             Path uploadDir = Path.of(storageProperties.uploadDir()).toAbsolutePath().normalize();
             Files.createDirectories(uploadDir);
             Path target = uploadDir.resolve(storedName);
@@ -98,19 +96,13 @@ public class KnowledgeDocumentService {
             document.setContentHash(contentHash);
             document.setUploaderId(UserContextHolder.get().userId());
             document.setDeviceId(deviceId);
-            document.setReviewStatus(autoApprove ? ReviewStatus.APPROVED : ReviewStatus.PENDING);
+            document.setReviewStatus(ReviewStatus.PENDING);
             document.setParseStatus("UPLOADED");
             document.setVectorStatus(VectorStatus.NOT_INDEXED);
             document.setVectorCollection(milvusProperties.collection());
             document.setChunkCount(0);
-            if (autoApprove) {
-                document.setApprovedAt(LocalDateTime.now());
-            }
             document.setDeleted(0);
             documentMapper.insert(document);
-            if (autoApprove) {
-                documentIndexTaskService.createDocumentParseTask(document.getId());
-            }
             return document;
         } catch (Exception exception) {
             throw new BusinessException(500, "文件上传失败");
@@ -121,19 +113,27 @@ public class KnowledgeDocumentService {
         LambdaQueryWrapper<KnowledgeDocument> wrapper = new LambdaQueryWrapper<KnowledgeDocument>()
                 .eq(KnowledgeDocument::getDeleted, 0)
                 .orderByDesc(KnowledgeDocument::getId);
-        if (reviewStatus != null && !reviewStatus.isBlank()) {
+        if (!isAdmin()) {
+            if (reviewStatus != null && !reviewStatus.isBlank() && !ReviewStatus.APPROVED.equalsIgnoreCase(reviewStatus.strip())) {
+                throw BusinessException.forbidden("Permission denied");
+            }
+            wrapper.eq(KnowledgeDocument::getReviewStatus, ReviewStatus.APPROVED);
+        } else if (reviewStatus != null && !reviewStatus.isBlank()) {
             wrapper.eq(KnowledgeDocument::getReviewStatus, reviewStatus);
         }
         return documentMapper.selectList(wrapper);
     }
 
     public KnowledgeDocument detail(Long documentId) {
-        return getDocument(documentId);
+        KnowledgeDocument document = getDocument(documentId);
+        assertCanRead(document);
+        return document;
     }
 
     public List<KnowledgeListItemResponse> listForMvp(String keyword) {
         LambdaQueryWrapper<KnowledgeDocument> wrapper = new LambdaQueryWrapper<KnowledgeDocument>()
                 .eq(KnowledgeDocument::getDeleted, 0)
+                .eq(KnowledgeDocument::getReviewStatus, ReviewStatus.APPROVED)
                 .orderByDesc(KnowledgeDocument::getId);
         if (keyword != null && !keyword.isBlank()) {
             wrapper.and(condition -> condition
@@ -164,6 +164,20 @@ public class KnowledgeDocumentService {
                     );
                 })
                 .toList();
+    }
+
+    public void assertCanRead(KnowledgeDocument document) {
+        if (document == null || Integer.valueOf(1).equals(document.getDeleted())) {
+            throw new BusinessException("知识文档不存在");
+        }
+        if (isAdmin() || ReviewStatus.APPROVED.equals(document.getReviewStatus())) {
+            return;
+        }
+        throw BusinessException.forbidden("Permission denied");
+    }
+
+    private boolean isAdmin() {
+        return UserContextHolder.get().isAdministrator();
     }
 
     public List<AuditListItemResponse> listPendingForAudit(String type) {
@@ -295,9 +309,7 @@ public class KnowledgeDocumentService {
     public KnowledgeDocument approve(Long documentId, String remark) {
         KnowledgeDocument document = getDocument(documentId);
         String fromStatus = document.getReviewStatus();
-        if (ReviewStatus.APPROVED.equals(fromStatus)) {
-            return document;
-        }
+        assertPendingAuditStatus(fromStatus);
 
         document.setReviewStatus(ReviewStatus.APPROVED);
         document.setRejectReason(null);
@@ -314,6 +326,7 @@ public class KnowledgeDocumentService {
     public KnowledgeDocument reject(Long documentId, String reason, String remark) {
         KnowledgeDocument document = getDocument(documentId);
         String fromStatus = document.getReviewStatus();
+        assertPendingAuditStatus(fromStatus);
         document.setReviewStatus(ReviewStatus.REJECTED);
         document.setRejectReason(reason);
         document.setVectorStatus(VectorStatus.NOT_INDEXED);
@@ -321,6 +334,12 @@ public class KnowledgeDocumentService {
 
         insertAuditRecord(documentId, "REJECT", fromStatus, ReviewStatus.REJECTED, reason, remark);
         return document;
+    }
+
+    private void assertPendingAuditStatus(String reviewStatus) {
+        if (!ReviewStatus.PENDING.equals(reviewStatus)) {
+            throw BusinessException.badRequest("Only pending knowledge documents can be audited");
+        }
     }
 
     private KnowledgeDocument getDocument(Long documentId) {

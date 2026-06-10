@@ -317,9 +317,7 @@ public class AgentToolConfirmationService {
             String normalized = role == null ? "" : role.strip();
             return RoleCodes.ADMINISTRATOR.equalsIgnoreCase(normalized)
                     || "ADMIN".equalsIgnoreCase(normalized)
-                    || "admin".equalsIgnoreCase(normalized)
-                    || RoleCodes.REVIEWER.equalsIgnoreCase(normalized)
-                    || "reviewer".equalsIgnoreCase(normalized);
+                    || "admin".equalsIgnoreCase(normalized);
         });
     }
 

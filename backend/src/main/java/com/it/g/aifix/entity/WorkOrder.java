@@ -20,6 +20,7 @@ public class WorkOrder {
     private String status;
     private String priority;
     private String source;
+    private Long submitterId;
     private String contact;
     private String contactPhone;
     private String contactEmail;
@@ -121,6 +122,14 @@ public class WorkOrder {
 
     public void setSource(String source) {
         this.source = source;
+    }
+
+    public Long getSubmitterId() {
+        return submitterId;
+    }
+
+    public void setSubmitterId(Long submitterId) {
+        this.submitterId = submitterId;
     }
 
     public String getContact() {

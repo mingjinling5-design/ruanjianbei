@@ -48,7 +48,7 @@
             </div>
             <select id="statusFilter" class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-600 outline-none">
               <option value="">全部状态</option>
-              <option>待处理</option><option>处理中</option><option>待确认</option><option>已关闭</option>
+              <option>未确认</option><option>处理中</option><option>已关闭</option>
             </select>
             <select id="priorityFilter" class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-600 outline-none">
               <option value="">全部优先级</option>
@@ -57,7 +57,7 @@
           </div>
           <div class="overflow-x-auto">
             <table class="custom-table min-w-full">
-              <thead><tr><th>工单编号</th><th>设备</th><th>故障描述</th><th>优先级</th><th>状态</th><th>责任班组</th><th>提交时间</th><th>操作</th></tr></thead>
+              <thead><tr><th>工单编号</th><th>设备</th><th>故障描述</th><th>优先级</th><th>状态</th><th>负责人</th><th>提交时间</th><th>操作</th></tr></thead>
               <tbody id="orderRows"></tbody>
             </table>
           </div>
@@ -123,7 +123,7 @@
             </div>
             <div class="mt-5 grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
               <div class="rounded-lg border border-blue-100 bg-blue-50 p-3"><span class="text-xs text-slate-500">设备</span><b id="drawerDeviceName" class="mt-1 block truncate"></b></div>
-              <div class="rounded-lg border border-slate-100 bg-slate-50 p-3"><span class="text-xs text-slate-500">班组</span><b id="drawerTeam" class="mt-1 block truncate"></b></div>
+              <div class="rounded-lg border border-slate-100 bg-slate-50 p-3"><span class="text-xs text-slate-500">负责人</span><b id="drawerTeam" class="mt-1 block truncate"></b></div>
               <div class="rounded-lg border border-slate-100 bg-slate-50 p-3"><span class="text-xs text-slate-500">提交时间</span><b id="drawerSubmittedAt" class="mt-1 block truncate"></b></div>
               <div class="rounded-lg border border-slate-100 bg-slate-50 p-3"><span class="text-xs text-slate-500">进度</span><b id="drawerProgressText" class="mt-1 block text-blue-600"></b></div>
             </div>
@@ -143,7 +143,7 @@
                 <li>处理完成后补充复测结果，并推进工单状态。</li>
               </ol>
 
-              <section class="mt-6 rounded-lg border border-indigo-100 bg-indigo-50/60 p-4">
+              <section id="drawerCaseUploadPanel" class="mt-6 rounded-lg border border-indigo-100 bg-indigo-50/60 p-4">
                 <div class="flex items-start justify-between gap-3">
                   <div>
                     <h3 class="font-bold text-slate-900">经验审核</h3>

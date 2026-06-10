@@ -5,6 +5,8 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.entity.SopTemplate;
 import com.it.g.aifix.mapper.SopTemplateMapper;
+import com.it.g.aifix.security.AuthPrincipal;
+import com.it.g.aifix.security.UserContextHolder;
 import com.it.g.aifix.service.model.LanguageModelService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -90,7 +92,15 @@ public class WorkflowService {
         }
 
         final String guidePrompt = prompt;
-        CompletableFuture<String> guideFuture = CompletableFuture.supplyAsync(() -> languageModelService.chat(null, guidePrompt));
+        AuthPrincipal principal = UserContextHolder.get();
+        CompletableFuture<String> guideFuture = CompletableFuture.supplyAsync(() -> {
+            UserContextHolder.set(principal);
+            try {
+                return languageModelService.chat(null, guidePrompt);
+            } finally {
+                UserContextHolder.clear();
+            }
+        });
         try {
             String llmResult = guideFuture.get(GUIDE_MODEL_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             List<Map<String, Object>> steps = parseGuideSteps(llmResult, basis);

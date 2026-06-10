@@ -46,11 +46,9 @@ public class DemoDataInitializer implements CommandLineRunner {
     @Transactional
     public void run(String... args) {
         Role adminRole = ensureRole(RoleCodes.ADMINISTRATOR, "管理员", "拥有系统管理权限");
-        Role reviewerRole = ensureRole(RoleCodes.REVIEWER, "审核员", "负责知识审核与反馈审核");
         Role workerRole = ensureRole(RoleCodes.USER, "维修人员", "使用检索、问答与作业流程");
 
         ensureUser("admin", "管理员", adminRole);
-        ensureUser("auditor", "审核员", reviewerRole);
         ensureUser("worker", "维修人员", workerRole);
 
         ensureDevice("DX-2025", "DX-2025 电机控制柜", "电气控制柜", "东线一号");

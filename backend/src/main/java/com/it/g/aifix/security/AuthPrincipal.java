@@ -9,6 +9,8 @@ public record AuthPrincipal(
         String jti,
         Long expiresAtEpochSecond
 ) {
+    private static final String ADMINISTRATOR = "ADMINISTRATOR";
+    private static final String REVIEWER = "REVIEWER";
 
     public AuthPrincipal(Long userId, String username, List<String> roles) {
         this(userId, username, roles, null, null);
@@ -16,10 +18,24 @@ public record AuthPrincipal(
 
     public boolean hasAnyRole(String[] requiredRoles) {
         for (String requiredRole : requiredRoles) {
-            if (roles.contains(requiredRole)) {
+            if (REVIEWER.equalsIgnoreCase(requiredRole)) {
+                continue;
+            }
+            if (hasRole(requiredRole)) {
                 return true;
             }
         }
         return false;
+    }
+
+    public boolean hasRole(String role) {
+        if (role == null || role.isBlank() || roles == null) {
+            return false;
+        }
+        return roles.stream().anyMatch(existing -> role.equalsIgnoreCase(existing));
+    }
+
+    public boolean isAdministrator() {
+        return hasRole(ADMINISTRATOR);
     }
 }

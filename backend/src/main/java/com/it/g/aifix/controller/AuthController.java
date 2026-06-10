@@ -1,6 +1,8 @@
 package com.it.g.aifix.controller;
 
 import com.it.g.aifix.common.ApiResponse;
+import com.it.g.aifix.common.BusinessException;
+import com.it.g.aifix.common.ApiErrorCode;
 import com.it.g.aifix.dto.LoginRequest;
 import com.it.g.aifix.dto.LoginResponse;
 import com.it.g.aifix.dto.RegisterRequest;
@@ -54,7 +56,7 @@ public class AuthController {
         return ApiResponse.success(Map.of(
                 "userId", principal.userId(),
                 "username", principal.username(),
-                "role", principal.roles().stream().anyMatch(role -> "ADMINISTRATOR".equals(role) || "REVIEWER".equals(role)) ? "admin" : "user",
+                "role", principal.isAdministrator() ? "admin" : "user",
                 "roles", principal.roles()
         ));
     }
@@ -62,11 +64,7 @@ public class AuthController {
     @PostMapping("/reset-password")
     @Operation(summary = "Reset password compatibility", description = "Compatibility response for the migrated frontend forgot-password flow.")
     public ApiResponse<Map<String, Object>> resetPassword(@RequestBody(required = false) Map<String, Object> body) {
-        return ApiResponse.success(Map.of(
-                "accepted", true,
-                "phone", body == null ? "" : String.valueOf(body.getOrDefault("phone", "")),
-                "message", "Password reset flow is reserved for demo integration."
-        ));
+        throw new BusinessException(ApiErrorCode.NOT_IMPLEMENTED, "Password reset flow is not enabled");
     }
 
     @PostMapping("/logout")

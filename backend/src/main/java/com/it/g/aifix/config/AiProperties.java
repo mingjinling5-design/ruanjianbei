@@ -44,7 +44,8 @@ public record AiProperties(
             String apiKey,
             String baseUrl,
             String model,
-            Integer timeout
+            Integer timeout,
+            Boolean evidenceModeEnabled
     ) {
     }
 

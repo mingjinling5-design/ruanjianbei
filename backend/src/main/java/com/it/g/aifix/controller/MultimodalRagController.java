@@ -74,7 +74,7 @@ public class MultimodalRagController {
      * @return updated image asset detail wrapped by the unified API response
      */
     @PostMapping("/images/{imageId}/describe")
-    @RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "Regenerate image description", description = "Calls the configured image description model and refreshes searchable text.")
     public ApiResponse<KnowledgeDocumentImageResponse> describeImage(
             @Parameter(description = "Image asset id", example = "1")
@@ -90,7 +90,7 @@ public class MultimodalRagController {
      * @return updated image asset detail wrapped by the unified API response
      */
     @PostMapping("/images/{imageId}/reindex")
-    @RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "Reindex image vector", description = "Embeds the image description/searchable text and upserts it into the image vector collection.")
     public ApiResponse<KnowledgeDocumentImageResponse> reindexImage(
             @Parameter(description = "Image asset id", example = "1")
@@ -106,7 +106,7 @@ public class MultimodalRagController {
      * @return text, image, and merged RAG evidences wrapped by the unified API response
      */
     @PostMapping("/search/hybrid")
-    @RequireRoles({RoleCodes.USER, RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
     @Operation(summary = "Hybrid text-image retrieval", description = "Debug endpoint for text chunks, image evidences, and reranked merged evidences.")
     public ApiResponse<HybridRetrievalResponse> hybridSearch(@Valid @RequestBody HybridSearchRequest request) {
         return ApiResponse.success(multimodalRagApiService.hybridSearch(request));
