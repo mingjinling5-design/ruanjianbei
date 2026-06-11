@@ -149,7 +149,7 @@
         <section class="admin-panel">
           <div class="panel-head">
             <div><div class="section-label">DEVICES</div><h2>设备台账</h2></div>
-            <el-button type="primary">新增设备</el-button>
+            <el-button type="primary" @click="openDeviceCreate">新增设备</el-button>
           </div>
           <el-table :data="devices" stripe @row-click="viewDeviceDetail">
             <el-table-column prop="code" label="设备编号" min-width="150" />
@@ -312,7 +312,7 @@
       </div>
     </el-dialog>
 
-    <el-dialog v-model="deviceEditDialogOpen" title="编辑设备" width="760px" destroy-on-close>
+    <el-dialog v-model="deviceEditDialogOpen" :title="deviceEditMode === 'create' ? '新增设备' : '编辑设备'" width="760px" destroy-on-close>
       <el-form class="device-edit-form" label-position="top" @submit.prevent>
         <div class="device-edit-grid">
           <el-form-item label="设备编号">
@@ -360,7 +360,7 @@
         <div class="edit-time-note">保存时会自动写入系统当前时间：{{ currentSystemTime }}</div>
         <div class="dialog-actions">
           <el-button @click="deviceEditDialogOpen = false">取消</el-button>
-          <el-button type="primary" :loading="deviceEditSaving" @click="saveDeviceEdit">保存修改</el-button>
+          <el-button type="primary" :loading="deviceEditSaving" @click="saveDeviceEdit">{{ deviceEditMode === 'create' ? '提交新增' : '保存修改' }}</el-button>
         </div>
       </el-form>
     </el-dialog>
@@ -414,6 +414,7 @@ const selectedDevice = ref<DeviceRow>()
 const deviceDetailDialogOpen = ref(false)
 const deviceEditDialogOpen = ref(false)
 const deviceEditSaving = ref(false)
+const deviceEditMode = ref<'create' | 'edit'>('edit')
 const deviceEditForm = ref<Partial<DeviceRow>>({})
 const knowledge = ref<KnowledgeRow[]>([])
 const fileInput = ref<HTMLInputElement>()
@@ -478,20 +479,36 @@ function refreshSystemTime() {
   currentSystemTime.value = formatSystemTime()
 }
 
-function refreshPageAfterChange() {
-  window.setTimeout(() => {
-    window.location.reload()
-  }, 700)
+async function loadDevices() {
+  devices.value = await api.getDevices()
+}
+
+function openDeviceCreate() {
+  refreshSystemTime()
+  deviceEditMode.value = 'create'
+  deviceEditForm.value = {
+    code: `DEV-${Date.now().toString().slice(-6)}`,
+    name: '',
+    model: '',
+    type: '',
+    area: '',
+    status: '运行中',
+    level: 'A',
+    dept: '',
+    description: ''
+  }
+  deviceEditDialogOpen.value = true
 }
 
 function openDeviceEdit(row: DeviceRow) {
   refreshSystemTime()
+  deviceEditMode.value = 'edit'
   deviceEditForm.value = { ...row }
   deviceEditDialogOpen.value = true
 }
 
 async function saveDeviceEdit() {
-  if (!deviceEditForm.value.id) return
+  if (deviceEditMode.value === 'edit' && !deviceEditForm.value.id) return
   const updatedAt = formatSystemTime()
   currentSystemTime.value = updatedAt
   const payload: DeviceRow = {
@@ -500,21 +517,17 @@ async function saveDeviceEdit() {
   }
   deviceEditSaving.value = true
   try {
-    await api.updateDevice(payload.id, payload as unknown as Record<string, unknown>)
-    devices.value = devices.value.map((item) => item.id === payload.id ? { ...item, ...payload } : item)
-    if (selectedDevice.value?.id === payload.id) {
-      selectedDevice.value = { ...selectedDevice.value, ...payload }
+    const saved = deviceEditMode.value === 'create'
+      ? await api.createDevice(payload as unknown as Record<string, unknown>)
+      : await api.updateDevice(payload.id, payload as unknown as Record<string, unknown>)
+    await loadDevices()
+    if (selectedDevice.value?.id === saved.id || deviceEditMode.value === 'create') {
+      selectedDevice.value = devices.value.find((item) => item.id === saved.id) || saved
     }
     deviceEditDialogOpen.value = false
-    ElMessage.success('设备信息已更新，修改时间已同步系统时间')
-    refreshPageAfterChange()
+    ElMessage.success(deviceEditMode.value === 'create' ? '设备已新增，员工端设备台账会同步显示' : '设备信息已更新')
   } catch (error) {
-    devices.value = devices.value.map((item) => item.id === payload.id ? { ...item, ...payload } : item)
-    if (selectedDevice.value?.id === payload.id) {
-      selectedDevice.value = { ...selectedDevice.value, ...payload }
-    }
-    deviceEditDialogOpen.value = false
-    ElMessage.warning('设备信息已在当前页面更新，后端同步失败请稍后重试')
+    ElMessage.error(error instanceof Error ? error.message : '设备保存失败，请稍后重试')
   } finally {
     deviceEditSaving.value = false
   }
@@ -579,7 +592,7 @@ onMounted(async () => {
     loadOrders(),
     loadExperiences(),
     api.getUsers().then((data) => { users.value = data }),
-    api.getDevices().then((data) => { devices.value = data }),
+    loadDevices(),
     api.getKnowledgeList().then((data) => { knowledge.value = data })
   ])
 })

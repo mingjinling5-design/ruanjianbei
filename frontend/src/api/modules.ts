@@ -172,6 +172,80 @@ function routeRequest<T>(
   )
 }
 
+function firstText(...values: unknown[]) {
+  const found = values.find(value => value !== undefined && value !== null && String(value).trim() !== '')
+  return found === undefined ? '' : String(found).trim()
+}
+
+function normalizeDeviceStatus(value: unknown) {
+  if (value === 0 || value === '0') return '停用'
+  if (value === 2 || value === '2') return '检修中'
+  if (value === 3 || value === '3') return '异常'
+  const text = firstText(value, '运行中')
+  const upper = text.toUpperCase()
+  const map: Record<string, string> = {
+    ENABLED: '运行中',
+    ENABLE: '运行中',
+    RUNNING: '运行中',
+    NORMAL: '运行中',
+    DISABLED: '停用',
+    STOPPED: '停用',
+    REPAIRING: '检修中',
+    MAINTENANCE: '检修中',
+    FAULT: '异常',
+    ABNORMAL: '异常',
+    ERROR: '异常'
+  }
+  if (map[upper]) return map[upper]
+  if (/停用/.test(text)) return '停用'
+  if (/检修|维修|维护/.test(text)) return '检修中'
+  if (/异常|故障|告警/.test(text)) return '异常'
+  if (/启用|正常|运行/.test(text)) return '运行中'
+  return text
+}
+
+function normalizeDeviceRow(item: Record<string, unknown>): DeviceRow {
+  const status = normalizeDeviceStatus(item.runningStatus ?? item.statusText ?? item.deviceStatus ?? item.status)
+  return {
+    id: String(item.id ?? item.deviceId ?? item.deviceCode ?? item.code ?? ''),
+    code: firstText(item.deviceCode, item.code, item.id),
+    name: firstText(item.deviceName, item.name, item.model, item.deviceCode, '未命名设备'),
+    model: firstText(item.deviceModel, item.model, item.specification, '--'),
+    type: firstText(item.type, item.category, item.deviceType, '设备'),
+    area: firstText(item.area, item.region, item.manufacturer),
+    status,
+    level: firstText(item.level, status === '停用' ? 'B' : 'A'),
+    dept: firstText(item.department, item.dept, item.useDepartment),
+    manufacturer: firstText(item.manufacturer),
+    lastRepair: firstText(item.lastRepair, item.lastInspectionAt, item.lastMaintenanceDate),
+    nextMaintenance: firstText(item.nextMaintenance, item.nextMaintenanceAt, item.nextMaintenanceDate),
+    updatedAt: firstText(item.updatedAt, item.updateTime, item.modifiedAt),
+    description: firstText(item.description, item.deviceDesc, item.remark),
+    documents: item.attachmentOriginalName ? [String(item.attachmentOriginalName)] : [],
+    lifecycle: [
+      { time: firstText(item.createdAt), title: '设备登记', desc: '设备已纳入台账。' },
+      { time: firstText(item.lastInspectionAt, item.lastRepair), title: '最近检修', desc: '最近一次维护记录。' },
+      { time: firstText(item.nextMaintenanceAt, item.nextMaintenance), title: '下次保养', desc: '按计划进行巡检或保养。' }
+    ].filter(item => item.time)
+  }
+}
+
+function normalizeDevicePayload(data: Record<string, unknown>) {
+  return {
+    deviceCode: firstText(data.deviceCode, data.code),
+    deviceName: firstText(data.deviceName, data.name),
+    deviceModel: firstText(data.deviceModel, data.model),
+    category: firstText(data.category, data.type),
+    manufacturer: firstText(data.manufacturer, data.area),
+    area: firstText(data.area, data.manufacturer),
+    department: firstText(data.department, data.dept),
+    runningStatus: firstText(data.runningStatus, data.status, '运行中'),
+    lastInspectionAt: firstText(data.lastInspectionAt, data.lastRepair),
+    nextMaintenanceAt: firstText(data.nextMaintenanceAt, data.nextMaintenance),
+    description: firstText(data.description)
+  }
+}
+
 function authHeaders() {
   const headers: Record<string, string> = {
     Accept: 'text/event-stream',
@@ -770,16 +844,7 @@ export const api = {
     request<DeviceRow[]>(() => mockApi.getDevices(), async () => {
       const rows = await http.get('/devices')
       return Array.isArray(rows)
-        ? rows.map((item: Record<string, unknown>) => ({
-            id: String(item.id ?? ''),
-            code: String(item.deviceCode ?? ''),
-            name: String(item.deviceName ?? ''),
-            model: String(item.model ?? item.deviceModel ?? ''),
-            type: String(item.type ?? item.deviceType ?? ''),
-            area: String(item.manufacturer ?? ''),
-            status: Number(item.status) === 1 ? '启用' : '停用',
-            level: String(item.level ?? '')
-          }))
+        ? rows.map((item: Record<string, unknown>) => normalizeDeviceRow(item))
         : []
     }),
 
@@ -787,13 +852,22 @@ export const api = {
     routeRequest<DeviceRow[]>(apiRoutes.devices.getDevices, { params }),
 
   getDeviceDetail: (id: string) =>
-    routeRequest<DeviceRow>(apiRoutes.devices.getDeviceDetail, { pathParams: { id } }),
+    request<DeviceRow>(() => mockApi.getDevices().then(rows => rows.find(row => row.id === id) as DeviceRow), async () => {
+      const row = await http.get(`/devices/${encodeURIComponent(id)}`)
+      return normalizeDeviceRow(row as unknown as Record<string, unknown>)
+    }),
 
   createDevice: (data: Record<string, unknown>) =>
-    routeRequest(apiRoutes.devices.createDevice, { data }),
+    request<DeviceRow>(() => reservedPayload<DeviceRow>('POST /devices', data), async () => {
+      const row = await http.post('/devices', normalizeDevicePayload(data))
+      return normalizeDeviceRow(row as unknown as Record<string, unknown>)
+    }),
 
   updateDevice: (id: string, data: Record<string, unknown>) =>
-    routeRequest(apiRoutes.devices.updateDevice, { pathParams: { id }, data }),
+    request<DeviceRow>(() => reservedPayload<DeviceRow>(`PUT /devices/${id}`, data), async () => {
+      const row = await http.put(`/devices/${encodeURIComponent(id)}`, normalizeDevicePayload(data))
+      return normalizeDeviceRow(row as unknown as Record<string, unknown>)
+    }),
 
   getDeviceHealth: (id: string, params?: Record<string, unknown>) =>
     routeRequest(apiRoutes.devices.getDeviceHealth, { pathParams: { id }, params }),

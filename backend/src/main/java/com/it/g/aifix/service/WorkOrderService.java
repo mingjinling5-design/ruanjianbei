@@ -192,17 +192,46 @@ public class WorkOrderService {
     public Map<String, Object> update(String idOrNo, Map<String, Object> body) {
         Map<String, Object> request = normalizeBody(body);
         WorkOrder workOrder = findByIdOrNo(idOrNo);
+        if (request.containsKey("deviceId")) workOrder.setDeviceId(parseLong(request.get("deviceId")));
+        if (request.containsKey("deviceName")) workOrder.setDeviceName(text(request, "deviceName", workOrder.getDeviceName()));
+        if (request.containsKey("deviceModel")) workOrder.setDeviceModel(text(request, "deviceModel", workOrder.getDeviceModel()));
         if (request.containsKey("title")) workOrder.setTitle(text(request, "title", workOrder.getTitle()));
-        if (request.containsKey("status")) workOrder.setStatus(normalizeStatus(text(request, "status", workOrder.getStatus()), workOrder.getStatus()));
+        if (request.containsKey("status")) {
+            String nextStatus = normalizeStatus(text(request, "status", workOrder.getStatus()), workOrder.getStatus());
+            workOrder.setStatus(nextStatus);
+            if ("已关闭".equals(nextStatus) && workOrder.getFinishTime() == null) {
+                workOrder.setFinishTime(LocalDateTime.now());
+            }
+            if (!"已关闭".equals(nextStatus) && !request.containsKey("finishTime")) {
+                workOrder.setFinishTime(null);
+            }
+        }
         if (request.containsKey("priority")) workOrder.setPriority(text(request, "priority", workOrder.getPriority()));
+        if (request.containsKey("source")) workOrder.setSource(text(request, "source", workOrder.getSource()));
         if (request.containsKey("problemDesc")) workOrder.setProblemDesc(text(request, "problemDesc", workOrder.getProblemDesc()));
         if (request.containsKey("description")) workOrder.setProblemDesc(text(request, "description", workOrder.getProblemDesc()));
         if (request.containsKey("contact")) workOrder.setContact(text(request, "contact", workOrder.getContact()));
         if (request.containsKey("team")) workOrder.setContact(text(request, "team", workOrder.getContact()));
+        if (request.containsKey("contactPhone")) workOrder.setContactPhone(text(request, "contactPhone", workOrder.getContactPhone()));
+        if (request.containsKey("contactEmail")) workOrder.setContactEmail(text(request, "contactEmail", workOrder.getContactEmail()));
+        if (request.containsKey("faultPath")) workOrder.setFaultPath(text(request, "faultPath", workOrder.getFaultPath()));
+        if (request.containsKey("faultPhenomenon")) workOrder.setFaultPhenomenon(text(request, "faultPhenomenon", workOrder.getFaultPhenomenon()));
+        if (request.containsKey("fault")) workOrder.setFaultPhenomenon(text(request, "fault", workOrder.getFaultPhenomenon()));
+        if (request.containsKey("aiFaultCause")) workOrder.setAiFaultCause(text(request, "aiFaultCause", workOrder.getAiFaultCause()));
+        if (request.containsKey("aiJudgement")) workOrder.setAiFaultCause(text(request, "aiJudgement", workOrder.getAiFaultCause()));
+        if (request.containsKey("manualFaultCause")) workOrder.setManualFaultCause(text(request, "manualFaultCause", workOrder.getManualFaultCause()));
+        if (request.containsKey("diagnosisSource")) workOrder.setDiagnosisSource(text(request, "diagnosisSource", workOrder.getDiagnosisSource()));
+        if (request.containsKey("replaceMaterials")) workOrder.setReplaceMaterials(text(request, "replaceMaterials", workOrder.getReplaceMaterials()));
         if (request.containsKey("record")) workOrder.setRecord(text(request, "record", workOrder.getRecord()));
+        if (request.containsKey("finishTime")) workOrder.setFinishTime(parseDateTime(request.get("finishTime"), workOrder.getFinishTime()));
+        if (request.containsKey("resultImages")) workOrder.setResultImagesJson(writeJson(valueOrDefault(request, "resultImages", List.of())));
+        if (request.containsKey("knowledgeSources")) workOrder.setKnowledgeSourcesJson(writeJson(valueOrDefault(request, "knowledgeSources", List.of())));
+        if (request.containsKey("aiSteps")) workOrder.setAiStepsJson(writeJson(valueOrDefault(request, "aiSteps", List.of())));
+        if (request.containsKey("completedSteps")) workOrder.setAiStepsJson(writeJson(valueOrDefault(request, "completedSteps", List.of())));
         if (request.containsKey("finalResult")) workOrder.setFinalResult(text(request, "finalResult", workOrder.getFinalResult()));
         if (request.containsKey("riskReminder")) workOrder.setRiskReminder(text(request, "riskReminder", workOrder.getRiskReminder()));
         if (request.containsKey("maintenanceAdvice")) workOrder.setMaintenanceAdvice(text(request, "maintenanceAdvice", workOrder.getMaintenanceAdvice()));
+        if (request.containsKey("metadata")) workOrder.setMetadataJson(writeJson(valueOrDefault(request, "metadata", Map.of())));
         workOrderMapper.updateById(workOrder);
         return toDetailMap(workOrder);
     }
@@ -301,6 +330,7 @@ public class WorkOrderService {
         result.put("id", String.valueOf(workOrder.getId()));
         result.put("code", workOrder.getWorkOrderNo());
         result.put("title", workOrder.getTitle());
+        result.put("deviceId", workOrder.getDeviceId());
         result.put("deviceName", workOrder.getDeviceName());
         result.put("deviceModel", emptyIfNull(workOrder.getDeviceModel()));
         result.put("problemDesc", workOrder.getProblemDesc());

@@ -170,10 +170,43 @@ public class FrontendIntegrationService {
         KnowledgeDocument document = requireDocument(id);
         if (body.containsKey("title")) document.setTitle(requiredText(body, "title", "知识标题不能为空"));
         if (body.containsKey("deviceId")) document.setDeviceId(longValue(body.get("deviceId")));
-        if (body.containsKey("libraryId")) {
-            Long libraryId = longValue(body.get("libraryId"));
-            document.setSourceType(libraryId == null ? "TEXT" : "LIBRARY:" + libraryId);
+        Long libraryId = body.containsKey("libraryId")
+                ? longValue(body.get("libraryId"))
+                : sourceLibraryId(document.getSourceType());
+        String knowledgeType = (body.containsKey("knowledgeType") || body.containsKey("category") || body.containsKey("libraryId"))
+                ? resolveKnowledgeType(body, libraryId)
+                : normalizeKnowledgeType(text(readMetadata(document.getMetadataJson()), "knowledgeType", document.getSourceType()));
+        if (body.containsKey("libraryId") || body.containsKey("knowledgeType") || body.containsKey("category")) {
+            document.setSourceType(libraryId == null ? knowledgeType : "LIBRARY:" + libraryId);
         }
+
+        Map<String, Object> metadata = new LinkedHashMap<>(readMetadata(document.getMetadataJson()));
+        metadata.put("title", document.getTitle());
+        metadata.put("knowledgeType", knowledgeTypeLabel(knowledgeType));
+        if (libraryId == null) metadata.remove("libraryId");
+        else metadata.put("libraryId", libraryId);
+        if (document.getDeviceId() == null) metadata.remove("deviceId");
+        else metadata.put("deviceId", document.getDeviceId());
+        if (body.containsKey("summary")) {
+            metadata.put("summary", text(body, "summary", ""));
+        }
+        if (body.containsKey("content")) {
+            String content = requiredText(body, "content", "知识正文不能为空");
+            knowledgeDocumentService.replaceTextContent(document, content, document.getTitle() + ".txt");
+            metadata.put("content", content);
+            metadata.putIfAbsent("summary", content.length() > 180 ? content.substring(0, 180) : content);
+        }
+        if (body.containsKey("keywords")) {
+            metadata.put("keywords", keywordList(body.get("keywords")));
+        }
+        if (body.containsKey("riskLevel") || body.containsKey("risk")) {
+            metadata.put("riskLevel", text(body, "riskLevel", text(body, "risk", "")));
+        }
+        if (text(metadata, "knowledgeCode", "").isBlank()) {
+            metadata.put("knowledgeCode", buildKnowledgeCode(knowledgeType, id));
+            metadata.put("knowledgeCodeGenerated", true);
+        }
+        document.setMetadataJson(writeMetadata(metadata));
         documentMapper.updateById(document);
         createLog("更新知识条目", String.valueOf(id));
         return documentRow(document);
@@ -406,7 +439,13 @@ public class FrontendIntegrationService {
         row.put("knowledgeCode", text(metadata, "knowledgeCode", ""));
         row.put("businessId", text(metadata, "knowledgeCode", ""));
         row.put("knowledgeType", knowledgeTypeLabel(text(metadata, "knowledgeType", item.getSourceType())));
+        row.put("libraryId", sourceLibraryId(item.getSourceType()));
+        row.put("summary", text(metadata, "summary", ""));
+        row.put("content", text(metadata, "content", text(metadata, "summary", "")));
+        row.put("keywords", metadata.getOrDefault("keywords", List.of()));
+        row.put("riskLevel", text(metadata, "riskLevel", text(metadata, "risk", "")));
         row.put("createdAt", item.getCreatedAt());
+        row.put("updatedAt", item.getUpdatedAt());
         return row;
     }
 
@@ -544,6 +583,32 @@ public class FrontendIntegrationService {
             case "文档", "DOCUMENT", "UPLOAD" -> "DOCUMENT";
             default -> "TEXT";
         };
+    }
+
+    private Long sourceLibraryId(String sourceType) {
+        if (sourceType == null || !sourceType.startsWith("LIBRARY:")) return null;
+        try {
+            return Long.valueOf(sourceType.substring("LIBRARY:".length()));
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private List<String> keywordList(Object value) {
+        if (value == null) return List.of();
+        List<String> result = new ArrayList<>();
+        if (value instanceof Iterable<?> items) {
+            for (Object item : items) {
+                String keyword = item == null ? "" : String.valueOf(item).strip();
+                if (!keyword.isBlank()) result.add(keyword);
+            }
+            return result;
+        }
+        for (String item : String.valueOf(value).split("[,，;；\\n]+")) {
+            String keyword = item.strip();
+            if (!keyword.isBlank()) result.add(keyword);
+        }
+        return result;
     }
 
     private Map<String, Object> readMetadata(String value) {

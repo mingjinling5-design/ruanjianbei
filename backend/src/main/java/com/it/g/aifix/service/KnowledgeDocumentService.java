@@ -319,6 +319,32 @@ public class KnowledgeDocumentService {
         return document;
     }
 
+    public void replaceTextContent(KnowledgeDocument document, String content, String originalFileName) {
+        if (document == null || document.getId() == null) {
+            throw new BusinessException("知识文档不存在");
+        }
+        if (content == null || content.isBlank()) {
+            throw new BusinessException("知识正文不能为空");
+        }
+        try {
+            byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+            String storedName = UUID.randomUUID() + ".txt";
+            Path uploadDir = Path.of(storageProperties.uploadDir()).toAbsolutePath().normalize();
+            Files.createDirectories(uploadDir);
+            Files.write(uploadDir.resolve(storedName), bytes);
+            document.setFileType("TXT");
+            document.setFileName(originalFileName == null || originalFileName.isBlank() ? storedName : originalFileName);
+            document.setFileUrl(storageProperties.publicPrefix() + "/" + storedName);
+            document.setFileSize((long) bytes.length);
+            document.setContentHash(sha256(bytes));
+            document.setParseStatus("UPLOADED");
+            document.setVectorStatus(VectorStatus.NOT_INDEXED);
+            document.setChunkCount(0);
+        } catch (Exception exception) {
+            throw new BusinessException(500, "知识正文保存失败");
+        }
+    }
+
     @Transactional
     public KnowledgeDocument approve(Long documentId, String remark) {
         KnowledgeDocument document = getDocument(documentId);
