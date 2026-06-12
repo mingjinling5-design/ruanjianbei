@@ -20,8 +20,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -35,6 +37,7 @@ public class WorkOrderService {
     private static final DateTimeFormatter WORK_ORDER_NO_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final long SUMMARY_MODEL_TIMEOUT_SECONDS = 6L;
+    private static final int MAX_BATCH_SIZE = 500;
 
     private final WorkOrderMapper workOrderMapper;
     private final DeviceMapper deviceMapper;
@@ -234,6 +237,48 @@ public class WorkOrderService {
         if (request.containsKey("metadata")) workOrder.setMetadataJson(writeJson(valueOrDefault(request, "metadata", Map.of())));
         workOrderMapper.updateById(workOrder);
         return toDetailMap(workOrder);
+    }
+
+    @Transactional
+    public Map<String, Object> batch(Map<String, Object> body) {
+        Map<String, Object> request = normalizeBody(body);
+        String action = text(request, "action", "").toLowerCase(Locale.ROOT);
+        if (action.isBlank()) {
+            throw new BusinessException("Batch action is required");
+        }
+        List<String> ids = sanitizeIdStrings(request.get("ids"));
+        if (ids.isEmpty()) {
+            throw new BusinessException("Please select work orders first");
+        }
+        if (ids.size() > MAX_BATCH_SIZE) {
+            throw new BusinessException("Batch size cannot exceed " + MAX_BATCH_SIZE);
+        }
+
+        Map<String, Object> payload = mapValue(request.get("payload"));
+        int affected = 0;
+        List<String> handledIds = new ArrayList<>();
+        for (String id : ids) {
+            WorkOrder workOrder = findByIdOrNo(id);
+            if ("delete".equals(action)) {
+                workOrder.setDeleted(1);
+                workOrderMapper.updateById(workOrder);
+            } else if ("close".equals(action)) {
+                close(id, payload);
+            } else if ("status".equals(action) || "update_status".equals(action)) {
+                Map<String, Object> updatePayload = new LinkedHashMap<>(payload);
+                if (!updatePayload.containsKey("status") && request.containsKey("status")) {
+                    updatePayload.put("status", request.get("status"));
+                }
+                update(id, updatePayload);
+            } else if ("assign".equals(action) || "edit".equals(action) || "update".equals(action)) {
+                update(id, payload);
+            } else {
+                throw new BusinessException("Unsupported work-order batch action: " + action);
+            }
+            affected++;
+            handledIds.add(String.valueOf(workOrder.getId()));
+        }
+        return Map.of("action", action, "affected", affected, "ids", handledIds);
     }
 
     @Transactional
@@ -463,6 +508,36 @@ public class WorkOrderService {
 
     private Map<String, Object> normalizeBody(Map<String, Object> body) {
         return body == null ? Map.of() : body;
+    }
+
+    private Map<String, Object> mapValue(Object value) {
+        if (!(value instanceof Map<?, ?> rawMap)) {
+            return Map.of();
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        rawMap.forEach((key, item) -> {
+            if (key != null) {
+                result.put(String.valueOf(key), item);
+            }
+        });
+        return result;
+    }
+
+    private List<String> sanitizeIdStrings(Object value) {
+        if (!(value instanceof List<?> rawIds)) {
+            return List.of();
+        }
+        List<String> result = new ArrayList<>();
+        for (Object item : rawIds) {
+            if (item == null) {
+                continue;
+            }
+            String id = String.valueOf(item).strip();
+            if (!id.isBlank() && !result.contains(id)) {
+                result.add(id);
+            }
+        }
+        return result;
     }
 
     private String normalizeStatus(String status, String fallback) {

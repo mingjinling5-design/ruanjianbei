@@ -30,7 +30,9 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -41,6 +43,7 @@ public class KnowledgeDocumentService {
     private static final String SOURCE_FRONTEND_UPLOAD = "FRONTEND_UPLOAD";
     private static final String SOURCE_LOCAL_FILE = "local_file";
     private static final long LOCAL_FILE_MAX_BYTES = 20L * 1024L * 1024L;
+    private static final int MAX_BATCH_SIZE = 500;
     private static final List<String> LOCAL_FILE_EXTENSIONS = List.of(".txt", ".md", ".pdf", ".docx");
 
     private final KnowledgeDocumentMapper documentMapper;
@@ -137,6 +140,45 @@ public class KnowledgeDocumentService {
 
     public KnowledgeDocument detail(Long documentId) {
         return getDocument(documentId);
+    }
+
+    @Transactional
+    public Map<String, Object> batch(Map<String, Object> body) {
+        Map<String, Object> request = body == null ? Map.of() : body;
+        String action = text(request, "action", "").toLowerCase(Locale.ROOT);
+        if (action.isBlank()) {
+            throw new BusinessException("Batch action is required");
+        }
+        List<Long> ids = sanitizeLongIds(request.get("ids"));
+        if (ids.isEmpty()) {
+            throw new BusinessException("Please select knowledge documents first");
+        }
+        if (ids.size() > MAX_BATCH_SIZE) {
+            throw new BusinessException("Batch size cannot exceed " + MAX_BATCH_SIZE);
+        }
+
+        Map<String, Object> payload = mapValue(request.get("payload"));
+        int affected = 0;
+        List<Long> handledIds = new ArrayList<>();
+        for (Long id : ids) {
+            if ("delete".equals(action)) {
+                KnowledgeDocument document = getDocument(id);
+                document.setDeleted(1);
+                document.setUpdatedAt(LocalDateTime.now());
+                documentMapper.updateById(document);
+            } else if ("approve".equals(action)) {
+                approve(id, text(payload, "remark", "Admin batch approved"));
+            } else if ("reject".equals(action)) {
+                reject(id, text(payload, "reason", "Admin batch rejected"), text(payload, "remark", "Admin batch rejected"));
+            } else if ("status".equals(action) || "review_status".equals(action) || "update_status".equals(action)) {
+                applyReviewStatus(id, payload);
+            } else {
+                throw new BusinessException("Unsupported knowledge batch action: " + action);
+            }
+            affected++;
+            handledIds.add(id);
+        }
+        return Map.of("action", action, "affected", affected, "ids", handledIds);
     }
 
     public List<KnowledgeListItemResponse> listForMvp(String keyword) {
@@ -375,6 +417,97 @@ public class KnowledgeDocumentService {
 
         insertAuditRecord(documentId, "REJECT", fromStatus, ReviewStatus.REJECTED, reason, remark);
         return document;
+    }
+
+    private void applyReviewStatus(Long documentId, Map<String, Object> payload) {
+        String status = normalizeReviewStatus(text(payload, "reviewStatus", text(payload, "status", "")));
+        if (ReviewStatus.APPROVED.equals(status)) {
+            approve(documentId, text(payload, "remark", "Admin batch approved"));
+            return;
+        }
+        if (ReviewStatus.REJECTED.equals(status)) {
+            reject(documentId, text(payload, "reason", "Admin batch rejected"), text(payload, "remark", "Admin batch rejected"));
+            return;
+        }
+        if (ReviewStatus.PENDING.equals(status)) {
+            KnowledgeDocument document = getDocument(documentId);
+            String fromStatus = document.getReviewStatus();
+            document.setReviewStatus(ReviewStatus.PENDING);
+            document.setRejectReason(null);
+            document.setApprovedAt(null);
+            document.setVectorStatus(VectorStatus.NOT_INDEXED);
+            document.setUpdatedAt(LocalDateTime.now());
+            documentMapper.updateById(document);
+            insertAuditRecord(documentId, "RESET", fromStatus, ReviewStatus.PENDING, null, text(payload, "remark", "Admin batch reset"));
+            return;
+        }
+        throw new BusinessException("Unsupported review status: " + status);
+    }
+
+    private String normalizeReviewStatus(String value) {
+        String text = value == null ? "" : value.strip();
+        String upper = text.toUpperCase(Locale.ROOT);
+        if (ReviewStatus.APPROVED.equals(upper) || text.contains("通过")) {
+            return ReviewStatus.APPROVED;
+        }
+        if (ReviewStatus.REJECTED.equals(upper) || text.contains("驳回") || text.contains("拒绝")) {
+            return ReviewStatus.REJECTED;
+        }
+        if (ReviewStatus.PENDING.equals(upper) || text.contains("待审核")) {
+            return ReviewStatus.PENDING;
+        }
+        return upper;
+    }
+
+    private Map<String, Object> mapValue(Object value) {
+        if (!(value instanceof Map<?, ?> rawMap)) {
+            return Map.of();
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        rawMap.forEach((key, item) -> {
+            if (key != null) {
+                result.put(String.valueOf(key), item);
+            }
+        });
+        return result;
+    }
+
+    private List<Long> sanitizeLongIds(Object value) {
+        if (!(value instanceof List<?> rawIds)) {
+            return List.of();
+        }
+        List<Long> result = new ArrayList<>();
+        for (Object item : rawIds) {
+            Long id = longValue(item);
+            if (id != null && id > 0 && !result.contains(id)) {
+                result.add(id);
+            }
+        }
+        return result;
+    }
+
+    private Long longValue(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        try {
+            String text = String.valueOf(value).strip();
+            return text.isBlank() ? null : Long.valueOf(text);
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private String text(Map<String, Object> body, String key, String defaultValue) {
+        Object value = body == null ? null : body.get(key);
+        if (value == null) {
+            return defaultValue;
+        }
+        String text = String.valueOf(value).strip();
+        return text.isBlank() ? defaultValue : text;
     }
 
     private KnowledgeDocument getDocument(Long documentId) {

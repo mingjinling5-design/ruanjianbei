@@ -13,6 +13,7 @@ import jakarta.validation.constraints.NotBlank;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/knowledge/documents")
@@ -54,6 +56,13 @@ public class KnowledgeDocumentController {
     @Operation(summary = "View knowledge document detail", description = "Return metadata for one knowledge document.")
     public ApiResponse<KnowledgeDocument> detail(@PathVariable Long id) {
         return ApiResponse.success(knowledgeDocumentService.detail(id));
+    }
+
+    @PostMapping("/batch")
+    @RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @Operation(summary = "Batch operate knowledge documents", description = "Approve, reject, or delete selected knowledge documents.")
+    public ApiResponse<Map<String, Object>> batch(@RequestBody Map<String, Object> body) {
+        return ApiResponse.success(knowledgeDocumentService.batch(body));
     }
 
     @PostMapping("/{id}/approve")

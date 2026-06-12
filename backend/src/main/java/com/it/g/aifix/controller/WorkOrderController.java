@@ -66,6 +66,12 @@ public class WorkOrderController {
         return ApiResponse.success(workOrderService.update(id, body));
     }
 
+    @PostMapping("/work-orders/batch")
+    @Operation(summary = "Batch update work orders", description = "Compatibility endpoint for admin work-order batch actions.")
+    public ApiResponse<Map<String, Object>> batchWorkOrders(@RequestBody Map<String, Object> body) {
+        return ApiResponse.success(workOrderService.batch(body));
+    }
+
     @PostMapping("/work-orders/{id}/close")
     @Operation(summary = "Close work order", description = "Compatibility endpoint for demo work-order closure.")
     public ApiResponse<Map<String, Object>> closeWorkOrder(
