@@ -711,8 +711,18 @@ import legacy_admin_knowledge_local_upload_js from '@/legacy/scripts/admin-knowl
 const router = useRouter()
 const route = useRoute()
 const adminView = String(route.meta.adminView || 'overview')
+const adminRoutePaths: Record<string, string> = {
+  overview: '/admin/overview',
+  audit: '/admin/audit',
+  orders: '/admin/orders',
+  knowledge: '/admin/knowledge',
+  devices: '/admin/devices',
+  users: '/admin/users',
+  logs: '/admin/logs'
+}
 
 let cleanupLegacyNavigation: (() => void) | undefined
+let cleanupAdminTabRouting: (() => void) | undefined
 
 const adminDeviceDetailScript = `
 document.addEventListener('DOMContentLoaded', function() {
@@ -2417,9 +2427,27 @@ onMounted(() => {
   }
 
   runLegacyScripts(legacyScripts)
+
+  const syncRouteForView = (view: string) => {
+    const path = adminRoutePaths[view]
+    if (!path) return
+    const hash = `#${view}`
+    if (window.location.pathname === path && window.location.hash === hash) return
+    void router.replace({ path, hash }).catch(() => undefined)
+  }
+  const handleAdminTabRouting = (event: MouseEvent) => {
+    const tab = (event.target as Element | null)?.closest?.('.admin-tab[data-view]') as HTMLElement | null
+    const view = tab?.dataset.view || ''
+    if (!adminViews.has(view)) return
+    window.setTimeout(() => syncRouteForView(view), 0)
+  }
+  document.addEventListener('click', handleAdminTabRouting)
+  cleanupAdminTabRouting = () => document.removeEventListener('click', handleAdminTabRouting)
+  window.setTimeout(() => syncRouteForView(initialView), 0)
 })
 
 onBeforeUnmount(() => {
+  cleanupAdminTabRouting?.()
   cleanupLegacyNavigation?.()
 })
 </script>

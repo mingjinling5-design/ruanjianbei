@@ -281,6 +281,44 @@
     return String(value || '').trim().toUpperCase();
   }
 
+  function dateOnly(value) {
+    if (value === undefined || value === null || value === '') return value;
+    return String(value).trim().slice(0, 10);
+  }
+
+  function compactObject(object) {
+    return Object.fromEntries(
+      Object.entries(object).filter(([, value]) => value !== undefined && value !== null)
+    );
+  }
+
+  function sanitizeDevicePayload(payload = {}, includeStatus = false) {
+    if (!payload || typeof payload !== 'object' || payload instanceof FormData) return payload;
+    const area = payload.area || payload.region || payload.manufacturer || '';
+    const runningStatus = payload.runningStatus || payload.deviceStatus || payload.status || '';
+    const sanitized = compactObject({
+      deviceCode: payload.deviceCode || payload.code,
+      deviceName: payload.deviceName || payload.name,
+      deviceModel: payload.deviceModel || payload.model,
+      category: payload.category || payload.type,
+      manufacturer: payload.manufacturer || area,
+      area,
+      department: payload.department || payload.dept,
+      runningStatus,
+      lastInspectionAt: dateOnly(payload.lastInspectionAt || payload.lastRepair),
+      nextMaintenanceAt: dateOnly(payload.nextMaintenanceAt || payload.nextMaintenance),
+      description: payload.description
+    });
+    if (includeStatus && runningStatus) sanitized.status = runningStatus;
+    return sanitized;
+  }
+
+  function shouldSanitizeDeviceBody(method, path) {
+    if (method === 'POST') return path === '/devices';
+    if (method === 'PUT' || method === 'PATCH') return /^\/devices\/[^/]+$/.test(path);
+    return false;
+  }
+
   let deviceLookupPromise = null;
 
   async function getDeviceLookupRows() {
@@ -336,10 +374,13 @@
     const body = options.body ?? options.data ?? {};
     const path = fillPath(route.path.replace(/^\/api/, ''), pathParams);
     const url = method === 'GET' ? `${path}${queryString(params)}` : path;
+    const requestBody = shouldSanitizeDeviceBody(method, path)
+      ? sanitizeDevicePayload(body, method !== 'POST')
+      : body;
     try {
       if (method === 'GET') return toApiResponse(await fetchJson(url));
-      const headers = body instanceof FormData ? {} : { 'Content-Type': 'application/json' };
-      const payload = body instanceof FormData ? body : JSON.stringify(body);
+      const headers = requestBody instanceof FormData ? {} : { 'Content-Type': 'application/json' };
+      const payload = requestBody instanceof FormData ? requestBody : JSON.stringify(requestBody);
       return toApiResponse(await fetchJson(url, { method, headers, body: payload }));
     } catch (error) {
       console.warn(`[MaintenanceApi] ${name} failed:`, error);
@@ -833,11 +874,11 @@
     },
 
     createDevice(payload = {}) {
-      return requestEndpoint('createDevice', { data: payload });
+      return requestEndpoint('createDevice', { data: sanitizeDevicePayload(payload) });
     },
 
     updateDevice(id, payload = {}) {
-      return requestEndpoint('updateDevice', { pathParams: { id }, data: payload });
+      return requestEndpoint('updateDevice', { pathParams: { id }, data: sanitizeDevicePayload(payload, true) });
     },
 
     deleteDevice(id) {

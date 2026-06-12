@@ -1,7 +1,9 @@
 package com.it.g.aifix.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.NotBlank;
 
+@JsonIgnoreProperties(ignoreUnknown = true)
 public record CreateDeviceRequest(
         @NotBlank String deviceCode,
         @NotBlank String deviceName,
