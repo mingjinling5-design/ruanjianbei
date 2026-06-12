@@ -24,7 +24,7 @@ public class UserController {
 
     @GetMapping("/users")
     @Operation(summary = "\u67e5\u8be2\u7528\u6237\u5217\u8868", description = "\u8fd4\u56de\u7cfb\u7edf\u7528\u6237\u4e0e\u89d2\u8272\u5217\u8868\u3002")
-    public ApiResponse<List<Map<String, String>>> users() {
+    public ApiResponse<List<Map<String, Object>>> users() {
         return ApiResponse.success(userService.listUsers());
     }
 }

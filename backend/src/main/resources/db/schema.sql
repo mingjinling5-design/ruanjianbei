@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS users (
     real_name VARCHAR(100) NULL COMMENT '真实姓名',
     phone VARCHAR(30) NULL COMMENT '手机号',
     email VARCHAR(120) NULL COMMENT '邮箱',
+    group_name VARCHAR(120) NULL COMMENT '用户分组',
     status TINYINT NOT NULL DEFAULT 1 COMMENT '状态：0禁用，1启用',
     last_login_at DATETIME NULL COMMENT '最后登录时间',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',

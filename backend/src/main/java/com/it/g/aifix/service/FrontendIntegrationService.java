@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.domain.ReviewStatus;
+import com.it.g.aifix.domain.RoleCodes;
 import com.it.g.aifix.dto.RegisterRequest;
 import com.it.g.aifix.entity.AdminOperationLog;
 import com.it.g.aifix.entity.AttachmentRecord;
@@ -51,6 +52,7 @@ public class FrontendIntegrationService {
     private final KnowledgeDocumentService knowledgeDocumentService;
     private final FileStorageService fileStorageService;
     private final AuthService authService;
+    private final UserService userService;
     private final ObjectMapper objectMapper;
 
     public FrontendIntegrationService(
@@ -65,6 +67,7 @@ public class FrontendIntegrationService {
             KnowledgeDocumentService knowledgeDocumentService,
             FileStorageService fileStorageService,
             AuthService authService,
+            UserService userService,
             ObjectMapper objectMapper
     ) {
         this.libraryMapper = libraryMapper;
@@ -78,6 +81,7 @@ public class FrontendIntegrationService {
         this.knowledgeDocumentService = knowledgeDocumentService;
         this.fileStorageService = fileStorageService;
         this.authService = authService;
+        this.userService = userService;
         this.objectMapper = objectMapper;
     }
 
@@ -341,13 +345,19 @@ public class FrontendIntegrationService {
     @Transactional
     public Map<String, Object> createUser(RegisterRequest request) {
         User user = authService.createUser(request);
+        Map<String, Object> profile = new LinkedHashMap<>();
+        profile.put("groupName", request.groupName());
+        profile.put("roleCode", request.roleCode() == null || request.roleCode().isBlank() ? RoleCodes.USER : request.roleCode());
+        Map<String, Object> row = userService.updateUser(user.getId(), profile);
         createLog("新增用户", user.getUsername());
-        return Map.of(
-                "id", user.getId(),
-                "name", user.getRealName() == null || user.getRealName().isBlank() ? user.getUsername() : user.getRealName(),
-                "username", user.getUsername(),
-                "role", "普通用户",
-                "status", "启用");
+        return row;
+    }
+
+    @Transactional
+    public Map<String, Object> updateUser(Long id, Map<String, Object> body) {
+        Map<String, Object> row = userService.updateUser(id, body == null ? Map.of() : body);
+        createLog("更新用户权限", String.valueOf(row.getOrDefault("username", id)));
+        return row;
     }
 
     @Transactional

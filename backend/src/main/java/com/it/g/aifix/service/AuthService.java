@@ -67,6 +67,9 @@ public class AuthService {
         user.setRealName(request.realName());
         user.setPhone(request.phone());
         user.setEmail(request.email());
+        if (request.groupName() != null && !request.groupName().isBlank()) {
+            user.setGroupName(request.groupName());
+        }
         user.setStatus(1);
         user.setDeleted(0);
         userMapper.updateById(user);
@@ -99,6 +102,7 @@ public class AuthService {
         user.setRealName(request.realName());
         user.setPhone(request.phone());
         user.setEmail(request.email());
+        user.setGroupName(request.groupName());
         user.setStatus(1);
         user.setDeleted(0);
         userMapper.insert(user);

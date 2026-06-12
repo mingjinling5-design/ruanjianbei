@@ -78,6 +78,7 @@ public class DemoDataInitializer implements CommandLineRunner {
             user = new User();
             user.setUsername(username);
             user.setRealName(realName);
+            user.setGroupName(defaultUserGroup(role));
             user.setPasswordHash(passwordEncoder.encode("123456"));
             user.setStatus(1);
             user.setDeleted(0);
@@ -86,6 +87,10 @@ public class DemoDataInitializer implements CommandLineRunner {
             boolean changed = false;
             if (!realName.equals(user.getRealName())) {
                 user.setRealName(realName);
+                changed = true;
+            }
+            if (user.getGroupName() == null || user.getGroupName().isBlank()) {
+                user.setGroupName(defaultUserGroup(role));
                 changed = true;
             }
             if (user.getPasswordHash() == null || user.getPasswordHash().isBlank()) {
@@ -115,6 +120,12 @@ public class DemoDataInitializer implements CommandLineRunner {
             created.setRoleId(roleId);
             userRoleMapper.insert(created);
         }
+    }
+
+    private String defaultUserGroup(Role role) {
+        if (RoleCodes.ADMINISTRATOR.equals(role.getRoleCode())) return "平台管理组";
+        if (RoleCodes.REVIEWER.equals(role.getRoleCode())) return "知识审核组";
+        return "维修班组";
     }
 
     private void ensureDevice(String model, String name, String category, String site) {

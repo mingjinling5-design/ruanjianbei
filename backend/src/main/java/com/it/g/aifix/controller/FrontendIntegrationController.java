@@ -172,6 +172,13 @@ public class FrontendIntegrationController {
         return ApiResponse.success(integrationService.createUser(request));
     }
 
+    @PatchMapping("/admin/users/{id}")
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
+    @Operation(summary = "更新用户权限档案")
+    public ApiResponse<Map<String, Object>> updateUser(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {
+        return ApiResponse.success(integrationService.updateUser(id, body));
+    }
+
     @GetMapping("/admin/logs")
     @RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
     @Operation(summary = "查询管理员操作日志")
