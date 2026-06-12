@@ -425,10 +425,6 @@
                       <h3 class="font-black text-slate-900">知识条目</h3>
                       <p class="mt-1 text-xs font-semibold text-slate-500"><span id="knowledgeFilteredCount">--</span> 条当前结果</p>
                     </div>
-                    <div class="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-500">
-                      <span class="chip chip-gray"><i class="fa-solid fa-magnifying-glass"></i>筛选结果</span>
-                      <span class="chip chip-blue"><i class="fa-solid fa-database"></i>员工端同步</span>
-                    </div>
                   </div>
                   <div class="overflow-x-auto">
                     <table class="table w-full">
