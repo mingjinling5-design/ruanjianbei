@@ -224,12 +224,27 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { api } from '@/api/modules'
 import type { DeviceRow } from '@/types'
+import legacy_notification_center_js from '@/legacy/scripts/notification-center.js?raw'
 
 type DevicePayload = DeviceRow & Record<string, unknown>
+
+declare global {
+  interface Window {
+    AifixNotificationApi?: {
+      listNotifications: (params?: Record<string, unknown>) => Promise<unknown>
+      markNotificationRead: (id: string) => Promise<unknown>
+    }
+    AifixNotificationCenter?: {
+      init: () => void | (() => void)
+      destroy: () => void
+      refresh: () => void
+    }
+  }
+}
 
 type NormalizedDevice = {
   id: string
@@ -550,7 +565,29 @@ function exportCsv() {
   URL.revokeObjectURL(url)
 }
 
-onMounted(loadDevices)
+function installNotificationCenter() {
+  window.AifixNotificationApi = {
+    listNotifications: params => api.listNotifications(params),
+    markNotificationRead: id => api.markNotificationRead(id)
+  }
+
+  if (!window.AifixNotificationCenter) {
+    const run = new Function(`${legacy_notification_center_js}\n//# sourceURL=notification-center.js`)
+    run()
+  } else {
+    window.AifixNotificationCenter.init()
+  }
+}
+
+onMounted(() => {
+  loadDevices()
+  installNotificationCenter()
+})
+
+onBeforeUnmount(() => {
+  window.AifixNotificationCenter?.destroy()
+  window.AifixNotificationApi = undefined
+})
 </script>
 
 <style scoped>

@@ -839,6 +839,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { installLegacyNavigation, runLegacyScripts } from '@/legacy/legacyRuntime'
 import legacy_cdn_compat_js from '@/legacy/scripts/cdn-compat.js?raw'
 import legacy_api_interface_js from '@/legacy/scripts/api-interface.js?raw'
+import legacy_notification_center_js from '@/legacy/scripts/notification-center.js?raw'
 import legacy_admin_knowledge_local_upload_js from '@/legacy/scripts/admin-knowledge-local-upload.js?raw'
 
 const router = useRouter()
@@ -3805,6 +3806,7 @@ const adminSharedHelpersScript = `
 const legacyScripts = [
   { name: "cdn-compat.js", source: legacy_cdn_compat_js },
   { name: "api-interface.js", source: legacy_api_interface_js },
+  { name: "notification-center.js", source: legacy_notification_center_js },
   { name: "admin-knowledge-local-upload.js", source: legacy_admin_knowledge_local_upload_js },
   { name: "admin-shared-helpers.js", source: adminSharedHelpersScript },
   { name: "admin-audit-actions.js", source: adminAuditActionsScript },

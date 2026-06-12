@@ -655,11 +655,15 @@ public class FrontendIntegrationService {
     private Map<String, Object> notificationRow(TaskAlert item) {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", item.getId());
+        row.put("taskId", item.getTaskId());
+        row.put("taskStatus", item.getTaskStatus());
         row.put("title", item.getAlertType());
         row.put("message", item.getMessage());
         row.put("severity", item.getSeverity());
         row.put("status", item.getStatus());
         row.put("createdAt", item.getCreatedAt());
+        row.put("handledAt", item.getHandledAt());
+        row.put("updatedAt", item.getUpdatedAt());
         return row;
     }
 

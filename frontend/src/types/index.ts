@@ -22,14 +22,32 @@ export interface ApiResponse<T> {
 
 export interface LoginResult {
   token: string
+  userId?: number | string
   username: string
   role: Role
+  roles?: string[]
 }
 
 export interface RegisterRequest {
   username: string
-  phone: string
   password: string
+  realName?: string
+  phone?: string
+  email?: string
+  groupName?: string
+}
+
+export interface NotificationRow {
+  id: string | number
+  taskId?: string | number
+  taskStatus?: string
+  title?: string
+  message?: string
+  severity?: string
+  status?: string
+  createdAt?: string
+  handledAt?: string
+  updatedAt?: string
 }
 
 export interface WorkOrderRow {

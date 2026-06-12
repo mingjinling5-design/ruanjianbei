@@ -305,6 +305,7 @@ import { installLegacyNavigation, runLegacyScripts } from '@/legacy/legacyRuntim
 import legacy_cdn_compat_js from '@/legacy/scripts/cdn-compat.js?raw'
 import legacy_chart_data_js from '@/legacy/scripts/chart-data.js?raw'
 import legacy_api_interface_js from '@/legacy/scripts/api-interface.js?raw'
+import legacy_notification_center_js from '@/legacy/scripts/notification-center.js?raw'
 import legacy_knowledge_base_data_js from '@/legacy/scripts/knowledge-base-data.js?raw'
 import legacy_knowledge_search_service_js from '@/legacy/scripts/knowledge-search-service.js?raw'
 import legacy_interactive_js from '@/legacy/scripts/interactive.js?raw'
@@ -316,6 +317,7 @@ const legacyScripts = [
   { name: "cdn-compat.js", source: legacy_cdn_compat_js },
   { name: "chart-data.js", source: legacy_chart_data_js },
   { name: "api-interface.js", source: legacy_api_interface_js },
+  { name: "notification-center.js", source: legacy_notification_center_js },
   { name: "knowledge-base-data.js", source: legacy_knowledge_base_data_js },
   { name: "knowledge-search-service.js", source: legacy_knowledge_search_service_js },
   { name: "UserWorkbenchCompleteView-inline-6.js", source: "function resolveWorkbenchUserName() {\n            const raw = localStorage.getItem('username') || '';\n            if (!raw || raw === 'worker') return '维修人员';\n            return raw;\n        }\n        document.addEventListener('DOMContentLoaded', function() {\n            const name = resolveWorkbenchUserName();\n            document.querySelectorAll('[data-current-user-name]').forEach(function(node) {\n                node.textContent = name;\n            });\n        });\n        window.tailwind = window.tailwind || {};\n        tailwind.config = {\n            theme: {\n                extend: {\n                    colors: {\n                        primary: '#16428c', \n                        secondary: '#3b82f6', \n                        bgGray: '#f0f2f5', \n                    }\n                }\n            }\n        }" },

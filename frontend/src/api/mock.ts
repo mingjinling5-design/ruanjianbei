@@ -137,7 +137,9 @@ export const mockApi = {
   register(data: RegisterRequest) {
     return wait<LoginResult>({
       token: `mock-token-${Date.now()}`,
-      username: data.username || data.phone,
+      userId: Date.now(),
+      username: data.realName || data.username || data.phone || '普通用户',
+      roles: ['USER'],
       role: 'user'
     })
   },

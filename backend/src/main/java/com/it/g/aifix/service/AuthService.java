@@ -89,20 +89,38 @@ public class AuthService {
 
     @Transactional
     public User createUser(RegisterRequest request) {
+        String username = normalizeRequired(request.username(), "请输入登录账号");
+        String realName = normalizeOptional(request.realName());
+        String phone = normalizeOptional(request.phone());
+        String email = normalizeOptional(request.email());
+        String groupName = normalizeOptional(request.groupName());
+
         User exists = userMapper.selectOne(new LambdaQueryWrapper<User>()
-                .eq(User::getUsername, request.username())
+                .eq(User::getUsername, username)
                 .eq(User::getDeleted, 0));
         if (exists != null) {
-            throw new BusinessException("Username already exists");
+            throw new BusinessException("该登录账号已被注册");
+        }
+
+        if (phone != null && userMapper.selectOne(new LambdaQueryWrapper<User>()
+                .eq(User::getPhone, phone)
+                .eq(User::getDeleted, 0)) != null) {
+            throw new BusinessException("该手机号已被注册");
+        }
+
+        if (email != null && userMapper.selectOne(new LambdaQueryWrapper<User>()
+                .eq(User::getEmail, email)
+                .eq(User::getDeleted, 0)) != null) {
+            throw new BusinessException("该邮箱已被注册");
         }
 
         User user = new User();
-        user.setUsername(request.username());
+        user.setUsername(username);
         user.setPasswordHash(passwordEncoder.encode(request.password()));
-        user.setRealName(request.realName());
-        user.setPhone(request.phone());
-        user.setEmail(request.email());
-        user.setGroupName(request.groupName());
+        user.setRealName(realName);
+        user.setPhone(phone);
+        user.setEmail(email);
+        user.setGroupName(groupName);
         user.setStatus(1);
         user.setDeleted(0);
         userMapper.insert(user);
@@ -114,6 +132,22 @@ public class AuthService {
         userRoleMapper.insert(relation);
 
         return user;
+    }
+
+    private String normalizeRequired(String value, String message) {
+        String normalized = normalizeOptional(value);
+        if (normalized == null) {
+            throw new BusinessException(message);
+        }
+        return normalized;
+    }
+
+    private String normalizeOptional(String value) {
+        if (value == null) {
+            return null;
+        }
+        String normalized = value.trim();
+        return normalized.isEmpty() ? null : normalized;
     }
 
     public LoginResponse login(LoginRequest request) {

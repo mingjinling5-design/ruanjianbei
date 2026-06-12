@@ -16,6 +16,7 @@ import type {
   GuideStep,
   KnowledgeRow,
   LoginResult,
+  NotificationRow,
   RegisterRequest,
   RepairStep,
   SearchResultItem,
@@ -921,13 +922,13 @@ export const api = {
     routeRequest(apiRoutes.admin.exportData, { data }),
 
   getNotifications: (params?: Record<string, unknown>) =>
-    routeRequest(apiRoutes.notifications.getNotifications, { params }),
+    routeRequest<NotificationRow[]>(apiRoutes.notifications.getNotifications, { params }),
 
   listNotifications: (params?: Record<string, unknown>) =>
-    routeRequest(apiRoutes.notifications.getNotifications, { params }),
+    routeRequest<NotificationRow[]>(apiRoutes.notifications.getNotifications, { params }),
 
   markNotificationRead: (id: string) =>
-    routeRequest(apiRoutes.notifications.markNotificationRead, { pathParams: { id } }),
+    routeRequest<NotificationRow>(apiRoutes.notifications.markNotificationRead, { pathParams: { id } }),
 
   createAgentRun: (data: Record<string, unknown>) =>
     routeRequest(apiRoutes.agent.createAgentRun, { data }),

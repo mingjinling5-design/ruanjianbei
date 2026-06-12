@@ -108,6 +108,7 @@ import { installLegacyNavigation, runLegacyScripts } from '@/legacy/legacyRuntim
 import legacy_cdn_compat_js from '@/legacy/scripts/cdn-compat.js?raw'
 import legacy_chart_data_js from '@/legacy/scripts/chart-data.js?raw'
 import legacy_api_interface_js from '@/legacy/scripts/api-interface.js?raw'
+import legacy_notification_center_js from '@/legacy/scripts/notification-center.js?raw'
 import legacy_task_center_controller_js from '@/legacy/scripts/task-center-controller.js?raw'
 
 const router = useRouter()
@@ -117,6 +118,7 @@ const legacyScripts = [
   { name: "cdn-compat.js", source: legacy_cdn_compat_js },
   { name: "chart-data.js", source: legacy_chart_data_js },
   { name: "api-interface.js", source: legacy_api_interface_js },
+  { name: "notification-center.js", source: legacy_notification_center_js },
   { name: "task-center-controller.js", source: legacy_task_center_controller_js }
 ]
 
