@@ -320,27 +320,64 @@
           </section>
 
           <section id="knowledge" class="section-view fade-in space-y-4">
-            <div class="bg-white border border-gray-100 rounded-xl shadow-sm p-4">
-              <div class="flex flex-col lg:flex-row gap-3 lg:items-end lg:justify-between">
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
+            <div class="grid grid-cols-2 gap-3 xl:grid-cols-4">
+              <div class="rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
+                <div class="flex items-center justify-between gap-3">
+                  <span class="text-xs font-black uppercase text-slate-400">Knowledge</span>
+                  <i class="fa-solid fa-layer-group text-blue-500"></i>
+                </div>
+                <div id="knowledgeMetricTotal" class="mt-3 text-2xl font-black text-slate-900">--</div>
+                <div class="mt-1 text-xs font-bold text-slate-500">知识条目</div>
+              </div>
+              <div class="rounded-xl border border-orange-100 bg-white p-4 shadow-sm">
+                <div class="flex items-center justify-between gap-3">
+                  <span class="text-xs font-black uppercase text-slate-400">Review</span>
+                  <i class="fa-solid fa-hourglass-half text-orange-500"></i>
+                </div>
+                <div id="knowledgeMetricPending" class="mt-3 text-2xl font-black text-slate-900">--</div>
+                <div class="mt-1 text-xs font-bold text-slate-500">待审核</div>
+              </div>
+              <div class="rounded-xl border border-green-100 bg-white p-4 shadow-sm">
+                <div class="flex items-center justify-between gap-3">
+                  <span class="text-xs font-black uppercase text-slate-400">Approved</span>
+                  <i class="fa-solid fa-circle-check text-green-500"></i>
+                </div>
+                <div id="knowledgeMetricApproved" class="mt-3 text-2xl font-black text-slate-900">--</div>
+                <div class="mt-1 text-xs font-bold text-slate-500">已通过</div>
+              </div>
+              <div class="rounded-xl border border-blue-100 bg-white p-4 shadow-sm">
+                <div class="flex items-center justify-between gap-3">
+                  <span class="text-xs font-black uppercase text-slate-400">Libraries</span>
+                  <i class="fa-solid fa-folder-tree text-blue-500"></i>
+                </div>
+                <div id="knowledgeMetricLibraries" class="mt-3 text-2xl font-black text-slate-900">--</div>
+                <div class="mt-1 text-xs font-bold text-slate-500">知识库</div>
+              </div>
+            </div>
+
+            <div class="rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
+              <div class="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+                <div class="grid flex-1 grid-cols-1 gap-3 md:grid-cols-3">
                   <label class="text-xs font-bold text-blue-700">知识库
-                    <select id="knowledgeLibraryFilter" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
+                    <select id="knowledgeLibraryFilter" class="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
                       <option value="">全部知识库</option>
                     </select>
                   </label>
-                  <label class="text-xs font-bold text-blue-700">风险等级
-                    <select id="knowledgeRiskFilter" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
-                      <option value="">全部</option>
-                      <option value="high">高</option>
-                      <option value="medium">中</option>
-                      <option value="low">低</option>
+                  <label class="text-xs font-bold text-blue-700">审核状态
+                    <select id="knowledgeRiskFilter" class="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
+                      <option value="">全部状态</option>
+                      <option value="pending">待审核</option>
+                      <option value="approved">已通过</option>
+                      <option value="rejected">已驳回</option>
+                      <option value="unknown">未标注</option>
                     </select>
                   </label>
                   <label class="text-xs font-bold text-blue-700">搜索知识
                     <input id="knowledgeKeyword" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" placeholder="标题、关键词、分类">
                   </label>
                 </div>
-                <div class="flex gap-2">
+                <div class="flex flex-wrap gap-2">
+                  <button id="knowledgeClearFilters" type="button" class="focus-ring btn-quiet rounded-lg px-4 py-2 text-sm font-bold"><i class="fa-solid fa-filter-circle-xmark mr-1.5"></i>清空筛选</button>
                   <button type="button" data-create-type="library" class="focus-ring btn-quiet rounded-lg px-4 py-2 text-sm font-bold"><i class="fa-solid fa-folder-plus mr-1.5"></i>创建知识库</button>
                   <button type="button" data-create-type="document" class="focus-ring btn-quiet rounded-lg px-4 py-2 text-sm font-bold"><i class="fa-solid fa-file-arrow-up mr-1.5"></i>上传文件</button>
                   <button type="button" data-create-type="knowledge" class="focus-ring btn-primary rounded-lg px-4 py-2 text-sm font-bold"><i class="fa-solid fa-plus mr-1.5"></i>增加知识</button>
@@ -349,25 +386,64 @@
                 </div>
               </div>
             </div>
-            <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
-              <div class="bg-white border border-gray-100 rounded-xl shadow-sm p-4">
-                <h3 class="font-black text-slate-900 mb-3">知识库目录</h3>
-                <div id="libraryList" class="space-y-2"></div>
-              </div>
-              <div class="xl:col-span-2 bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
-                <div class="overflow-x-auto">
-                  <table class="table w-full">
-                    <thead>
-                      <tr>
-                        <th>知识标题</th>
-                        <th>分类</th>
-                        <th>风险</th>
-                        <th>关键词</th>
-                        <th class="text-right">操作</th>
-                      </tr>
-                    </thead>
-                    <tbody id="knowledgeTableBody"></tbody>
-                  </table>
+
+            <div class="grid grid-cols-1 gap-4 2xl:grid-cols-[360px_minmax(0,1fr)]">
+              <aside class="rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
+                <div class="flex items-center justify-between gap-3">
+                  <div>
+                    <h3 class="font-black text-slate-900">知识库目录</h3>
+                    <p id="knowledgeCurrentLibraryName" class="mt-1 text-xs font-semibold text-slate-500">全部知识库</p>
+                  </div>
+                  <span id="knowledgeLibraryTotalChip" class="chip chip-blue">-- 个</span>
+                </div>
+                <div id="adminLibraryToolbar" class="mt-3 flex items-center justify-between gap-2 rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2">
+                  <span class="text-xs font-bold text-blue-700">目录维护</span>
+                  <button type="button" data-admin-library-edit-current class="focus-ring btn-quiet rounded-lg px-3 py-1.5 text-xs font-bold"><i class="fa-solid fa-pen mr-1"></i>编辑选中</button>
+                </div>
+                <div id="libraryList" class="mt-3 max-h-[540px] space-y-2 overflow-y-auto pr-1"></div>
+              </aside>
+
+              <div class="min-w-0 space-y-3">
+                <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+                  <div class="rounded-xl border border-orange-100 bg-orange-50/60 px-4 py-3">
+                    <div id="knowledgeStatusPending" class="text-lg font-black text-orange-700">--</div>
+                    <div class="text-xs font-bold text-orange-700">待审核</div>
+                  </div>
+                  <div class="rounded-xl border border-green-100 bg-green-50/70 px-4 py-3">
+                    <div id="knowledgeStatusApproved" class="text-lg font-black text-green-700">--</div>
+                    <div class="text-xs font-bold text-green-700">已通过</div>
+                  </div>
+                  <div class="rounded-xl border border-red-100 bg-red-50/70 px-4 py-3">
+                    <div id="knowledgeStatusRejected" class="text-lg font-black text-red-700">--</div>
+                    <div class="text-xs font-bold text-red-700">已驳回</div>
+                  </div>
+                </div>
+
+                <div class="rounded-xl border border-gray-100 bg-white shadow-sm">
+                  <div class="flex flex-col gap-3 border-b border-gray-100 px-4 py-3 md:flex-row md:items-center md:justify-between">
+                    <div>
+                      <h3 class="font-black text-slate-900">知识条目</h3>
+                      <p class="mt-1 text-xs font-semibold text-slate-500"><span id="knowledgeFilteredCount">--</span> 条当前结果</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-500">
+                      <span class="chip chip-gray"><i class="fa-solid fa-magnifying-glass"></i>筛选结果</span>
+                      <span class="chip chip-blue"><i class="fa-solid fa-database"></i>员工端同步</span>
+                    </div>
+                  </div>
+                  <div class="overflow-x-auto">
+                    <table class="table w-full">
+                      <thead>
+                        <tr>
+                          <th>知识标题</th>
+                          <th>分类</th>
+                          <th>状态</th>
+                          <th>关键词</th>
+                          <th class="text-right">操作</th>
+                        </tr>
+                      </thead>
+                      <tbody id="knowledgeTableBody"></tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             </div>
@@ -2731,6 +2807,436 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 `;
 
+const adminKnowledgeUiScript = `
+document.addEventListener('DOMContentLoaded', function() {
+  if (!window.MaintenanceApi) return;
+
+  let documents = [];
+  let libraries = [];
+  let hasSnapshot = false;
+  let initialQueryApplied = false;
+  let renderTimer = 0;
+
+  function byId(id) {
+    return document.getElementById(id);
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function(char) {
+      return {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      }[char];
+    });
+  }
+
+  function unwrap(response) {
+    let current = response;
+    for (let index = 0; index < 3; index += 1) {
+      if (!current || typeof current !== 'object' || !Object.prototype.hasOwnProperty.call(current, 'data')) break;
+      current = current.data;
+    }
+    return current;
+  }
+
+  function rowsFrom(value) {
+    const unwrapped = unwrap(value);
+    if (Array.isArray(unwrapped)) return unwrapped;
+    if (!unwrapped || typeof unwrapped !== 'object') return [];
+    const keys = ['records', 'list', 'rows', 'content', 'items'];
+    for (let index = 0; index < keys.length; index += 1) {
+      if (Array.isArray(unwrapped[keys[index]])) return unwrapped[keys[index]];
+    }
+    return [];
+  }
+
+  async function adminRequest(method, path) {
+    const response = await window.MaintenanceApi.requestEndpoint(
+      { method: method, path: '/api' + path },
+      { method: method, strict: true }
+    );
+    return unwrap(response);
+  }
+
+  function showFeedback(message, type) {
+    const el = byId('feedback');
+    if (!el) return;
+    const styles = {
+      info: 'border-blue-200 bg-blue-50 text-blue-700',
+      success: 'border-green-200 bg-green-50 text-green-700',
+      warn: 'border-orange-200 bg-orange-50 text-orange-700',
+      error: 'border-red-200 bg-red-50 text-red-700'
+    };
+    el.className = 'rounded-lg border px-4 py-3 text-sm font-semibold ' + (styles[type] || styles.info);
+    el.textContent = message;
+    el.classList.remove('hidden');
+    window.clearTimeout(showFeedback.timer);
+    showFeedback.timer = window.setTimeout(function() {
+      el.classList.add('hidden');
+    }, 2600);
+  }
+
+  function parseMetadata(value) {
+    if (!value) return {};
+    if (typeof value === 'object') return value;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return {};
+    }
+  }
+
+  function typeLabel(value) {
+    const normalized = String(value || '').trim().toUpperCase();
+    const map = {
+      TEXT: '文本',
+      CASE: '案例',
+      SOP: '规程',
+      FAQ: '问答',
+      FAULT: '故障',
+      DEVICE: '设备',
+      SAFETY: '安全',
+      DOCUMENT: '文档',
+      UPLOAD: '文档'
+    };
+    return map[normalized] || String(value || '文本');
+  }
+
+  function libraryIdFromSource(sourceType) {
+    const match = /^LIBRARY:(.+)$/.exec(String(sourceType || ''));
+    return match ? match[1] : '';
+  }
+
+  function splitKeywords(value) {
+    if (Array.isArray(value)) return value.map(function(item) { return String(item || '').trim(); }).filter(Boolean);
+    return String(value || '')
+      .split(/[,，;；\\n]+/)
+      .map(function(item) { return item.trim(); })
+      .filter(Boolean);
+  }
+
+  function statusLabel(value) {
+    const text = String(value || '').trim();
+    const upper = text.toUpperCase();
+    if (!text) return '未标注';
+    if (upper.indexOf('PENDING') >= 0 || upper.indexOf('WAIT') >= 0 || upper === 'UNDER_REVIEW' || /待|审核中|待处理/.test(text)) return '待审核';
+    if (upper.indexOf('APPROV') >= 0 || upper.indexOf('PASS') >= 0 || upper.indexOf('PUBLISH') >= 0 || /通过|已发布|启用/.test(text)) return '已通过';
+    if (upper.indexOf('REJECT') >= 0 || upper.indexOf('DENY') >= 0 || upper.indexOf('FAIL') >= 0 || /驳回|拒绝|失败/.test(text)) return '已驳回';
+    return text;
+  }
+
+  function statusKey(value) {
+    const label = statusLabel(value);
+    if (label === '待审核') return 'pending';
+    if (label === '已通过') return 'approved';
+    if (label === '已驳回') return 'rejected';
+    return 'unknown';
+  }
+
+  function statusChipClass(value) {
+    const key = statusKey(value);
+    if (key === 'pending') return 'chip-orange';
+    if (key === 'approved') return 'chip-green';
+    if (key === 'rejected') return 'chip-red';
+    return 'chip-gray';
+  }
+
+  function normalizeDocument(item) {
+    const metadata = parseMetadata(item.metadata || item.metadataJson);
+    const sourceType = item.sourceType || item.source || item.type || 'TEXT';
+    const libraryId = String(item.libraryId || item.knowledgeBaseId || metadata.libraryId || libraryIdFromSource(sourceType) || '');
+    const keywords = splitKeywords(item.keywords || metadata.keywords);
+    return {
+      id: String(item.id || item.documentId || item.knowledgeId || ''),
+      businessId: item.knowledgeCode || item.businessId || metadata.knowledgeCode || '',
+      title: item.title || item.name || '未命名知识',
+      category: typeLabel(metadata.knowledgeType || item.knowledgeType || item.category || item.fileType || sourceType),
+      type: item.fileType || item.type || sourceType,
+      source: sourceType,
+      status: item.reviewStatus || item.status || metadata.reviewStatus || '',
+      keywords: keywords,
+      libraryId: libraryId,
+      libraryName: item.knowledgeBaseName || item.libraryName || metadata.libraryName || '',
+      summary: item.summary || metadata.summary || ''
+    };
+  }
+
+  function normalizeLibrary(item) {
+    return {
+      id: String(item.id || ''),
+      name: item.name || item.libraryName || '未命名知识库',
+      description: item.description || item.desc || '',
+      category: typeLabel(item.knowledgeType || item.category || item.type),
+      codePrefix: item.codePrefix || '',
+      count: Number(item.itemCount == null ? (item.count == null ? 0 : item.count) : item.itemCount)
+    };
+  }
+
+  function documentCountByLibrary() {
+    return documents.reduce(function(map, item) {
+      if (!item.libraryId) return map;
+      map[item.libraryId] = (map[item.libraryId] || 0) + 1;
+      return map;
+    }, {});
+  }
+
+  function currentFilterValues() {
+    return {
+      libraryId: byId('knowledgeLibraryFilter') ? byId('knowledgeLibraryFilter').value : '',
+      status: byId('knowledgeRiskFilter') ? byId('knowledgeRiskFilter').value : '',
+      keyword: byId('knowledgeKeyword') ? byId('knowledgeKeyword').value.trim().toLowerCase() : ''
+    };
+  }
+
+  function matchesDocument(item, filters, options) {
+    const ignoreStatus = options && options.ignoreStatus;
+    const text = [
+      item.title,
+      item.category,
+      item.type,
+      item.source,
+      item.businessId,
+      item.libraryName,
+      item.summary,
+      statusLabel(item.status),
+      item.keywords.join(' ')
+    ].join(' ').toLowerCase();
+    return (!filters.libraryId || item.libraryId === filters.libraryId)
+      && (ignoreStatus || !filters.status || statusKey(item.status) === filters.status)
+      && (!filters.keyword || text.indexOf(filters.keyword) >= 0);
+  }
+
+  function filteredDocuments(options) {
+    const filters = currentFilterValues();
+    return documents.filter(function(item) {
+      return matchesDocument(item, filters, options);
+    });
+  }
+
+  function setText(id, value) {
+    const el = byId(id);
+    if (el) el.textContent = String(value);
+  }
+
+  function applyInitialQuery() {
+    if (initialQueryApplied) return;
+    initialQueryApplied = true;
+    const params = new URLSearchParams(window.location.search);
+    const libraryFilter = byId('knowledgeLibraryFilter');
+    const keyword = byId('knowledgeKeyword');
+    if (libraryFilter && params.get('libraryId')) libraryFilter.value = params.get('libraryId') || '';
+    if (keyword && !keyword.value && params.get('title')) keyword.value = params.get('title') || '';
+  }
+
+  function renderFilters() {
+    const select = byId('knowledgeLibraryFilter');
+    if (!select) return;
+    const current = select.value;
+    const counts = documentCountByLibrary();
+    select.innerHTML = '<option value="">全部知识库</option>' + libraries.map(function(item) {
+      const count = counts[item.id] == null ? item.count : counts[item.id];
+      return '<option value="' + escapeHtml(item.id) + '">' + escapeHtml(item.name) + ' (' + escapeHtml(count) + ')</option>';
+    }).join('');
+    select.value = libraries.some(function(item) { return item.id === current; }) ? current : '';
+    applyInitialQuery();
+  }
+
+  function renderLibraries() {
+    const list = byId('libraryList');
+    if (!list) return;
+    const activeId = byId('knowledgeLibraryFilter') ? byId('knowledgeLibraryFilter').value : '';
+    const counts = documentCountByLibrary();
+    const allButton = [
+      '<button type="button" data-library-filter="" class="block w-full rounded-lg border p-3 text-left transition hover:border-blue-200 hover:bg-blue-50 ' + (!activeId ? 'border-blue-300 bg-blue-50 ring-2 ring-blue-100' : 'border-gray-100 bg-slate-50') + '">',
+      '  <div class="flex items-center justify-between gap-3">',
+      '    <div class="font-bold text-slate-900"><i class="fa-solid fa-folder-open text-blue-500 mr-2"></i>全部知识库</div>',
+      '    <span class="text-xs font-bold text-blue-600">' + escapeHtml(documents.length) + '</span>',
+      '  </div>',
+      '  <div class="mt-1 text-xs text-slate-500">查看全部审核状态和知识条目</div>',
+      '</button>'
+    ].join('');
+    const libraryButtons = libraries.map(function(item) {
+      const active = item.id === activeId;
+      const count = counts[item.id] == null ? item.count : counts[item.id];
+      return [
+        '<button type="button" data-library-filter="' + escapeHtml(item.id) + '" aria-pressed="' + (active ? 'true' : 'false') + '" class="block w-full rounded-lg border p-3 text-left transition hover:border-blue-200 hover:bg-blue-50 ' + (active ? 'border-blue-300 bg-blue-50 ring-2 ring-blue-100' : 'border-gray-100 bg-slate-50') + '">',
+        '  <div class="flex items-center justify-between gap-3">',
+        '    <div class="font-bold text-slate-900"><i class="fa-solid fa-folder text-blue-500 mr-2"></i>' + escapeHtml(item.name) + '</div>',
+        '    <span class="text-xs font-bold text-blue-600">' + escapeHtml(count) + '</span>',
+        '  </div>',
+        '  <div class="mt-1 text-xs text-slate-500">' + escapeHtml(item.description || ((item.category || '通用') + '知识库编号 ' + (item.codePrefix || '-'))) + '</div>',
+        '</button>'
+      ].join('');
+    }).join('');
+    list.innerHTML = allButton + (libraries.length ? libraryButtons : '<div class="mt-2 rounded-lg bg-slate-50 p-4 text-sm text-slate-500">暂无知识库目录</div>');
+  }
+
+  function renderTable() {
+    const body = byId('knowledgeTableBody');
+    if (!body || !hasSnapshot) return;
+    const rows = filteredDocuments();
+    body.innerHTML = rows.length ? rows.slice(0, 120).map(function(item) {
+      const keywords = item.keywords.slice(0, 4);
+      const label = statusLabel(item.status);
+      return [
+        '<tr>',
+        '  <td>',
+        '    <div class="font-bold text-slate-900">' + escapeHtml(item.title) + '</div>',
+        '    <div class="mt-1 text-xs text-slate-500">' + escapeHtml(item.businessId || item.libraryName || item.source || 'AI知识') + '</div>',
+        '  </td>',
+        '  <td>' + escapeHtml(item.category || item.type || '-') + '</td>',
+        '  <td><span class="chip ' + statusChipClass(item.status) + '">' + escapeHtml(label) + '</span></td>',
+        '  <td>' + (keywords.length ? keywords.map(function(word) { return '<span class="chip chip-gray mr-1 mb-1">' + escapeHtml(word) + '</span>'; }).join('') : '<span class="text-slate-400">-</span>') + '</td>',
+        '  <td class="text-right"><button type="button" data-knowledge-detail="' + escapeHtml(item.id) + '" data-knowledge-title="' + escapeHtml(item.title) + '" class="focus-ring btn-quiet rounded-lg px-3 py-1.5 text-xs font-bold inline-flex">查看</button></td>',
+        '</tr>'
+      ].join('');
+    }).join('') : '<tr><td colspan="5" class="py-8 text-center text-slate-400">暂无知识条目</td></tr>';
+  }
+
+  function syncMetrics() {
+    const filters = currentFilterValues();
+    const scoped = filteredDocuments({ ignoreStatus: true });
+    const currentRows = filteredDocuments();
+    const pending = documents.filter(function(item) { return statusKey(item.status) === 'pending'; }).length;
+    const approved = documents.filter(function(item) { return statusKey(item.status) === 'approved'; }).length;
+    const scopedPending = scoped.filter(function(item) { return statusKey(item.status) === 'pending'; }).length;
+    const scopedApproved = scoped.filter(function(item) { return statusKey(item.status) === 'approved'; }).length;
+    const scopedRejected = scoped.filter(function(item) { return statusKey(item.status) === 'rejected'; }).length;
+    setText('knowledgeMetricTotal', documents.length);
+    setText('knowledgeMetricPending', pending);
+    setText('knowledgeMetricApproved', approved);
+    setText('knowledgeMetricLibraries', libraries.length);
+    setText('knowledgeStatusPending', scopedPending);
+    setText('knowledgeStatusApproved', scopedApproved);
+    setText('knowledgeStatusRejected', scopedRejected);
+    setText('knowledgeFilteredCount', currentRows.length);
+    setText('knowledgeLibraryTotalChip', libraries.length + ' 个');
+    const select = byId('knowledgeLibraryFilter');
+    const selectedOption = select && select.selectedOptions && select.selectedOptions[0] ? select.selectedOptions[0].textContent || '' : '';
+    const currentName = filters.libraryId ? selectedOption.replace(/\\s*\\([^)]*\\)\\s*$/, '') : '全部知识库';
+    setText('knowledgeCurrentLibraryName', currentName || '全部知识库');
+  }
+
+  function renderWorkbench() {
+    if (!hasSnapshot) return;
+    window.clearTimeout(renderTimer);
+    renderFilters();
+    renderLibraries();
+    renderTable();
+    syncMetrics();
+  }
+
+  function scheduleRender() {
+    window.clearTimeout(renderTimer);
+    renderTimer = window.setTimeout(renderWorkbench, 0);
+  }
+
+  async function loadSnapshot() {
+    const results = await Promise.allSettled([
+      adminRequest('GET', '/knowledge/documents'),
+      adminRequest('GET', '/knowledge/libraries')
+    ]);
+    if (results[0].status === 'fulfilled') {
+      documents = rowsFrom(results[0].value).map(normalizeDocument).filter(function(item) { return item.id; });
+      hasSnapshot = true;
+    }
+    if (results[1].status === 'fulfilled') {
+      libraries = rowsFrom(results[1].value).map(normalizeLibrary).filter(function(item) { return item.id; });
+    }
+    if (hasSnapshot) renderWorkbench();
+  }
+
+  function clearFilters() {
+    ['knowledgeLibraryFilter', 'knowledgeRiskFilter', 'knowledgeKeyword'].forEach(function(id) {
+      const node = byId(id);
+      if (!node) return;
+      node.value = '';
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    scheduleRender();
+  }
+
+  function isKnowledgeActive() {
+    const section = byId('knowledge');
+    return !!(section && section.classList.contains('active'));
+  }
+
+  function exportKnowledge(event) {
+    if (!isKnowledgeActive() || !hasSnapshot) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const rows = filteredDocuments();
+    if (!rows.length) {
+      showFeedback('当前知识库没有可导出的数据', 'warn');
+      return;
+    }
+    const csvRows = rows.map(function(item) {
+      return {
+        标题: item.title,
+        分类: item.category || item.type,
+        状态: statusLabel(item.status),
+        知识库: item.libraryName || item.libraryId || '未归档',
+        关键词: item.keywords.join('|')
+      };
+    });
+    const headers = Object.keys(csvRows[0]);
+    const newline = String.fromCharCode(10);
+    const csv = String.fromCharCode(0xfeff) + [
+      headers.join(','),
+      csvRows.map(function(row) {
+        return headers.map(function(header) {
+          return '"' + String(row[header] == null ? '' : row[header]).replace(/"/g, '""') + '"';
+        }).join(',');
+      }).join(newline)
+    ].join(newline);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = '管理员端-knowledge-' + Date.now() + '.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+    showFeedback('已导出知识库当前结果，共 ' + rows.length + ' 条', 'success');
+  }
+
+  document.addEventListener('input', function(event) {
+    const target = event.target;
+    if (!target || !['knowledgeLibraryFilter', 'knowledgeRiskFilter', 'knowledgeKeyword'].includes(target.id)) return;
+    scheduleRender();
+  });
+
+  document.body.addEventListener('click', function(event) {
+    const clear = event.target.closest('#knowledgeClearFilters');
+    if (clear) {
+      event.preventDefault();
+      clearFilters();
+      return;
+    }
+    const libraryButton = event.target.closest('[data-library-filter]');
+    if (libraryButton) {
+      window.setTimeout(scheduleRender, 0);
+    }
+  });
+
+  const exportBtn = byId('exportBtn');
+  if (exportBtn) exportBtn.addEventListener('click', exportKnowledge, true);
+  const refreshBtn = byId('refreshBtn');
+  if (refreshBtn) {
+    refreshBtn.addEventListener('click', function() {
+      window.setTimeout(loadSnapshot, 400);
+    });
+  }
+
+  loadSnapshot();
+  window.setInterval(function() {
+    if (!document.hidden) loadSnapshot();
+  }, 10000);
+});
+`;
+
 const adminSharedHelpersScript = `
 (function() {
   function escapeHtml(value) {
@@ -2783,6 +3289,7 @@ const legacyScripts = [
   { name: "admin-knowledge-manage.js", source: adminKnowledgeManageScript },
   { name: "admin-logs-enhance.js", source: adminLogsEnhanceScript },
   { name: "admin-batch-actions.js", source: adminBatchActionsScript },
+  { name: "admin-knowledge-ui.js", source: adminKnowledgeUiScript },
   { name: "admin-device-edit.js", source: adminDeviceEditScript },
   { name: "AdminCompleteView-inline-3.js", source: "function resolveAdminUserName() {\n      const raw = localStorage.getItem('username') || '';\n      if (!raw || raw === 'admin') return '系统管理员';\n      return raw;\n    }\n    document.addEventListener('DOMContentLoaded', function() {\n      document.querySelectorAll('[data-current-admin-name]').forEach(function(node) {\n        node.textContent = resolveAdminUserName();\n      });\n    });\n    tailwind.config = {\n      theme: {\r\n        extend: {\r\n          colors: {\r\n            primary: '#16428c',\r\n            adminBlue: '#5b8cff',\r\n            bgGray: '#f0f2f5'\r\n          }\r\n        }\r\n      }\r\n    };" },
   { name: "AdminCompleteView-inline-4.js", source: "const state = {\n      activeView: 'overview',\n      audits: [],\n      workOrders: [],\n      devices: [],\n      knowledgeItems: [],\n      libraries: [],\n      users: [],\n      logs: []\n    };\n    const selectedAuditIds = new Set();\n    let auditBatchBusy = false;\n    let deleteConfirmResolve = null;\n    let activeOrderDetail = null;\n    let activeAuditDetail = null;\n\n    const SLA_HOURS = { '紧急': 4, '高': 12, '中': 36, '低': 72 };\n\n    function byId(id) {\n      return document.getElementById(id);\n    }\n\n    function escapeHtml(value) {\n      return String(value ?? '').replace(/[&<>\"']/g, char => ({\n        '&': '&amp;',\n        '<': '&lt;',\n        '>': '&gt;',\n        '\"': '&quot;',\n        \"'\": '&#39;'\n      }[char]));\n    }\n\n    function nowText() {\n      return new Date().toLocaleString('zh-CN', { hour12: false });\n    }\n\n    function parseDateTime(value) {\n      if (!value) return null;\n      const normalized = String(value).trim().replace(' ', 'T');\n      const withSeconds = normalized.length === 16 ? `${normalized}:00` : normalized;\n      return new Date(`${withSeconds}+08:00`);\n    }\n\n    function hoursBetween(start, end) {\n      const startDate = parseDateTime(start);\n      const endDate = end ? parseDateTime(end) : new Date();\n      if (!startDate || Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return 0;\n      return Math.max(0, (endDate.getTime() - startDate.getTime()) / 36e5);\n    }\n\n    function formatHours(hours) {\n      if (hours >= 24) return `${(hours / 24).toFixed(1)} 天`;\n      return `${hours.toFixed(1)} 小时`;\n    }\n\n    function orderSlaInfo(order) {\n      const limit = SLA_HOURS[order.priority] || 48;\n      const elapsed = order.closedAt ? Number(order.hours || hoursBetween(order.submittedAt, order.closedAt)) : hoursBetween(order.submittedAt);\n      if (order.status === '已关闭') {\n        return {\n          label: elapsed > limit ? '超时闭环' : '按时闭环',\n          chip: elapsed > limit ? 'chip-orange' : 'chip-green',\n          detail: `${formatHours(elapsed)} / ${limit} 小时`,\n          overdue: false,\n          risk: false,\n          elapsed,\n          limit\n        };\n      }\n      const remaining = limit - elapsed;\n      if (remaining < 0) {\n        return {\n          label: '已超时',\n          chip: 'chip-red',\n          detail: `超出 ${formatHours(Math.abs(remaining))}`,\n          overdue: true,\n          risk: true,\n          elapsed,\n          limit\n        };\n      }\n      if (remaining <= Math.max(2, limit * 0.2)) {\n        return {\n          label: '临近超时',\n          chip: 'chip-orange',\n          detail: `剩余 ${formatHours(remaining)}`,\n          overdue: false,\n          risk: true,\n          elapsed,\n          limit\n        };\n      }\n      return {\n        label: '响应正常',\n        chip: 'chip-blue',\n        detail: `剩余 ${formatHours(remaining)}`,\n        overdue: false,\n        risk: false,\n        elapsed,\n        limit\n      };\n    }\n\n    function priorityRank(value) {\n      return { '紧急': 4, '高': 3, '中': 2, '低': 1 }[value] || 0;\n    }\n\n    function normalizeRisk(value) {\n      const map = { high: '高', medium: '中', low: '低', 高: '高', 中: '中', 低: '低' };\n      return map[value] || value || '中';\n    }\n\n    function statusChip(status) {\n      if (['待审核', '待处理', '紧急', '异常'].includes(status)) return 'chip-orange';\n      if (['已通过', '已关闭', '运行中', '启用'].includes(status)) return 'chip-green';\n      if (['已驳回', '停用'].includes(status)) return 'chip-red';\n      if (['处理中', '检修中', '管理员'].includes(status)) return 'chip-blue';\n      return 'chip-gray';\n    }\n\n    function matchesSlaFilter(filter, sla) {\n      if (!filter) return true;\n      if (filter === 'risk') return sla.risk;\n      if (filter === 'overdue') return sla.overdue;\n      if (filter === 'near') return sla.risk && !sla.overdue;\n      if (filter === 'normal') return !sla.risk && sla.label !== '按时闭环' && sla.label !== '超时闭环';\n      return true;\n    }\n\n    function deviceForOrder(order) {\n      const orderName = String(order.device || '');\n      return state.devices.find(device => {\n        const deviceName = String(device.name || '');\n        const deviceId = String(device.id || '');\n        return (deviceId && orderName.includes(deviceId))\n          || (deviceName && orderName.includes(deviceName))\n          || (deviceName && deviceName.includes(orderName));\n      });\n    }\n\n    function orderArea(order) {\n      const device = deviceForOrder(order);\n      return device && device.area ? device.area : '未登记区域';\n    }\n\n    function showFeedback(message, type = 'info') {\n      const el = byId('feedback');\n      const styles = {\n        info: 'border-blue-200 bg-blue-50 text-blue-700',\n        success: 'border-green-200 bg-green-50 text-green-700',\n        warn: 'border-orange-200 bg-orange-50 text-orange-700',\n        error: 'border-red-200 bg-red-50 text-red-700'\n      };\n      el.className = `rounded-lg border px-4 py-3 text-sm font-semibold ${styles[type] || styles.info}`;\n      el.textContent = message;\n      el.classList.remove('hidden');\n      clearTimeout(showFeedback.timer);\n      showFeedback.timer = setTimeout(() => el.classList.add('hidden'), 2600);\n    }\n\n    async function adminRequest(method, path, data) {\n      const response = await window.MaintenanceApi.requestEndpoint(\n        { method, path: `/api${path}` },\n        { method, data, strict: true }\n      );\n      return response && Object.prototype.hasOwnProperty.call(response, 'data') ? response.data : response;\n    }\n\n    async function addLog(action, detail) {\n      try {\n        const row = await adminRequest('POST', '/admin/logs', { action, detail });\n        state.logs.unshift(normalizeLog(row));\n        state.logs = state.logs.slice(0, 100);\n        renderLogs();\n      } catch (error) {\n        console.warn('[admin] 日志写入失败:', error);\n      }\n    }\n\n    function normalizeDevice(item) {\n      return {\n        id: String(item.id || item.deviceCode || ''),\n        code: item.deviceCode || item.code || '',\n        name: item.name || item.deviceName || item.id || '未命名设备',\n        type: item.type || item.category || '未分类设备',\n        status: Number(item.status) === 0 ? '停用' : (item.deviceStatus || item.statusText || '运行中'),\n        area: item.area || item.region || item.manufacturer || '未登记区域',\n        health: item.health == null || item.health === '' ? null : Number(item.health),\n        nextMaintenanceDays: item.nextMaintenanceDays == null ? null : Number(item.nextMaintenanceDays),\n        source: '设备台账'\n      };\n    }\n\n    function finiteHealth(item) {\n      const value = Number(item && item.health);\n      return Number.isFinite(value) ? value : null;\n    }\n\n    function isAbnormalDevice(item) {\n      const health = finiteHealth(item);\n      return item && (item.status === '异常' || (health !== null && health < 70));\n    }\n\n    function averageDeviceHealth(items) {\n      const values = items.map(finiteHealth).filter(value => value !== null);\n      if (!values.length) return '--';\n      return Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);\n    }\n\n    function normalizeRole(value) {\n      const text = Array.isArray(value) ? value.join(',') : String(value || '').trim();\n      const upper = text.toUpperCase();\n      if (!text) return '普通用户';\n      if (/REVIEWER|AUDITOR|审核|瀹℃牳/.test(upper) || /审核|瀹℃牳/.test(text)) return '';\n      if (/ADMIN|ADMINISTRATOR|ROOT|管理员|绠＄悊/.test(upper) || /管理员|绠＄悊/.test(text)) return '管理员';\n      if (/MAINTAIN|REPAIR|WORKER|ENGINEER|维修|检修|缁翠慨|妫€淇/.test(upper) || /维修|检修|缁翠慨|妫€淇/.test(text)) return '维修人员';\n      return '普通用户';\n    }\n\n    function normalizeAudit(item) {\n      return {\n        id: String(item.id || ''),\n        title: item.title || '待审核知识',\n        device: item.device || item.relatedDevice || '未关联设备',\n        aiOriginal: '',\n        process: item.process || '',\n        manualCorrection: item.manualCorrection || item.summary || '',\n        submitter: item.submitter || '现场人员',\n        submitTime: item.submitTime || item.time || item.createdAt || '',\n        status: item.status || '待审核',\n        relatedOrder: item.relatedOrder || item.orderId || '',\n        source: item.source || '知识'\n      };\n    }\n\n    function normalizeOrder(item) {\n      const progressByStatus = { '待处理': 20, '处理中': 55, '待确认': 85, '已关闭': 100 };\n      return {\n        id: String(item.code || item.id || ''),\n        databaseId: item.id,\n        title: item.title || '未命名工单',\n        device: item.deviceName || item.device || '未关联设备',\n        fault: item.problemDesc || item.faultPhenomenon || item.title || '未填写故障描述',\n        record: item.record || '',\n        priority: item.priority || '中',\n        status: item.status || '待处理',\n        team: item.team || item.contact || '未分配',\n        progress: item.progress == null ? (progressByStatus[item.status] || 0) : Number(item.progress),\n        submittedAt: item.submitTime || item.submittedAt || item.createdAt || '',\n        closedAt: item.finishTime || item.closedAt || ''\n      };\n    }\n\n    function parseMetadata(value) {\n      if (!value) return {};\n      if (typeof value === 'object') return value;\n      try {\n        return JSON.parse(value);\n      } catch {\n        return {};\n      }\n    }\n\n    function knowledgeTypeLabel(value) {\n      const normalized = String(value || '').trim().toUpperCase();\n      const map = {\n        TEXT: '文本',\n        CASE: '案例',\n        SOP: '规程',\n        FAQ: '问答',\n        FAULT: '故障',\n        DEVICE: '设备',\n        SAFETY: '安全',\n        DOCUMENT: '文档',\n        UPLOAD: '文档'\n      };\n      return map[normalized] || String(value || '文本');\n    }\n\n    function normalizeKnowledge(item) {\n      const sourceType = item.sourceType || item.type || 'TEXT';\n      const libraryMatch = /^LIBRARY:(.+)$/.exec(sourceType);\n      const metadata = parseMetadata(item.metadata || item.metadataJson);\n      return {\n        id: String(item.id || ''),\n        businessId: item.knowledgeCode || item.businessId || metadata.knowledgeCode || '',\n        title: item.title || '未命名知识',\n        category: knowledgeTypeLabel(metadata.knowledgeType || item.knowledgeType || sourceType),\n        type: item.fileType || item.type || sourceType,\n        source: sourceType,\n        status: item.reviewStatus || item.status || '',\n        risk: '',\n        keywords: Array.isArray(metadata.keywords) ? metadata.keywords : [],\n        libraryId: libraryMatch ? libraryMatch[1] : ''\n      };\n    }\n\n    function normalizeLibrary(item) {\n      return {\n        id: String(item.id || ''),\n        name: item.name || '未命名知识库',\n        description: item.description || item.desc || '',\n        category: knowledgeTypeLabel(item.knowledgeType || item.category),\n        codePrefix: item.codePrefix || '',\n        count: Number(item.itemCount || item.count || 0)\n      };\n    }\n\n    function normalizeUser(item) {\n      return {\n        id: String(item.id || ''),\n        name: item.name || item.username || '未命名用户',\n        department: item.department || '-',\n        role: normalizeRole(item.role || item.roleName || item.roles || item.authorities || item.permission || '普通用户'),\n        scope: item.scope || '-',\n        status: item.status || '停用'\n      };\n    }\n\n    function normalizeLog(item) {\n      return {\n        id: String(item.id || ''),\n        action: item.action || '系统操作',\n        detail: item.detail || '',\n        time: item.time || item.createdAt || ''\n      };\n    }\n\n    async function loadData() {\n      const [audits, workOrders, devices, knowledgeItems, libraries, users, logs] = await Promise.all([\n        adminRequest('GET', '/experiences'),\n        adminRequest('GET', '/work-orders'),\n        adminRequest('GET', '/devices'),\n        adminRequest('GET', '/knowledge/documents'),\n        adminRequest('GET', '/knowledge/libraries'),\n        adminRequest('GET', '/users'),\n        adminRequest('GET', '/admin/logs')\n      ]);\n      state.audits = (Array.isArray(audits) ? audits : []).map(normalizeAudit);\n      const availableAuditIds = new Set(state.audits.map(item => String(item.id)));\n      Array.from(selectedAuditIds).forEach(id => {\n        if (!availableAuditIds.has(id)) selectedAuditIds.delete(id);\n      });\n      state.workOrders = (Array.isArray(workOrders) ? workOrders : []).map(normalizeOrder);\n      state.devices = (Array.isArray(devices) ? devices : []).map(normalizeDevice);\n      state.knowledgeItems = (Array.isArray(knowledgeItems) ? knowledgeItems : []).map(normalizeKnowledge);\n      state.libraries = (Array.isArray(libraries) ? libraries : []).map(normalizeLibrary);\n      state.users = (Array.isArray(users) ? users : []).map(normalizeUser).filter(item => item.role);\n      state.logs = (Array.isArray(logs) ? logs : []).map(normalizeLog);\n      updateCounters();\n    }\n\n    function updateCounters() {\n      const pending = state.audits.filter(item => item.status === '待审核').length;\n      const openOrders = state.workOrders.filter(item => item.status !== '已关闭').length;\n      const closedOrders = state.workOrders.filter(item => item.status === '已关闭' || item.closedAt).length;\n      const closureRate = state.workOrders.length ? Math.round((closedOrders / state.workOrders.length) * 100) : 0;\n      const slaRiskOrders = state.workOrders.filter(item => item.status !== '已关闭' && orderSlaInfo(item).risk).length;\n      const abnormal = state.devices.filter(isAbnormalDevice).length;\n      byId('navAuditBadge').textContent = pending;\n      byId('countAudit').textContent = pending;\n      byId('countOrders').textContent = state.workOrders.length;\n      byId('countKnowledge').textContent = state.knowledgeItems.length;\n      byId('countDevices').textContent = state.devices.length;\n      byId('countUsers').textContent = state.users.length;\n      byId('countLogs').textContent = state.logs.length;\n      byId('countOverview').textContent = `${pending + openOrders} 项`;\n      byId('quickPending').textContent = pending;\n      byId('quickOpenOrders').textContent = openOrders;\n      byId('quickOverdue').textContent = slaRiskOrders;\n      byId('quickAbnormal').textContent = abnormal;\n      byId('metricPending').textContent = pending;\n      byId('metricOpenOrders').textContent = openOrders;\n      byId('metricOverdueOrders').textContent = slaRiskOrders;\n      byId('metricKnowledge').textContent = state.knowledgeItems.length;\n      byId('metricAbnormal').textContent = abnormal;\n      byId('metricClosureRate').textContent = closureRate;\n    }\n\n    function emptyRow(colspan, text) {\n      return `<tr><td colspan=\"${colspan}\" class=\"text-center text-slate-400 py-8\">${escapeHtml(text)}</td></tr>`;\n    }\n\n    function renderOverview() {\n      const pendingAudits = state.audits.filter(item => item.status === '待审核').slice(0, 4);\n      const openOrders = state.workOrders.filter(item => item.status !== '已关闭').slice(0, 4);\n      const pendingCount = state.audits.filter(item => item.status === '待审核').length;\n      const openOrderCount = state.workOrders.filter(item => item.status !== '已关闭').length;\n      const abnormalCount = state.devices.filter(isAbnormalDevice).length;\n      const openSlaRows = state.workOrders\n        .filter(item => item.status !== '已关闭')\n        .map(item => ({ ...item, sla: orderSlaInfo(item) }));\n      const overdueOrders = openSlaRows.filter(item => item.sla.overdue);\n      const slaRiskOrders = openSlaRows.filter(item => item.sla.risk);\n      const nearSlaOrders = slaRiskOrders.filter(item => !item.sla.overdue);\n      const closedOrders = state.workOrders.filter(item => item.status === '已关闭');\n      const closureRate = state.workOrders.length ? Math.round((closedOrders.length / state.workOrders.length) * 100) : 0;\n      const avgClosedHours = closedOrders.length ? (closedOrders.reduce((sum, item) => sum + Number(item.hours || 0), 0) / closedOrders.length).toFixed(1) : '0.0';\n      const avgHealth = averageDeviceHealth(state.devices);\n      const pulse = [\n        {\n          label: '经验审核节奏',\n          status: pendingCount ? `${pendingCount} 条待处理` : '已清空',\n          desc: pendingCount ? '优先审核可复用的现场经验，减少知识沉淀延迟。' : '当前没有待审核经验，可以关注知识分类质量。',\n          chip: pendingCount ? 'chip-orange' : 'chip-green',\n          icon: 'fa-clipboard-check',\n          view: 'audit'\n        },\n        {\n          label: '工单闭环压力',\n          status: overdueOrders.length ? `${overdueOrders.length} 单超时` : (slaRiskOrders.length ? `${slaRiskOrders.length} 单SLA风险` : `${openOrderCount} 单打开`),\n          desc: overdueOrders.length ? '先处理已超出 SLA 的高优先级工单，再看待确认项。' : (slaRiskOrders.length ? '优先处理临近 SLA 的紧急和高优先级工单。' : '跟踪处理中与待确认工单，避免现场处理停滞。'),\n          chip: overdueOrders.length ? 'chip-red' : (slaRiskOrders.length ? 'chip-orange' : (openOrderCount ? 'chip-blue' : 'chip-green')),\n          icon: 'fa-list-check',\n          view: 'orders'\n        },\n        {\n          label: '设备健康风险',\n          status: abnormalCount ? `${abnormalCount} 台异常` : '状态稳定',\n          desc: abnormalCount ? '建议先看健康分低于 70 的设备和异常区域。' : '设备健康状态正常，按计划巡检即可。',\n          chip: abnormalCount ? 'chip-red' : 'chip-green',\n          icon: 'fa-heart-pulse',\n          view: 'devices'\n        }\n      ];\n      byId('overviewPulse').innerHTML = pulse.map(item => `\n        <button type=\"button\" class=\"rounded-xl border border-gray-100 bg-white p-4 text-left shadow-sm hover:border-blue-200 hover:bg-blue-50/40 transition\" data-jump=\"${item.view}\">\n          <div class=\"flex items-center justify-between gap-3\">\n            <span class=\"chip ${item.chip}\">${escapeHtml(item.status)}</span>\n            <i class=\"fa-solid ${item.icon} text-blue-500\"></i>\n          </div>\n          <div class=\"mt-3 font-black text-slate-900\">${escapeHtml(item.label)}</div>\n          <p class=\"mt-1 text-sm leading-6 text-slate-500\">${escapeHtml(item.desc)}</p>\n        </button>\n      `).join('');\n\n      const priorityRows = openSlaRows\n        .sort((a, b) => Number(b.sla.overdue) - Number(a.sla.overdue)\n          || Number(b.sla.risk) - Number(a.sla.risk)\n          || priorityRank(b.priority) - priorityRank(a.priority)\n          || Number(a.progress || 0) - Number(b.progress || 0))\n        .slice(0, 4);\n      byId('priorityQueueBasis').textContent = `${slaRiskOrders.length} 单风险 / ${openOrderCount} 打开`;\n      byId('priorityQueueList').innerHTML = priorityRows.length ? priorityRows.map(item => `\n            <button type=\"button\" data-order-detail=\"${escapeHtml(item.databaseId || item.id)}\" class=\"w-full rounded-lg border border-gray-100 bg-slate-50 p-3 text-left hover:border-blue-200 hover:bg-blue-50 transition\">\n          <div class=\"flex items-center justify-between gap-3\">\n            <span class=\"chip ${statusChip(item.priority)}\">${escapeHtml(item.priority)}</span>\n            <span class=\"chip ${item.sla.chip}\">${escapeHtml(item.sla.label)}</span>\n          </div>\n          <div class=\"mt-2 font-black text-slate-900\">${escapeHtml(item.device)}</div>\n          <p class=\"mt-1 line-clamp-2 text-xs leading-5 text-slate-500\">${escapeHtml(item.fault)}</p>\n          <div class=\"mt-3 flex items-center justify-between text-xs text-slate-500\">\n            <span>${escapeHtml(item.team)}</span>\n            <span>${escapeHtml(item.sla.detail)}</span>\n          </div>\n        </button>\n      `).join('') : '<div class=\"rounded-lg border border-gray-100 bg-slate-50 p-5 text-sm text-slate-500\">当前没有未关闭工单。</div>';\n\n      const dataQuality = [\n        { label: '统计时间', value: nowText(), note: '数据库实时加载口径' },\n        { label: 'SLA风险', value: `${slaRiskOrders.length} 单`, note: `超时 ${overdueOrders.length} 单，临近 ${nearSlaOrders.length} 单` },\n        { label: '闭环质量', value: `${closureRate}%`, note: `${closedOrders.length}/${state.workOrders.length} 单已关闭，均值 ${avgClosedHours} 小时` },\n        { label: '设备健康', value: `${avgHealth} 分`, note: `${abnormalCount} 台异常或健康分低于 70` },\n        { label: '知识覆盖', value: `${state.knowledgeItems.length} 条`, note: `${state.libraries.length} 个知识库目录` }\n      ];\n      byId('dataQualityPanel').innerHTML = dataQuality.map(item => `\n        <div class=\"rounded-lg border border-gray-100 bg-slate-50 p-3\">\n          <div class=\"flex items-center justify-between gap-3\">\n            <span class=\"text-xs font-bold text-slate-500\">${escapeHtml(item.label)}</span>\n            <strong class=\"text-sm text-slate-900\">${escapeHtml(item.value)}</strong>\n          </div>\n          <p class=\"mt-1 text-xs leading-5 text-slate-500\">${escapeHtml(item.note)}</p>\n        </div>\n      `).join('');\n\n      const teamRows = Array.from(openSlaRows.reduce((map, item) => {\n        const row = map.get(item.team) || { name: item.team, open: 0, risk: 0, overdue: 0, progress: 0 };\n        row.open += 1;\n        row.risk += item.sla.risk ? 1 : 0;\n        row.overdue += item.sla.overdue ? 1 : 0;\n        row.progress += Number(item.progress || 0);\n        map.set(item.team, row);\n        return map;\n      }, new Map()).values())\n        .map(item => ({\n          ...item,\n          avgProgress: item.open ? Math.round(item.progress / item.open) : 0\n        }))\n        .sort((a, b) => b.overdue - a.overdue || b.risk - a.risk || b.open - a.open || a.avgProgress - b.avgProgress);\n      byId('teamLoadBasis').textContent = teamRows.length ? `${teamRows.length} 个班组` : '暂无负载';\n      byId('teamLoadPanel').innerHTML = teamRows.length ? teamRows.map(item => {\n        const loadWidth = Math.max(6, Math.min(100, item.avgProgress));\n        const chip = item.overdue ? 'chip-red' : (item.risk ? 'chip-orange' : 'chip-blue');\n        const label = item.overdue ? `${item.overdue} 单超时` : (item.risk ? `${item.risk} 单风险` : `${item.open} 单打开`);\n        return `\n          <button type=\"button\" data-jump=\"orders\" data-order-clear-filter=\"true\" data-order-team-filter=\"${escapeHtml(item.name)}\" class=\"w-full rounded-lg border border-gray-100 bg-slate-50 p-3 text-left hover:border-blue-200 hover:bg-blue-50 transition\">\n            <div class=\"flex items-center justify-between gap-3\">\n              <div class=\"font-black text-slate-900\">${escapeHtml(item.name)}</div>\n              <span class=\"chip ${chip}\">${escapeHtml(label)}</span>\n            </div>\n            <div class=\"mt-3 flex items-center gap-3\">\n              <div class=\"h-2 flex-1 overflow-hidden rounded-full bg-white border border-gray-100\">\n                <div class=\"h-full rounded-full bg-blue-600\" style=\"width:${loadWidth}%\"></div>\n              </div>\n              <span class=\"text-xs font-bold text-slate-500\">${escapeHtml(item.avgProgress)}%</span>\n            </div>\n            <p class=\"mt-2 text-xs text-slate-500\">${escapeHtml(item.open)} 单未闭环，平均进度 ${escapeHtml(item.avgProgress)}%</p>\n          </button>\n        `;\n      }).join('') : '<div class=\"rounded-lg bg-slate-50 p-4 text-sm text-slate-500\">当前没有未闭环工单。</div>';\n\n      const hotspotMap = new Map();\n      const ensureHotspot = area => {\n        const key = area || '未登记区域';\n        if (!hotspotMap.has(key)) hotspotMap.set(key, { area: key, devices: 0, open: 0, risk: 0, overdue: 0, healthSum: 0, healthCount: 0 });\n        return hotspotMap.get(key);\n      };\n      state.devices.forEach(device => {\n        const row = ensureHotspot(device.area || '未登记区域');\n        const health = finiteHealth(device);\n        if (health !== null) {\n          row.healthSum += health;\n          row.healthCount += 1;\n        }\n        if (isAbnormalDevice(device)) row.devices += 1;\n      });\n      openSlaRows.forEach(order => {\n        const row = ensureHotspot(orderArea(order));\n        row.open += 1;\n        row.risk += order.sla.risk ? 1 : 0;\n        row.overdue += order.sla.overdue ? 1 : 0;\n      });\n      const hotspotRows = Array.from(hotspotMap.values())\n        .map(item => ({\n          ...item,\n          avgHealth: item.healthCount ? Math.round(item.healthSum / item.healthCount) : 0,\n          score: item.overdue * 4 + item.risk * 3 + item.devices * 2 + item.open\n        }))\n        .filter(item => item.score > 0)\n        .sort((a, b) => b.score - a.score || a.avgHealth - b.avgHealth)\n        .slice(0, 5);\n      byId('riskHotspotBasis').textContent = hotspotRows.length ? `${hotspotRows.length} 个区域` : '暂无风险';\n      byId('riskHotspotPanel').innerHTML = hotspotRows.length ? hotspotRows.map(item => {\n        const chip = item.overdue ? 'chip-red' : (item.risk || item.devices ? 'chip-orange' : 'chip-blue');\n        const label = item.overdue ? `${item.overdue} 单超时` : (item.risk ? `${item.risk} 单SLA风险` : `${item.devices} 台异常`);\n        const healthWidth = Math.max(6, Math.min(100, item.avgHealth || 0));\n        return `\n          <button type=\"button\" data-jump=\"devices\" data-device-keyword=\"${escapeHtml(item.area)}\" class=\"w-full rounded-lg border border-gray-100 bg-slate-50 p-3 text-left hover:border-blue-200 hover:bg-blue-50 transition\">\n            <div class=\"flex items-center justify-between gap-3\">\n              <div class=\"font-black text-slate-900\">${escapeHtml(item.area)}</div>\n              <span class=\"chip ${chip}\">${escapeHtml(label)}</span>\n            </div>\n            <div class=\"mt-2 grid grid-cols-3 gap-2 text-xs text-slate-500\">\n              <span>打开 ${escapeHtml(item.open)} 单</span>\n              <span>异常 ${escapeHtml(item.devices)} 台</span>\n              <span>健康 ${escapeHtml(item.avgHealth || '-')} 分</span>\n            </div>\n            <div class=\"mt-3 h-2 overflow-hidden rounded-full bg-white border border-gray-100\">\n              <div class=\"h-full rounded-full ${item.avgHealth < 70 ? 'bg-red-500' : 'bg-blue-600'}\" style=\"width:${healthWidth}%\"></div>\n            </div>\n          </button>\n        `;\n      }).join('') : '<div class=\"rounded-lg bg-slate-50 p-4 text-sm text-slate-500\">当前没有区域级风险。</div>';\n\n      const items = pendingAudits.map(item => ({\n        type: '经验审核',\n        chip: 'chip-orange',\n        action: '立即审核',\n        title: item.title,\n        desc: `${item.submitter} 提交，关联 ${item.relatedOrder || '知识库'}`,\n        view: 'audit'\n      })).concat(openOrders.map(item => ({\n        type: '工单监管',\n        chip: 'chip-blue',\n        action: '查看工单',\n        title: `${item.device}：${item.fault}`,\n        desc: `${item.team}，进度 ${item.progress || 0}%`,\n        view: 'orders'\n      })));\n      byId('overviewTodoList').innerHTML = items.length ? items.map(item => `\n        <button class=\"w-full text-left rounded-lg border border-gray-100 bg-slate-50 hover:bg-blue-50 hover:border-blue-200 p-3 transition\" data-jump=\"${item.view}\">\n          <div class=\"flex items-center justify-between gap-3\">\n            <span class=\"chip ${item.chip}\">${escapeHtml(item.type)}</span>\n            <span class=\"text-xs font-bold text-blue-600\">${escapeHtml(item.action)} <i class=\"fa-solid fa-angle-right ml-1\"></i></span>\n          </div>\n          <div class=\"mt-2 font-bold text-slate-900\">${escapeHtml(item.title)}</div>\n          <div class=\"mt-1 text-xs text-slate-500\">${escapeHtml(item.desc)}</div>\n        </button>\n      `).join('') : '<div class=\"rounded-lg border border-gray-100 bg-slate-50 p-5 text-sm text-slate-500\">暂无待处理事项，当前治理状态稳定。</div>';\n\n      const pendingKnowledgeCount = state.knowledgeItems.filter(item => ['PENDING', '待审核'].includes(item.status)).length;\n      const advice = [\n        abnormalCount ? `有 ${abnormalCount} 台设备处于异常或低健康分，建议优先复核设备台账。` : '设备健康状态正常，保持周期保养节奏。',\n        pendingKnowledgeCount ? `有 ${pendingKnowledgeCount} 条知识等待审核，建议检查分类与内容质量。` : '暂无待审核知识条目，可继续沉淀现场经验。',\n        state.audits.some(item => item.status === '待审核') ? '存在待审核经验，审核通过后可进入 AI 知识库复用。' : '经验审核已清空，可以关注工单闭环质量。'\n      ];\n      byId('overviewAdvice').innerHTML = advice.map((text, index) => `\n        <div class=\"flex gap-3 rounded-lg bg-slate-50 border border-gray-100 p-3\">\n          <span class=\"w-6 h-6 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-xs font-black shrink-0\">${index + 1}</span>\n          <p class=\"text-sm text-slate-600 leading-6\">${escapeHtml(text)}</p>\n        </div>\n      `).join('');\n    }\n\n    function filteredAudits() {\n      const status = byId('auditStatusFilter').value;\n      const source = byId('auditSourceFilter').value;\n      const keyword = byId('auditKeyword').value.trim().toLowerCase();\n      return state.audits.filter(item => {\n        const text = `${item.title} ${item.device} ${item.submitter} ${item.relatedOrder} ${item.process} ${item.manualCorrection}`.toLowerCase();\n        return (!status || item.status === status)\n          && (!source || item.source === source)\n          && (!keyword || text.includes(keyword));\n      });\n    }\n\n            function renderAudits() {\n      const rows = filteredAudits();\n      byId('auditTableBody').innerHTML = rows.length ? rows.map(item => `\n        <tr>\n          <td><input type=\"checkbox\" data-audit-select=\"${escapeHtml(item.id)}\" class=\"h-4 w-4 rounded border-blue-300 text-blue-600\" ${selectedAuditIds.has(String(item.id)) ? 'checked' : ''}></td>\n          <td>\n            <div class=\"font-bold text-slate-900\">${escapeHtml(item.title)}</div>\n            <div class=\"mt-1 text-xs text-slate-500 max-w-xl leading-5\">${escapeHtml(item.process || item.manualCorrection || item.aiOriginal || '暂无摘要')}</div>\n          </td>\n          <td>\n            <div class=\"font-bold text-blue-600\">${escapeHtml(item.relatedOrder || '-')}</div>\n            <div class=\"mt-1 text-xs text-slate-500\">${escapeHtml(item.device)}</div>\n          </td>\n          <td>${escapeHtml(item.submitter)}</td>\n          <td>${escapeHtml(item.submitTime)}</td>\n          <td><span class=\"chip ${statusChip(item.status)}\">${escapeHtml(item.status)}</span></td>\n          <td class=\"text-right whitespace-nowrap\">\n            <button class=\"focus-ring btn-quiet rounded-lg px-3 py-1.5 text-xs font-bold mr-1\" data-audit-detail=\"${escapeHtml(item.id)}\">查看</button>\n            <button class=\"focus-ring btn-quiet rounded-lg px-3 py-1.5 text-xs font-bold mr-1\" data-audit-action=\"approve\" data-id=\"${escapeHtml(item.id)}\">查看</button>\n            <button class=\"focus-ring btn-quiet rounded-lg px-3 py-1.5 text-xs font-bold mr-1\" data-audit-action=\"reject\" data-id=\"${escapeHtml(item.id)}\">查看</button>\n            <button class=\"focus-ring btn-danger rounded-lg px-3 py-1.5 text-xs font-bold\" data-audit-delete=\"${escapeHtml(item.id)}\">查看</button>\n          </td>\n        </tr>\n      `).join('') : emptyRow(7, '暂无待审核记录');\n      updateAuditSelectionState(rows);\n    }\n\n    function closeAuditDetail() {\n      byId('auditDetailModal').classList.add('hidden');\n      byId('auditDetailModal').classList.remove('flex');\n      activeAuditDetail = null;\n    }\n\n    function openAuditDetail(id) {\n      const audit = state.audits.find(item => String(item.id) === String(id));\n      if (!audit) {\n        showFeedback('未找到审核记录，请刷新后重试。', 'warn');\n        return;\n      }\n      activeAuditDetail = audit;\n      byId('auditDetailCode').textContent = audit.relatedOrder || audit.id;\n      byId('auditDetailTitle').textContent = audit.title || '审核详情';\n      byId('auditDetailSubtitle').textContent = audit.submitTime || audit.source || '暂无提交时间';\n      byId('auditDetailStatusChip').textContent = audit.status || '待审核';\n      byId('auditDetailStatusChip').className = `chip ${statusChip(audit.status)}`;\n      byId('auditDetailDevice').textContent = audit.device || '未关联设备';\n      byId('auditDetailOrder').textContent = audit.relatedOrder || '-';\n      byId('auditDetailSubmitter').textContent = audit.submitter || '-';\n      byId('auditDetailSubmitTime').textContent = audit.submitTime || '-';\n      byId('auditDetailAiCause').textContent = audit.aiOriginal || audit.process || '暂无 AI 判断';\n      byId('auditDetailManualCause').textContent = audit.manualCorrection || audit.summary || '暂无人工修正';\n      byId('auditDetailRecord').textContent = audit.record || audit.process || audit.manualCorrection || '暂无审核记录';\n      byId('auditDetailModal').classList.remove('hidden');\n      byId('auditDetailModal').classList.add('flex');\n    }\n\n    function renderOrderFilters() {\n      setOptions('orderStatusFilter', uniqueOptions(state.workOrders, 'status'));\n      setOptions('orderTeamFilter', uniqueOptions(state.workOrders, 'team'));\n      setOptions('orderPriorityFilter', uniqueOptions(state.workOrders, 'priority'));\n    }\n\n    function filteredOrders() {\n      const status = byId('orderStatusFilter').value;\n      const team = byId('orderTeamFilter').value;\n      const priority = byId('orderPriorityFilter').value;\n      const slaFilter = byId('orderSlaFilter').value;\n      const keyword = byId('orderKeyword').value.trim().toLowerCase();\n      return state.workOrders.filter(item => {\n        const sla = orderSlaInfo(item);\n        const text = `${item.id} ${item.device} ${item.fault} ${item.team} ${item.priority}`.toLowerCase();\n        return (!status || item.status === status)\n          && (!team || item.team === team)\n          && (!priority || item.priority === priority)\n          && matchesSlaFilter(slaFilter, sla)\n          && (!keyword || text.includes(keyword));\n      });\n    }\n\n    function renderOrders() {\n      const rows = filteredOrders();\n      byId('ordersTableBody').innerHTML = rows.length ? rows.map(item => {\n        const sla = orderSlaInfo(item);\n        return `\n        <tr>\n          <td class=\"font-bold text-blue-600\">${escapeHtml(item.id)}</td>\n          <td>\n            <div class=\"font-bold text-slate-900\">${escapeHtml(item.device)}</div>\n            <div class=\"mt-1 text-xs text-slate-500\">${escapeHtml(item.fault)}</div>\n            <div class=\"mt-1 text-xs leading-5 text-indigo-600\">${escapeHtml(item.record || '暂无处理补充说明')}</div>\n          </td>\n          <td><span class=\"chip ${statusChip(item.priority)}\">${escapeHtml(item.priority)}</span></td>\n          <td><span class=\"chip ${statusChip(item.status)}\">${escapeHtml(item.status)}</span></td>\n          <td>${escapeHtml(item.team)}</td>\n          <td>\n            <span class=\"chip ${sla.chip}\">${escapeHtml(sla.label)}</span>\n            <div class=\"mt-1 text-xs text-slate-500\">${escapeHtml(sla.detail)}</div>\n          </td>\n          <td>\n            <div class=\"w-28 h-2 bg-gray-100 rounded-full overflow-hidden\"><div class=\"h-full bg-blue-600 rounded-full\" style=\"width:${Number(item.progress) || 0}%\"></div></div>\n            <div class=\"mt-1 text-xs text-slate-500\">${Number(item.progress) || 0}%</div>\n          </td>\n          <td class=\"text-right\"><button type=\"button\" data-order-detail=\"${escapeHtml(item.databaseId || item.id)}\" class=\"focus-ring btn-quiet rounded-lg px-3 py-1.5 text-xs font-bold inline-flex\">查看</button></td>\n        </tr>\n      `;\n      }).join('') : emptyRow(8, '没有符合条件的工单');\n    }\n\n    function findOrderByKey(key) {\n      return state.workOrders.find(item => String(item.databaseId || item.id) === String(key) || String(item.id) === String(key));\n    }\n\n    function orderDetailValue(order, raw, keys, fallback = '-') {\n      for (const key of keys) {\n        const value = raw && raw[key] !== undefined && raw[key] !== null && raw[key] !== '' ? raw[key] : order && order[key];\n        if (value !== undefined && value !== null && value !== '') return value;\n      }\n      return fallback;\n    }\n\n    function buildOrderTimeline(order, raw) {\n      if (Array.isArray(raw?.timeline) && raw.timeline.length) return raw.timeline;\n      const steps = [\n        { title: '创建工单', desc: orderDetailValue(order, raw, ['submittedAt', 'submitTime', 'createdAt'], '已提交') },\n        { title: '责任分配', desc: orderDetailValue(order, raw, ['team', 'contact'], '未分配') },\n        { title: '现场处理', desc: orderDetailValue(order, raw, ['record'], '等待补充处理记录') },\n        { title: order?.status === '已关闭' ? '闭环完成' : '继续跟进', desc: orderDetailValue(order, raw, ['closedAt', 'finishTime'], order?.status || '待处理') }\n      ];\n      return steps.map((item, index) => ({ time: index === 0 ? order?.submittedAt : '', title: item.title, desc: item.desc }));\n    }\n\n    function renderOrderDetail(order, raw = {}) {\n      if (!order) return;\n      activeOrderDetail = { order, raw };\n      const status = orderDetailValue(order, raw, ['status'], '待处理');\n      const priority = orderDetailValue(order, raw, ['priority'], '中');\n      const team = orderDetailValue(order, raw, ['team', 'contact'], '未分配');\n      const progress = Number(orderDetailValue(order, raw, ['progress'], order.progress || 0)) || 0;\n      const title = orderDetailValue(order, raw, ['title'], `${order.device} 工单`);\n      const device = orderDetailValue(order, raw, ['deviceName', 'device'], order.device);\n      const fault = orderDetailValue(order, raw, ['problemDesc', 'faultPhenomenon', 'fault'], order.fault);\n      const contact = orderDetailValue(order, raw, ['contact'], team);\n      const phone = orderDetailValue(order, raw, ['contactPhone'], '');\n      const submittedAt = orderDetailValue(order, raw, ['submittedAt', 'submitTime', 'createdAt'], order.submittedAt || '-');\n      const source = orderDetailValue(order, raw, ['source'], '人工创建');\n      const diagnosisSource = orderDetailValue(order, raw, ['diagnosisSource'], '-');\n      const aiCause = orderDetailValue(order, raw, ['aiFaultCause', 'aiJudgement'], '');\n      const manualCause = orderDetailValue(order, raw, ['manualFaultCause'], '');\n      const materials = orderDetailValue(order, raw, ['replaceMaterials'], '');\n      const record = [\n        orderDetailValue(order, raw, ['record'], '暂无处理补充说明'),\n      ].filter(Boolean).join('\\n');\n\n      byId('orderDetailCode').textContent = order.id;\n      byId('orderDetailStatusChip').className = `chip ${statusChip(status)}`;\n      byId('orderDetailStatusChip').textContent = status;\n      byId('orderDetailTitle').textContent = title;\n      byId('orderDetailSubtitle').textContent = `${device} · ${priority}优先级 · ${contact}`;\n      byId('orderDetailProblem').textContent = fault;\n      byId('orderDetailRecord').textContent = record;\n      byId('orderDetailDevice').textContent = device;\n      byId('orderDetailPriority').textContent = priority;\n      byId('orderDetailTeam').textContent = team;\n      byId('orderDetailSubmitTime').textContent = submittedAt;\n      byId('orderDetailContact').textContent = contact || '-';\n      byId('orderDetailPhone').textContent = phone || '-';\n      byId('orderDetailSource').textContent = source;\n      byId('orderDetailDiagnosisSource').textContent = diagnosisSource;\n      byId('orderDetailAiCause').textContent = aiCause || '暂无 AI 判断';\n      byId('orderDetailManualCause').textContent = manualCause || '暂无人工复核';\n      byId('orderDetailMaterials').textContent = materials || '暂无更换材料';\n      byId('orderDetailProgressText').textContent = `${progress}%`;\n      byId('orderDetailProgressBar').style.width = `${Math.min(100, Math.max(0, progress))}%`;\n      byId('orderAssignTeam').value = team;\n      byId('orderAssignStatus').value = status;\n      byId('orderAssignRecord').value = orderDetailValue(order, raw, ['record'], '');\n      byId('orderDetailTimeline').innerHTML = buildOrderTimeline(order, raw).map(item => `\n        <div class=\"rounded-lg border border-gray-100 bg-slate-50 p-2\">\n          <div class=\"font-black text-slate-900\">${escapeHtml(item.title)}</div>\n          <div class=\"mt-1 text-slate-500\">${escapeHtml(item.time || item.desc || '-')}</div>\n          ${item.time && item.desc ? `<div class=\"mt-1 text-slate-400\">${escapeHtml(item.desc)}</div>` : ''}\n        </div>\n      `).join('');\n    }\n\n    async function openOrderDetail(key) {\n      const order = findOrderByKey(key);\n      if (!order) {\n        showFeedback('未找到这条工单，请刷新后重试。', 'warn');\n        return;\n      }\n      byId('orderDetailModal').classList.remove('hidden');\n      byId('orderDetailModal').classList.add('flex');\n      renderOrderDetail(order);\n      const detailId = order.databaseId || order.id;\n      try {\n        const detail = await adminRequest('GET', `/work-orders/${encodeURIComponent(detailId)}`);\n        renderOrderDetail({ ...order, ...normalizeOrder(detail) }, detail);\n      } catch (error) {\n        showFeedback(`已显示列表详情，完整详情加载失败：${error.message}`, 'warn');\n      }\n    }\n\n    function closeOrderDetail() {\n      byId('orderDetailModal').classList.add('hidden');\n      byId('orderDetailModal').classList.remove('flex');\n      activeOrderDetail = null;\n    }\n\n    async function saveOrderAssignment(event) {\n      event.preventDefault();\n      if (!activeOrderDetail?.order) return;\n      const order = activeOrderDetail.order;\n      const detailId = order.databaseId || order.id;\n      const submit = byId('orderAssignmentSubmit');\n      const payload = {\n        contact: byId('orderAssignTeam').value,\n        team: byId('orderAssignTeam').value,\n        status: byId('orderAssignStatus').value,\n        record: byId('orderAssignRecord').value.trim()\n      };\n      submit.disabled = true;\n      try {\n        const updated = await adminRequest('PUT', `/work-orders/${encodeURIComponent(detailId)}`, payload);\n        await addLog('工单分配', `${order.id}：${payload.team} / ${payload.status}`);\n        await loadData();\n        renderAll();\n        const freshOrder = findOrderByKey(detailId) || { ...order, ...payload };\n        renderOrderDetail({ ...freshOrder, ...normalizeOrder(updated) }, updated);\n        showFeedback(`已保存工单 ${order.id} 的任务安排`, 'success');\n      } catch (error) {\n        showFeedback(`保存任务安排失败：${error.message}`, 'error');\n      } finally {\n        submit.disabled = false;\n      }\n    }\n\n    function renderKnowledgeFilters() {\n      const select = byId('knowledgeLibraryFilter');\n      const current = select.value;\n      select.innerHTML = '<option value=\"\">全部知识库</option>' + state.libraries.map(item => `<option value=\"${escapeHtml(item.id)}\">${escapeHtml(item.name)} (${escapeHtml(item.count || 0)})</option>`).join('');\n      select.value = state.libraries.some(item => item.id === current) ? current : '';\n    }\n\n    function filteredKnowledge() {\n      const libraryId = byId('knowledgeLibraryFilter').value;\n      const risk = byId('knowledgeRiskFilter').value;\n      const keyword = byId('knowledgeKeyword').value.trim().toLowerCase();\n      return state.knowledgeItems.filter(item => {\n        const riskValue = item.riskLevel || item.risk || '';\n        const text = `${item.title} ${item.category} ${item.faultType} ${(item.keywords || []).join(' ')} ${item.type || ''}`.toLowerCase();\n        return (!libraryId || item.knowledgeBaseId === libraryId || item.libraryId === libraryId)\n          && (!risk || riskValue === risk)\n          && (!keyword || text.includes(keyword));\n      });\n    }\n\n            function renderKnowledge() {\n      const rows = filteredKnowledge();\n      byId('libraryList').innerHTML = state.libraries.length ? state.libraries.map(item => `\n        <button type=\"button\" data-library-filter=\"${escapeHtml(item.id)}\" class=\"block w-full rounded-lg border border-gray-100 bg-slate-50 p-3 text-left transition hover:border-blue-200 hover:bg-blue-50\">\n          <div class=\"flex items-center justify-between gap-3\">\n            <div class=\"font-bold text-slate-900\"><i class=\"fa-solid fa-folder text-blue-500 mr-2\"></i>${escapeHtml(item.name)}</div>\n            <span class=\"text-xs font-bold text-blue-600\">${escapeHtml(item.count || 0)}</span>\n          </div>\n          <div class=\"mt-1 text-xs text-slate-500\">${escapeHtml(item.description || `${item.category || '通用'}知识库编号 ${item.codePrefix || '-'}`)}</div>\n        </button>\n      `).join('') : '<div class=\"rounded-lg bg-slate-50 p-4 text-sm text-slate-500\">暂无知识库</div>';\n      byId('knowledgeTableBody').innerHTML = rows.length ? rows.slice(0, 80).map(item => {\n        const keywords = Array.isArray(item.keywords) ? item.keywords.slice(0, 4) : [];\n        return `\n          <tr>\n            <td>\n              <div class=\"font-bold text-slate-900\">${escapeHtml(item.title)}</div>\n              <div class=\"mt-1 text-xs text-slate-500\">${escapeHtml(item.businessId || item.knowledgeBaseName || item.source || 'AI知识')}</div>\n            </td>\n            <td>${escapeHtml(item.category || item.type || '-')}</td>\n            <td><span class=\"chip ${statusChip(normalizeRisk(item.riskLevel || item.risk))}\">${escapeHtml(normalizeRisk(item.riskLevel || item.risk))}</span></td>\n            <td>${keywords.map(word => `<span class=\"chip chip-gray mr-1 mb-1\">${escapeHtml(word)}</span>`).join('') || '<span class=\"text-slate-400\">-</span>'}</td>\n            <td class=\"text-right\"><button type=\"button\" data-knowledge-detail=\"${escapeHtml(item.id)}\" data-knowledge-title=\"${escapeHtml(item.title)}\" class=\"focus-ring btn-quiet rounded-lg px-3 py-1.5 text-xs font-bold inline-flex\">查看</button></td>\n          </tr>\n        `;\n      }).join('') : emptyRow(5, '暂无知识条目');\n    }\n\n    function closeKnowledgeDetail() {\n      byId('knowledgeDetailModal').classList.add('hidden');\n      byId('knowledgeDetailModal').classList.remove('flex');\n    }\n\n    async function openKnowledgeDetail(id, title) {\n      if (!id) {\n        showFeedback('缺少知识 ID，请刷新后重试。', 'warn');\n        return;\n      }\n      const localItem = state.knowledgeItems.find(item => String(item.id) === String(id)) || {};\n      const previewEl = byId('knowledgeDetailPreview');\n      const viewerButton = byId('knowledgeDetailOpenViewer');\n      const fileLink = byId('knowledgeDetailFileLink');\n      byId('knowledgeDetailCode').textContent = localItem.businessId || id;\n      byId('knowledgeDetailTitle').textContent = title || localItem.title || '知识详情';\n      byId('knowledgeDetailSubtitle').textContent = '正在加载知识详情...';\n      byId('knowledgeDetailType').textContent = localItem.category || knowledgeTypeLabel(localItem.type);\n      byId('knowledgeDetailCategory').textContent = localItem.category || knowledgeTypeLabel(localItem.type);\n      byId('knowledgeDetailBusinessId').textContent = localItem.businessId || id;\n      byId('knowledgeDetailLibrary').textContent = localItem.libraryId ? `知识库 ${localItem.libraryId}` : '暂无摘要';\n      byId('knowledgeDetailSource').textContent = localItem.source || localItem.type || '未知来源';\n      byId('knowledgeDetailRisk').textContent = normalizeRisk(localItem.riskLevel || localItem.risk);\n      byId('knowledgeDetailKeywords').innerHTML = (localItem.keywords || []).map(word => `<span class=\"chip chip-gray\">${escapeHtml(word)}</span>`).join('') || '<span class=\"text-slate-400\">暂无关键词</span>';\n      previewEl.textContent = '加载中...';\n      fileLink.classList.add('hidden');\n      viewerButton.onclick = () => {\n        previewEl.scrollIntoView({ behavior: 'smooth', block: 'start' });\n        showFeedback('已定位到预览内容。', 'info');\n      };\n      byId('knowledgeDetailModal').classList.remove('hidden');\n      byId('knowledgeDetailModal').classList.add('flex');\n      try {\n        const detail = await adminRequest('GET', `/knowledge/documents/${encodeURIComponent(id)}`);\n        const viewer = await window.MaintenanceApi.getKnowledgeDocumentViewer(id).catch(() => null);\n        const metadata = parseMetadata(detail?.metadata || detail?.metadataJson);\n        const libraryMatch = /^LIBRARY:(.+)$/.exec(detail?.sourceType || localItem.source || '');\n        const library = state.libraries.find(item => String(item.id) === String(libraryMatch?.[1] || localItem.libraryId));\n        const keywords = Array.isArray(metadata.keywords) ? metadata.keywords : (localItem.keywords || []);\n        byId('knowledgeDetailCode').textContent = detail?.knowledgeCode || localItem.businessId || id;\n        byId('knowledgeDetailTitle').textContent = detail?.title || title || localItem.title || '知识详情';\n        byId('knowledgeDetailSubtitle').textContent = detail?.createdAt || detail?.updatedAt || '暂无更新时间';\n        byId('knowledgeDetailType').textContent = knowledgeTypeLabel(metadata.knowledgeType || detail?.knowledgeType || detail?.sourceType || localItem.type);\n        byId('knowledgeDetailCategory').textContent = knowledgeTypeLabel(metadata.knowledgeType || detail?.knowledgeType || detail?.sourceType || localItem.type);\n        byId('knowledgeDetailBusinessId').textContent = detail?.knowledgeCode || localItem.businessId || id;\n        byId('knowledgeDetailLibrary').textContent = library ? library.name : (libraryMatch?.[1] ? `知识库 ${libraryMatch[1]}` : '暂无摘要');\n        byId('knowledgeDetailSource').textContent = detail?.sourceType || localItem.source || localItem.type || '未知来源';\n        byId('knowledgeDetailRisk').textContent = normalizeRisk(detail?.riskLevel || detail?.risk || localItem.risk);\n        byId('knowledgeDetailKeywords').innerHTML = keywords.length ? keywords.map(word => `<span class=\"chip chip-gray\">${escapeHtml(word)}</span>`).join('') : '<span class=\"text-slate-400\">暂无关键词</span>';\n        previewEl.textContent = viewer?.text || viewer?.content || detail?.content || detail?.summary || detail?.description || '该知识暂无可预览正文。';\n        fileLink.href = window.MaintenanceApi.getKnowledgeDocumentFileUrl(id);\n        fileLink.classList.remove('hidden');\n        showFeedback('知识详情已加载', 'success');\n      } catch (error) {\n        byId('knowledgeDetailSubtitle').textContent = '暂无摘要';\n        previewEl.textContent = error.message || '暂无摘要';\n        showFeedback(`知识详情加载失败：${error.message}`, 'error');\n      }\n    }\n\n    function renderDeviceFilters() {\n      setOptions('deviceTypeFilter', uniqueOptions(state.devices, 'type'));\n      setOptions('deviceStatusFilter', uniqueOptions(state.devices, 'status'));\n    }\n\n    function filteredDevices() {\n      const type = byId('deviceTypeFilter').value;\n      const status = byId('deviceStatusFilter').value;\n      const keyword = byId('deviceKeyword').value.trim().toLowerCase();\n      return state.devices.filter(item => {\n        const text = `${item.id} ${item.name} ${item.type} ${item.area} ${item.status}`.toLowerCase();\n        return (!type || item.type === type)\n          && (!status || item.status === status)\n          && (!keyword || text.includes(keyword));\n      });\n    }\n\n    function renderDevices() {\n      const rows = filteredDevices();\n      byId('devicesTableBody').innerHTML = rows.length ? rows.map(item => `\n        <tr>\n          <td>\n            <div class=\"font-bold text-slate-900\">${escapeHtml(item.name)}</div>\n            <div class=\"mt-1 text-xs text-slate-500\">${escapeHtml(item.id)} · ${escapeHtml(item.source || '设备台账')}</div>\n          </td>\n          <td>${escapeHtml(item.type)}</td>\n          <td>${escapeHtml(item.area || '-')}</td>\n          <td><span class=\"chip ${statusChip(item.status)}\">${escapeHtml(item.status)}</span></td>\n          <td>\n            <div class=\"font-bold ${isAbnormalDevice(item) ? 'text-red-600' : (finiteHealth(item) === null ? 'text-slate-500' : 'text-green-600')}\">${escapeHtml(finiteHealth(item) === null ? '未登记' : finiteHealth(item))}</div>\n          </td>\n          <td>${escapeHtml(item.nextMaintenanceDays ?? '-')} 天</td>\n          <td class=\"text-right\"><button type=\"button\" data-inspect-label=\"设备 ${escapeHtml(item.name)}\" class=\"focus-ring btn-quiet rounded-lg px-3 py-1.5 text-xs font-bold inline-flex\">查看</button></td>\n        </tr>\n      `).join('') : emptyRow(7, '没有符合条件的设备');\n    }\n\n    function filteredUsers() {\n      const keyword = byId('userKeyword').value.trim().toLowerCase();\n      return state.users.filter(item => {\n        const text = `${item.name} ${item.department} ${item.role} ${item.scope} ${item.status}`.toLowerCase();\n        return !keyword || text.includes(keyword);\n      });\n    }\n\n    function renderUsers() {\n      const rows = filteredUsers();\n      byId('usersTableBody').innerHTML = rows.length ? rows.map(item => `\n        <tr>\n          <td>\n            <div class=\"font-bold text-slate-900\">${escapeHtml(item.name)}</div>\n            <div class=\"mt-1 text-xs text-slate-500\">${escapeHtml(item.id)}</div>\n          </td>\n          <td>${escapeHtml(item.department)}</td>\n          <td><span class=\"chip ${item.role === '管理员' ? 'chip-blue' : 'chip-gray'}\">${escapeHtml(item.role)}</span></td>\n          <td class=\"max-w-lg text-slate-600\">${escapeHtml(item.scope)}</td>\n          <td><span class=\"chip ${statusChip(item.status)}\">${escapeHtml(item.status)}</span></td>\n          <td class=\"text-right\">\n            <button class=\"focus-ring btn-quiet rounded-lg px-3 py-1.5 text-xs font-bold\" data-user-toggle=\"${escapeHtml(item.id)}\">${item.status === '启用' ? '停用' : '启用'}</button>\n          </td>\n        </tr>\n      `).join('') : emptyRow(6, '没有符合条件的用户');\n    }\n\n    function renderLogs() {\n      byId('logList').innerHTML = state.logs.length ? state.logs.map(item => `\n        <div class=\"bg-white border border-gray-100 rounded-xl shadow-sm p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2\">\n          <div>\n            <div class=\"font-bold text-slate-900\">${escapeHtml(item.action)}</div>\n            <div class=\"mt-1 text-sm text-slate-500\">${escapeHtml(item.detail)}</div>\n          </div>\n          <div class=\"text-xs font-bold text-slate-400\">${escapeHtml(item.time)}</div>\n        </div>\n      `).join('') : '<div class=\"bg-white border border-gray-100 rounded-xl shadow-sm p-8 text-center text-slate-500\">暂无系统日志。</div>';\n      byId('countLogs').textContent = state.logs.length;\n    }\n\n    function renderAll() {\n      renderOverview();\n      renderAudits();\n      renderOrderFilters();\n      renderOrders();\n      renderKnowledgeFilters();\n      renderKnowledge();\n      renderDeviceFilters();\n      renderDevices();\n      renderUsers();\n      renderLogs();\n    }\n\n    function setActiveView(view) {\n      state.activeView = view;\n      document.querySelectorAll('.admin-tab').forEach(tab => tab.classList.toggle('active', tab.dataset.view === view));\n      document.querySelectorAll('.section-view').forEach(panel => panel.classList.toggle('active', panel.id === view));\n      const titles = {\n        overview: ['管理总览', '根据后台实时数据汇总审核、工单、知识库和设备状态。'],\n        audit: ['审核中心', '审核员工提交的处理经验，通过后可沉淀为知识案例。'],\n        orders: ['工单监管', '查看当前工单状态、责任班组和处理进度。'],\n        knowledge: ['知识库管理', '管理知识库目录、知识原文与新增知识入口。'],\n        devices: ['设备管理', '监管设备台账、异常状态与保养风险。'],\n        users: ['用户权限', '维护管理员、班组负责人和普通用户的前端权限状态。'],\n        logs: ['系统日志', '查看管理员在当前浏览器中的操作记录。']\n      };\n      byId('viewTitle').textContent = titles[view][0];\n      byId('viewSubtitle').textContent = titles[view][1];\n      history.replaceState(null, '', `#${view}`);\n    }\n\n    function currentRowsForExport() {\n      if (state.activeView === 'audit') return filteredAudits().map(item => ({\n        标题: item.title, 设备: item.device, 关联工单: item.relatedOrder, 提交人: item.submitter, 状态: item.status, 时间: item.submitTime\n      }));\n      if (state.activeView === 'orders') return filteredOrders().map(item => {\n        const sla = orderSlaInfo(item);\n        return {\n          工单编号: item.id,\n          设备: item.device,\n          故障: item.fault,\n          优先级: item.priority,\n          状态: item.status,\n          班组: item.team,\n          响应状态: sla.label,\n          SLA口径: sla.detail,\n          进度: item.progress\n        };\n      });\n      if (state.activeView === 'knowledge') return filteredKnowledge().map(item => ({\n        标题: item.title, 分类: item.category || item.type, 风险: normalizeRisk(item.riskLevel || item.risk), 关键词: (item.keywords || []).join('|')\n      }));\n      if (state.activeView === 'devices') return filteredDevices().map(item => ({\n        编号: item.id, 名称: item.name, 类型: item.type, 区域: item.area, 状态: item.status, 健康分: item.health, 下次保养天数: item.nextMaintenanceDays\n      }));\n      if (state.activeView === 'users') return filteredUsers().map(item => ({\n        编号: item.id, 姓名: item.name, 部门: item.department, 角色: item.role, 权限: item.scope, 状态: item.status\n      }));\n      return [{\n        待审核经验: byId('metricPending').textContent,\n        打开工单: byId('metricOpenOrders').textContent,\n        SLA风险: byId('metricOverdueOrders').textContent,\n        知识条目: byId('metricKnowledge').textContent,\n        异常设备: byId('metricAbnormal').textContent,\n        工单闭环率: `${byId('metricClosureRate').textContent}%`\n      }];\n    }\n\n    function exportCurrentView() {\n      const rows = currentRowsForExport();\n      if (!rows.length) {\n        showFeedback('当前页没有可导出的数据', 'warn');\n        return;\n      }\n      const headers = Object.keys(rows[0]);\n      const csv = '\\ufeff' + [\n        headers.join(','),\n        ...rows.map(row => headers.map(header => `\"${String(row[header] ?? '').replace(/\"/g, '\"\"')}\"`).join(','))\n      ].join('\\n');\n      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });\n      const url = URL.createObjectURL(blob);\n      const link = document.createElement('a');\n      link.href = url;\n      link.download = `管理员端-${state.activeView}-${Date.now()}.csv`;\n      link.click();\n      URL.revokeObjectURL(url);\n      showFeedback('已导出当前页面数据', 'success');\n      addLog('导出数据', `${byId('viewTitle').textContent}，${rows.length} 条`);\n    }\n\n    function applyShortcutFilters(source) {\n      let orderChanged = false;\n      if (source.dataset.orderClearFilter === 'true') {\n        ['orderStatusFilter', 'orderTeamFilter', 'orderPriorityFilter', 'orderSlaFilter', 'orderKeyword'].forEach(id => {\n          if (byId(id)) byId(id).value = '';\n        });\n        orderChanged = true;\n      }\n      const orderFilterMap = {\n        orderStatusFilter: 'orderStatusFilter',\n        orderTeamFilter: 'orderTeamFilter',\n        orderPriorityFilter: 'orderPriorityFilter',\n        orderSlaFilter: 'orderSlaFilter',\n        orderKeyword: 'orderKeyword'\n      };\n      Object.entries(orderFilterMap).forEach(([dataKey, inputId]) => {\n        if (source.dataset[dataKey] !== undefined && byId(inputId)) {\n          byId(inputId).value = source.dataset[dataKey];\n          orderChanged = true;\n        }\n      });\n      if (orderChanged) renderOrders();\n\n      if (source.dataset.deviceKeyword !== undefined && byId('deviceKeyword')) {\n        byId('deviceKeyword').value = source.dataset.deviceKeyword;\n        renderDevices();\n      }\n    }\n\n            const createConfigs = {\n      order: {\n        title: '新增工单',\n        subtitle: '为现场设备创建一条可跟踪的维修工单。',\n        path: '/work-orders',\n        fields: [\n          { name: 'deviceName', label: '设备名称', required: true },\n          { name: 'title', label: '工单标题', required: true },\n          { name: 'problemDesc', label: '故障描述', type: 'textarea', required: true, full: true },\n          { name: 'priority', label: '优先级', type: 'select', options: ['紧急', '高', '中', '低'] },\n          { name: 'contact', label: '责任班组' }\n        ]\n      },\n      device: {\n        title: '新增设备',\n        subtitle: '新增设备会写入设备台账，更新时间自动使用系统时间。',\n        path: '/devices',\n        fields: [\n          { name: 'deviceCode', label: '设备编号', required: true },\n          { name: 'deviceName', label: '设备名称', required: true },\n          { name: 'deviceModel', label: '规格型号', required: true },\n          { name: 'category', label: '设备类型' },\n          { name: 'manufacturer', label: '所属区域' },\n          { name: 'description', label: '备注', type: 'textarea', full: true }\n        ]\n      },\n      library: {\n        title: '新增知识库',\n        subtitle: '创建用于归档审核知识和文档的分类空间。',\n        path: '/knowledge/libraries',\n        fields: [\n          { name: 'name', label: '知识库名称', required: true },\n          { name: 'category', label: '知识类型', type: 'select', options: ['文本', '案例', '规程', '问答', '故障', '设备', '安全', '文档'] },\n          { name: 'description', label: '描述', type: 'textarea', full: true }\n        ]\n      },\n      knowledge: {\n        title: '新增知识',\n        subtitle: '管理员录入的知识会进入审核后的知识治理流程。',\n        path: '/knowledge/items',\n        fields: [\n          { name: 'title', label: '知识标题', required: true },\n          { name: 'knowledgeType', label: '知识类型', type: 'select', options: ['文本', '案例', '规程', '问答', '故障', '设备', '安全', '文档'] },\n          { name: 'libraryId', label: '知识库 ID' },\n          { name: 'deviceId', label: '关联设备 ID' },\n          { name: 'content', label: '知识内容', type: 'textarea', required: true, full: true }\n        ]\n      },\n      document: {\n        title: '上传文档',\n        subtitle: '上传后由管理员端统一审核，并完成解析向量化后供员工端检索。',\n        path: '/knowledge/documents',\n        fields: [\n          { name: 'title', label: '文档标题', required: true },\n          { name: 'libraryId', label: '所属知识库', type: 'select', options: [] },\n          { name: 'deviceId', label: '关联设备 ID' },\n          { name: 'sourceType', label: '来源类型', type: 'select', options: ['上传文档', '文本', '案例', '规程', '问答', '故障', '设备', '安全'] },\n          { name: 'file', label: '选择文件', type: 'file', required: true, full: true, accept: '.pdf,.doc,.docx,.txt,.png,.jpg,.jpeg,.bmp,.webp' }\n        ]\n      },\n      user: {\n        title: '新增用户',\n        subtitle: '创建后可在用户管理中启用、停用和维护基础信息。',\n        path: '/admin/users',\n        fields: [\n          { name: 'username', label: '登录账号', required: true },\n          { name: 'password', label: '初始密码', type: 'password', required: true },\n          { name: 'realName', label: '姓名' },\n          { name: 'phone', label: '手机号' },\n          { name: 'email', label: '邮箱', type: 'email', full: true }\n        ]\n      }\n    };\n\n    let activeCreateType = '';\n\n    function createOptionMarkup(option) {\n      const value = typeof option === 'object' ? option.value : option;\n      const label = typeof option === 'object' ? option.label : option;\n      return `<option value=\"${escapeHtml(value)}\">${escapeHtml(label)}</option>`;\n    }\n\n    function renderCreateField(field) {\n      const classes = 'mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none';\n      const required = field.required ? ' required' : '';\n      const accept = field.accept ? ` accept=\"${escapeHtml(field.accept)}\"` : '';\n      let control = `<input name=\"${field.name}\" type=\"${field.type || 'text'}\" class=\"${classes}\"${required}${accept}>`;\n      if (field.type === 'textarea') control = `<textarea name=\"${field.name}\" rows=\"4\" class=\"${classes}\"${required}></textarea>`;\n      if (field.type === 'select') {\n        control = `<select name=\"${field.name}\" class=\"${classes}\">${(field.options || []).map(createOptionMarkup).join('')}</select>`;\n      }\n      return `<label class=\"text-xs font-bold text-blue-700 ${field.full ? 'sm:col-span-2' : ''}\">${escapeHtml(field.label)}${control}</label>`;\n    }\n\n    function openCreateModal(type) {\n      const config = createConfigs[type];\n      if (!config) return;\n      activeCreateType = type;\n      const fields = config.fields.map(field => {\n        if (type === 'document' && field.name === 'libraryId') {\n          return {\n            ...field,\n            options: [\n              { value: '', label: '暂无摘要' },\n              ...state.libraries.map(library => ({\n                value: String(library.id),\n                label: `${library.name} / ${library.category || '未分类'}`\n              }))\n            ]\n          };\n        }\n        return field;\n      });\n      byId('createModalTitle').textContent = config.title;\n      byId('createModalSubtitle').textContent = config.subtitle;\n      byId('createFields').innerHTML = fields.map(renderCreateField).join('');\n      byId('createModal').classList.remove('hidden');\n      byId('createModal').classList.add('flex');\n      byId('createFields').querySelector('input, textarea, select')?.focus();\n    }\n\n    function closeCreateModal() {\n      byId('createModal').classList.add('hidden');\n      byId('createModal').classList.remove('flex');\n      byId('createForm').reset();\n      activeCreateType = '';\n    }\n\n    async function submitCreateForm(event) {\n      event.preventDefault();\n      const config = createConfigs[activeCreateType];\n      if (!config) return;\n      const form = event.currentTarget;\n      const submit = byId('createSubmitBtn');\n      const formData = new FormData(form);\n      const payload = Object.fromEntries(formData.entries());\n      if (activeCreateType === 'device') {\n        const systemTime = new Date().toISOString();\n        payload.updatedAt = systemTime;\n        payload.updateTime = systemTime;\n        payload.modifiedAt = systemTime;\n      }\n      submit.disabled = true;\n      try {\n        if (activeCreateType === 'document') {\n          const file = form.querySelector('input[type=\"file\"]')?.files?.[0];\n          if (!file) {\n            showFeedback('请选择要上传的文件', 'warn');\n            return;\n          }\n          const libraryId = String(payload.libraryId || '').trim();\n          const sourceMap = { '上传文档': 'UPLOAD', '文本': 'TEXT', '案例': 'CASE', '规程': 'SOP', '问答': 'FAQ', '故障': 'FAULT', '设备': 'DEVICE', '安全': 'SAFETY' };\n          const sourceType = libraryId ? `LIBRARY:${libraryId}` : (sourceMap[payload.sourceType] || String(payload.sourceType || 'UPLOAD').trim() || 'UPLOAD');\n          await window.MaintenanceApi.uploadKnowledgeDocument({\n            title: payload.title,\n            sourceType,\n            deviceId: payload.deviceId ? Number(payload.deviceId) : undefined,\n            file\n          });\n        } else {\n          await adminRequest('POST', config.path, payload);\n        }\n        await addLog(config.title, payload.title || payload.name || payload.deviceName || payload.username || '');\n        closeCreateModal();\n        await loadData();\n        renderAll();\n        showFeedback(`${config.title}已提交，列表已刷新`, 'success');\n      } catch (error) {\n        showFeedback(`${config.title}失败：${error.message}`, 'error');\n      } finally {\n        submit.disabled = false;\n      }\n    }\n\n    async function toggleUser(user) {\n      const nextStatus = user.status === '启用' ? '停用' : '启用';\n      try {\n        await adminRequest('PATCH', `/users/${encodeURIComponent(user.id)}/status`, { status: nextStatus });\n        await loadData();\n        renderAll();\n        showFeedback(`${user.name} 已${nextStatus}`, 'success');\n      } catch (error) {\n        showFeedback(`调整用户状态失败：${error.message}`, 'error');\n      }\n    }\n\n            function bindEvents() {\n      document.querySelectorAll('.admin-tab').forEach(tab => {\n        tab.addEventListener('click', () => setActiveView(tab.dataset.view));\n      });\n      document.body.addEventListener('click', event => {\n        const jump = event.target.closest('[data-jump]');\n        if (jump) {\n          setActiveView(jump.dataset.jump);\n          applyShortcutFilters(jump);\n        }\n        const auditAction = event.target.closest('[data-audit-action]');\n        if (auditAction) {\n          handleAudit(auditAction.dataset.id, auditAction.dataset.auditAction === 'approve' ? '已通过' : '已驳回');\n        }\n        const auditDetail = event.target.closest('[data-audit-detail]');\n        if (auditDetail) {\n          openAuditDetail(auditDetail.dataset.auditDetail);\n        }\n        const auditBatchAction = event.target.closest('[data-audit-batch-action]');\n        if (auditBatchAction) handleBatchAudit(auditBatchAction.dataset.auditBatchAction);\n        const auditDelete = event.target.closest('[data-audit-delete]');\n        if (auditDelete) deleteAudit(auditDelete.dataset.auditDelete);\n        if (event.target.closest('[data-delete-confirm-close]')) closeDeleteConfirm(false);\n        const userToggle = event.target.closest('[data-user-toggle]');\n        if (userToggle) {\n          const user = state.users.find(item => item.id === userToggle.dataset.userToggle);\n          if (user) toggleUser(user);\n        }\n        const createButton = event.target.closest('[data-create-type]');\n        if (createButton) openCreateModal(createButton.dataset.createType);\n        if (event.target.closest('[data-modal-close]')) closeCreateModal();\n        const libraryFilter = event.target.closest('[data-library-filter]');\n        if (libraryFilter) {\n          byId('knowledgeLibraryFilter').value = libraryFilter.dataset.libraryFilter;\n          renderKnowledge();\n        }\n        const knowledgeDetail = event.target.closest('[data-knowledge-detail]');\n        if (knowledgeDetail) {\n          openKnowledgeDetail(knowledgeDetail.dataset.knowledgeDetail, knowledgeDetail.dataset.knowledgeTitle);\n        }\n        if (event.target.closest('[data-knowledge-detail-close]')) closeKnowledgeDetail();\n        if (event.target.closest('[data-audit-detail-close]')) closeAuditDetail();\n        const auditDetailAction = event.target.closest('[data-audit-detail-action]');\n        if (auditDetailAction && activeAuditDetail) {\n          if (auditDetailAction.dataset.auditDetailAction === 'approve') handleAudit(activeAuditDetail.id, '已通过');\n          if (auditDetailAction.dataset.auditDetailAction === 'reject') handleAudit(activeAuditDetail.id, '已驳回');\n        }\n        const auditDetailDelete = event.target.closest('[data-audit-detail-delete]');\n        if (auditDetailDelete && activeAuditDetail) deleteAudit(activeAuditDetail.id);\n        const inspect = event.target.closest('[data-inspect-label]');\n        if (inspect) {\n          showFeedback(`${inspect.dataset.inspectLabel}：已打开详情或执行当前操作`, 'info');\n        }\n        const orderDetail = event.target.closest('[data-order-detail]');\n        if (orderDetail) {\n          openOrderDetail(orderDetail.dataset.orderDetail);\n        }\n        if (event.target.closest('[data-order-detail-close]')) closeOrderDetail();\n      });\n      byId('orderDetailModal').addEventListener('click', event => {\n        if (event.target === byId('orderDetailModal')) closeOrderDetail();\n      });\n      byId('auditDetailModal').addEventListener('click', event => {\n        if (event.target === byId('auditDetailModal')) closeAuditDetail();\n      });\n      byId('knowledgeDetailModal').addEventListener('click', event => {\n        if (event.target === byId('knowledgeDetailModal')) closeKnowledgeDetail();\n      });\n      byId('orderAssignmentForm').addEventListener('submit', saveOrderAssignment);\n      ['auditStatusFilter', 'auditSourceFilter', 'auditKeyword'].forEach(id => byId(id).addEventListener('input', renderAudits));\n      byId('auditTableBody').addEventListener('change', event => {\n        const checkbox = event.target.closest('[data-audit-select]');\n        if (!checkbox) return;\n        if (checkbox.checked) selectedAuditIds.add(checkbox.dataset.auditSelect);\n        else selectedAuditIds.delete(checkbox.dataset.auditSelect);\n        updateAuditSelectionState();\n      });\n      byId('auditSelectAll').addEventListener('change', event => {\n        filteredAudits().forEach(item => {\n          if (event.target.checked) selectedAuditIds.add(String(item.id));\n          else selectedAuditIds.delete(String(item.id));\n        });\n        renderAudits();\n      });\n      byId('auditClearSelectionBtn').addEventListener('click', () => {\n        selectedAuditIds.clear();\n        renderAudits();\n      });\n      byId('deleteConfirmSubmit').addEventListener('click', () => closeDeleteConfirm(true));\n      byId('deleteConfirmModal').addEventListener('click', event => {\n        if (event.target === byId('deleteConfirmModal')) closeDeleteConfirm(false);\n      });\n      document.addEventListener('keydown', event => {\n        if (event.key === 'Escape' && !byId('deleteConfirmModal').classList.contains('hidden')) closeDeleteConfirm(false);\n        if (event.key === 'Escape' && !byId('orderDetailModal').classList.contains('hidden')) closeOrderDetail();\n        if (event.key === 'Escape' && !byId('auditDetailModal').classList.contains('hidden')) closeAuditDetail();\n        if (event.key === 'Escape' && !byId('knowledgeDetailModal').classList.contains('hidden')) closeKnowledgeDetail();\n      });\n      byId('auditClearBtn').addEventListener('click', () => {\n        byId('auditStatusFilter').value = '';\n        byId('auditSourceFilter').value = '';\n        byId('auditKeyword').value = '';\n        renderAudits();\n      });\n      ['orderStatusFilter', 'orderTeamFilter', 'orderPriorityFilter', 'orderSlaFilter', 'orderKeyword'].forEach(id => byId(id).addEventListener('input', renderOrders));\n      ['knowledgeLibraryFilter', 'knowledgeRiskFilter', 'knowledgeKeyword'].forEach(id => byId(id).addEventListener('input', renderKnowledge));\n      ['deviceTypeFilter', 'deviceStatusFilter', 'deviceKeyword'].forEach(id => byId(id).addEventListener('input', renderDevices));\n      byId('userKeyword').addEventListener('input', renderUsers);\n      byId('refreshBtn').addEventListener('click', async () => {\n        try {\n          await loadData();\n          renderAll();\n          showFeedback('数据已刷新', 'success');\n          addLog('刷新数据', '管理员刷新了当前数据');\n        } catch (error) {\n          showFeedback(`刷新失败：${error.message}`, 'error');\n        }\n      });\n      byId('exportBtn').addEventListener('click', exportCurrentView);\n      byId('createForm').addEventListener('submit', submitCreateForm);\n    }\n\n    async function bootstrap() {\n      bindEvents();\n      const hashView = location.hash.replace('#', '');\n      if (hashView && byId(hashView)) setActiveView(hashView);\n      try {\n        await loadData();\n        renderAll();\n        setInterval(async () => {\n          if (document.hidden) return;\n          try {\n            await loadData();\n            renderAll();\n          } catch (error) {\n            console.warn('[admin] auto refresh failed:', error);\n          }\n        }, 10000);\n      } catch (error) {\n        showFeedback(`管理员端数据加载失败：${error.message}`, 'error');\n      }\n    }\n\n    bootstrap();" },
