@@ -459,6 +459,7 @@ type MessageFeedbackState = {
 const DEVICE_STORAGE_KEY = 'workbench-chat-device-id'
 const DRAFT_STORAGE_KEY = 'workbench-chat-draft'
 const CHAT_MESSAGES_STORAGE_KEY = 'workbench-chat-messages'
+const RECENT_KNOWLEDGE_STORAGE_KEY = 'aifix-created-knowledge-items'
 type UserPage = 'dashboard' | 'tasks' | 'knowledge' | 'devices'
 
 const route = useRoute()
@@ -619,7 +620,7 @@ async function loadWorkbenchData() {
   ])
   if (ordersResult.status === 'fulfilled') workOrders.value = rows(ordersResult.value).map(normalizeOrder)
   if (devicesResult.status === 'fulfilled') devices.value = rows(devicesResult.value).map(normalizeDevice)
-  if (knowledgeResult.status === 'fulfilled') knowledgeItems.value = rows(knowledgeResult.value).map(normalizeKnowledge)
+  if (knowledgeResult.status === 'fulfilled') knowledgeItems.value = mergeKnowledgeRows(rows(knowledgeResult.value))
 }
 
 function rows(value: unknown): Record<string, unknown>[] {
@@ -688,6 +689,26 @@ function normalizeKnowledge(row: Record<string, unknown>): WorkbenchKnowledge {
     source: text(row.sourceType || row.libraryName, '知识库'),
     deviceType: text(row.deviceType || row.deviceModel || row.device, '通用'),
     citations: Number(row.citations || row.hit || 0)
+  }
+}
+
+function mergeKnowledgeRows(apiRows: Record<string, unknown>[]) {
+  const merged = [...readRecentKnowledgeRows(), ...apiRows].map(normalizeKnowledge)
+  const seen = new Set<string>()
+  return merged.filter((item) => {
+    const key = item.id || `${item.title}-${item.device}-${item.type}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+function readRecentKnowledgeRows(): Record<string, unknown>[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(RECENT_KNOWLEDGE_STORAGE_KEY) || '[]')
+    return Array.isArray(parsed) ? parsed.filter(isRecord) : []
+  } catch {
+    return []
   }
 }
 

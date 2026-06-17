@@ -171,9 +171,9 @@ function Invoke-BackendPackage {
         Push-Location $BackendRoot
         try {
             if ($isWindows) {
-                & $wrapperPath -q -DskipTests package
+                & $wrapperPath -q -DskipTests clean package
             } else {
-                & sh $wrapperPath -q -DskipTests package
+                & sh $wrapperPath -q -DskipTests clean package
             }
             if ($LASTEXITCODE -ne 0) {
                 throw "Backend Maven package failed."
@@ -191,7 +191,7 @@ function Invoke-BackendPackage {
         -v "aifix_maven_cache:/root/.m2" `
         -w /workspace `
         maven:3.9.11-eclipse-temurin-17 `
-        mvn -q -DskipTests package
+        mvn -q -DskipTests clean package
     if ($LASTEXITCODE -ne 0) {
         throw "Backend Maven package failed."
     }
@@ -247,7 +247,10 @@ function Invoke-FullDockerComposeStartup {
     Push-Location $BackendRoot
     try {
         Write-Host "Recreating backend container so Docker DNS/env changes are applied..."
-        docker compose --env-file $EffectiveEnvFile rm -sf backend *> $null
+        $cleanupOutput = docker compose --env-file $EffectiveEnvFile rm -sf backend mysql-setup 2>&1
+        if ($cleanupOutput) {
+            $cleanupOutput | ForEach-Object { Write-Host $_ }
+        }
         Write-Host "Backend container cleanup finished."
 
         $composeOutput = docker compose --env-file $EffectiveEnvFile up -d --build --remove-orphans --pull never 2>&1
@@ -507,7 +510,7 @@ Wait-HttpReady -Url "$backendBaseUrl/api/health" -TimeoutSeconds $ServiceTimeout
 Wait-HttpReady -Url "$frontendBaseUrl/" -TimeoutSeconds $ServiceTimeoutSeconds
 
 $health = Invoke-RestMethod -Uri "$backendBaseUrl/api/health" -Method Get -TimeoutSec 15
-if ($health.code -ne 200 -or $health.data.status -ne "UP") {
+if ($health.code -ne 200 -or $health.data.components.application.status -ne "UP") {
     throw "Backend health check failed."
 }
 

@@ -25,6 +25,29 @@ const MOCK_DELAY = 220
 const mockWorkOrders: WorkOrderDetail[] = workOrderRows.map((item) => ({ ...item }))
 const mockKnowledge: KnowledgeRow[] = knowledgeRows.map((item) => ({ ...item }))
 const mockExperiences: ExperienceSubmission[] = experienceRows.map((item) => ({ ...item }))
+type MockKnowledgeLibrary = {
+  id: string
+  name: string
+  category: string
+  description: string
+  itemCount: number
+  owner?: string
+  createdAt?: string
+}
+const mockKnowledgeLibraries: MockKnowledgeLibrary[] = [
+  { id: 'lib-001', name: '检修手册库', category: '文档', description: '设备维修手册、操作指南和安全规范。', itemCount: mockKnowledge.filter((item) => item.type === 'PDF').length, owner: '设备管理部' },
+  { id: 'lib-002', name: '故障经验库', category: '案例', description: '现场人员沉淀并通过审核的处理经验。', itemCount: mockKnowledge.filter((item) => item.type === '案例').length, owner: '检修班组' },
+  { id: 'lib-003', name: '标准作业库', category: '规程', description: 'SOP、点检流程和闭环要求。', itemCount: mockKnowledge.filter((item) => item.type !== 'PDF' && item.type !== '案例').length, owner: '安全质量部' }
+]
+const mockAttachments = [
+  { id: 'att-001', name: 'DX-2025 控制柜现场照片.jpg', contentType: 'image/jpeg', size: 482560, createdAt: '2026-06-12 10:24:00' },
+  { id: 'att-002', name: 'GX-420 压力复测记录.csv', contentType: 'text/csv', size: 18432, createdAt: '2026-06-13 16:08:00' }
+]
+const mockAdminLogs = [
+  { id: 'log-001', operatorName: '系统管理员', action: '审核经验', detail: '通过 E03 报警处理经验并写入知识库', createdAt: '2026-06-15 09:20:00' },
+  { id: 'log-002', operatorName: '系统管理员', action: '维护设备', detail: '更新 GX-420 高压泵站下次保养计划', createdAt: '2026-06-15 14:35:00' },
+  { id: 'log-003', operatorName: '审核员', action: '导出数据', detail: '导出管理员端知识库治理报表', createdAt: '2026-06-16 10:02:00' }
+]
 
 const deviceDetailSeed: Record<string, Partial<DeviceRow>> = {
   'device-001': {
@@ -104,6 +127,52 @@ const deviceDetailSeed: Record<string, Partial<DeviceRow>> = {
   }
 }
 
+export const mockKnowledgeMutations = {
+  getKnowledgeList(params?: Record<string, unknown>) {
+    const keyword = String(params?.keyword || '').trim()
+    const rows = keyword ? mockKnowledge.filter((item) => `${item.title}${item.device}${item.type}`.includes(keyword)) : mockKnowledge
+    return wait<KnowledgeRow[]>(rows)
+  },
+
+  getKnowledgeLibraries() {
+    return wait(mockKnowledgeLibraries)
+  },
+
+  createKnowledgeLibrary(data: Record<string, unknown>) {
+    const created: MockKnowledgeLibrary = {
+      id: `lib-${Date.now()}`,
+      name: String(data.name || '新知识库'),
+      category: String(data.category || '自定义'),
+      description: String(data.description || '用于沉淀检修资料、故障案例和标准作业要求。'),
+      itemCount: 0,
+      owner: String(data.owner || '当前用户'),
+      createdAt: new Date().toLocaleString('zh-CN', { hour12: false })
+    }
+    mockKnowledgeLibraries.unshift(created)
+    return wait(created)
+  },
+
+  createKnowledgeItem(data: Record<string, unknown>) {
+    const created: KnowledgeRow = {
+      id: `kb-${Date.now()}`,
+      title: String(data.title || '新知识条目'),
+      device: String(data.device || '通用设备'),
+      type: String(data.type || '案例'),
+      status: '待审核'
+    }
+    mockKnowledge.unshift(created)
+    const library = mockKnowledgeLibraries.find((item) => item.id === String(data.libraryId || ''))
+    if (library) library.itemCount += 1
+    return wait({
+      ...created,
+      source: String(data.source || '人工录入'),
+      summary: String(data.summary || data.content || '该条目已提交，等待管理员审核后纳入正式知识库。'),
+      content: String(data.content || '暂无正文。'),
+      updatedAt: new Date().toLocaleString('zh-CN', { hour12: false })
+    })
+  }
+}
+
 function enrichDevice(row: DeviceRow): DeviceRow {
   return {
     ...row,
@@ -180,6 +249,20 @@ export const mockApi = {
     return wait<WorkOrderDetail>(mockWorkOrders.find((item) => item.id === id) || mockWorkOrders[0])
   },
 
+  closeWorkOrder(id: string, data?: Record<string, unknown>) {
+    const row = mockWorkOrders.find((item) => item.id === id || item.code === id)
+    if (row) {
+      row.status = '已关闭'
+      row.finishTime = new Date().toLocaleString('zh-CN', { hour12: false })
+      row.record = String(data?.record || row.record || '工单已闭环。')
+      row.timeline = [
+        ...(row.timeline || []),
+        { time: '刚刚', title: '工单闭环', desc: row.record }
+      ]
+    }
+    return wait<WorkOrderDetail>(row || mockWorkOrders[0])
+  },
+
   createWorkOrder(data: CreateWorkOrderRequest) {
     const created: WorkOrderDetail = {
       id: `wo-${Date.now()}`,
@@ -232,6 +315,23 @@ export const mockApi = {
     const keyword = String(params?.keyword || '').trim()
     const rows = keyword ? mockKnowledge.filter((item) => `${item.title}${item.device}${item.type}`.includes(keyword)) : mockKnowledge
     return wait<KnowledgeRow[]>(rows)
+  },
+
+  getKnowledgeDetail(id: string) {
+    const row = mockKnowledge.find((item) => item.id === id) || mockKnowledge[0]
+    return wait({
+      ...row,
+      summary: `${row.title} 已纳入知识库，可用于智能问答、检修指引和工单闭环引用。`,
+      content: `适用设备：${row.device}。\n关键内容：先确认安全隔离，再结合报警码、设备状态和历史工单逐项排查。`
+    })
+  },
+
+  getKnowledgeLibraries() {
+    return wait([
+      { id: 'lib-001', name: '检修手册库', category: '文档', description: '设备维修手册、操作指南和安全规范。', itemCount: mockKnowledge.filter((item) => item.type === 'PDF').length },
+      { id: 'lib-002', name: '故障经验库', category: '案例', description: '现场人员沉淀并通过审核的处理经验。', itemCount: mockKnowledge.filter((item) => item.type === '案例').length },
+      { id: 'lib-003', name: '标准作业库', category: '规程', description: 'SOP、点检流程和闭环要求。', itemCount: mockKnowledge.filter((item) => item.type !== 'PDF' && item.type !== '案例').length }
+    ])
   },
 
   searchKnowledge(data: FormData | Record<string, unknown>) {
@@ -383,6 +483,24 @@ export const mockApi = {
     }
     mockWorkOrders.unshift(created)
     return wait<WorkOrderDetail>(created)
+  },
+
+  getAttachmentDetail(id: string) {
+    return wait(mockAttachments.find((item) => item.id === id) || { id, name: '演示附件.pdf', contentType: 'application/pdf', size: 65536, createdAt: new Date().toLocaleString('zh-CN', { hour12: false }) })
+  },
+
+  deleteAttachment(id: string) {
+    const index = mockAttachments.findIndex((item) => item.id === id)
+    if (index >= 0) mockAttachments.splice(index, 1)
+    return wait({ id, deleted: true })
+  },
+
+  getAdminLogs(params?: Record<string, unknown>) {
+    const keyword = String(params?.keyword || '').trim()
+    const rows = keyword
+      ? mockAdminLogs.filter((item) => `${item.operatorName}${item.action}${item.detail}${item.createdAt}`.includes(keyword))
+      : mockAdminLogs
+    return wait(rows)
   },
 
   multimodalSearch(data: FormData | Record<string, unknown>) {

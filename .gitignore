@@ -7,6 +7,8 @@ dist
 .env.local
 .env
 backend/.env
+.idea/
+frontend/.tmp-5173-check/
 e2e-browser-test/playwright-report/
 e2e-browser-test/test-results/
 e2e-browser-test/screenshots/*

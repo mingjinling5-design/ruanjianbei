@@ -123,9 +123,9 @@ function Invoke-BackendPackage {
         Push-Location $BackendRoot
         try {
             if ($isWindows) {
-                & $wrapperPath -q -DskipTests package
+                & $wrapperPath -q -DskipTests clean package
             } else {
-                & sh $wrapperPath -q -DskipTests package
+                & sh $wrapperPath -q -DskipTests clean package
             }
             if ($LASTEXITCODE -ne 0) {
                 throw "Backend Maven package failed."
@@ -143,7 +143,7 @@ function Invoke-BackendPackage {
         -v "aifix_maven_cache:/root/.m2" `
         -w /workspace `
         maven:3.9.11-eclipse-temurin-17 `
-        mvn -q -DskipTests package
+        mvn -q -DskipTests clean package
     if ($LASTEXITCODE -ne 0) {
         throw "Backend Maven package failed."
     }
@@ -212,8 +212,12 @@ Invoke-BackendPackage -BackendRoot $backendRoot
 Push-Location $backendRoot
 try {
     Write-Host "Recreating backend container so Docker DNS/env changes are applied..."
-    docker compose --env-file $effectiveEnvFile rm -sf backend
-    if ($LASTEXITCODE -ne 0) {
+    $cleanupOutput = docker compose --env-file $effectiveEnvFile rm -sf backend mysql-setup 2>&1
+    $cleanupExitCode = $LASTEXITCODE
+    if ($cleanupOutput) {
+        $cleanupOutput | ForEach-Object { Write-Host $_ }
+    }
+    if ($cleanupExitCode -ne 0) {
         throw "Docker Compose backend cleanup failed."
     }
 

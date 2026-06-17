@@ -1,5 +1,5 @@
 import http from './http'
-import { mockApi } from './mock'
+import { mockApi, mockKnowledgeMutations } from './mock'
 import type {
   ChatRequest,
   ChatImageEvidence,
@@ -734,7 +734,7 @@ export const api = {
     routeRequest<WorkOrderDetail>(apiRoutes.workOrders.updateWorkOrder, { pathParams: { id }, data }),
 
   closeWorkOrder: (id: string, data?: Record<string, unknown>) =>
-    routeRequest<WorkOrderDetail>(apiRoutes.workOrders.closeWorkOrder, { pathParams: { id }, data }),
+    request<WorkOrderDetail>(() => mockApi.closeWorkOrder(id, data), () => http.post(`/work-orders/${encodeURIComponent(id)}/close`, data)),
 
   chat: (data: ChatRequest) =>
     request<ChatResult>(
@@ -752,28 +752,28 @@ export const api = {
     streamChatRequest(data, callbacks),
 
   getKnowledgeList: (params?: Record<string, unknown>) =>
-    request<KnowledgeRow[]>(() => mockApi.getKnowledgeList(params), () => http.get('/knowledge', { params })),
+    request<KnowledgeRow[]>(() => mockKnowledgeMutations.getKnowledgeList(params), () => http.get('/knowledge', { params })),
 
   listKnowledge: (params?: Record<string, unknown>) =>
-    routeRequest<KnowledgeRow[]>(apiRoutes.knowledge.listKnowledge, { params }),
+    request<KnowledgeRow[]>(() => mockKnowledgeMutations.getKnowledgeList(params), () => http.get('/knowledge/documents', { params })),
 
   getKnowledgeDetail: (id: string) =>
-    routeRequest<KnowledgeRow>(apiRoutes.knowledge.getKnowledgeDetail, { pathParams: { id } }),
+    request<KnowledgeRow>(() => mockApi.getKnowledgeDetail(id) as Promise<KnowledgeRow>, () => http.get(`/knowledge/${encodeURIComponent(id)}`)),
 
   getKnowledgeLibraries: (params?: Record<string, unknown>) =>
-    routeRequest(apiRoutes.knowledge.getKnowledgeLibraries, { params }),
+    request(() => mockKnowledgeMutations.getKnowledgeLibraries(), () => http.get('/knowledge/libraries', { params })),
 
   listKnowledgeLibraries: (params?: Record<string, unknown>) =>
-    routeRequest(apiRoutes.knowledge.getKnowledgeLibraries, { params }),
+    request(() => mockKnowledgeMutations.getKnowledgeLibraries(), () => http.get('/knowledge/libraries', { params })),
 
   createKnowledgeLibrary: (data: Record<string, unknown>) =>
-    routeRequest(apiRoutes.knowledge.createKnowledgeLibrary, { data }),
+    request(() => mockKnowledgeMutations.createKnowledgeLibrary(data), () => http.post('/knowledge/libraries', data)),
 
   updateKnowledgeLibrary: (id: string, data: Record<string, unknown>) =>
     routeRequest(apiRoutes.knowledge.updateKnowledgeLibrary, { pathParams: { id }, data }),
 
   createKnowledgeItem: (data: Record<string, unknown>) =>
-    routeRequest(apiRoutes.knowledge.createKnowledgeItem, { data }),
+    request(() => mockKnowledgeMutations.createKnowledgeItem(data), () => http.post('/knowledge/items', data)),
 
   updateKnowledgeItem: (id: string, data: Record<string, unknown>) =>
     routeRequest(apiRoutes.knowledge.updateKnowledgeItem, { pathParams: { id }, data }),
@@ -901,19 +901,19 @@ export const api = {
     routeRequest(apiRoutes.attachments.createAttachmentRecord, { data }),
 
   getAttachmentDetail: (id: string) =>
-    routeRequest(apiRoutes.attachments.getAttachmentDetail, { pathParams: { id } }),
+    request(() => mockApi.getAttachmentDetail(id), () => http.get(`/attachments/${encodeURIComponent(id)}`)),
 
   uploadAttachment: (data: FormData | Record<string, unknown>) =>
     routeRequest(apiRoutes.attachments.uploadAttachment, { data }),
 
   deleteAttachment: (id: string) =>
-    routeRequest(apiRoutes.attachments.deleteAttachment, { pathParams: { id } }),
+    request(() => mockApi.deleteAttachment(id), () => http.delete(`/attachments/${encodeURIComponent(id)}`)),
 
   getAdminLogs: (params?: Record<string, unknown>) =>
-    routeRequest(apiRoutes.admin.getAdminLogs, { params }),
+    request(() => mockApi.getAdminLogs(params), () => http.get('/admin/logs', { params })),
 
   listAdminLogs: (params?: Record<string, unknown>) =>
-    routeRequest(apiRoutes.admin.getAdminLogs, { params }),
+    request(() => mockApi.getAdminLogs(params), () => http.get('/admin/logs', { params })),
 
   createAdminLog: (data: Record<string, unknown>) =>
     routeRequest(apiRoutes.admin.createAdminLog, { data }),

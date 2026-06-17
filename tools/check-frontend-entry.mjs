@@ -39,6 +39,10 @@ const allowedLegacyBridgeFiles = new Set([
   'src/legacy/scripts/api-interface.js'
 ])
 
+const allowedPublicAssets = new Set([
+  'public/favicon.svg'
+])
+
 async function walk(dir, results = []) {
   const entries = await fs.readdir(dir, { withFileTypes: true })
   for (const entry of entries) {
@@ -61,6 +65,7 @@ for (const file of files) {
   const normalized = relative.split(path.sep).join('/')
   if (normalized.startsWith('del/')) continue
   if (allowedLegacyBridgeFiles.has(normalized)) continue
+  if (allowedPublicAssets.has(normalized)) continue
   if (normalized.includes('/public/')) violations.push(normalized)
   if (blockedPatterns.some((pattern) => pattern.test(normalized))) violations.push(normalized)
   if (path.dirname(normalized) === '.' && normalized !== 'index.html') {

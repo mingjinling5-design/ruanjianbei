@@ -36,7 +36,7 @@ services:
       MYSQL_USER: ${MYSQL_USER:-aifix}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-aifix123}
       TZ: Asia/Shanghai
-    command: ["sh", "/docker/mysql/init-user.sh"]
+    command: ["sh", "-c", "tr -d '\r' < /docker/mysql/init-user.sh | sh"]
     volumes:
       - ./docker/mysql/init-user.sh:/docker/mysql/init-user.sh:ro
 
@@ -151,8 +151,6 @@ services:
     container_name: aifix-frontend
     restart: unless-stopped
     depends_on:
-      backend:
-        condition: service_started
       frontend-builder:
         condition: service_completed_successfully
     ports:

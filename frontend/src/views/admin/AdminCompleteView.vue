@@ -27,6 +27,12 @@
           <button class="admin-tab px-4 py-2 rounded cursor-pointer transition" data-view="logs">
             <span>系统日志</span><span id="countLogs" class="hidden">0</span>
           </button>
+          <button class="admin-tab px-4 py-2 rounded cursor-pointer transition" data-view="profile">
+            <span>个人中心</span>
+          </button>
+          <button class="admin-tab px-4 py-2 rounded cursor-pointer transition" data-view="settings">
+            <span>设置中心</span>
+          </button>
         </div>
         <div class="flex items-center space-x-5">
           <div class="relative cursor-pointer hover:text-gray-200">
@@ -590,6 +596,157 @@
             </div>
             <div id="logList" class="space-y-2"></div>
           </section>
+
+          <section id="profile" class="section-view fade-in space-y-4">
+            <div class="grid gap-4 xl:grid-cols-[320px_1fr]">
+              <aside class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
+                <div class="flex items-center gap-4">
+                  <span id="adminProfileAvatar" class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-blue-700 text-2xl font-black text-white">管</span>
+                  <div>
+                    <h3 id="adminProfileDisplayName" class="text-lg font-black text-slate-900">系统管理员</h3>
+                    <p id="adminProfileDisplayMeta" class="mt-1 text-sm text-slate-500">平台治理中心 / 信息技术部</p>
+                  </div>
+                </div>
+                <div class="mt-5 grid gap-2 text-sm">
+                  <div class="rounded-lg border border-blue-100 bg-blue-50/70 p-3">
+                    <span class="text-xs font-bold text-blue-700">账号状态</span>
+                    <b class="mt-1 block text-slate-900">已启用</b>
+                  </div>
+                  <div class="rounded-lg border border-gray-100 bg-slate-50 p-3">
+                    <span class="text-xs font-bold text-slate-500">最近保存</span>
+                    <b id="adminProfileSavedAt" class="mt-1 block text-slate-900">尚未保存</b>
+                  </div>
+                </div>
+              </aside>
+
+              <form id="adminProfileForm" class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
+                <div class="mb-4">
+                  <h3 class="font-black text-slate-900">个人中心</h3>
+                  <p class="mt-1 text-sm text-slate-500">维护管理员展示信息，保存后会同步到顶部账号区域。</p>
+                </div>
+                <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <label class="text-xs font-bold text-blue-700">登录账号
+                    <input id="adminProfileUsername" name="username" disabled class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm text-slate-500" />
+                  </label>
+                  <label class="text-xs font-bold text-blue-700">姓名
+                    <input id="adminProfileName" name="name" required maxlength="24" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-blue-500" placeholder="请输入姓名" />
+                  </label>
+                  <label class="text-xs font-bold text-blue-700">手机号
+                    <input id="adminProfilePhone" name="phone" maxlength="11" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-blue-500" placeholder="请输入 11 位手机号" />
+                  </label>
+                  <label class="text-xs font-bold text-blue-700">邮箱
+                    <input id="adminProfileEmail" name="email" type="email" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-blue-500" placeholder="name@example.com" />
+                  </label>
+                  <label class="text-xs font-bold text-blue-700">部门
+                    <input id="adminProfileDepartment" name="department" maxlength="32" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-blue-500" placeholder="请输入部门" />
+                  </label>
+                  <label class="text-xs font-bold text-blue-700">岗位
+                    <input id="adminProfileRoleTitle" name="roleTitle" maxlength="32" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-blue-500" placeholder="例如：平台管理员" />
+                  </label>
+                </div>
+                <div id="adminProfileError" class="mt-4 hidden rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm font-bold text-red-700"></div>
+                <div class="mt-5 flex flex-wrap justify-end gap-2 border-t border-gray-100 pt-4">
+                  <button id="adminProfileResetBtn" type="button" class="focus-ring btn-quiet rounded-lg px-4 py-2 text-sm font-bold">重置</button>
+                  <button id="adminProfileSaveBtn" type="submit" class="focus-ring btn-primary rounded-lg px-4 py-2 text-sm font-bold"><i class="fa-solid fa-floppy-disk mr-1.5"></i>保存个人信息</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
+              <div class="mb-4 flex items-center justify-between gap-3">
+                <div>
+                  <h3 class="font-black text-slate-900">账号安全</h3>
+                  <p class="mt-1 text-sm text-slate-500">本地演示模式下会校验新密码格式，真实部署时应接入后端修改密码接口。</p>
+                </div>
+              </div>
+              <form id="adminPasswordForm" class="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <input id="adminOldPassword" type="password" class="rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-blue-500" placeholder="当前密码" />
+                <input id="adminNewPassword" type="password" class="rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-blue-500" placeholder="新密码不少于 6 位" />
+                <div class="flex gap-2">
+                  <input id="adminConfirmPassword" type="password" class="min-w-0 flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-blue-500" placeholder="确认新密码" />
+                  <button id="adminPasswordSaveBtn" type="submit" class="focus-ring btn-primary rounded-lg px-4 py-2 text-sm font-bold">更新</button>
+                </div>
+              </form>
+            </div>
+          </section>
+
+          <section id="settings" class="section-view fade-in space-y-4">
+            <form id="adminSettingsForm" class="space-y-4">
+              <div class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
+                <div class="mb-4">
+                  <h3 class="font-black text-slate-900">设置中心</h3>
+                  <p class="mt-1 text-sm text-slate-500">调整管理端提醒、列表显示和维护策略。设置会保存在本地演示环境，重载后继续生效。</p>
+                </div>
+                <div class="grid gap-3 lg:grid-cols-3">
+                  <label class="flex items-center justify-between gap-3 rounded-lg border border-gray-100 bg-slate-50 p-3 text-sm">
+                    <span><b class="block text-slate-900">工单提醒</b><small class="text-slate-500">新工单创建时通知管理员</small></span>
+                    <input id="settingNotifyWorkOrder" type="checkbox" class="h-5 w-5 accent-blue-600" />
+                  </label>
+                  <label class="flex items-center justify-between gap-3 rounded-lg border border-gray-100 bg-slate-50 p-3 text-sm">
+                    <span><b class="block text-slate-900">经验审核提醒</b><small class="text-slate-500">有新经验提交时提醒</small></span>
+                    <input id="settingNotifyExperience" type="checkbox" class="h-5 w-5 accent-blue-600" />
+                  </label>
+                  <label class="flex items-center justify-between gap-3 rounded-lg border border-gray-100 bg-slate-50 p-3 text-sm">
+                    <span><b class="block text-slate-900">系统异常提醒</b><small class="text-slate-500">接口或任务异常时提醒</small></span>
+                    <input id="settingNotifySystemError" type="checkbox" class="h-5 w-5 accent-blue-600" />
+                  </label>
+                </div>
+              </div>
+
+              <div class="grid gap-4 xl:grid-cols-2">
+                <section class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
+                  <h3 class="font-black text-slate-900">系统参数</h3>
+                  <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label class="text-xs font-bold text-blue-700">会话超时时间
+                      <select id="settingSessionTimeout" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-blue-500">
+                        <option value="30">30 分钟</option>
+                        <option value="60">1 小时</option>
+                        <option value="120">2 小时</option>
+                        <option value="240">4 小时</option>
+                      </select>
+                    </label>
+                    <label class="text-xs font-bold text-blue-700">列表每页条数
+                      <input id="settingPageSize" type="number" min="10" max="100" step="10" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-blue-500" />
+                    </label>
+                    <label class="flex items-center justify-between gap-3 rounded-lg border border-gray-100 bg-slate-50 p-3 text-sm sm:col-span-2">
+                      <span><b class="block text-slate-900">AI 诊断默认启用</b><small class="text-slate-500">新工单进入时自动触发辅助判断</small></span>
+                      <input id="settingEnableAIDiagnosis" type="checkbox" class="h-5 w-5 accent-blue-600" />
+                    </label>
+                  </div>
+                </section>
+
+                <section class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
+                  <h3 class="font-black text-slate-900">维护策略</h3>
+                  <div class="mt-4 grid gap-3">
+                    <label class="text-xs font-bold text-blue-700">日志保留天数
+                      <input id="settingLogRetentionDays" type="number" min="7" max="365" step="1" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-blue-500" />
+                    </label>
+                    <label class="text-xs font-bold text-blue-700">备份计划
+                      <select id="settingBackupSchedule" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-blue-500">
+                        <option value="daily">每日 02:00</option>
+                        <option value="weekly">每周日 02:00</option>
+                        <option value="manual">仅手动备份</option>
+                      </select>
+                    </label>
+                    <div class="flex flex-wrap gap-2 pt-1">
+                      <button id="settingBackupNowBtn" type="button" class="focus-ring btn-primary rounded-lg px-4 py-2 text-sm font-bold"><i class="fa-solid fa-box-archive mr-1.5"></i>立即备份</button>
+                      <button id="settingCleanLogsBtn" type="button" class="focus-ring btn-quiet rounded-lg px-4 py-2 text-sm font-bold"><i class="fa-solid fa-broom mr-1.5"></i>清理日志</button>
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+              <div class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
+                <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                  <div id="adminSettingsSummary" class="text-sm text-slate-600">当前设置尚未加载。</div>
+                  <div class="flex flex-wrap justify-end gap-2">
+                    <button id="adminSettingsResetBtn" type="button" class="focus-ring btn-quiet rounded-lg px-4 py-2 text-sm font-bold">恢复默认</button>
+                    <button id="adminSettingsSaveBtn" type="submit" class="focus-ring btn-primary rounded-lg px-4 py-2 text-sm font-bold"><i class="fa-solid fa-floppy-disk mr-1.5"></i>保存设置</button>
+                  </div>
+                </div>
+              </div>
+            </form>
+          </section>
         </section>
       </main>
 
@@ -852,6 +1009,8 @@ const adminRoutePaths: Record<string, string> = {
   knowledge: '/admin/knowledge',
   devices: '/admin/devices',
   users: '/admin/users',
+  profile: '/admin/profile',
+  settings: '/admin/settings',
   logs: '/admin/logs'
 }
 
@@ -3803,12 +3962,295 @@ const adminSharedHelpersScript = `
 })();
 `;
 
+const adminProfileSettingsScript = `
+document.addEventListener('DOMContentLoaded', function() {
+  const PROFILE_KEY = 'aifix:admin:profile';
+  const SETTINGS_KEY = 'aifix:admin:settings';
+
+  function byId(id) {
+    return document.getElementById(id);
+  }
+
+  function feedback(message, type) {
+    if (typeof window.showFeedback === 'function') {
+      window.showFeedback(message, type || 'info');
+      return;
+    }
+    const el = byId('feedback');
+    if (!el) return;
+    const styles = {
+      info: 'border-blue-200 bg-blue-50 text-blue-700',
+      success: 'border-green-200 bg-green-50 text-green-700',
+      warn: 'border-orange-200 bg-orange-50 text-orange-700',
+      error: 'border-red-200 bg-red-50 text-red-700'
+    };
+    el.className = 'rounded-lg border px-4 py-3 text-sm font-semibold ' + (styles[type] || styles.info);
+    el.textContent = message;
+    el.classList.remove('hidden');
+    window.clearTimeout(feedback.timer);
+    feedback.timer = window.setTimeout(function() { el.classList.add('hidden'); }, 2600);
+  }
+
+  function readJson(key, fallback) {
+    try {
+      const value = JSON.parse(localStorage.getItem(key) || 'null');
+      return value && typeof value === 'object' ? value : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function currentUsername() {
+    return localStorage.getItem('username') || 'admin';
+  }
+
+  function defaultProfile() {
+    return {
+      username: currentUsername(),
+      name: localStorage.getItem('admin_name') || '系统管理员',
+      phone: localStorage.getItem('admin_phone') || '',
+      email: localStorage.getItem('admin_email') || '',
+      department: localStorage.getItem('admin_department') || '信息技术部',
+      roleTitle: localStorage.getItem('admin_role_title') || '平台管理员',
+      savedAt: localStorage.getItem('admin_profile_saved_at') || ''
+    };
+  }
+
+  function setValue(id, value) {
+    const node = byId(id);
+    if (node) node.value = value || '';
+  }
+
+  function getValue(id) {
+    const node = byId(id);
+    return node ? String(node.value || '').trim() : '';
+  }
+
+  function initials(name) {
+    return String(name || '管').trim().slice(0, 1) || '管';
+  }
+
+  function updateProfileSummary(profile) {
+    const displayName = byId('adminProfileDisplayName');
+    const displayMeta = byId('adminProfileDisplayMeta');
+    const savedAt = byId('adminProfileSavedAt');
+    const avatar = byId('adminProfileAvatar');
+    if (displayName) displayName.textContent = profile.name || '系统管理员';
+    if (displayMeta) displayMeta.textContent = (profile.roleTitle || '平台管理员') + ' / ' + (profile.department || '未填写部门');
+    if (savedAt) savedAt.textContent = profile.savedAt || '尚未保存';
+    if (avatar) avatar.textContent = initials(profile.name);
+    document.querySelectorAll('[data-current-admin-name]').forEach(function(node) {
+      node.textContent = profile.name || '系统管理员';
+    });
+  }
+
+  function loadProfile() {
+    const profile = Object.assign(defaultProfile(), readJson(PROFILE_KEY, {}));
+    profile.username = currentUsername();
+    setValue('adminProfileUsername', profile.username);
+    setValue('adminProfileName', profile.name);
+    setValue('adminProfilePhone', profile.phone);
+    setValue('adminProfileEmail', profile.email);
+    setValue('adminProfileDepartment', profile.department);
+    setValue('adminProfileRoleTitle', profile.roleTitle);
+    updateProfileSummary(profile);
+    const error = byId('adminProfileError');
+    if (error) error.classList.add('hidden');
+  }
+
+  function validateProfile(profile) {
+    if (!profile.name) return '请填写姓名';
+    if (profile.phone && !/^1[3-9]\\d{9}$/.test(profile.phone)) return '手机号格式不正确';
+    if (profile.email && !/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$/.test(profile.email)) return '邮箱格式不正确';
+    if (!profile.department) return '请填写部门';
+    return '';
+  }
+
+  function saveProfile(event) {
+    event.preventDefault();
+    const profile = {
+      username: currentUsername(),
+      name: getValue('adminProfileName'),
+      phone: getValue('adminProfilePhone'),
+      email: getValue('adminProfileEmail'),
+      department: getValue('adminProfileDepartment'),
+      roleTitle: getValue('adminProfileRoleTitle') || '平台管理员',
+      savedAt: new Date().toLocaleString('zh-CN', { hour12: false })
+    };
+    const message = validateProfile(profile);
+    const error = byId('adminProfileError');
+    if (message) {
+      if (error) {
+        error.textContent = message;
+        error.classList.remove('hidden');
+      }
+      feedback(message, 'warn');
+      return;
+    }
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    localStorage.setItem('admin_name', profile.name);
+    localStorage.setItem('admin_phone', profile.phone);
+    localStorage.setItem('admin_email', profile.email);
+    localStorage.setItem('admin_department', profile.department);
+    localStorage.setItem('admin_role_title', profile.roleTitle);
+    localStorage.setItem('admin_profile_saved_at', profile.savedAt);
+    updateProfileSummary(profile);
+    if (error) error.classList.add('hidden');
+    feedback('个人信息已保存。', 'success');
+  }
+
+  function defaultSettings() {
+    return {
+      notifyWorkOrder: true,
+      notifyExperience: true,
+      notifySystemError: true,
+      sessionTimeout: 60,
+      pageSize: 20,
+      enableAIDiagnosis: true,
+      logRetentionDays: 30,
+      backupSchedule: 'daily',
+      savedAt: ''
+    };
+  }
+
+  function setChecked(id, checked) {
+    const node = byId(id);
+    if (node) node.checked = !!checked;
+  }
+
+  function getChecked(id) {
+    const node = byId(id);
+    return !!(node && node.checked);
+  }
+
+  function updateSettingsSummary(settings) {
+    const summary = byId('adminSettingsSummary');
+    if (!summary) return;
+    const notices = [
+      settings.notifyWorkOrder ? '工单提醒' : '',
+      settings.notifyExperience ? '经验提醒' : '',
+      settings.notifySystemError ? '异常提醒' : ''
+    ].filter(Boolean).join('、') || '未启用提醒';
+    const schedule = settings.backupSchedule === 'weekly' ? '每周备份' : settings.backupSchedule === 'manual' ? '手动备份' : '每日备份';
+    summary.textContent = notices + '；会话 ' + settings.sessionTimeout + ' 分钟；每页 ' + settings.pageSize + ' 条；日志保留 ' + settings.logRetentionDays + ' 天；' + schedule + (settings.savedAt ? '；最近保存 ' + settings.savedAt : '。');
+  }
+
+  function loadSettings() {
+    const settings = Object.assign(defaultSettings(), readJson(SETTINGS_KEY, {}), readJson('admin_settings', {}));
+    setChecked('settingNotifyWorkOrder', settings.notifyWorkOrder);
+    setChecked('settingNotifyExperience', settings.notifyExperience);
+    setChecked('settingNotifySystemError', settings.notifySystemError);
+    setValue('settingSessionTimeout', String(settings.sessionTimeout));
+    setValue('settingPageSize', String(settings.pageSize));
+    setChecked('settingEnableAIDiagnosis', settings.enableAIDiagnosis);
+    setValue('settingLogRetentionDays', String(settings.logRetentionDays));
+    setValue('settingBackupSchedule', settings.backupSchedule);
+    updateSettingsSummary(settings);
+  }
+
+  function collectSettings() {
+    return {
+      notifyWorkOrder: getChecked('settingNotifyWorkOrder'),
+      notifyExperience: getChecked('settingNotifyExperience'),
+      notifySystemError: getChecked('settingNotifySystemError'),
+      sessionTimeout: Number(getValue('settingSessionTimeout') || 60),
+      pageSize: Number(getValue('settingPageSize') || 20),
+      enableAIDiagnosis: getChecked('settingEnableAIDiagnosis'),
+      logRetentionDays: Number(getValue('settingLogRetentionDays') || 30),
+      backupSchedule: getValue('settingBackupSchedule') || 'daily',
+      savedAt: new Date().toLocaleString('zh-CN', { hour12: false })
+    };
+  }
+
+  function validateSettings(settings) {
+    if (![30, 60, 120, 240].includes(settings.sessionTimeout)) return '请选择有效的会话超时时间';
+    if (settings.pageSize < 10 || settings.pageSize > 100) return '列表每页条数需在 10 到 100 之间';
+    if (settings.logRetentionDays < 7 || settings.logRetentionDays > 365) return '日志保留天数需在 7 到 365 之间';
+    return '';
+  }
+
+  function saveSettings(event) {
+    event.preventDefault();
+    const settings = collectSettings();
+    const message = validateSettings(settings);
+    if (message) {
+      feedback(message, 'warn');
+      return;
+    }
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    localStorage.setItem('admin_settings', JSON.stringify(settings));
+    updateSettingsSummary(settings);
+    feedback('设置已保存。', 'success');
+  }
+
+  function resetSettings() {
+    localStorage.removeItem(SETTINGS_KEY);
+    localStorage.removeItem('admin_settings');
+    loadSettings();
+    feedback('设置已恢复默认。', 'success');
+  }
+
+  function savePassword(event) {
+    event.preventDefault();
+    const oldPassword = getValue('adminOldPassword');
+    const newPassword = getValue('adminNewPassword');
+    const confirmPassword = getValue('adminConfirmPassword');
+    if (!oldPassword || !newPassword || !confirmPassword) {
+      feedback('请填写完整密码信息。', 'warn');
+      return;
+    }
+    if (newPassword.length < 6) {
+      feedback('新密码不能少于 6 位。', 'warn');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      feedback('两次输入的新密码不一致。', 'warn');
+      return;
+    }
+    localStorage.setItem('admin_password_updated_at', new Date().toLocaleString('zh-CN', { hour12: false }));
+    ['adminOldPassword', 'adminNewPassword', 'adminConfirmPassword'].forEach(function(id) { setValue(id, ''); });
+    feedback('密码校验通过，演示环境已记录更新时间。', 'success');
+  }
+
+  const profileForm = byId('adminProfileForm');
+  if (profileForm) profileForm.addEventListener('submit', saveProfile);
+  const profileReset = byId('adminProfileResetBtn');
+  if (profileReset) profileReset.addEventListener('click', loadProfile);
+  const settingsForm = byId('adminSettingsForm');
+  if (settingsForm) settingsForm.addEventListener('submit', saveSettings);
+  const settingsReset = byId('adminSettingsResetBtn');
+  if (settingsReset) settingsReset.addEventListener('click', resetSettings);
+  const passwordForm = byId('adminPasswordForm');
+  if (passwordForm) passwordForm.addEventListener('submit', savePassword);
+  const backupNow = byId('settingBackupNowBtn');
+  if (backupNow) backupNow.addEventListener('click', function() {
+    localStorage.setItem('admin_last_backup_at', new Date().toLocaleString('zh-CN', { hour12: false }));
+    feedback('数据备份任务已记录。', 'success');
+  });
+  const cleanLogs = byId('settingCleanLogsBtn');
+  if (cleanLogs) cleanLogs.addEventListener('click', function() {
+    localStorage.setItem('admin_last_log_clean_at', new Date().toLocaleString('zh-CN', { hour12: false }));
+    feedback('日志清理任务已记录。', 'success');
+  });
+  ['settingNotifyWorkOrder', 'settingNotifyExperience', 'settingNotifySystemError', 'settingSessionTimeout', 'settingPageSize', 'settingEnableAIDiagnosis', 'settingLogRetentionDays', 'settingBackupSchedule'].forEach(function(id) {
+    const node = byId(id);
+    if (node) node.addEventListener('change', function() {
+      updateSettingsSummary(Object.assign(defaultSettings(), collectSettings()));
+    });
+  });
+
+  loadProfile();
+  loadSettings();
+});
+`;
+
 const legacyScripts = [
   { name: "cdn-compat.js", source: legacy_cdn_compat_js },
   { name: "api-interface.js", source: legacy_api_interface_js },
   { name: "notification-center.js", source: legacy_notification_center_js },
   { name: "admin-knowledge-local-upload.js", source: legacy_admin_knowledge_local_upload_js },
   { name: "admin-shared-helpers.js", source: adminSharedHelpersScript },
+  { name: "admin-profile-settings.js", source: adminProfileSettingsScript },
   { name: "admin-audit-actions.js", source: adminAuditActionsScript },
   { name: "admin-knowledge-manage.js", source: adminKnowledgeManageScript },
   { name: "admin-logs-enhance.js", source: adminLogsEnhanceScript },
@@ -3824,16 +4266,27 @@ const legacyScripts = [
 
 onMounted(() => {
   cleanupLegacyNavigation = installLegacyNavigation(router)
-  const adminViews = new Set(['overview', 'audit', 'orders', 'knowledge', 'devices', 'users', 'logs'])
-  const requestedHash = window.location.hash.replace('#', '')
-  const initialView = adminViews.has(requestedHash) ? requestedHash : adminView
-  const nextHash = `#${initialView}`
-  if (window.location.hash !== nextHash) {
-    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${nextHash}`)
+  const adminViews = new Set(['overview', 'audit', 'orders', 'knowledge', 'devices', 'users', 'profile', 'settings', 'logs'])
+  const auxAdminViews = new Set(['profile', 'settings'])
+  const auxTitles: Record<string, [string, string]> = {
+    profile: ['个人中心', '维护管理员资料、演示账号与本地安全信息。'],
+    settings: ['设置中心', '调整提醒、分页、日志保留和备份策略。']
   }
-
-  runLegacyScripts(legacyScripts)
-
+  const activateAuxView = (view: string) => {
+    document.querySelectorAll<HTMLElement>('.admin-tab').forEach((tab) => {
+      tab.classList.toggle('active', tab.dataset.view === view)
+    })
+    document.querySelectorAll<HTMLElement>('.section-view').forEach((panel) => {
+      panel.classList.toggle('active', panel.id === view)
+    })
+    const title = auxTitles[view]
+    if (title) {
+      const titleNode = document.getElementById('viewTitle')
+      const subtitleNode = document.getElementById('viewSubtitle')
+      if (titleNode) titleNode.textContent = title[0]
+      if (subtitleNode) subtitleNode.textContent = title[1]
+    }
+  }
   const syncRouteForView = (view: string) => {
     const path = adminRoutePaths[view]
     if (!path) return
@@ -3841,6 +4294,27 @@ onMounted(() => {
     if (window.location.pathname === path && window.location.hash === hash) return
     void router.replace({ path, hash }).catch(() => undefined)
   }
+  const handleAuxAdminTab = (event: MouseEvent) => {
+    const tab = (event.target as Element | null)?.closest?.('.admin-tab[data-view]') as HTMLElement | null
+    const view = tab?.dataset.view || ''
+    if (!auxAdminViews.has(view)) return
+    event.preventDefault()
+    event.stopPropagation()
+    activateAuxView(view)
+    syncRouteForView(view)
+  }
+  document.addEventListener('click', handleAuxAdminTab, true)
+
+  const requestedHash = window.location.hash.replace('#', '')
+  const initialView = adminViews.has(requestedHash) ? requestedHash : adminView
+  const legacyInitialView = auxAdminViews.has(initialView) ? 'overview' : initialView
+  const nextHash = `#${legacyInitialView}`
+  if (window.location.hash !== nextHash) {
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${nextHash}`)
+  }
+
+  runLegacyScripts(legacyScripts)
+
   const handleAdminTabRouting = (event: MouseEvent) => {
     const tab = (event.target as Element | null)?.closest?.('.admin-tab[data-view]') as HTMLElement | null
     const view = tab?.dataset.view || ''
@@ -3848,8 +4322,14 @@ onMounted(() => {
     window.setTimeout(() => syncRouteForView(view), 0)
   }
   document.addEventListener('click', handleAdminTabRouting)
-  cleanupAdminTabRouting = () => document.removeEventListener('click', handleAdminTabRouting)
-  window.setTimeout(() => syncRouteForView(initialView), 0)
+  cleanupAdminTabRouting = () => {
+    document.removeEventListener('click', handleAuxAdminTab, true)
+    document.removeEventListener('click', handleAdminTabRouting)
+  }
+  window.setTimeout(() => {
+    if (auxAdminViews.has(initialView)) activateAuxView(initialView)
+    syncRouteForView(initialView)
+  }, 0)
 })
 
 onBeforeUnmount(() => {
