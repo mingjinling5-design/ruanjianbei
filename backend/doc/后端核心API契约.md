@@ -1,6 +1,6 @@
 # 后端核心 API 摘要
 
-更新时间：2026-06-06
+更新时间：2026-07-05
 
 适用范围：前后端联调、接口定位和手工验证。
 
@@ -60,6 +60,8 @@ SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 | `POST` | `/api/auth/register` | 注册 |
 | `POST` | `/api/auth/login` | 登录并返回 JWT |
 | `POST` | `/api/auth/refresh` | 刷新 JWT |
+| `GET` | `/api/auth/me` | 查询当前登录用户兼容信息 |
+| `POST` | `/api/auth/reset-password` | 找回密码兼容入口，当前返回未启用 |
 | `POST` | `/api/auth/logout` | 注销当前会话 |
 
 ### 开发免登
@@ -78,6 +80,8 @@ SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 | `GET` | `/api/devices?keyword=` | 查询设备 |
 | `GET` | `/api/devices/{id}` | 设备详情 |
 | `POST` | `/api/devices` | 创建设备，仅管理员 |
+| `PUT` | `/api/devices/{id}` | 更新设备，仅管理员 |
+| `GET` | `/api/devices/{id}/health` | 设备健康摘要 |
 | `GET` | `/api/equipment/models` | 前端型号下拉 |
 
 ### 知识库
@@ -87,6 +91,7 @@ SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 | `GET` | `/api/knowledge?keyword=` | 前端兼容知识列表 |
 | `POST` | `/api/knowledge/documents` | 上传知识文档，`multipart/form-data` |
 | `GET` | `/api/knowledge/documents?reviewStatus=` | 查询文档 |
+| `GET` | `/api/knowledge/documents/{id}` | 查询文档元数据详情 |
 | `POST` | `/api/knowledge/documents/{id}/approve` | 审核通过 |
 | `POST` | `/api/knowledge/documents/{id}/reject` | 审核驳回 |
 | `GET` | `/api/knowledge/documents/{id}/viewer` | 预览元数据 |
@@ -117,6 +122,7 @@ SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 | `POST` | `/api/ai/chat/stream` | SSE 兼容入口 |
 | `POST` | `/api/ai/embedding` | 文本向量化 |
 | `POST` | `/api/ai/vision/extract` | 图片内容提取 |
+| `POST` | `/api/ai/image-recognition` | 旧前端图片识别兼容入口，支持 multipart 和 JSON |
 
 详细联调步骤见 [Chat与RAG端到端冒烟测试.md](Chat与RAG端到端冒烟测试.md)。
 
@@ -130,6 +136,8 @@ SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 | `GET` | `/api/work-orders/my` | 当前用户工单 |
 | `GET` | `/api/work-orders/{id}` | 工单详情 |
 | `POST` | `/api/work-orders` | 创建工单 |
+| `PUT` | `/api/work-orders/{id}` | 更新工单兼容入口 |
+| `POST` | `/api/work-orders/{id}/close` | 关闭工单兼容入口 |
 | `POST` | `/api/work-orders/summary` | 生成工单总结 |
 | `POST` | `/api/work-orders/smart-submit` | 智能提交工单 |
 | `GET` | `/api/workflow/repair-steps` | 检修步骤模板 |
@@ -205,6 +213,7 @@ SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 | `POST` | `/api/experiences/{id}/approve` | 审核通过个人经验 |
 | `POST` | `/api/experiences/{id}/reject` | 驳回个人经验 |
 | `DELETE` | `/api/experiences/{id}` | 删除个人经验 |
+| `GET` | `/api/users` | 查询用户列表，管理员 |
 | `PATCH` | `/api/users/{id}/status` | 更新用户启停状态，管理员 |
 | `POST` | `/api/admin/users` | 新增普通用户，管理员 |
 | `GET` | `/api/admin/logs` | 查询管理员操作日志 |
