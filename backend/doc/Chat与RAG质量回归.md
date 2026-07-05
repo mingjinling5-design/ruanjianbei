@@ -185,3 +185,13 @@ Failures:
 - 汇总结果：28 个用例，通过 17 个，失败 11 个，通过率 `0.6071`，响应成功率 `0.9643`，平均关键词覆盖率 `0.4226`，平均来源覆盖率 `1`。
 - 基线结论：19:00 报告相对 `quality-regression-20260606-195759.json` 出现退化，响应成功率从 `1` 降至 `0.9643`，平均关键词覆盖率从 `0.8` 降至 `0.4226`。
 - 脚本修复验证：19:06 报告确认 `edge-empty-query` 已真实请求后端，并收到 `HTTP 400` / `Search text must not be blank`，不再被脚本误判为缺少 `query/text/question` 字段。
+
+### Docker 后端复测
+
+- 执行时间：2026-07-05 19:55:08 +08:00
+- 执行环境：当前源码 Docker 后端，`backend-backend:latest`，Base URL `http://localhost:8080`。
+- 报告文件：
+  - `quality-reports/quality-regression-20260705-195508.json`
+  - `quality-reports/quality-regression-20260705-195508.md`
+- 汇总结果：28 个用例，通过 18 个，失败 10 个，通过率 `0.6429`，响应成功率 `0.9643`，平均关键词覆盖率 `0.4494`，平均来源覆盖率 `1`。
+- 对比结论：相对 `quality-regression-20260705-190649.json` 未检测到进一步退化；但相对 2026-06-06 的早期高覆盖率基线，RAG 检索质量问题仍未关闭。
