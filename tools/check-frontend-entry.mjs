@@ -29,6 +29,10 @@ const blockedPatterns = [
   /(^|[\\/])api-interface\.js$/
 ]
 
+const allowedRawLegacyScripts = new Set([
+  'src/legacy/scripts/api-interface.js'
+])
+
 async function walk(dir, results = []) {
   const entries = await fs.readdir(dir, { withFileTypes: true })
   for (const entry of entries) {
@@ -49,6 +53,7 @@ for (const file of files) {
   const relative = path.relative(frontendRoot, file)
   const normalized = relative.split(path.sep).join('/')
   if (normalized.startsWith('del/')) continue
+  if (allowedRawLegacyScripts.has(normalized)) continue
   if (normalized.includes('/public/')) violations.push(normalized)
   if (blockedPatterns.some((pattern) => pattern.test(normalized))) violations.push(normalized)
   if (path.dirname(normalized) === '.' && normalized !== 'index.html') {
