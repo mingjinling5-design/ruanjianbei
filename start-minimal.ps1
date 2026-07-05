@@ -85,6 +85,24 @@ function Get-MaskedValue {
     return "{0}***{1}" -f $Value.Substring(0, 4), $Value.Substring($Value.Length - 4)
 }
 
+function Test-DefaultJwtSecret {
+    param([string]$Value)
+
+    if ([string]::IsNullOrWhiteSpace($Value)) {
+        return $false
+    }
+
+    $defaultSecrets = @(
+        "please-change-this-secret-before-production",
+        "please-change-this-jwt-secret",
+        "change-this-secret",
+        "test-secret",
+        "test-secret-for-context-load-only"
+    )
+
+    return $defaultSecrets.Contains($Value.Trim().ToLowerInvariant())
+}
+
 function Stop-BackendJarProcesses {
     param([string]$BackendRoot)
 
@@ -188,7 +206,7 @@ if ([string]::IsNullOrWhiteSpace($dashscopeApiKey)) {
     throw "Missing DASHSCOPE_API_KEY. Configure backend/.env.local or set it in the current process environment before startup."
 }
 
-if ([string]::IsNullOrWhiteSpace($jwtSecret) -or $jwtSecret -eq "please-change-this-jwt-secret") {
+if ([string]::IsNullOrWhiteSpace($jwtSecret) -or (Test-DefaultJwtSecret -Value $jwtSecret)) {
     Write-Warning "AIFIX_JWT_SECRET is blank or still using the default placeholder."
 }
 
