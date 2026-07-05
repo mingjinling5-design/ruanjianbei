@@ -28,7 +28,7 @@
 *(示例：工单实体类中，AI生成步骤的字段名已统一命名为 `ai_steps_json`，不可擅自改成其他名字。)*
 
 ## 🟡 当前上下文与微观契约 (Current Context)
-- **前后端联调状态**：当前真实可联调 API 文档已输出，联调以 `doc/ai_core_api_contract.md` 和 `doc/multimodal_rag_api.md` 为准，不再使用旧 API First 草案路径。
+- **前后端联调状态**：当前真实可联调 API 文档已输出，联调以 `doc/后端核心API契约.md` 和 `doc/多模态RAG接口文档.md` 为准，不再使用旧 API First 草案路径。
 - **前端改动纪律**：联调阶段修改前端时，只允许调整请求库（axios/fetch）、环境变量和 API 挂载逻辑，严禁修改任何 Vue/React 组件的 UI、样式（CSS/Tailwind/布局）和 DOM 结构。
 - **最小系统启动约定**：最小联调系统统一从仓库根目录执行 `.\start-minimal.ps1`；后端必须通过 Docker Compose 启动，真实模型联调前必须通过 `backend/.env.local` 或进程环境变量提供 `DASHSCOPE_API_KEY`。
 - **AI 反馈分类契约**：`/api/ai/feedback` 新增 `feedbackType`、`severity`、`tags`、`expectedSources` 可选字段；旧请求不传时必须默认 `OTHER`、`MEDIUM`、空数组，数据库字段为 `feedback_type`、`severity`、`tags_json`、`expected_sources_json`。

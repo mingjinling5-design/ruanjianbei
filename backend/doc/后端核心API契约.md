@@ -106,7 +106,7 @@ SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 | `POST` | `/api/knowledge/images/{id}/describe` | 重新生成图片描述 |
 | `POST` | `/api/knowledge/images/{id}/reindex` | 重新索引图片向量 |
 
-详细字段见 [multimodal_rag_api.md](multimodal_rag_api.md)。
+详细字段见 [多模态RAG接口文档.md](多模态RAG接口文档.md)。
 
 ### AI 问答
 
@@ -118,7 +118,7 @@ SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 | `POST` | `/api/ai/embedding` | 文本向量化 |
 | `POST` | `/api/ai/vision/extract` | 图片内容提取 |
 
-详细联调步骤见 [chat_rag_e2e_smoke.md](chat_rag_e2e_smoke.md)。
+详细联调步骤见 [Chat与RAG端到端冒烟测试.md](Chat与RAG端到端冒烟测试.md)。
 
 ### 工单与工作流
 
@@ -145,7 +145,7 @@ SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 | `GET` | `/api/audit/feedbacks` | 待审核反馈 |
 | `POST` | `/api/audit/feedback/{id}` | 审核反馈 |
 
-详细字段见 [sop_feedback_loop.md](sop_feedback_loop.md)。
+详细字段见 [SOP与AI反馈闭环说明.md](SOP与AI反馈闭环说明.md)。
 
 ### 索引任务
 
@@ -172,8 +172,8 @@ SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 
 详细协议见：
 
-- [agent_run_sse_api.md](agent_run_sse_api.md)
-- [agent_tool_confirmation_api.md](agent_tool_confirmation_api.md)
+- [Agent运行SSE协议.md](Agent运行SSE协议.md)
+- [Agent工具人工确认接口.md](Agent工具人工确认接口.md)
 
 ### 文件上传
 
@@ -229,4 +229,4 @@ SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 6. `POST /api/work-orders`
 7. `GET /api/dashboard`
 
-需要完整 Chat 与 RAG 验证时，按 [chat_rag_e2e_smoke.md](chat_rag_e2e_smoke.md) 执行。
+需要完整 Chat 与 RAG 验证时，按 [Chat与RAG端到端冒烟测试.md](Chat与RAG端到端冒烟测试.md) 执行。

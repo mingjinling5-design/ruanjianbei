@@ -79,7 +79,7 @@ npm run dev
 - 前端开发：[frontend/README.md](frontend/README.md)
 - 前端接口预留：[frontend/API_INTERFACE.md](frontend/API_INTERFACE.md)
 - 后端开发：[backend/README.md](backend/README.md)
-- 后端专题文档：[backend/doc/README.md](backend/doc/README.md)
+- 后端专题文档：[backend/doc/文档索引.md](backend/doc/文档索引.md)
 
 在线接口以 Knife4j 和当前 Controller 实现为准。
 
