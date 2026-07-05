@@ -85,6 +85,66 @@ function Get-ArrayCount {
     return @($Value).Count
 }
 
+function Read-ErrorResponseText {
+    param([System.Net.WebException]$Exception)
+
+    $response = $Exception.Response
+    if ($null -eq $response) {
+        return ""
+    }
+
+    $stream = $response.GetResponseStream()
+    if ($null -eq $stream) {
+        return ""
+    }
+
+    $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)
+    try {
+        return $reader.ReadToEnd()
+    } finally {
+        $reader.Dispose()
+        $stream.Dispose()
+        $response.Dispose()
+    }
+}
+
+function Convert-ErrorResponse {
+    param([System.Net.WebException]$Exception)
+
+    $text = Read-ErrorResponseText -Exception $Exception
+    if ([string]::IsNullOrWhiteSpace($text)) {
+        throw $Exception
+    }
+
+    try {
+        return $text | ConvertFrom-Json
+    } catch {
+        throw "HTTP error response is not JSON: $text"
+    }
+}
+
+function Invoke-JsonAllowError {
+    param(
+        [string]$Uri,
+        [string]$Method,
+        [hashtable]$Headers,
+        [string]$ContentType,
+        [string]$Body,
+        [int]$TimeoutSec
+    )
+
+    try {
+        return Invoke-RestMethod -Uri $Uri `
+            -Method $Method `
+            -Headers $Headers `
+            -ContentType $ContentType `
+            -Body $Body `
+            -TimeoutSec $TimeoutSec
+    } catch [System.Net.WebException] {
+        return Convert-ErrorResponse -Exception $_.Exception
+    }
+}
+
 function Get-PropertyValue {
     param(
         [object]$Value,
@@ -116,13 +176,22 @@ function Invoke-Sse {
     }
     $sseHeaders["Accept"] = "text/event-stream"
 
-    $response = Invoke-WebRequest -Uri $Url `
-        -Method Post `
-        -Headers $sseHeaders `
-        -ContentType "application/json; charset=utf-8" `
-        -Body $json `
-        -TimeoutSec 180 `
-        -UseBasicParsing
+    try {
+        $response = Invoke-WebRequest -Uri $Url `
+            -Method Post `
+            -Headers $sseHeaders `
+            -ContentType "application/json; charset=utf-8" `
+            -Body $json `
+            -TimeoutSec 180 `
+            -UseBasicParsing
+    } catch [System.Net.WebException] {
+        $errorResponse = Convert-ErrorResponse -Exception $_.Exception
+        if (Is-ExternalModelFailure -Response $errorResponse -and -not $RequireModelSuccess) {
+            Write-Host "$Name model path degraded: $($errorResponse.message)"
+            return
+        }
+        throw
+    }
 
     $content = [string]$response.Content
     $events = @([regex]::Matches($content, "(?m)^event:\s*(\S+)") | ForEach-Object { $_.Groups[1].Value })
@@ -238,7 +307,7 @@ $chatBody = @{
     returnEvidence = "true"
 } | ConvertTo-Json -Depth 8
 
-$chat = Invoke-RestMethod -Uri "$BaseUrl/api/chat" `
+$chat = Invoke-JsonAllowError -Uri "$BaseUrl/api/chat" `
     -Method Post `
     -Headers $headers `
     -ContentType "application/json; charset=utf-8" `
