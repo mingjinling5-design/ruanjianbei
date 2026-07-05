@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     P0-7: End-to-end smoke test covering the full MVP backend pipeline.
 
@@ -162,10 +162,10 @@ function Write-Summary {
         Write-Host ("  {0}  {1}{2}" -f $r.Status.PadRight(4), $r.Name, $detail)
     }
 
-    $passCount = ($script:results | Where-Object { $_.Status -eq "PASS" }).Count
-    $failCount = ($script:results | Where-Object { $_.Status -eq "FAIL" }).Count
-    $warnCount = ($script:results | Where-Object { $_.Status -eq "WARN" }).Count
-    $skipCount = ($script:results | Where-Object { $_.Status -eq "SKIP" }).Count
+    $passCount = @($script:results | Where-Object { $_.Status -eq "PASS" }).Count
+    $failCount = @($script:results | Where-Object { $_.Status -eq "FAIL" }).Count
+    $warnCount = @($script:results | Where-Object { $_.Status -eq "WARN" }).Count
+    $skipCount = @($script:results | Where-Object { $_.Status -eq "SKIP" }).Count
     $total     = $script:results.Count
 
     Write-Host ""
@@ -454,8 +454,10 @@ DX-2025 控制柜维护手册
         } | ConvertTo-Json -Depth 8
 
         $sseHeaders = @{}
-        foreach ($key in $headers.Keys) { $sseHeaders[$key] = $headers[$key] }
-        $sseHeaders["Accept"] = "text/event-stream"
+        foreach ($key in $headers.Keys) {
+            $sseHeaders.Add($key, $headers[$key])
+        }
+        $sseHeaders.Add("Accept", "text/event-stream")
 
         $sseResp = Invoke-WebRequest -Uri "$BaseUrl/api/ai/chat/stream" `
             -Method Post `
