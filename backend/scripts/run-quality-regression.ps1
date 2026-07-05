@@ -65,6 +65,20 @@ function Get-FirstProperty {
     return $DefaultValue
 }
 
+function Get-FirstExistingProperty {
+    param([object]$Value, [string[]]$Names, [object]$DefaultValue = $null)
+    if ($null -eq $Value) {
+        return $DefaultValue
+    }
+    foreach ($name in $Names) {
+        $property = $Value.PSObject.Properties[$name]
+        if ($null -ne $property -and $null -ne $property.Value) {
+            return $property.Value
+        }
+    }
+    return $DefaultValue
+}
+
 function Get-StringList {
     param([object]$Value)
     if ($null -eq $Value) {
@@ -366,10 +380,11 @@ function Assert-OfflineProviders {
 
 function Invoke-HybridCase {
     param([string]$BaseUrl, [hashtable]$Headers, [object]$Case)
-    $query = [string](Get-FirstProperty -Value $Case -Names @("query", "text", "question"))
-    if ([string]::IsNullOrWhiteSpace($query)) {
+    $queryValue = Get-FirstExistingProperty -Value $Case -Names @("query", "text", "question")
+    if ($null -eq $queryValue) {
         throw "eval case is missing query/text/question"
     }
+    $query = [string]$queryValue
     $body = @{
         text = $query
         deviceModel = Get-PropertyValue -Value $Case -Name "deviceModel"

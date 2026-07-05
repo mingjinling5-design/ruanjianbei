@@ -1,6 +1,6 @@
 # Chat/RAG 质量回归
 
-更新时间：2026-06-06
+更新时间：2026-07-05
 
 `scripts/smoke-chat-rag.ps1` 用于检查服务连通性和接口响应形状。需要可归档的质量报告时，使用 `scripts/run-quality-regression.ps1` 对评测用例执行确定性指标检查。
 
@@ -72,7 +72,7 @@ scripts/eval_cases.sample.json
 | `id` / `caseId` / `name` | 用例 ID |
 | `title` | 用例标题 |
 | `enabled` | 是否启用 |
-| `query` / `text` / `question` | 检索问题 |
+| `query` / `text` / `question` | 检索问题；字段存在但为空字符串时会真实请求后端，字段缺失才视为用例配置错误 |
 | `deviceModel` | 设备型号过滤 |
 | `documentId`、`fileType`、`sourceType` | 检索过滤条件 |
 | `topK`、`imageTopK` | 文本和图片证据数量 |
@@ -172,3 +172,16 @@ Summary: status=FAIL total=2 passed=1 failed=1 passRate=0.5 minPassRate=0.8
 Failures:
 - `rag-vf800-overload-basic`: caseId=rag-vf800-overload-basic failed metrics: expected_keyword_hit, source_hit
 ```
+
+## 9. 最近一次本地执行记录
+
+- 执行时间：2026-07-05 19:00:56 / 19:06:49 +08:00
+- 执行环境：本地当前源码 jar，端口 `18080`，MySQL / Redis 使用 Docker Compose 依赖容器，embedding 与 rerank 显式允许外部 provider。
+- 报告文件：
+  - `quality-reports/quality-regression-20260705-190056.json`
+  - `quality-reports/quality-regression-20260705-190056.md`
+  - `quality-reports/quality-regression-20260705-190649.json`
+  - `quality-reports/quality-regression-20260705-190649.md`
+- 汇总结果：28 个用例，通过 17 个，失败 11 个，通过率 `0.6071`，响应成功率 `0.9643`，平均关键词覆盖率 `0.4226`，平均来源覆盖率 `1`。
+- 基线结论：19:00 报告相对 `quality-regression-20260606-195759.json` 出现退化，响应成功率从 `1` 降至 `0.9643`，平均关键词覆盖率从 `0.8` 降至 `0.4226`。
+- 脚本修复验证：19:06 报告确认 `edge-empty-query` 已真实请求后端，并收到 `HTTP 400` / `Search text must not be blank`，不再被脚本误判为缺少 `query/text/question` 字段。
