@@ -67,6 +67,8 @@ function legacyTargetToRoute(target: string) {
 
 function rewriteLocationAssignments(source: string) {
   return source
+    .replace(/parent && parent !== window \? parent\.location\.hash = '#\/' \+ encodeURIComponent\('设备台账\.html'\) : location\.href = '设备台账\.html';/g, "if (parent && parent !== window) { parent.location.hash = '#/' + encodeURIComponent('设备台账.html'); } else { location.href = '设备台账.html'; }")
+    .replace(/parent && parent !== window \? parent\.location\.hash = '#\/' \+ encodeURIComponent\('工作台\.html'\) : location\.href = '工作台\.html';/g, "if (parent && parent !== window) { parent.location.hash = '#/' + encodeURIComponent('工作台.html'); } else { location.href = '工作台.html'; }")
     .replace(/location\.href\s*=\s*legacyRouteUrl\(route\);/g, "if (window.LegacyVueNavigate && window.LegacyVueNavigate(legacyRouteUrl(route))) return; location.href = legacyRouteUrl(route);")
     .replace(/window\.location\.href\s*=\s*target;/g, "if (window.LegacyVueNavigate && window.LegacyVueNavigate(target)) return; window.location.href = target;")
     .replace(/window\.location\.href\s*=\s*this\.dataset\.url;/g, "if (window.LegacyVueNavigate && window.LegacyVueNavigate(this.dataset.url)) return; window.location.href = this.dataset.url;")
@@ -76,6 +78,7 @@ function rewriteLocationAssignments(source: string) {
     .replace(/location\.href\s*=\s*'设备台账\.html';/g, "if (window.LegacyVueNavigate && window.LegacyVueNavigate('设备台账.html')) return; location.href = '设备台账.html';")
     .replace(/location\.href\s*=\s*'ai知识库\.html';/g, "if (window.LegacyVueNavigate && window.LegacyVueNavigate('ai知识库.html')) return; location.href = 'ai知识库.html';")
     .replace(/location\.href\s*=\s*'工作台\.html';/g, "if (window.LegacyVueNavigate && window.LegacyVueNavigate('工作台.html')) return; location.href = '工作台.html';")
+    .replace(/hoverAnimation\s*:\s*false/g, 'emphasis: { scale: false }')
 }
 
 function patchLegacyGlobals() {

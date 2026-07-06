@@ -66,4 +66,25 @@ onBeforeUnmount(() => {
 
 <style>
 .legacy-static-page { background:#f0f2f5; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+@media (max-width: 768px) {
+  .legacy-static-page nav {
+    height: auto;
+    min-height: 56px;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 12px 16px;
+  }
+
+  .legacy-static-page main {
+    padding: 16px;
+  }
+
+  .legacy-static-page section.grid {
+    grid-template-columns: 1fr;
+  }
+
+  #deviceCards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 </style>
