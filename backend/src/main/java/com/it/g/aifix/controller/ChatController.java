@@ -52,6 +52,11 @@ public class ChatController {
             );
             return ApiResponse.success(toResponse(prompt, result, false));
         } catch (Exception exception) {
+            if (exception instanceof BusinessException businessException
+                    && businessException.getCode() != null
+                    && businessException.getCode() < 500) {
+                throw businessException;
+            }
             RagChatResult fallback = ragOrchestratorService.retrieveOnly(
                     prompt,
                     request.getDeviceId(),
