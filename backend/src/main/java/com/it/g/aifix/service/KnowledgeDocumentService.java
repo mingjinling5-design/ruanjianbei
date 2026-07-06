@@ -71,7 +71,7 @@ public class KnowledgeDocumentService {
         try {
             byte[] content = file.getBytes();
             String contentHash = sha256(content);
-            KnowledgeDocument duplicate = findActiveDuplicate(contentHash, deviceId);
+            KnowledgeDocument duplicate = findReadableDuplicate(contentHash, deviceId);
             if (duplicate != null) {
                 return duplicate;
             }
@@ -351,8 +351,23 @@ public class KnowledgeDocumentService {
     }
 
     private KnowledgeDocument findActiveDuplicate(String contentHash, Long deviceId) {
+        return findActiveDuplicates(contentHash, deviceId)
+                .stream()
+                .findFirst()
+                .orElse(null);
+    }
+
+    private KnowledgeDocument findReadableDuplicate(String contentHash, Long deviceId) {
+        return findActiveDuplicates(contentHash, deviceId)
+                .stream()
+                .filter(this::canRead)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private List<KnowledgeDocument> findActiveDuplicates(String contentHash, Long deviceId) {
         if (contentHash == null || contentHash.isBlank()) {
-            return null;
+            return List.of();
         }
         LambdaQueryWrapper<KnowledgeDocument> wrapper = new LambdaQueryWrapper<KnowledgeDocument>()
                 .eq(KnowledgeDocument::getDeleted, 0)
@@ -365,12 +380,13 @@ public class KnowledgeDocumentService {
                     .or()
                     .isNull(KnowledgeDocument::getDeviceId));
         }
-        return documentMapper.selectList(wrapper
-                        .orderByAsc(KnowledgeDocument::getId)
-                        .last("LIMIT 1"))
-                .stream()
-                .findFirst()
-                .orElse(null);
+        return documentMapper.selectList(wrapper.orderByAsc(KnowledgeDocument::getId));
+    }
+
+    private boolean canRead(KnowledgeDocument document) {
+        return document != null
+                && !Integer.valueOf(1).equals(document.getDeleted())
+                && (isAdmin() || ReviewStatus.APPROVED.equals(document.getReviewStatus()));
     }
 
     private void insertAuditRecord(Long documentId, String action, String fromStatus, String toStatus, String reason, String remark) {

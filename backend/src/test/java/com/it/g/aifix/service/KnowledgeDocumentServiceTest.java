@@ -82,6 +82,46 @@ class KnowledgeDocumentServiceTest {
     }
 
     @Test
+    void ordinaryUserUploadIgnoresUnreadablePendingDuplicate() {
+        Fixture fixture = new Fixture(uploadDir);
+        fixture.assignInsertedId(101L);
+        KnowledgeDocument pending = document(55L, ReviewStatus.PENDING);
+        when(fixture.documentMapper.selectList(any())).thenReturn(List.of(pending));
+        UserContextHolder.set(new AuthPrincipal(7L, "frontend-user", List.of("USER")));
+
+        KnowledgeDocument document = fixture.service.upload(
+                "duplicate manual",
+                "FRONTEND_UPLOAD",
+                3L,
+                file()
+        );
+
+        assertThat(document).isNotSameAs(pending);
+        assertThat(document.getId()).isEqualTo(101L);
+        assertThat(document.getReviewStatus()).isEqualTo(ReviewStatus.PENDING);
+        verify(fixture.documentMapper).insert(any(KnowledgeDocument.class));
+    }
+
+    @Test
+    void ordinaryUserUploadReusesReadableApprovedDuplicate() {
+        Fixture fixture = new Fixture(uploadDir);
+        KnowledgeDocument pending = document(55L, ReviewStatus.PENDING);
+        KnowledgeDocument approved = document(56L, ReviewStatus.APPROVED);
+        when(fixture.documentMapper.selectList(any())).thenReturn(List.of(pending, approved));
+        UserContextHolder.set(new AuthPrincipal(7L, "frontend-user", List.of("USER")));
+
+        KnowledgeDocument document = fixture.service.upload(
+                "duplicate manual",
+                "FRONTEND_UPLOAD",
+                3L,
+                file()
+        );
+
+        assertThat(document).isSameAs(approved);
+        verify(fixture.documentMapper, never()).insert(any(KnowledgeDocument.class));
+    }
+
+    @Test
     void ordinaryUserCannotListPendingDocuments() {
         Fixture fixture = new Fixture(uploadDir);
         UserContextHolder.set(new AuthPrincipal(7L, "frontend-user", List.of("USER")));
