@@ -3,10 +3,14 @@ package com.it.g.aifix.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.config.StorageProperties;
+import com.it.g.aifix.domain.ReviewStatus;
 import com.it.g.aifix.domain.VectorStatus;
 import com.it.g.aifix.dto.response.KnowledgeDocumentImageResponse;
+import com.it.g.aifix.entity.KnowledgeDocument;
 import com.it.g.aifix.entity.KnowledgeDocumentImage;
 import com.it.g.aifix.mapper.KnowledgeDocumentImageMapper;
+import com.it.g.aifix.mapper.KnowledgeDocumentMapper;
+import com.it.g.aifix.security.UserContextHolder;
 import com.it.g.aifix.service.ai.image.ImageDescriptionService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,17 +37,20 @@ public class KnowledgeDocumentImageService {
             If a detail is uncertain, explicitly mark it as uncertain and do not fabricate.
             """;
 
+    private final KnowledgeDocumentMapper documentMapper;
     private final KnowledgeDocumentImageMapper imageMapper;
     private final ImageDescriptionService imageDescriptionService;
     private final ImageVectorIndexService imageVectorIndexService;
     private final StorageProperties storageProperties;
 
     public KnowledgeDocumentImageService(
+            KnowledgeDocumentMapper documentMapper,
             KnowledgeDocumentImageMapper imageMapper,
             ImageDescriptionService imageDescriptionService,
             ImageVectorIndexService imageVectorIndexService,
             StorageProperties storageProperties
     ) {
+        this.documentMapper = documentMapper;
         this.imageMapper = imageMapper;
         this.imageDescriptionService = imageDescriptionService;
         this.imageVectorIndexService = imageVectorIndexService;
@@ -100,13 +107,16 @@ public class KnowledgeDocumentImageService {
     }
 
     public List<KnowledgeDocumentImageResponse> listResponsesByDocumentId(Long documentId) {
+        requireAccessibleDocument(documentId);
         return listByDocumentId(documentId).stream()
                 .map(this::toResponse)
                 .toList();
     }
 
     public KnowledgeDocumentImageResponse getResponseById(Long imageId) {
-        return toResponse(getById(imageId));
+        KnowledgeDocumentImage image = getById(imageId);
+        requireAccessibleDocument(image.getDocumentId());
+        return toResponse(image);
     }
 
     @Transactional
@@ -176,6 +186,20 @@ public class KnowledgeDocumentImageService {
         images.forEach(image -> image.setDeleted(1));
         images.forEach(imageMapper::updateById);
         return images.size();
+    }
+
+    private KnowledgeDocument requireAccessibleDocument(Long documentId) {
+        if (documentId == null) {
+            throw BusinessException.badRequest("Document id must not be null");
+        }
+        KnowledgeDocument document = documentMapper.selectById(documentId);
+        if (document == null || Integer.valueOf(1).equals(document.getDeleted())) {
+            throw BusinessException.badRequest("Knowledge document does not exist");
+        }
+        if (!UserContextHolder.get().isAdministrator() && !ReviewStatus.APPROVED.equals(document.getReviewStatus())) {
+            throw BusinessException.forbidden("Permission denied");
+        }
+        return document;
     }
 
     private LambdaQueryWrapper<KnowledgeDocumentImage> baseActiveQuery() {
