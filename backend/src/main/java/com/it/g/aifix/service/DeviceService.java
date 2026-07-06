@@ -25,12 +25,7 @@ public class DeviceService {
     }
 
     public Device create(CreateDeviceRequest request) {
-        Device exists = deviceMapper.selectOne(new LambdaQueryWrapper<Device>()
-                .eq(Device::getDeviceCode, request.deviceCode())
-                .eq(Device::getDeleted, 0));
-        if (exists != null) {
-            throw new BusinessException("设备编码已存在");
-        }
+        assertDeviceCodeAvailable(request.deviceCode(), null);
         Device device = new Device();
         device.setDeviceCode(request.deviceCode());
         device.setDeviceName(request.deviceName());
@@ -83,8 +78,18 @@ public class DeviceService {
         if (body == null) {
             return device;
         }
-        if (body.containsKey("deviceCode")) device.setDeviceCode(text(body.get("deviceCode"), device.getDeviceCode()));
-        if (body.containsKey("code")) device.setDeviceCode(text(body.get("code"), device.getDeviceCode()));
+        boolean deviceCodeUpdated = false;
+        if (body.containsKey("deviceCode")) {
+            device.setDeviceCode(text(body.get("deviceCode"), device.getDeviceCode()));
+            deviceCodeUpdated = true;
+        }
+        if (body.containsKey("code")) {
+            device.setDeviceCode(text(body.get("code"), device.getDeviceCode()));
+            deviceCodeUpdated = true;
+        }
+        if (deviceCodeUpdated) {
+            assertDeviceCodeAvailable(device.getDeviceCode(), id);
+        }
         if (body.containsKey("deviceName")) device.setDeviceName(text(body.get("deviceName"), device.getDeviceName()));
         if (body.containsKey("name")) device.setDeviceName(text(body.get("name"), device.getDeviceName()));
         if (body.containsKey("deviceModel")) device.setDeviceModel(text(body.get("deviceModel"), device.getDeviceModel()));
@@ -138,6 +143,16 @@ public class DeviceService {
         if (value == null) return fallback;
         String text = String.valueOf(value).trim();
         return text.isEmpty() ? fallback : text;
+    }
+
+    private void assertDeviceCodeAvailable(String deviceCode, Long currentDeviceId) {
+        Device exists = deviceMapper.selectOne(new LambdaQueryWrapper<Device>()
+                .eq(Device::getDeviceCode, deviceCode)
+                .eq(Device::getDeleted, 0)
+                .ne(currentDeviceId != null, Device::getId, currentDeviceId));
+        if (exists != null) {
+            throw new BusinessException("设备编码已存在");
+        }
     }
 
     private Integer statusValue(Object value, Integer fallback) {
