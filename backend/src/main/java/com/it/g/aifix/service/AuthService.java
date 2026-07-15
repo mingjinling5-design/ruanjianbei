@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class AuthService {
@@ -183,6 +184,43 @@ public class AuthService {
 
     public void logout() {
         tokenSessionService.revoke(UserContextHolder.get());
+    }
+
+    @Transactional
+    public void changeCurrentPassword(Map<String, Object> body) {
+        String currentPassword = String.valueOf(body.getOrDefault("currentPassword", ""));
+        String newPassword = String.valueOf(body.getOrDefault("newPassword", ""));
+        if (currentPassword.isBlank() || newPassword.isBlank()) throw new BusinessException("请填写当前密码和新密码");
+        if (newPassword.length() < 6 || newPassword.length() > 72) throw new BusinessException("新密码长度需为 6 到 72 位");
+        AuthPrincipal principal = UserContextHolder.get();
+        User user = userMapper.selectById(principal.userId());
+        if (user == null || Integer.valueOf(1).equals(user.getDeleted())) throw new BusinessException("用户不存在");
+        if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) throw new BusinessException("当前密码不正确");
+        if (passwordEncoder.matches(newPassword, user.getPasswordHash())) throw new BusinessException("新密码不能与当前密码相同");
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        userMapper.updateById(user);
+        tokenSessionService.revoke(principal);
+    }
+
+    @Transactional
+    public void resetUserPassword(Long userId, String newPassword) {
+        if (userId == null) {
+            throw new BusinessException("用户不存在");
+        }
+        String normalizedPassword = newPassword == null ? "" : newPassword;
+        if (normalizedPassword.length() < 6 || normalizedPassword.length() > 72) {
+            throw new BusinessException("新密码长度需为 6 到 72 位");
+        }
+        AuthPrincipal principal = UserContextHolder.get();
+        if (userId.equals(principal.userId())) {
+            throw new BusinessException("请在个人中心修改自己的密码");
+        }
+        User user = userMapper.selectById(userId);
+        if (user == null || Integer.valueOf(1).equals(user.getDeleted())) {
+            throw new BusinessException("用户不存在");
+        }
+        user.setPasswordHash(passwordEncoder.encode(normalizedPassword));
+        userMapper.updateById(user);
     }
 
     private LoginResponse buildLoginResponse(User user, List<String> roles) {

@@ -14,19 +14,7 @@
         <RouterLink to="/user/devices" class="rounded border-b-2 border-white bg-white/20 px-4 py-2 transition">设备台账</RouterLink>
       </div>
 
-      <div class="flex items-center gap-5">
-        <div class="relative">
-          <i class="fa-regular fa-bell text-xl"></i>
-          <span class="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full border-2 border-[#16428c] bg-red-500 px-1 text-[10px] text-white">{{ abnormalCount }}</span>
-        </div>
-        <div class="flex items-center gap-2 border-l border-white/20 pl-3">
-          <span class="flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-white/15 text-sm font-black">{{ userInitial }}</span>
-          <div class="flex flex-col text-xs">
-            <span class="text-sm font-bold">{{ currentUserName }}</span>
-            <span class="text-white/70">现场检修人员</span>
-          </div>
-        </div>
-      </div>
+      <UserTopbarActions />
     </nav>
 
     <main class="grid h-[calc(100vh-56px)] grid-cols-[minmax(0,1fr)_420px] gap-4 overflow-hidden p-4">
@@ -228,6 +216,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { api } from '@/api/modules'
 import type { DeviceRow } from '@/types'
+import UserTopbarActions from '@/components/user/UserTopbarActions.vue'
 import legacy_notification_center_js from '@/legacy/scripts/notification-center.js?raw'
 
 type DevicePayload = DeviceRow & Record<string, unknown>
@@ -286,8 +275,6 @@ const filters = reactive({
   area: ''
 })
 
-const currentUserName = computed(() => localStorage.getItem('username') || '维修人员')
-const userInitial = computed(() => currentUserName.value.slice(0, 1).toUpperCase())
 
 function firstText(...values: unknown[]) {
   const found = values.find(value => value !== undefined && value !== null && String(value).trim() !== '')

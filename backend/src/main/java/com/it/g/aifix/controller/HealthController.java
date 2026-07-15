@@ -30,6 +30,12 @@ public class HealthController {
         this.milvusImageVectorStoreService = milvusImageVectorStoreService;
     }
 
+    @GetMapping("/api/health/live")
+    @Operation(summary = "存活检查", description = "仅检查后端应用是否已经启动，不访问外部依赖。")
+    public ApiResponse<Map<String, Object>> liveness() {
+        return ApiResponse.success(Map.of("status", "UP"));
+    }
+
     @GetMapping("/api/health")
     @Operation(summary = "健康检查", description = "返回当前后端服务和依赖组件健康状态。")
     public ApiResponse<Map<String, Object>> health() {

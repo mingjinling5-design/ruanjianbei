@@ -35,6 +35,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -180,6 +181,33 @@ class AuthServiceTokenSessionTest {
         BusinessException error = assertThrows(BusinessException.class, () -> authService.register(registerRequest()));
 
         assertEquals("该邮箱已被注册", error.getMessage());
+    }
+
+    @Test
+    void administratorCanResetAnotherUsersPassword() {
+        User target = activeUser();
+        target.setId(2L);
+        UserContextHolder.set(new AuthPrincipal(1L, "admin", List.of(RoleCodes.ADMINISTRATOR)));
+        when(userMapper.selectById(2L)).thenReturn(target);
+        when(passwordEncoder.encode("TempPass88")).thenReturn("encoded-temp-password");
+
+        authService.resetUserPassword(2L, "TempPass88");
+
+        assertEquals("encoded-temp-password", target.getPasswordHash());
+        verify(userMapper).updateById(target);
+    }
+
+    @Test
+    void administratorResetRejectsOwnAccount() {
+        UserContextHolder.set(new AuthPrincipal(1L, "admin", List.of(RoleCodes.ADMINISTRATOR)));
+
+        BusinessException error = assertThrows(
+                BusinessException.class,
+                () -> authService.resetUserPassword(1L, "TempPass88")
+        );
+
+        assertEquals("请在个人中心修改自己的密码", error.getMessage());
+        verify(userMapper, never()).updateById(any(User.class));
     }
 
     private User activeUser() {

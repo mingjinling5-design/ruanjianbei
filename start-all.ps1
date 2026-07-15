@@ -247,14 +247,31 @@ function Invoke-FullDockerComposeStartup {
     Push-Location $BackendRoot
     try {
         Write-Host "Recreating backend container so Docker DNS/env changes are applied..."
-        $cleanupOutput = docker compose --env-file $EffectiveEnvFile rm -sf backend mysql-setup 2>&1
+        $previousErrorActionPreference = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            $cleanupOutput = docker compose --env-file $EffectiveEnvFile rm -sf backend mysql-setup 2>&1
+            $cleanupExitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
         if ($cleanupOutput) {
             $cleanupOutput | ForEach-Object { Write-Host $_ }
         }
+        $cleanupText = ($cleanupOutput | Out-String).Trim()
+        if ($cleanupExitCode -ne 0 -and $cleanupText -notmatch "No stopped containers") {
+            throw "Backend container cleanup failed."
+        }
         Write-Host "Backend container cleanup finished."
 
-        $composeOutput = docker compose --env-file $EffectiveEnvFile up -d --build --remove-orphans --pull never 2>&1
-        $composeExitCode = $LASTEXITCODE
+        $previousErrorActionPreference = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            $composeOutput = docker compose --env-file $EffectiveEnvFile up -d --build --remove-orphans --pull never 2>&1
+            $composeExitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
         if ($composeOutput) {
             $composeOutput | ForEach-Object { Write-Host $_ }
         }
@@ -506,11 +523,11 @@ Write-Host ""
 Write-Host "Waiting for backend and frontend..."
 $backendBaseUrl = "http://localhost:$backendPort"
 $frontendBaseUrl = "http://localhost:$frontendPort"
-Wait-HttpReady -Url "$backendBaseUrl/api/health" -TimeoutSeconds $ServiceTimeoutSeconds
+Wait-HttpReady -Url "$backendBaseUrl/api/health/live" -TimeoutSeconds $ServiceTimeoutSeconds
 Wait-HttpReady -Url "$frontendBaseUrl/" -TimeoutSeconds $ServiceTimeoutSeconds
 
-$health = Invoke-RestMethod -Uri "$backendBaseUrl/api/health" -Method Get -TimeoutSec 15
-if ($health.code -ne 200 -or $health.data.components.application.status -ne "UP") {
+$health = Invoke-RestMethod -Uri "$backendBaseUrl/api/health/live" -Method Get -TimeoutSec 15
+if ($health.code -ne 200 -or $health.data.status -ne "UP") {
     throw "Backend health check failed."
 }
 
@@ -526,7 +543,8 @@ Write-Host ("User page:     {0}/user/dashboard" -f $frontendBaseUrl)
 Write-Host ("Admin login:   {0}/admin/login" -f $frontendBaseUrl)
 Write-Host ("Admin page:    {0}/admin/overview" -f $frontendBaseUrl)
 Write-Host ("Backend:       {0}" -f $backendBaseUrl)
-Write-Host ("Health check:  {0}/api/health" -f $backendBaseUrl)
+Write-Host ("Liveness:      {0}/api/health/live" -f $backendBaseUrl)
+Write-Host ("Dependencies:  {0}/api/health" -f $backendBaseUrl)
 Write-Host ("Knife4j docs:  {0}/doc.html" -f $backendBaseUrl)
 Write-Host ("MySQL:         localhost:{0} / database={1} / user={2}" -f $mysqlPort, $mysqlDatabase, $mysqlUser)
 Write-Host ("Redis:         localhost:{0}" -f $redisPort)

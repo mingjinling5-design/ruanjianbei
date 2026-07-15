@@ -158,7 +158,7 @@ public class FrontendIntegrationService {
         String title = requiredText(body, "title", "知识标题不能为空");
         String content = text(body, "content", text(body, "summary", ""));
         Long libraryId = longValue(body.get("libraryId"));
-        Long deviceId = longValue(body.get("deviceId"));
+        Long deviceId = activeDeviceId(body.get("deviceId"));
         String knowledgeType = resolveKnowledgeType(body, libraryId);
         String sourceType = libraryId == null ? knowledgeType : "LIBRARY:" + libraryId;
         KnowledgeDocument document = knowledgeDocumentService.createPendingTextDocument(
@@ -173,7 +173,7 @@ public class FrontendIntegrationService {
     public Map<String, Object> updateKnowledgeItem(Long id, Map<String, Object> body) {
         KnowledgeDocument document = requireDocument(id);
         if (body.containsKey("title")) document.setTitle(requiredText(body, "title", "知识标题不能为空"));
-        if (body.containsKey("deviceId")) document.setDeviceId(longValue(body.get("deviceId")));
+        if (body.containsKey("deviceId")) document.setDeviceId(activeDeviceId(body.get("deviceId")));
         Long libraryId = body.containsKey("libraryId")
                 ? longValue(body.get("libraryId"))
                 : sourceLibraryId(document.getSourceType());
@@ -278,7 +278,7 @@ public class FrontendIntegrationService {
         String title = requiredText(body, "title", "经验标题不能为空");
         String content = experienceContent(body);
         KnowledgeDocument document = knowledgeDocumentService.createPendingTextDocument(
-                title, "CASE", UserContextHolder.get().userId(), longValue(body.get("deviceId")), content, title + ".txt");
+                title, "CASE", UserContextHolder.get().userId(), activeDeviceId(body.get("deviceId")), content, title + ".txt");
         document.setMetadataJson(writeMetadata(withKnowledgeCode(body, document.getId(), "CASE")));
         documentMapper.updateById(document);
         return experienceRow(document);
@@ -358,6 +358,13 @@ public class FrontendIntegrationService {
         Map<String, Object> row = userService.updateUser(id, body == null ? Map.of() : body);
         createLog("更新用户权限", String.valueOf(row.getOrDefault("username", id)));
         return row;
+    }
+
+    @Transactional
+    public void resetUserPassword(Long id, String newPassword) {
+        authService.resetUserPassword(id, newPassword);
+        User user = userMapper.selectById(id);
+        createLog("重置用户密码", user == null ? String.valueOf(id) : user.getUsername());
     }
 
     @Transactional
@@ -686,5 +693,15 @@ public class FrontendIntegrationService {
         } catch (NumberFormatException exception) {
             throw new BusinessException("ID 格式不正确");
         }
+    }
+
+    private Long activeDeviceId(Object value) {
+        Long deviceId = longValue(value);
+        if (deviceId == null) return null;
+        Device device = deviceMapper.selectById(deviceId);
+        if (device == null || Integer.valueOf(1).equals(device.getDeleted())) {
+            throw new BusinessException("关联设备不存在，请选择设备台账中的有效设备或留空");
+        }
+        return deviceId;
     }
 }

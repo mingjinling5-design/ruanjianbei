@@ -9,8 +9,10 @@ import com.it.g.aifix.entity.UserRole;
 import com.it.g.aifix.mapper.RoleMapper;
 import com.it.g.aifix.mapper.UserMapper;
 import com.it.g.aifix.mapper.UserRoleMapper;
+import com.it.g.aifix.security.UserContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -22,14 +24,29 @@ import java.util.stream.Collectors;
 @Service
 public class UserService {
 
+    private static final long MAX_AVATAR_BYTES = 2L * 1024 * 1024;
+    private static final List<String> ALLOWED_AVATAR_TYPES = List.of(
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "image/gif"
+    );
+
     private final UserMapper userMapper;
     private final UserRoleMapper userRoleMapper;
     private final RoleMapper roleMapper;
+    private final FileStorageService fileStorageService;
 
-    public UserService(UserMapper userMapper, UserRoleMapper userRoleMapper, RoleMapper roleMapper) {
+    public UserService(
+            UserMapper userMapper,
+            UserRoleMapper userRoleMapper,
+            RoleMapper roleMapper,
+            FileStorageService fileStorageService
+    ) {
         this.userMapper = userMapper;
         this.userRoleMapper = userRoleMapper;
         this.roleMapper = roleMapper;
+        this.fileStorageService = fileStorageService;
     }
 
     public List<Map<String, Object>> listUsers() {
@@ -60,6 +77,69 @@ public class UserService {
         return result;
     }
 
+    public Map<String, Object> getCurrentUser() {
+        Long userId = UserContextHolder.get().userId();
+        User user = userMapper.selectById(userId);
+        if (user == null || Integer.valueOf(1).equals(user.getDeleted())) throw new BusinessException("用户不存在");
+        return toUserRow(user, rolesForUser(userId));
+    }
+
+    @Transactional
+    public Map<String, Object> updateCurrentUser(Map<String, Object> body) {
+        Long userId = UserContextHolder.get().userId();
+        User user = userMapper.selectById(userId);
+        if (user == null || Integer.valueOf(1).equals(user.getDeleted())) throw new BusinessException("用户不存在");
+        String realName = text(firstValue(body, "realName", "name"), user.getRealName());
+        String phone = body.containsKey("phone") ? text(body.get("phone"), "") : text(user.getPhone(), "");
+        String email = body.containsKey("email") ? text(body.get("email"), "") : text(user.getEmail(), "");
+        if (realName.length() > 40) throw new BusinessException("姓名不能超过 40 个字符");
+        if (!phone.isBlank() && !phone.matches("1[3-9]\\d{9}")) throw new BusinessException("手机号格式不正确");
+        if (!email.isBlank() && !email.matches("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")) throw new BusinessException("邮箱格式不正确");
+        if (!phone.isBlank()) {
+            User exists = userMapper.selectOne(new LambdaQueryWrapper<User>()
+                    .eq(User::getPhone, phone)
+                    .eq(User::getDeleted, 0)
+                    .ne(User::getId, userId)
+                    .last("LIMIT 1"));
+            if (exists != null) throw new BusinessException("该手机号已被使用");
+        }
+        if (!email.isBlank()) {
+            User exists = userMapper.selectOne(new LambdaQueryWrapper<User>()
+                    .eq(User::getEmail, email)
+                    .eq(User::getDeleted, 0)
+                    .ne(User::getId, userId)
+                    .last("LIMIT 1"));
+            if (exists != null) throw new BusinessException("该邮箱已被使用");
+        }
+        user.setRealName(realName);
+        user.setPhone(phone);
+        user.setEmail(email);
+        userMapper.updateById(user);
+        return toUserRow(user, rolesForUser(userId));
+    }
+
+    @Transactional
+    public Map<String, Object> updateCurrentUserAvatar(MultipartFile file) {
+        validateAvatar(file);
+        Long userId = UserContextHolder.get().userId();
+        User user = userMapper.selectById(userId);
+        if (user == null || Integer.valueOf(1).equals(user.getDeleted())) {
+            throw new BusinessException("用户不存在");
+        }
+        user.setAvatarUrl(fileStorageService.store(file));
+        userMapper.updateById(user);
+        return toUserRow(user, rolesForUser(userId));
+    }
+
+    public FileStorageService.StoredFile getCurrentUserAvatar() {
+        Long userId = UserContextHolder.get().userId();
+        User user = userMapper.selectById(userId);
+        if (user == null || Integer.valueOf(1).equals(user.getDeleted())) {
+            throw new BusinessException("用户不存在");
+        }
+        return fileStorageService.load(user.getAvatarUrl());
+    }
+
     @Transactional
     public Map<String, Object> updateUser(Long id, Map<String, Object> body) {
         User user = userMapper.selectById(id);
@@ -69,6 +149,9 @@ public class UserService {
 
         String username = text(firstValue(body, "username", "account"), null);
         if (username != null && !username.isBlank() && !username.equals(user.getUsername())) {
+            if (username.length() > 64) {
+                throw new BusinessException("登录账号不能超过 64 个字符");
+            }
             User exists = userMapper.selectOne(new LambdaQueryWrapper<User>()
                     .eq(User::getUsername, username)
                     .eq(User::getDeleted, 0));
@@ -77,6 +160,13 @@ public class UserService {
             }
             user.setUsername(username.strip());
         }
+        String requestedRealName = text(firstValue(body, "realName", "name"), "");
+        String requestedPhone = body.containsKey("phone") ? text(body.get("phone"), "") : text(user.getPhone(), "");
+        String requestedEmail = body.containsKey("email") ? text(body.get("email"), "") : text(user.getEmail(), "");
+        if (!requestedRealName.isBlank() && requestedRealName.length() > 40) {
+            throw new BusinessException("姓名不能超过 40 个字符");
+        }
+        validateContactUniqueness(user.getId(), requestedPhone, requestedEmail);
         setIfPresent(body, "realName", user::setRealName);
         setIfPresent(body, "name", user::setRealName);
         setIfPresent(body, "phone", user::setPhone);
@@ -171,6 +261,7 @@ public class UserService {
         item.put("scope", scopeForCodes(roleCodes));
         item.put("phone", text(user.getPhone(), ""));
         item.put("email", text(user.getEmail(), ""));
+        item.put("avatarUrl", text(user.getAvatarUrl(), ""));
         item.put("status", Integer.valueOf(1).equals(user.getStatus()) ? "启用" : "停用");
         item.put("lastLoginAt", user.getLastLoginAt() == null ? "" : user.getLastLoginAt().toString());
         return item;
@@ -239,5 +330,47 @@ public class UserService {
         if (value == null) return fallback == null ? "" : fallback;
         String text = String.valueOf(value).trim();
         return text.isBlank() ? (fallback == null ? "" : fallback) : text;
+    }
+
+    private void validateAvatar(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("请选择头像图片");
+        }
+        if (file.getSize() > MAX_AVATAR_BYTES) {
+            throw new BusinessException("头像图片不能超过 2 MB");
+        }
+        String contentType = text(file.getContentType(), "").toLowerCase();
+        if (!ALLOWED_AVATAR_TYPES.contains(contentType)) {
+            throw new BusinessException("头像仅支持 JPG、PNG、WebP 或 GIF 图片");
+        }
+    }
+
+    private void validateContactUniqueness(Long userId, String phone, String email) {
+        if (!phone.isBlank() && !phone.matches("1[3-9]\\d{9}")) {
+            throw new BusinessException("手机号格式不正确");
+        }
+        if (!email.isBlank() && !email.matches("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")) {
+            throw new BusinessException("邮箱格式不正确");
+        }
+        if (!phone.isBlank()) {
+            User exists = userMapper.selectOne(new LambdaQueryWrapper<User>()
+                    .eq(User::getPhone, phone)
+                    .eq(User::getDeleted, 0)
+                    .ne(User::getId, userId)
+                    .last("LIMIT 1"));
+            if (exists != null) {
+                throw new BusinessException("该手机号已被使用");
+            }
+        }
+        if (!email.isBlank()) {
+            User exists = userMapper.selectOne(new LambdaQueryWrapper<User>()
+                    .eq(User::getEmail, email)
+                    .eq(User::getDeleted, 0)
+                    .ne(User::getId, userId)
+                    .last("LIMIT 1"));
+            if (exists != null) {
+                throw new BusinessException("该邮箱已被使用");
+            }
+        }
     }
 }

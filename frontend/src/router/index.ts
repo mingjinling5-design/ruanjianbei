@@ -16,6 +16,7 @@ const KnowledgeCategoryCompleteView = () => import('@/views/user/KnowledgeCatego
 const KnowledgeItemCreateCompleteView = () => import('@/views/user/KnowledgeItemCreateCompleteView.vue')
 const KnowledgeLibraryCreateCompleteView = () => import('@/views/user/KnowledgeLibraryCreateCompleteView.vue')
 const AttachmentDetailCompleteView = () => import('@/views/user/AttachmentDetailCompleteView.vue')
+const UserAccountCenterView = () => import('@/views/user/UserAccountCenterView.vue')
 
 const useMockAuth = import.meta.env.VITE_USE_MOCK === 'true'
 
@@ -75,6 +76,9 @@ const router = createRouter({
     { path: '/user/knowledge-item-create', name: 'KnowledgeItemCreate', component: KnowledgeItemCreateCompleteView, meta: { role: 'user' } },
     { path: '/user/knowledge-library-create', name: 'KnowledgeLibraryCreate', component: KnowledgeLibraryCreateCompleteView, meta: { role: 'user' } },
     { path: '/user/attachment-detail', name: 'AttachmentDetail', component: AttachmentDetailCompleteView, meta: { role: 'user' } },
+    { path: '/user/announcements', name: 'UserAnnouncements', component: UserAccountCenterView, meta: { role: 'user', userAccountView: 'announcements' } },
+    { path: '/user/profile', name: 'UserProfile', component: UserAccountCenterView, meta: { role: 'user', userAccountView: 'profile' } },
+    { path: '/user/settings', name: 'UserSettings', component: UserAccountCenterView, meta: { role: 'user', userAccountView: 'settings' } },
     { path: '/admin/login', name: 'AdminLogin', component: AuthSiteView, meta: { mode: 'login', public: true, portal: 'admin' } },
     { path: '/admin', redirect: '/admin/overview' },
     { path: '/admin/overview', name: 'AdminOverview', component: AdminCompleteView, meta: { role: 'admin', adminView: 'overview' } },
@@ -83,6 +87,7 @@ const router = createRouter({
     { path: '/admin/knowledge', name: 'AdminKnowledge', component: AdminCompleteView, meta: { role: 'admin', adminView: 'knowledge' } },
     { path: '/admin/devices', name: 'AdminDevices', component: AdminCompleteView, meta: { role: 'admin', adminView: 'devices' } },
     { path: '/admin/users', name: 'AdminUsers', component: AdminCompleteView, meta: { role: 'admin', adminView: 'users' } },
+    { path: '/admin/announcements', name: 'AdminAnnouncements', component: AdminCompleteView, meta: { role: 'admin', adminView: 'announcements' } },
     { path: '/admin/profile', name: 'AdminProfile', component: AdminCompleteView, meta: { role: 'admin', adminView: 'profile' } },
     { path: '/admin/settings', name: 'AdminSettings', component: AdminCompleteView, meta: { role: 'admin', adminView: 'settings' } },
     { path: '/admin/logs', name: 'AdminLogs', component: AdminCompleteView, meta: { role: 'admin', adminView: 'logs' } },

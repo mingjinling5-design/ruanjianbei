@@ -12,19 +12,7 @@
           <a href="/user/knowledge" class="rounded px-4 py-2 transition hover:bg-white/10">AI知识库</a>
           <a href="/user/devices" class="rounded px-4 py-2 transition hover:bg-white/10">设备台账</a>
         </div>
-        <div class="flex items-center space-x-5">
-          <div class="relative">
-            <i class="fa-regular fa-bell text-xl"></i>
-            <span class="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border-2 border-[#16428c] bg-red-500 text-[10px] text-white">0</span>
-          </div>
-          <div class="flex items-center space-x-2 border-l border-white/20 pl-2">
-            <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Felix" alt="avatar" class="h-8 w-8 rounded-full bg-white">
-            <div class="flex flex-col text-xs">
-              <span class="text-sm font-bold">张工程师</span>
-              <span class="text-white/70">设备管理部 <i class="fa-solid fa-angle-down ml-1"></i></span>
-            </div>
-          </div>
-        </div>
+        <UserTopbarActions />
       </nav>
       <main class="space-y-4 p-5">
         <section class="flex items-center justify-between">
@@ -105,6 +93,7 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { installLegacyNavigation, runLegacyScripts } from '@/legacy/legacyRuntime'
+import UserTopbarActions from '@/components/user/UserTopbarActions.vue'
 import legacy_cdn_compat_js from '@/legacy/scripts/cdn-compat.js?raw'
 import legacy_chart_data_js from '@/legacy/scripts/chart-data.js?raw'
 import legacy_api_interface_js from '@/legacy/scripts/api-interface.js?raw'

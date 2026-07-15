@@ -59,7 +59,7 @@ public class WebConfig implements WebMvcConfigurer {
                         "/api/auth/register",
                         "/api/auth/reset-password",
                         "/api/dev/auth/**",
-                        "/api/health",
+                        "/api/health/**",
                         "/doc.html",
                         "/swagger-ui/**",
                         "/swagger-ui.html",
@@ -70,7 +70,7 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addInterceptor(rateLimitInterceptor)
                 .addPathPatterns("/api/**")
                 .excludePathPatterns(
-                        "/api/health",
+                        "/api/health/**",
                         "/doc.html",
                         "/swagger-ui/**",
                         "/swagger-ui.html",

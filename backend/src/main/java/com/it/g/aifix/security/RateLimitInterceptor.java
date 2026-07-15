@@ -34,7 +34,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     private static final String DEFAULT = "default";
 
     private static final List<String> EXCLUDED_PATTERNS = List.of(
-            "/api/health",
+            "/api/health/**",
             "/doc.html",
             "/swagger-ui/**",
             "/swagger-ui.html",

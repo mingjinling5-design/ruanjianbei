@@ -12,19 +12,7 @@
                 <a href="/user/knowledge" class="px-4 py-2 bg-white/20 rounded cursor-pointer border-b-2 border-white transition">AI知识库</a>
                 <a href="/user/devices" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">设备台账</a>
             </div>
-            <div class="flex items-center space-x-5">
-                <div class="relative cursor-pointer hover:text-gray-200">
-                    <i class="fa-regular fa-bell text-xl"></i>
-                    <span class="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] w-4 h-4 flex items-center justify-center rounded-full border-2 border-primary">8</span>
-                </div>
-                <div class="flex items-center space-x-2 cursor-pointer pl-2 border-l border-white/20">
-                    <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Felix" alt="avatar" class="w-8 h-8 rounded-full bg-white">
-                    <div class="text-xs flex flex-col">
-                        <span class="font-bold text-sm">张工程师</span>
-                        <span class="text-white/70">设备管理部 <i class="fa-solid fa-angle-down ml-1"></i></span>
-                    </div>
-                </div>
-            </div>
+            <UserTopbarActions />
         </nav>
 
         <main class="knowledge-layout flex-1 flex p-4 gap-4 overflow-hidden">
@@ -403,6 +391,7 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { installLegacyNavigation, runLegacyScripts } from '@/legacy/legacyRuntime'
+import UserTopbarActions from '@/components/user/UserTopbarActions.vue'
 import legacy_cdn_compat_js from '@/legacy/scripts/cdn-compat.js?raw'
 import legacy_chart_data_js from '@/legacy/scripts/chart-data.js?raw'
 import legacy_knowledge_base_data_js from '@/legacy/scripts/knowledge-base-data.js?raw'

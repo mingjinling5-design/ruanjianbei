@@ -17,6 +17,9 @@ import type {
   KnowledgeRow,
   LoginResult,
   NotificationRow,
+  AnnouncementRow,
+  CurrentUserProfile,
+  UserNotificationPreferences,
   RegisterRequest,
   RepairStep,
   SearchResultItem,
@@ -113,14 +116,33 @@ export const apiRoutes = {
   admin: {
     getUsers: { method: 'GET', path: '/users' },
     createUser: { method: 'POST', path: '/admin/users' },
+    updateUser: { method: 'PATCH', path: '/admin/users/{id}' },
+    resetUserPassword: { method: 'POST', path: '/admin/users/{id}/reset-password' },
     updateUserStatus: { method: 'PATCH', path: '/users/{id}/status' },
     getAdminLogs: { method: 'GET', path: '/admin/logs' },
     createAdminLog: { method: 'POST', path: '/admin/logs' },
-    exportData: { method: 'POST', path: '/admin/export' }
+    exportData: { method: 'POST', path: '/admin/export' },
+    getAnnouncements: { method: 'GET', path: '/admin/announcements' },
+    createAnnouncement: { method: 'POST', path: '/admin/announcements' },
+    updateAnnouncement: { method: 'PUT', path: '/admin/announcements/{id}' },
+    publishAnnouncement: { method: 'POST', path: '/admin/announcements/{id}/publish' },
+    withdrawAnnouncement: { method: 'POST', path: '/admin/announcements/{id}/withdraw' },
+    deleteAnnouncement: { method: 'DELETE', path: '/admin/announcements/{id}' },
+    getSystemSettings: { method: 'GET', path: '/admin/system-settings' },
+    updateSystemSettings: { method: 'PUT', path: '/admin/system-settings' }
   },
   notifications: {
     getNotifications: { method: 'GET', path: '/notifications' },
     markNotificationRead: { method: 'POST', path: '/notifications/{id}/read' }
+  },
+  account: {
+    getCurrentProfile: { method: 'GET', path: '/users/me' },
+    updateCurrentProfile: { method: 'PUT', path: '/users/me' },
+    currentAvatar: { method: 'GET', path: '/users/me/avatar' },
+    uploadCurrentAvatar: { method: 'POST', path: '/users/me/avatar' },
+    getNotificationPreferences: { method: 'GET', path: '/users/me/preferences' },
+    updateNotificationPreferences: { method: 'PUT', path: '/users/me/preferences' },
+    changePassword: { method: 'POST', path: '/users/me/password' }
   },
   agent: {
     createAgentRun: { method: 'POST', path: '/agent/work-orders/draft' },
@@ -838,6 +860,12 @@ export const api = {
   createUser: (data: Record<string, unknown>) =>
     routeRequest(apiRoutes.admin.createUser, { data }),
 
+  updateUser: (id: string | number, data: Record<string, unknown>) =>
+    routeRequest<CurrentUserProfile>(apiRoutes.admin.updateUser, { pathParams: { id }, data }),
+
+  resetUserPassword: (id: string | number, newPassword: string) =>
+    routeRequest<void>(apiRoutes.admin.resetUserPassword, { pathParams: { id }, data: { newPassword } }),
+
   updateUserStatus: (id: string, status: string) =>
     routeRequest(apiRoutes.admin.updateUserStatus, { pathParams: { id }, data: { status } }),
 
@@ -921,6 +949,30 @@ export const api = {
   exportData: (data: Record<string, unknown>) =>
     routeRequest(apiRoutes.admin.exportData, { data }),
 
+  listAnnouncements: (params?: Record<string, unknown>) =>
+    routeRequest<AnnouncementRow[]>(apiRoutes.admin.getAnnouncements, { params }),
+
+  createAnnouncement: (data: Record<string, unknown>) =>
+    routeRequest<AnnouncementRow>(apiRoutes.admin.createAnnouncement, { data }),
+
+  updateAnnouncement: (id: string | number, data: Record<string, unknown>) =>
+    routeRequest<AnnouncementRow>(apiRoutes.admin.updateAnnouncement, { pathParams: { id }, data }),
+
+  publishAnnouncement: (id: string | number) =>
+    routeRequest<AnnouncementRow>(apiRoutes.admin.publishAnnouncement, { pathParams: { id } }),
+
+  withdrawAnnouncement: (id: string | number) =>
+    routeRequest<AnnouncementRow>(apiRoutes.admin.withdrawAnnouncement, { pathParams: { id } }),
+
+  deleteAnnouncement: (id: string | number) =>
+    routeRequest<void>(apiRoutes.admin.deleteAnnouncement, { pathParams: { id } }),
+
+  getSystemSettings: () =>
+    routeRequest<Record<string, unknown>>(apiRoutes.admin.getSystemSettings),
+
+  updateSystemSettings: (data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.admin.updateSystemSettings, { data }),
+
   getNotifications: (params?: Record<string, unknown>) =>
     routeRequest<NotificationRow[]>(apiRoutes.notifications.getNotifications, { params }),
 
@@ -929,6 +981,30 @@ export const api = {
 
   markNotificationRead: (id: string) =>
     routeRequest<NotificationRow>(apiRoutes.notifications.markNotificationRead, { pathParams: { id } }),
+
+  getCurrentProfile: () =>
+    routeRequest<CurrentUserProfile>(apiRoutes.account.getCurrentProfile),
+
+  updateCurrentProfile: (data: Record<string, unknown>) =>
+    routeRequest<CurrentUserProfile>(apiRoutes.account.updateCurrentProfile, { data }),
+
+  getCurrentAvatar: () =>
+    request<Blob>(() => Promise.reject(new Error('模拟模式不提供头像文件')), () => http.get('/users/me/avatar', { responseType: 'blob' })),
+
+  uploadCurrentAvatar: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return routeRequest<CurrentUserProfile>(apiRoutes.account.uploadCurrentAvatar, { data: form })
+  },
+
+  getNotificationPreferences: () =>
+    routeRequest<UserNotificationPreferences>(apiRoutes.account.getNotificationPreferences),
+
+  updateNotificationPreferences: (data: Record<string, unknown>) =>
+    routeRequest<UserNotificationPreferences>(apiRoutes.account.updateNotificationPreferences, { data }),
+
+  changeCurrentPassword: (data: Record<string, unknown>) =>
+    routeRequest<void>(apiRoutes.account.changePassword, { data }),
 
   createAgentRun: (data: Record<string, unknown>) =>
     routeRequest(apiRoutes.agent.createAgentRun, { data }),

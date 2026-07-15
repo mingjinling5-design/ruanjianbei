@@ -87,14 +87,31 @@
     admin: {
       listUsers: 'GET /api/users',
       createUser: 'POST /api/admin/users',
+      updateUser: 'PATCH /api/admin/users/{id}',
+      resetUserPassword: 'POST /api/admin/users/{id}/reset-password',
       updateUserStatus: 'PATCH /api/users/{id}/status',
       listAdminLogs: 'GET /api/admin/logs',
       createAdminLog: 'POST /api/admin/logs',
-      exportData: 'POST /api/admin/export'
+      exportData: 'POST /api/admin/export',
+      listAnnouncements: 'GET /api/admin/announcements',
+      createAnnouncement: 'POST /api/admin/announcements',
+      updateAnnouncement: 'PUT /api/admin/announcements/{id}',
+      publishAnnouncement: 'POST /api/admin/announcements/{id}/publish',
+      withdrawAnnouncement: 'POST /api/admin/announcements/{id}/withdraw',
+      deleteAnnouncement: 'DELETE /api/admin/announcements/{id}',
+      getSystemSettings: 'GET /api/admin/system-settings',
+      updateSystemSettings: 'PUT /api/admin/system-settings'
     },
     notifications: {
       listNotifications: 'GET /api/notifications',
       markNotificationRead: 'POST /api/notifications/{id}/read'
+    },
+    account: {
+      getCurrentProfile: 'GET /api/users/me',
+      updateCurrentProfile: 'PUT /api/users/me',
+      getCurrentAvatar: 'GET /api/users/me/avatar',
+      uploadCurrentAvatar: 'POST /api/users/me/avatar',
+      changeCurrentPassword: 'POST /api/users/me/password'
     },
     agent: {
       createAgentRun: 'POST /api/agent/work-orders/draft',
@@ -873,6 +890,41 @@
       return requestEndpoint('updateUserStatus', { pathParams: { id }, data: { status } });
     },
 
+    updateUser(id, payload = {}) {
+      return requestEndpoint('updateUser', { pathParams: { id }, data: payload });
+    },
+
+    resetUserPassword(id, newPassword) {
+      return requestEndpoint('resetUserPassword', { pathParams: { id }, data: { newPassword } });
+    },
+
+    getCurrentProfile() {
+      return requestEndpoint('getCurrentProfile');
+    },
+
+    updateCurrentProfile(payload = {}) {
+      return requestEndpoint('updateCurrentProfile', { data: payload });
+    },
+
+    async getCurrentAvatarBlob() {
+      const token = await ensureAuthToken();
+      const response = await fetch(apiUrl('/users/me/avatar'), {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+      if (!response.ok) throw new Error(`头像读取失败：HTTP ${response.status}`);
+      return response.blob();
+    },
+
+    uploadCurrentAvatar(file) {
+      const form = new FormData();
+      if (file) form.append('file', file);
+      return requestEndpoint('uploadCurrentAvatar', { data: form });
+    },
+
+    changeCurrentPassword(payload = {}) {
+      return requestEndpoint('changeCurrentPassword', { data: payload });
+    },
+
     createDevice(payload = {}) {
       return requestEndpoint('createDevice', { data: sanitizeDevicePayload(payload) });
     },
@@ -942,6 +994,38 @@
 
     markNotificationRead(id) {
       return requestEndpoint('markNotificationRead', { pathParams: { id } });
+    },
+
+    listAnnouncements(params = {}) {
+      return requestEndpoint('listAnnouncements', { params });
+    },
+
+    createAnnouncement(payload) {
+      return requestEndpoint('createAnnouncement', { data: payload });
+    },
+
+    updateAnnouncement(id, payload) {
+      return requestEndpoint('updateAnnouncement', { pathParams: { id }, data: payload });
+    },
+
+    publishAnnouncement(id) {
+      return requestEndpoint('publishAnnouncement', { pathParams: { id } });
+    },
+
+    withdrawAnnouncement(id) {
+      return requestEndpoint('withdrawAnnouncement', { pathParams: { id } });
+    },
+
+    deleteAnnouncement(id) {
+      return requestEndpoint('deleteAnnouncement', { pathParams: { id } });
+    },
+
+    getSystemSettings() {
+      return requestEndpoint('getSystemSettings');
+    },
+
+    updateSystemSettings(payload) {
+      return requestEndpoint('updateSystemSettings', { data: payload });
     },
 
     async startAgentRun(payload = {}, handlers = {}) {

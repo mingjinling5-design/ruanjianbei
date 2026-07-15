@@ -17,6 +17,7 @@ public class User {
     private String phone;
     private String email;
     private String groupName;
+    private String avatarUrl;
     private Integer status;
     private LocalDateTime lastLoginAt;
     private LocalDateTime createdAt;
@@ -77,6 +78,14 @@ public class User {
 
     public void setGroupName(String groupName) {
         this.groupName = groupName;
+    }
+
+    public String getAvatarUrl() {
+        return avatarUrl;
+    }
+
+    public void setAvatarUrl(String avatarUrl) {
+        this.avatarUrl = avatarUrl;
     }
 
     public Integer getStatus() {

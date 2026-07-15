@@ -7,6 +7,7 @@
   let currentTrigger = null;
   let outsideClickHandler = null;
   let pendingLoadTimer = null;
+  let activeFilter = 'all';
 
   function escapeHtml(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, function(char) {
@@ -96,6 +97,28 @@
         color: #334155;
         cursor: pointer;
       }
+      .aifix-notification-filters {
+        display: flex;
+        gap: 4px;
+        padding: 10px 12px 8px;
+        border-bottom: 1px solid #eef2f7;
+        background: #fff;
+        overflow-x: auto;
+      }
+      .aifix-notification-filter {
+        min-height: 30px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: transparent;
+        color: #64748b;
+        padding: 0 10px;
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: 800;
+        white-space: nowrap;
+      }
+      .aifix-notification-filter:hover { background: #f1f5f9; color: #1e3a5f; }
+      .aifix-notification-filter.active { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; }
       .aifix-notification-list { min-height: 120px; overflow-y: auto; padding: 8px; }
       .aifix-notification-item {
         width: 100%;
@@ -113,6 +136,7 @@
       .aifix-notification-item:hover { border-color: #bfdbfe; background: #eff6ff; }
       .aifix-notification-item:focus-visible { outline: 2px solid #5b8cff; outline-offset: 2px; }
       .aifix-notification-item.is-read { opacity: .68; }
+      .aifix-notification-item.is-announcement { border-color: #dbeafe; background: #f8fbff; }
       .aifix-notification-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 900; }
       .aifix-notification-dot { width: 8px; height: 8px; border-radius: 999px; background: #f59e0b; flex: 0 0 auto; }
       .aifix-notification-dot.is-high { background: #ef4444; }
@@ -139,6 +163,8 @@
         font-size: 12px;
         font-weight: 800;
       }
+      .aifix-notification-foot [data-notification-manage] { margin-right: auto; border-color: #2563eb; background: #2563eb; color: #fff; }
+      .aifix-notification-foot [data-notification-manage]:hover { background: #1d4ed8; }
       @media (max-width: 560px) {
         .aifix-notification-center { top: 58px; right: 12px; left: 12px; width: auto; }
       }
@@ -158,8 +184,15 @@
         <div><strong>通知中心</strong><span data-notification-summary>正在加载通知</span></div>
         <button class="aifix-notification-close" type="button" aria-label="关闭通知">×</button>
       </header>
+      <nav class="aifix-notification-filters" aria-label="通知筛选">
+        <button type="button" class="aifix-notification-filter active" data-notification-filter="all">全部</button>
+        <button type="button" class="aifix-notification-filter" data-notification-filter="unread">未读</button>
+        <button type="button" class="aifix-notification-filter" data-notification-filter="announcement">通知公告</button>
+        <button type="button" class="aifix-notification-filter" data-notification-filter="system">系统提醒</button>
+      </nav>
       <div class="aifix-notification-list" data-notification-list></div>
       <footer class="aifix-notification-foot">
+        <button type="button" data-notification-manage style="display:none">发布公告</button>
         <button type="button" data-notification-refresh>刷新</button>
         <button type="button" data-notification-read-all>全部已读</button>
       </footer>
@@ -168,6 +201,23 @@
     center.querySelector('.aifix-notification-close').addEventListener('click', closeCenter);
     center.querySelector('[data-notification-refresh]').addEventListener('click', () => loadNotifications(true));
     center.querySelector('[data-notification-read-all]').addEventListener('click', markAllRead);
+    center.querySelectorAll('[data-notification-filter]').forEach(function(button) {
+      button.addEventListener('click', function() {
+        activeFilter = this.getAttribute('data-notification-filter') || 'all';
+        center.querySelectorAll('[data-notification-filter]').forEach(function(item) {
+          item.classList.toggle('active', item === button);
+        });
+        renderCenter();
+      });
+    });
+    const manageButton = center.querySelector('[data-notification-manage]');
+    const isAdmin = String(localStorage.getItem('role') || '').toLowerCase() === 'admin';
+    if (manageButton && isAdmin) {
+      manageButton.style.display = '';
+      manageButton.addEventListener('click', function() {
+        window.location.href = '/admin/announcements#announcements';
+      });
+    }
     return center;
   }
 
@@ -209,22 +259,32 @@
       return;
     }
 
-    if (!notifications.length) {
-      list.innerHTML = '<div class="aifix-notification-empty">暂无通知</div>';
+    const visible = notifications.filter(function(item) {
+      if (activeFilter === 'unread') return isUnread(item);
+      if (activeFilter === 'announcement') return String(item.type || '').toUpperCase() === 'ANNOUNCEMENT';
+      if (activeFilter === 'system') return String(item.type || '').toUpperCase() !== 'ANNOUNCEMENT';
+      return true;
+    });
+
+    if (!visible.length) {
+      const emptyText = activeFilter === 'unread' ? '没有未读消息' : activeFilter === 'announcement' ? '暂无通知公告' : activeFilter === 'system' ? '暂无系统提醒' : '暂无通知';
+      list.innerHTML = '<div class="aifix-notification-empty">' + emptyText + '</div>';
       return;
     }
 
-    list.innerHTML = notifications.slice(0, 30).map(function(item) {
+    list.innerHTML = visible.slice(0, 50).map(function(item) {
       const read = !isUnread(item);
       const severity = severityClass(item.severity || item.level || item.priority);
+      const announcement = String(item.type || '').toUpperCase() === 'ANNOUNCEMENT';
       return `
-        <button type="button" class="aifix-notification-item ${read ? 'is-read' : ''}" data-notification-id="${escapeHtml(item.id)}">
+        <button type="button" class="aifix-notification-item ${read ? 'is-read' : ''} ${announcement ? 'is-announcement' : ''}" data-notification-id="${escapeHtml(item.id)}">
           <div class="aifix-notification-title">
             <span class="aifix-notification-dot ${severity}"></span>
             <span>${escapeHtml(item.title || item.type || '系统通知')}</span>
           </div>
           <p class="aifix-notification-message">${escapeHtml(item.message || item.content || item.description || '暂无通知内容')}</p>
           <div class="aifix-notification-meta">
+            <span>${escapeHtml(announcement ? '通知公告' : '系统提醒')}</span>
             <span>${escapeHtml(severityLabel(item.severity || item.level || item.priority))}</span>
             <span>${escapeHtml(read ? '已读' : '未读')}</span>
             <span>${escapeHtml(timeText(item.createdAt || item.updatedAt || item.handledAt))}</span>
@@ -278,7 +338,12 @@
   }
 
   async function markAllRead() {
-    const unreadItems = notifications.filter(isUnread);
+    const unreadItems = notifications.filter(function(item) {
+      if (!isUnread(item)) return false;
+      if (activeFilter === 'announcement') return String(item.type || '').toUpperCase() === 'ANNOUNCEMENT';
+      if (activeFilter === 'system') return String(item.type || '').toUpperCase() !== 'ANNOUNCEMENT';
+      return true;
+    });
     for (const item of unreadItems) {
       await markOneRead(item.id);
     }
@@ -286,12 +351,14 @@
 
   function openCenter(trigger) {
     currentTrigger = trigger;
+    trigger.setAttribute('aria-expanded', 'true');
     ensureCenter().classList.add('open');
     loadNotifications(false);
   }
 
   function closeCenter() {
     ensureCenter().classList.remove('open');
+    if (currentTrigger) currentTrigger.setAttribute('aria-expanded', 'false');
     currentTrigger = null;
   }
 
@@ -312,6 +379,8 @@
       trigger.setAttribute('role', trigger.getAttribute('role') || 'button');
       trigger.setAttribute('tabindex', trigger.getAttribute('tabindex') || '0');
       trigger.setAttribute('aria-label', '打开通知中心');
+      trigger.setAttribute('aria-haspopup', 'dialog');
+      trigger.setAttribute('aria-expanded', 'false');
       trigger.addEventListener('click', function(event) {
         event.preventDefault();
         event.stopPropagation();

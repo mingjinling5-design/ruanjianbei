@@ -6,6 +6,7 @@ import com.it.g.aifix.dto.RegisterRequest;
 import com.it.g.aifix.security.RequireRoles;
 import com.it.g.aifix.service.DashboardService;
 import com.it.g.aifix.service.FrontendIntegrationService;
+import com.it.g.aifix.service.NotificationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -31,10 +32,16 @@ import java.util.Map;
 public class FrontendIntegrationController {
     private final FrontendIntegrationService integrationService;
     private final DashboardService dashboardService;
+    private final NotificationService notificationService;
 
-    public FrontendIntegrationController(FrontendIntegrationService integrationService, DashboardService dashboardService) {
+    public FrontendIntegrationController(
+            FrontendIntegrationService integrationService,
+            DashboardService dashboardService,
+            NotificationService notificationService
+    ) {
         this.integrationService = integrationService;
         this.dashboardService = dashboardService;
+        this.notificationService = notificationService;
     }
 
     @GetMapping("/admin/overview")
@@ -179,6 +186,14 @@ public class FrontendIntegrationController {
         return ApiResponse.success(integrationService.updateUser(id, body));
     }
 
+    @PostMapping("/admin/users/{id}/reset-password")
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
+    @Operation(summary = "管理员重置用户密码")
+    public ApiResponse<Void> resetUserPassword(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        integrationService.resetUserPassword(id, String.valueOf(body.getOrDefault("newPassword", "")));
+        return ApiResponse.success();
+    }
+
     @GetMapping("/admin/logs")
     @RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
     @Operation(summary = "查询管理员操作日志")
@@ -205,12 +220,12 @@ public class FrontendIntegrationController {
     @GetMapping("/notifications")
     @Operation(summary = "查询通知")
     public ApiResponse<List<Map<String, Object>>> notifications(@RequestParam(required = false) String status) {
-        return ApiResponse.success(integrationService.listNotifications(status));
+        return ApiResponse.success(notificationService.listNotifications(status));
     }
 
     @PostMapping("/notifications/{id}/read")
     @Operation(summary = "标记通知已读")
-    public ApiResponse<Map<String, Object>> markNotificationRead(@PathVariable Long id) {
-        return ApiResponse.success(integrationService.markNotificationRead(id));
+    public ApiResponse<Map<String, Object>> markNotificationRead(@PathVariable String id) {
+        return ApiResponse.success(notificationService.markNotificationRead(id));
     }
 }
