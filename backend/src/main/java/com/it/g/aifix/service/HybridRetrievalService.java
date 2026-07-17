@@ -24,6 +24,7 @@ import com.it.g.aifix.service.vector.VectorSearchResult;
 import com.it.g.aifix.service.vector.VectorStoreService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.net.URLEncoder;
@@ -66,6 +67,7 @@ public class HybridRetrievalService {
     private final KnowledgeDocumentImageMapper imageMapper;
     private final ObjectMapper objectMapper;
     private final RagSourceLocationFactory sourceLocationFactory;
+    private KnowledgeGraphService knowledgeGraphService;
 
     public HybridRetrievalService(
             EmbeddingModelService embeddingModelService,
@@ -89,6 +91,11 @@ public class HybridRetrievalService {
         this.imageMapper = imageMapper;
         this.objectMapper = objectMapper;
         this.sourceLocationFactory = sourceLocationFactory;
+    }
+
+    @Autowired(required = false)
+    void setKnowledgeGraphService(KnowledgeGraphService knowledgeGraphService) {
+        this.knowledgeGraphService = knowledgeGraphService;
     }
 
     public HybridRetrievalResponse retrieve(String queryText, Long deviceId, Integer textTopK, Integer imageTopK) {
@@ -163,6 +170,14 @@ public class HybridRetrievalService {
         List<RagEvidence> keywordTextEvidences = recallOptions.keyword()
                 ? safeKeywordTextSearch(query, filter, textLimit)
                 : List.of();
+        List<RagEvidence> graphTextEvidences = recallOptions.keyword()
+                ? safeKnowledgeGraphSearch(query, filter, textLimit)
+                : List.of();
+        if (!graphTextEvidences.isEmpty()) {
+            List<RagEvidence> combined = new ArrayList<>(keywordTextEvidences);
+            combined.addAll(graphTextEvidences);
+            keywordTextEvidences = combined;
+        }
         List<RagEvidence> keywordImageEvidences = recallOptions.keyword()
                 ? safeKeywordImageSearch(query, filter, imageLimit)
                 : List.of();
@@ -266,6 +281,17 @@ public class HybridRetrievalService {
             return results == null ? List.of() : results;
         } catch (Exception exception) {
             log.warn("关键词图片检索失败，已降级返回空结果: {}", exception.getMessage());
+            return List.of();
+        }
+    }
+
+    private List<RagEvidence> safeKnowledgeGraphSearch(String query, VectorSearchFilter filter, int topK) {
+        if (knowledgeGraphService == null) return List.of();
+        try {
+            List<RagEvidence> results = knowledgeGraphService.searchEvidence(query, filter == null ? null : filter.deviceId(), topK);
+            return results == null ? List.of() : results;
+        } catch (Exception exception) {
+            log.warn("知识图谱检索失败，已降级返回空结果: {}", exception.getMessage());
             return List.of();
         }
     }
@@ -929,7 +955,9 @@ public class HybridRetrievalService {
             }
             return ordered.values().stream().limit(Math.max(0, topK)).toList();
         } catch (Exception exception) {
-            log.warn("Rerank 重排序失败，已降级返回原始排序结果", exception);
+            String message = exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
+            log.warn("Rerank 重排序失败，已降级返回原始排序结果: {}", message);
+            log.debug("Rerank failure details", exception);
             return sortAndLimit(evidences, topK);
         }
     }

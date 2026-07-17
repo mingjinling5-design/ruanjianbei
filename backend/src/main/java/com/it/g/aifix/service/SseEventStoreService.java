@@ -58,7 +58,13 @@ public class SseEventStoreService {
                 redisTemplate.expire(key, EVENT_TTL.toSeconds(), TimeUnit.SECONDS);
             }
         } catch (Exception exception) {
-            log.warn("SSE event Redis cache degraded; eventId={}, event={}", event.id(), event.event(), exception);
+            log.warn(
+                    "SSE event Redis cache degraded; eventId={}, event={}, reason={}",
+                    event.id(),
+                    event.event(),
+                    errorSummary(exception)
+            );
+            log.debug("SSE event Redis cache failure details", exception);
         }
         return event;
     }
@@ -91,7 +97,8 @@ public class SseEventStoreService {
             }
             return events.subList(events.size() - safeLimit, events.size());
         } catch (Exception exception) {
-            log.warn("SSE event Redis cache read degraded; key={}", key, exception);
+            log.warn("SSE event Redis cache read degraded; key={}, reason={}", key, errorSummary(exception));
+            log.debug("SSE event Redis cache read failure details", exception);
             return List.of();
         }
     }
@@ -103,9 +110,17 @@ public class SseEventStoreService {
                 return String.valueOf(value);
             }
         } catch (Exception exception) {
-            log.warn("SSE event Redis sequence degraded; using local fallback", exception);
+            log.warn("SSE event Redis sequence degraded; using local fallback: {}", errorSummary(exception));
+            log.debug("SSE event Redis sequence failure details", exception);
         }
         return String.valueOf(fallbackSequence.incrementAndGet());
+    }
+
+    private String errorSummary(Exception exception) {
+        String message = exception.getMessage();
+        return message == null || message.isBlank()
+                ? exception.getClass().getSimpleName()
+                : exception.getClass().getSimpleName() + ": " + message;
     }
 
     private List<String> eventKeys(String runId, String conversationId) {

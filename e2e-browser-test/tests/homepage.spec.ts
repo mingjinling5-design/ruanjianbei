@@ -51,8 +51,14 @@ function jsonResponse(data: unknown): Parameters<Route['fulfill']>[0] {
 
 function injectAuthBeforeLoad(page: Page) {
   return page.addInitScript(() => {
-    localStorage.setItem('token', 'e2e-test-token');
-    localStorage.setItem('aifix-token', 'e2e-test-token');
+    // The Vue router validates the JWT shape and expiry before entering a
+    // protected route. The API calls are mocked below, so a signed token is
+    // unnecessary; use a deterministic, non-expired test token instead.
+    const payload = btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 }))
+      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+    const token = `e2e.${payload}.signature`
+    localStorage.setItem('token', token);
+    localStorage.setItem('aifix-token', token);
     localStorage.setItem('username', '测试工程师');
     localStorage.setItem('role', 'user');
     (window as unknown as { AIFIX_DEV_AUTO_LOGIN: string }).AIFIX_DEV_AUTO_LOGIN = 'true';
@@ -65,6 +71,7 @@ async function mockAllApiRoutes(page: Page, workOrders = MOCK_WORK_ORDERS) {
     const url = new URL(request.url());
     const pathname = url.pathname;
     const method = request.method();
+    if (!pathname.startsWith('/api/')) return route.continue();
 
     if (/\/api\/(auth|dev\/auth)/.test(pathname)) {
       return route.fulfill(jsonResponse({ token: 'e2e-test-token', username: '测试工程师', role: 'user' }));
@@ -125,20 +132,21 @@ test.describe('前端质量治理 E2E 测试', () => {
     await injectAuthBeforeLoad(page);
     await mockAllApiRoutes(page);
 
-    await page.goto('/1.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await expect(page.locator('nav'), '首页必须渲染真实导航容器').toBeVisible({ timeout: 10000 });
-    await expect(page.locator('nav a'), '首页导航链接数量应覆盖主功能入口').toHaveCount(5, { timeout: 10000 });
+    await page.goto('/user/home', { waitUntil: 'domcontentloaded', timeout: 30000 });
+    const mainNav = page.locator('nav').filter({ has: page.locator('a[href="/user/home"]') }).first();
+    await expect(mainNav, '首页必须渲染真实导航容器').toBeVisible({ timeout: 10000 });
+    await expect(mainNav.locator('a'), '首页导航链接数量应覆盖主功能入口').toHaveCount(5, { timeout: 10000 });
 
     const requiredNavItems = [
-      { label: '首页', hrefPattern: /1\.html/ },
-      { label: '工作台', hrefPattern: /工作台/ },
-      { label: '任务中心', hrefPattern: /任务中心/ },
-      { label: 'AI知识库', hrefPattern: /ai知识库|knowledge/i },
-      { label: '设备台账', hrefPattern: /设备台账|device/i },
+      { label: '首页', hrefPattern: /user\/home/ },
+      { label: '工作台', hrefPattern: /user\/workbench/ },
+      { label: '任务中心', hrefPattern: /user\/tasks/ },
+      { label: 'AI知识库', hrefPattern: /user\/knowledge/i },
+      { label: '设备台账', hrefPattern: /user\/devices/i },
     ];
 
     for (const { label, hrefPattern } of requiredNavItems) {
-      const link = page.locator('nav a', { hasText: label }).first();
+      const link = mainNav.locator('a', { hasText: label }).first();
       await expect(link, `导航链接「${label}」必须可见`).toBeVisible({ timeout: 10000 });
       const href = await link.getAttribute('href');
       expect(href, `导航链接「${label}」必须有 href`).toBeTruthy();
@@ -158,7 +166,7 @@ test.describe('前端质量治理 E2E 测试', () => {
     await injectAuthBeforeLoad(page);
     await mockAllApiRoutes(page);
 
-    await page.goto('/任务中心.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.goto('/user/tasks', { waitUntil: 'domcontentloaded', timeout: 30000 });
     await expect(page.locator('#statusChart'), '状态分布图表容器必须存在').toBeAttached({ timeout: 10000 });
     await expect(page.locator('#metricGrid > div'), '指标区应渲染统计卡片').toHaveCount(4, { timeout: 10000 });
     await expect(page.locator('#orderRows tr'), '工单表格应渲染 mock 数据行').toHaveCount(MOCK_WORK_ORDERS.length, { timeout: 10000 });
@@ -172,7 +180,7 @@ test.describe('前端质量治理 E2E 测试', () => {
     await injectAuthBeforeLoad(page);
     await mockAllApiRoutes(page);
 
-    await page.goto('/knowledge-detail.html?id=1', { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.goto('/user/knowledge-detail?id=1', { waitUntil: 'domcontentloaded', timeout: 30000 });
     await expect(page.locator('#kbTitle'), '标题应加载为后端返回的真实文档标题').toHaveText(MOCK_KNOWLEDGE_DETAIL.title, { timeout: 15000 });
     await expect(page.locator('#docId'), '文档ID应加载').toHaveText(MOCK_KNOWLEDGE_DETAIL.documentId);
 
@@ -198,6 +206,7 @@ test.describe('前端质量治理 E2E 测试', () => {
       const url = new URL(request.url());
       const pathname = url.pathname;
       const method = request.method();
+      if (!pathname.startsWith('/api/')) return route.continue();
 
       if (/\/api\/(auth|dev\/auth)/.test(pathname)) {
         return route.fulfill(jsonResponse({ token: 'e2e-test-token', username: '测试工程师', role: 'user' }));
@@ -238,7 +247,7 @@ test.describe('前端质量治理 E2E 测试', () => {
       return route.fulfill(jsonResponse(null));
     });
 
-    await page.goto('/任务中心.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.goto('/user/tasks', { waitUntil: 'domcontentloaded', timeout: 30000 });
     await expect(page.locator('#orderRows tr')).toHaveCount(MOCK_WORK_ORDERS.length, { timeout: 10000 });
 
     await page.locator('#openCreateBtn').click();
@@ -271,7 +280,7 @@ test.describe('前端质量治理 E2E 测试', () => {
     await injectAuthBeforeLoad(page);
     await mockAllApiRoutes(page);
 
-    for (const url of ['/1.html', '/任务中心.html', '/工作台.html']) {
+    for (const url of ['/user/home', '/user/tasks', '/user/workbench']) {
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
       expectNoForbiddenRuntimeIssues(runtimeIssues, url);

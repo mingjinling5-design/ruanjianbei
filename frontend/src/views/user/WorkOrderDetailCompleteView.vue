@@ -28,6 +28,14 @@
             <div class="rounded-lg border border-gray-100 bg-gray-50 p-3"><span class="text-gray-500">处理进度</span><b id="progressText" class="mt-1 block text-blue-600"></b></div>
           </div>
           <div class="mt-5 h-2 overflow-hidden rounded-full bg-gray-100"><div id="progressBar" class="h-full rounded-full bg-blue-600"></div></div>
+          <div class="mt-4 flex flex-wrap items-center gap-2">
+            <button id="acceptOrderBtn" type="button" class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white">接单</button>
+            <button id="pauseOrderBtn" type="button" class="rounded-lg border border-orange-200 bg-orange-50 px-4 py-2 text-sm font-bold text-orange-700">暂停工单</button>
+            <button id="resumeOrderBtn" type="button" class="hidden rounded-lg border border-green-200 bg-green-50 px-4 py-2 text-sm font-bold text-green-700">恢复工单</button>
+            <button id="voiceWorkOrderBtn" type="button" class="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-bold text-gray-600"><i class="fa-solid fa-microphone mr-1.5"></i>语音填写处理说明</button>
+            <span id="assignmentHint" class="text-xs text-gray-500"></span>
+          </div>
+          <div id="assignmentHistoryList" class="mt-3 hidden rounded-lg border border-gray-100 bg-gray-50 p-3 text-xs text-gray-500"></div>
         </section>
 
         <section class="grid grid-cols-[1fr_360px] gap-5">
@@ -64,8 +72,78 @@
                 <button id="submitAuditBtn" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-700"><i class="fa-solid fa-paper-plane mr-1.5"></i>提交管理员审核</button>
               </div>
             </section>
+
+            <section class="mt-8 rounded-xl border border-blue-100 bg-blue-50/40 p-5">
+              <h2 class="text-lg font-bold">故障与维修历史归档</h2>
+              <p class="mt-1 text-xs text-gray-500">形成 MTBF、MTTR、停机时间和重复故障率指标。</p>
+              <div class="mt-4 grid grid-cols-2 gap-3 text-sm">
+                <input id="failureMode" class="rounded-lg border border-blue-100 bg-white px-3 py-2" placeholder="故障模式，如轴承振动" />
+                <input id="failureComponent" class="rounded-lg border border-blue-100 bg-white px-3 py-2" placeholder="故障部件" />
+                <textarea id="rootCause" class="col-span-2 h-20 rounded-lg border border-blue-100 bg-white p-3" placeholder="根本原因"></textarea>
+                <textarea id="repairAction" class="col-span-2 h-20 rounded-lg border border-blue-100 bg-white p-3" placeholder="维修动作与复测结果"></textarea>
+                <label class="text-xs text-gray-500">停机开始<input id="downtimeStartedAt" type="datetime-local" class="mt-1 w-full rounded-lg border border-blue-100 bg-white px-3 py-2"></label>
+                <label class="text-xs text-gray-500">设备恢复<input id="restoredAt" type="datetime-local" class="mt-1 w-full rounded-lg border border-blue-100 bg-white px-3 py-2"></label>
+                <label class="text-xs text-gray-500">维修开始<input id="repairStartedAt" type="datetime-local" class="mt-1 w-full rounded-lg border border-blue-100 bg-white px-3 py-2"></label>
+                <label class="text-xs text-gray-500">维修完成<input id="repairCompletedAt" type="datetime-local" class="mt-1 w-full rounded-lg border border-blue-100 bg-white px-3 py-2"></label>
+                <select id="maintenanceEffectiveness" class="rounded-lg border border-blue-100 bg-white px-3 py-2"><option value="RESOLVED">已解决</option><option value="PARTIAL">部分解决</option><option value="MONITORING">持续观察</option><option value="FAILED">未解决</option></select>
+                <label class="flex items-center gap-2 text-xs text-gray-600"><input id="repeatFailure" type="checkbox">属于重复故障</label>
+                <button id="saveMaintenanceEventBtn" type="button" class="rounded-lg bg-blue-600 px-4 py-2 font-bold text-white">归档维修历史</button>
+              </div>
+              <p id="maintenanceEventHint" class="mt-2 text-xs text-gray-500"></p>
+            </section>
+
+            <section class="mt-8 rounded-xl border border-teal-100 bg-teal-50/40 p-5">
+              <h2 class="text-lg font-bold">备件领用与退库</h2>
+              <p class="mt-1 text-xs text-gray-500">仅可操作管理员为当前设备配置到 BOM 的备件，库存流水自动关联本工单。</p>
+              <div class="mt-4 grid grid-cols-2 gap-3 text-sm">
+                <select id="workOrderSparePart" class="rounded-lg border border-teal-100 bg-white px-3 py-2"><option value="">正在加载设备 BOM...</option></select>
+                <select id="workOrderInventoryType" class="rounded-lg border border-teal-100 bg-white px-3 py-2"><option value="OUT">领用出库</option><option value="RETURN">剩余退库</option></select>
+                <input id="workOrderInventoryQuantity" type="number" min="0.001" step="0.001" value="1" class="rounded-lg border border-teal-100 bg-white px-3 py-2" placeholder="数量">
+                <input id="workOrderInventoryNote" class="rounded-lg border border-teal-100 bg-white px-3 py-2" placeholder="用途、安装位置或退库原因">
+                <button id="saveWorkOrderInventoryBtn" type="button" class="col-span-2 rounded-lg bg-teal-600 px-4 py-2 font-bold text-white">登记备件流水</button>
+              </div>
+              <p id="workOrderInventoryHint" class="mt-2 text-xs text-gray-500"></p>
+              <div id="workOrderInventoryHistory" class="mt-3 divide-y divide-teal-100 text-xs text-gray-600"></div>
+            </section>
           </article>
           <aside class="rounded-xl border border-gray-100 bg-white p-6 shadow-sm">
+            <section class="mb-5 rounded-xl border border-amber-100 bg-amber-50/60 p-4">
+              <div class="flex justify-between gap-3"><div><h2 class="text-lg font-bold">安全作业许可证</h2><p class="mt-1 text-xs text-gray-600">提交前必须完成隔离、挂牌、零能量验证和现场证据。</p></div><span id="safetyPermitStatus" class="h-fit rounded-full border border-gray-200 bg-white px-2 py-1 text-[11px] font-bold text-gray-500">未创建</span></div>
+              <div class="mt-3 space-y-2 text-xs text-amber-900">
+                <label class="flex items-center gap-2"><input id="energyIsolated" type="checkbox">设备已停机断电并隔离能源</label>
+                <label class="flex items-center gap-2"><input id="lockoutTagout" type="checkbox">挂牌上锁已经完成</label>
+                <label class="flex items-center gap-2"><input id="zeroEnergyVerified" type="checkbox">已验电、泄压并验证零能量</label>
+                <label class="flex items-center gap-2"><input id="ppeConfirmed" type="checkbox">PPE 与现场防护符合要求</label>
+              </div>
+              <input id="isolationPoint" class="mt-3 w-full rounded-lg border border-amber-100 bg-white px-3 py-2 text-xs" placeholder="能源隔离点/开关编号">
+              <input id="lockTagNo" class="mt-2 w-full rounded-lg border border-amber-100 bg-white px-3 py-2 text-xs" placeholder="挂牌或锁具编号">
+              <input id="operatorSignature" class="mt-2 w-full rounded-lg border border-amber-100 bg-white px-3 py-2 text-xs" placeholder="操作人签名">
+              <input id="safetyEvidence" class="mt-2 w-full rounded-lg border border-amber-100 bg-white px-3 py-2 text-xs" placeholder="现场照片URL或证据说明">
+              <button id="submitSafetyPermitBtn" type="button" class="mt-3 w-full rounded-lg bg-amber-600 px-3 py-2 text-sm font-bold text-white">创建并提交许可证</button>
+              <button id="closeSafetyPermitBtn" type="button" class="mt-2 hidden w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm font-bold text-amber-700">作业结束并关闭许可证</button>
+              <p id="safetyPermitHint" class="mt-2 text-[11px] leading-5 text-gray-500"></p>
+            </section>
+            <section class="rounded-xl border border-emerald-100 bg-emerald-50/50 p-4">
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <h2 class="text-lg font-bold">标准作业指引</h2>
+                  <p class="mt-1 text-xs leading-5 text-gray-600">按设备型号和检修等级加载 SOP，完成安全确认后提交执行记录。</p>
+                </div>
+                <span id="sopStatusTag" class="rounded-full border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-bold text-gray-500">未加载</span>
+              </div>
+              <div class="mt-3 grid grid-cols-[1fr_auto] gap-2">
+                <select id="sopLevelSelect" class="rounded-lg border border-emerald-100 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-emerald-400">
+                  <option value="A">A 级检修</option>
+                  <option value="B">B 级检修</option>
+                  <option value="C">C 级检修</option>
+                </select>
+                <button id="loadSopBtn" type="button" class="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700">加载 SOP</button>
+              </div>
+              <p id="sopMeta" class="mt-2 text-[11px] text-gray-500">等待选择检修等级</p>
+              <div id="sopSteps" class="mt-3 space-y-3"></div>
+              <button id="submitSopBtn" type="button" class="mt-4 hidden w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-700">提交 SOP 执行记录</button>
+              <p id="sopHint" class="mt-2 text-[11px] leading-5 text-gray-500"></p>
+            </section>
             <h2 class="text-lg font-bold">处理进度</h2>
             <div id="timeline" class="mt-4 space-y-5 text-sm"></div>
             <div id="stepActionPanel" class="mt-6 rounded-lg border border-blue-100 bg-blue-50/60 p-4"></div>
@@ -83,6 +161,7 @@ import legacy_cdn_compat_js from '@/legacy/scripts/cdn-compat.js?raw'
 import legacy_chart_data_js from '@/legacy/scripts/chart-data.js?raw'
 import legacy_api_interface_js from '@/legacy/scripts/api-interface.js?raw'
 import legacy_workorder_detail_controller_js from '@/legacy/scripts/workorder-detail-controller.js?raw'
+import legacy_workorder_operations_controller_js from '@/legacy/scripts/workorder-operations-controller.js?raw'
 
 const router = useRouter()
 let cleanupLegacyNavigation: (() => void) | undefined
@@ -91,7 +170,8 @@ const legacyScripts = [
   { name: "cdn-compat.js", source: legacy_cdn_compat_js },
   { name: "chart-data.js", source: legacy_chart_data_js },
   { name: "api-interface.js", source: legacy_api_interface_js },
-  { name: "workorder-detail-controller.js", source: legacy_workorder_detail_controller_js }
+  { name: "workorder-detail-controller.js", source: legacy_workorder_detail_controller_js },
+  { name: "workorder-operations-controller.js", source: legacy_workorder_operations_controller_js }
 ]
 
 onMounted(() => {

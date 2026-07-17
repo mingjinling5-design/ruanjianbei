@@ -1,0 +1,12 @@
+{
+  "name": "智能设备检修系统",
+  "short_name": "Aifix检修",
+  "description": "支持知识检索、工单执行、SOP和离线现场记录的设备检修系统",
+  "start_url": "/user/home",
+  "display": "standalone",
+  "background_color": "#f0f2f5",
+  "theme_color": "#16428c",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

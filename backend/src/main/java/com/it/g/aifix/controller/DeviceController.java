@@ -9,6 +9,7 @@ import com.it.g.aifix.dto.response.DeviceStatisticsResponse;
 import com.it.g.aifix.dto.response.PageResponse;
 import com.it.g.aifix.entity.Device;
 import com.it.g.aifix.security.RequireRoles;
+import com.it.g.aifix.service.DeviceConditionService;
 import com.it.g.aifix.service.DeviceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -41,9 +42,11 @@ import java.util.Map;
 public class DeviceController {
 
     private final DeviceService deviceService;
+    private final DeviceConditionService deviceConditionService;
 
-    public DeviceController(DeviceService deviceService) {
+    public DeviceController(DeviceService deviceService, DeviceConditionService deviceConditionService) {
         this.deviceService = deviceService;
+        this.deviceConditionService = deviceConditionService;
     }
 
     @PostMapping("/devices")
@@ -124,7 +127,7 @@ public class DeviceController {
     @GetMapping("/devices/{id}/health")
     @Operation(summary = "设备健康摘要")
     public ApiResponse<Map<String, Object>> health(@PathVariable Long id) {
-        return ApiResponse.success(deviceService.health(id));
+        return ApiResponse.success(deviceConditionService.health(id));
     }
 
     @GetMapping("/equipment/models")

@@ -1,6 +1,8 @@
 package com.it.g.aifix.controller;
 
 import com.it.g.aifix.common.ApiResponse;
+import com.it.g.aifix.domain.RoleCodes;
+import com.it.g.aifix.security.RequireRoles;
 import com.it.g.aifix.service.WorkOrderService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -28,6 +30,7 @@ public class WorkOrderController {
     }
 
     @GetMapping("/work-orders")
+    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
     @Operation(summary = "查询工单列表", description = "按状态和关键字查询工单列表。")
     public ApiResponse<List<Map<String, Object>>> workOrders(
             @RequestParam(required = false) String status,
@@ -67,12 +70,14 @@ public class WorkOrderController {
     }
 
     @PostMapping("/work-orders/batch")
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "Batch update work orders", description = "Compatibility endpoint for admin work-order batch actions.")
     public ApiResponse<Map<String, Object>> batchWorkOrders(@RequestBody Map<String, Object> body) {
         return ApiResponse.success(workOrderService.batch(body));
     }
 
     @PostMapping("/work-orders/{id}/close")
+    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
     @Operation(summary = "Close work order", description = "Compatibility endpoint for demo work-order closure.")
     public ApiResponse<Map<String, Object>> closeWorkOrder(
             @PathVariable String id,

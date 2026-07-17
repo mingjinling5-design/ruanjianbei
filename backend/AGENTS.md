@@ -37,6 +37,9 @@
 - **生产启动安全契约**：`SPRING_PROFILES_ACTIVE=prod` 或 `AIFIX_ENV=prod` 时必须执行启动强校验；默认弱 JWT、空必要密钥、demo data 开启、默认数据库密码必须拒绝启动，错误信息只允许输出变量名和脱敏原因，不能输出真实密钥值。
 
 ## 🟢 待办与进度记忆 (Task State)
+- [2026-07-16] **SOP 完成记录安全契约**：`POST /api/sop/record` 在 `recordStatus=COMPLETED` 时必须传 `result.steps`，模板中的必填步骤必须 `completed=true`；包含 `safetyChecks` 的步骤必须 `safetyConfirmed=true`。异常记录必须填写 `abnormalDesc`。
+- [2026-07-16] **轻量知识图谱契约**：审核通过且文本解析完成的知识文档通过 `KnowledgeGraphService` 写入 `knowledge_graph_entities` / `knowledge_graph_relations`；图谱生成失败只能降级记录日志，不能阻断原有文本/图片向量索引。数据库结构必须同步 `V32__create_knowledge_graph_tables.sql` 和 `schema.sql`。
+- [2026-07-16] **设备型号检索契约**：前端页面的设备型号筛选统一作为 `deviceModel` 传给 `/api/knowledge/search`；旧版 `KnowledgeSearchService` 也必须保留该字段，不能只在页面 UI 做本地过滤。
 - [x] 任务 1：已输出 Markdown 格式的后端 4 大核心 API 接口文档，并按当前 Controller 真实路由替换旧 API First 草案口径。
 - [x] 任务 2：已根据 API 文档，使用 MyBatis-Plus 补齐 `work_order` 表的 Entity、Mapper、Service、Flyway 迁移和门面真实持久化接入。
 - [x] 任务 3：已接入 Knife4j 在线接口文档，并配置全局 `Authorization` JWT 调试请求头。
@@ -52,3 +55,7 @@
 - [x] 任务 13：Agent run 已新增 MySQL 可查的异步启动与 SSE 输出；事件名固定为 `run`、`step_started`、`step_finished`、`confirmation_required`、`done`、`error`，事件只输出可审计字段，不输出底层堆栈。
 - [x] 任务 14：AI 反馈已扩展分类、严重级别、标签和期望来源字段，并通过 Flyway 增量迁移保持旧库平滑升级。
 - [x] 任务 15：质量回归已补齐 eval run/item 表结构、固定指标统计、run 级 PASS/FAIL 阈值判断和失败明细输出。
+- [2026-07-16] **设备健康监测契约**：`/api/devices/{id}/health` 优先使用 `device_measurements` 最新检测值计算健康度；没有检测值时只能明确标注 `dataMode=STATUS_FALLBACK`，不得把固定状态分冒充真实监测结果。
+- [2026-07-16] **安全许可证契约**：高风险作业许可证提交必须完成停机隔离、挂牌上锁、零能量验证、PPE、操作人签名和现场证据；批准人不得与操作人相同。
+- [2026-07-16] **工单责任人契约**：工单责任人使用 `assigned_user_id` 关联真实用户；`contact` 仅保留兼容展示，分派、转派、接单、暂停和恢复必须写入 `work_order_assignment_events`。
+- [2026-07-16] **离线检修契约**：离线队列只能保存可重放的结构化业务请求，不得保存密码、Token 或密钥；联网同步失败时保留队列并允许重试，不能静默丢失现场记录。

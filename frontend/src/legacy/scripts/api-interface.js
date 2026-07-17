@@ -42,7 +42,8 @@
       getKnowledgeDocumentViewer: 'GET /api/knowledge/documents/{id}/viewer',
       getKnowledgeDocumentFile: 'GET /api/knowledge/documents/{id}/file',
       getKnowledgeChunkContext: 'GET /api/knowledge/documents/{documentId}/chunks/{chunkId}/context',
-      getKnowledgeImage: 'GET /api/knowledge/images/{imageId}'
+      getKnowledgeImage: 'GET /api/knowledge/images/{imageId}',
+      getKnowledgeGraph: 'GET /api/knowledge/graph'
     },
     ai: {
       sendChatMessage: 'POST /api/ai/chat',
@@ -58,6 +59,10 @@
       getRepairSteps: 'GET /api/workflow/repair-steps',
       generateGuideFromSearch: 'POST /api/workflow/generate-guide'
     },
+    sop: {
+      getSopTemplate: 'GET /api/sop/template',
+      submitSopRecord: 'POST /api/sop/record'
+    },
     devices: {
       listDevices: 'GET /api/devices',
       getDeviceDetail: 'GET /api/devices/{id}',
@@ -69,7 +74,30 @@
       getDeviceStatistics: 'GET /api/devices/statistics',
       uploadDeviceAttachment: 'POST /api/devices/{id}/attachments',
       listEquipmentModels: 'GET /api/equipment/models',
-      getDeviceHealth: 'GET /api/devices/{id}/health'
+      getDeviceHealth: 'GET /api/devices/{id}/health',
+      getDeviceMeasurements: 'GET /api/devices/{id}/measurements',
+      addDeviceMeasurement: 'POST /api/devices/{id}/measurements',
+      getDeviceReliability: 'GET /api/devices/{id}/reliability',
+      getDeviceBom: 'GET /api/devices/{id}/bom'
+    },
+    operations: {
+      createSafetyPermit: 'POST /api/safety/permits',
+      listSafetyPermits: 'GET /api/safety/permits',
+      updateSafetyPermit: 'PUT /api/safety/permits/{id}',
+      submitSafetyPermit: 'POST /api/safety/permits/{id}/submit',
+      closeSafetyPermit: 'POST /api/safety/permits/{id}/close',
+      acceptWorkOrder: 'POST /api/work-orders/{id}/accept',
+      pauseWorkOrder: 'POST /api/work-orders/{id}/pause',
+      resumeWorkOrder: 'POST /api/work-orders/{id}/resume',
+      getAssignmentHistory: 'GET /api/work-orders/{id}/assignment-history',
+      saveMaintenanceEvent: 'POST /api/work-orders/{id}/maintenance-event',
+      listSpareParts: 'GET /api/spare-parts',
+      inventoryTransaction: 'POST /api/spare-parts/{id}/transactions',
+      inventoryTransactions: 'GET /api/spare-parts/{id}/transactions',
+      listPreventivePlans: 'GET /api/preventive-plans',
+      evaluateAiTrust: 'POST /api/ai/trust/evaluate',
+      getLocalInferenceHealth: 'GET /api/local-inference/health',
+      localClassify: 'POST /api/local-inference/classify'
     },
     attachments: {
       createAttachmentRecord: 'POST /api/attachments',
@@ -705,6 +733,10 @@
       return requestEndpoint('getKnowledgeDetail', { pathParams: { id } });
     },
 
+    getKnowledgeGraph(params = {}) {
+      return requestEndpoint('getKnowledgeGraph', { params });
+    },
+
     async searchKnowledge(payload = {}) {
       const keyword = payload.keyword || payload.text || payload.query || payload.deviceModel || '';
       if (payload instanceof FormData) {
@@ -808,6 +840,16 @@
 
     generateGuideFromSearch(payload = {}) {
       return requestEndpoint('generateGuideFromSearch', { data: payload });
+    },
+
+    getSopTemplate(deviceModel, inspectionLevel) {
+      return requestEndpoint('getSopTemplate', {
+        params: { deviceModel, inspectionLevel }
+      });
+    },
+
+    submitSopRecord(payload = {}) {
+      return requestEndpoint('submitSopRecord', { data: payload });
     },
 
     async sendChatMessage(payload, handlers) {
@@ -966,6 +1008,90 @@
 
     getDeviceHealth(id, params = {}) {
       return requestEndpoint('getDeviceHealth', { pathParams: { id }, params });
+    },
+
+    getDeviceMeasurements(id, params = {}) {
+      return requestEndpoint('getDeviceMeasurements', { pathParams: { id }, params });
+    },
+
+    addDeviceMeasurement(id, payload = {}) {
+      return requestEndpoint('addDeviceMeasurement', { pathParams: { id }, data: payload });
+    },
+
+    getDeviceReliability(id) {
+      return requestEndpoint('getDeviceReliability', { pathParams: { id } });
+    },
+
+    getDeviceBom(id) {
+      return requestEndpoint('getDeviceBom', { pathParams: { id } });
+    },
+
+    createSafetyPermit(payload = {}) {
+      return requestEndpoint('createSafetyPermit', { data: payload });
+    },
+
+    listSafetyPermits(params = {}) {
+      return requestEndpoint('listSafetyPermits', { params });
+    },
+
+    submitSafetyPermit(id, payload = {}) {
+      return requestEndpoint('submitSafetyPermit', { pathParams: { id }, data: payload });
+    },
+
+    updateSafetyPermit(id, payload = {}) {
+      return requestEndpoint('updateSafetyPermit', { pathParams: { id }, data: payload });
+    },
+
+    closeSafetyPermit(id, payload = {}) {
+      return requestEndpoint('closeSafetyPermit', { pathParams: { id }, data: payload });
+    },
+
+    acceptWorkOrder(id) {
+      return requestEndpoint('acceptWorkOrder', { pathParams: { id } });
+    },
+
+    pauseWorkOrder(id, reason) {
+      return requestEndpoint('pauseWorkOrder', { pathParams: { id }, data: { reason } });
+    },
+
+    resumeWorkOrder(id) {
+      return requestEndpoint('resumeWorkOrder', { pathParams: { id } });
+    },
+
+    getAssignmentHistory(id) {
+      return requestEndpoint('getAssignmentHistory', { pathParams: { id } });
+    },
+
+    saveMaintenanceEvent(id, payload = {}) {
+      return requestEndpoint('saveMaintenanceEvent', { pathParams: { id }, data: payload });
+    },
+
+    listSpareParts(params = {}) {
+      return requestEndpoint('listSpareParts', { params });
+    },
+
+    inventoryTransaction(id, payload = {}) {
+      return requestEndpoint('inventoryTransaction', { pathParams: { id }, data: payload });
+    },
+
+    inventoryTransactions(id, params = {}) {
+      return requestEndpoint('inventoryTransactions', { pathParams: { id }, params });
+    },
+
+    listPreventivePlans(params = {}) {
+      return requestEndpoint('listPreventivePlans', { params });
+    },
+
+    evaluateAiTrust(payload = {}) {
+      return requestEndpoint('evaluateAiTrust', { data: payload });
+    },
+
+    getLocalInferenceHealth() {
+      return requestEndpoint('getLocalInferenceHealth');
+    },
+
+    localClassify(text) {
+      return requestEndpoint('localClassify', { data: { text } });
     },
 
     listAdminLogs(params = {}) {

@@ -7,6 +7,7 @@ import 'element-plus/dist/index.css'
 import App from './App.vue'
 import router from './router'
 import './styles/global.css'
+import { installOfflineSupport } from './services/offline'
 
 const legacyHashPath = window.location.hash.match(/^#(\/(?:user|admin)(?:\/[^?]*)?)(\?.*)?$/)
 if (legacyHashPath && !window.location.pathname.includes('/admin/index.html')) {
@@ -14,6 +15,8 @@ if (legacyHashPath && !window.location.pathname.includes('/admin/index.html')) {
 }
 
 const app = createApp(App)
+
+installOfflineSupport()
 
 app.use(createPinia())
 app.use(router)

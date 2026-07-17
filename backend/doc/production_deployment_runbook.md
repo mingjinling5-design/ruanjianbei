@@ -1,9 +1,52 @@
 # 生产部署与启动手册
 
-更新时间：2026-06-06
+更新时间：2026-07-16
 
 > 目标环境: LoongArch + 银河麒麟 V11/V10 + Java 17  
-> 最终生产不依赖 Docker，仅运行 Spring Boot jar。
+> 最终生产不依赖 Docker。后端运行 Spring Boot jar，前端以静态文件部署到麒麟环境的 Nginx 或其他 Web 服务器。
+
+## 0. 部署包与架构验收
+
+在开发机生成不依赖 Docker 的部署包：
+
+```bash
+cd backend
+chmod +x scripts/package-loongarch.sh scripts/verify-loongarch-kylin.sh
+./scripts/package-loongarch.sh
+```
+
+部署包包含：
+
+```text
+backend/Aifix-0.0.1-SNAPSHOT.jar  后端程序
+frontend/                         Vue 生产静态文件
+scripts/start-prod.sh             后端启动脚本
+scripts/verify-loongarch-kylin.sh 现场架构与服务验收脚本
+docs/frontend.nginx.conf          前端 Nginx 配置参考
+```
+
+在目标虚机上执行验收：
+
+```bash
+chmod +x scripts/verify-loongarch-kylin.sh
+./scripts/verify-loongarch-kylin.sh
+```
+
+### 可选：LoongArch 本地轻量推理
+
+部署包包含不依赖大型语言模型的本地分类与异常判断服务。银河麒麟具备 Python 3 时可启动：
+
+```bash
+python3 scripts/local-inference-server.py
+export AIFIX_LOCAL_INFERENCE_ENABLED=true
+export AIFIX_LOCAL_INFERENCE_ENDPOINT=http://127.0.0.1:8091
+```
+
+后端优先调用本地服务；服务不可用时自动退回 Java 内置规则推理，不阻断检修流程。
+如需运行 ONNX 数值异常检测模型，可安装 LoongArch 版本 `onnxruntime` 并设置 `AIFIX_ONNX_MODEL=/path/model.onnx`。
+
+该脚本必须在 LoongArch + 银河麒麟目标环境执行并归档完整输出。开发机可设置
+`ALLOW_NON_LOONGARCH=1` 做流程演练，但演练结果不能替代比赛验收证据。
 
 ---
 
@@ -56,8 +99,31 @@ mvn clean package -DskipTests
 ```
 /opt/aifix/
 ├── Aifix-0.0.1-SNAPSHOT.jar
+├── frontend/                    # npm run build 生成的静态文件
 ├── scripts/start-prod.sh
+├── scripts/verify-loongarch-kylin.sh
 └── logs/                      # 自动创建
+```
+
+前端 Nginx 示例：
+
+```nginx
+server {
+    listen 80;
+    root /opt/aifix/frontend;
+    index index.html;
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
 ```
 
 ---
@@ -271,3 +337,7 @@ tail -f /opt/aifix/logs/gc.log
 - [ ] `start-prod.sh` 已赋予执行权限 (`chmod +x`)
 - [ ] 日志目录可写
 - [ ] 网络可访问 DashScope 和云端 Milvus
+- [ ] `uname -m` 输出为 `loongarch64` 或 `loong64`
+- [ ] 操作系统版本已确认是银河麒麟 V10/V11
+- [ ] 前端静态页面可通过 Nginx 访问
+- [ ] 已执行 `scripts/verify-loongarch-kylin.sh` 且验收日志已归档

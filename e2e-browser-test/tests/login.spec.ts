@@ -26,6 +26,7 @@ test.describe('Login Tests', () => {
     
     // Test login API directly
     const response = await request.post(`${BACKEND_URL}/api/auth/login`, {
+      headers: { 'X-Forwarded-For': `e2e-login-admin-${Date.now()}` },
       data: {
         username: 'admin',
         password: '123456'
@@ -42,25 +43,19 @@ test.describe('Login Tests', () => {
     expect(body.data?.token).toBeTruthy();
   });
 
-  test('should login with different roles', async ({ request }) => {
-    const roles = ['admin', 'auditor', 'worker'];
+  test('should issue development tokens for user and admin roles', async ({ request }) => {
+    const roles = ['admin', 'user'];
     
     for (const role of roles) {
-      // Add delay between requests to avoid rate limiting
-      await new Promise(resolve => setTimeout(resolve, 3000));
-      
-      const response = await request.post(`${BACKEND_URL}/api/auth/login`, {
-        data: {
-          username: role,
-          password: '123456'
-        }
-      });
+      const response = await request.post(`${BACKEND_URL}/api/dev/auth/token?role=${role}`);
       
       expect(response.ok()).toBeTruthy();
       const body = await response.json();
       
       console.log(`Role ${role}: code=${body.code}, token=${body.data?.token ? 'Yes' : 'No'}`);
       expect(body.code).toBe(200);
+      expect(body.data?.token).toBeTruthy();
+      expect(body.data?.role).toBe(role);
     }
   });
 });

@@ -2,14 +2,22 @@ package com.it.g.aifix.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.common.BusinessException;
+import com.it.g.aifix.entity.Device;
+import com.it.g.aifix.entity.User;
 import com.it.g.aifix.entity.WorkOrder;
 import com.it.g.aifix.mapper.DeviceMapper;
+import com.it.g.aifix.mapper.UserMapper;
 import com.it.g.aifix.mapper.WorkOrderMapper;
 import com.it.g.aifix.service.model.LanguageModelService;
+import com.it.g.aifix.security.AuthPrincipal;
+import com.it.g.aifix.security.UserContextHolder;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -21,6 +29,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class WorkOrderServiceTest {
+
+    @AfterEach
+    void cleanup() {
+        UserContextHolder.clear();
+    }
 
     @Test
     void createGeneratesWorkOrderNoAndPersistsRecord() {
@@ -120,13 +133,166 @@ class WorkOrderServiceTest {
         assertThat(response.get("aiSteps").toString()).contains("安全隔离");
     }
 
+    @Test
+    void myWorkOrdersCombinesAssignedAndLegacyContactOrders() {
+        WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        WorkOrder assigned = new WorkOrder();
+        assigned.setId(20L);
+        assigned.setWorkOrderNo("WO-ASSIGNED");
+        assigned.setAssignedUserId(7L);
+        assigned.setSubmitTime(LocalDateTime.now());
+        assigned.setDeleted(0);
+        WorkOrder legacy = new WorkOrder();
+        legacy.setId(19L);
+        legacy.setWorkOrderNo("WO-LEGACY");
+        legacy.setContact("worker");
+        legacy.setSubmitTime(LocalDateTime.now().minusMinutes(1));
+        legacy.setDeleted(0);
+        when(workOrderMapper.selectList(any())).thenReturn(List.of(assigned), List.of(legacy));
+        UserContextHolder.set(new AuthPrincipal(7L, "worker", List.of("USER")));
+        WorkOrderService service = newService(workOrderMapper, deviceMapper);
+
+        List<Map<String, Object>> rows = service.myWorkOrders(null, null);
+
+        assertThat(rows).extracting(row -> row.get("code")).containsExactly("WO-ASSIGNED", "WO-LEGACY");
+    }
+
+    @Test
+    void maintenanceUserCannotViewOrModifyAnotherUsersOrder() {
+        WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        WorkOrder workOrder = new WorkOrder();
+        workOrder.setId(9L);
+        workOrder.setAssignedUserId(8L);
+        workOrder.setContact("worker");
+        workOrder.setStatus("处理中");
+        workOrder.setDeleted(0);
+        when(workOrderMapper.selectById(9L)).thenReturn(workOrder);
+        UserContextHolder.set(new AuthPrincipal(7L, "worker", List.of("USER")));
+        WorkOrderService service = newService(workOrderMapper, deviceMapper);
+
+        assertThatThrownBy(() -> service.detail("9"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("只能查看分派给自己的工单");
+        assertThatThrownBy(() -> service.update("9", Map.of("record", "越权修改")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("只能处理分派给自己的工单");
+    }
+
+    @Test
+    void maintenanceUserCannotCloseAssignedOrder() {
+        WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        WorkOrder workOrder = new WorkOrder();
+        workOrder.setId(10L);
+        workOrder.setAssignedUserId(7L);
+        workOrder.setStatus("待确认");
+        workOrder.setDeleted(0);
+        when(workOrderMapper.selectById(10L)).thenReturn(workOrder);
+        UserContextHolder.set(new AuthPrincipal(7L, "worker", List.of("USER")));
+        WorkOrderService service = newService(workOrderMapper, deviceMapper);
+
+        assertThatThrownBy(() -> service.close("10", Map.of()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("只有管理员或审核员");
+    }
+
+    @Test
+    void administratorClosingPreventiveOrderUpdatesDeviceWithoutReenablingIt() {
+        WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        WorkOrder workOrder = new WorkOrder();
+        workOrder.setId(11L);
+        workOrder.setDeviceId(5L);
+        workOrder.setSource("预防性维护");
+        workOrder.setStatus("待确认");
+        workOrder.setFinalResult("保养完成，复测正常");
+        workOrder.setDeleted(0);
+        Device device = new Device();
+        device.setId(5L);
+        device.setStatus(0);
+        device.setRunningStatus("检修中");
+        device.setDeleted(0);
+        when(workOrderMapper.selectById(11L)).thenReturn(workOrder);
+        when(workOrderMapper.selectCount(any())).thenReturn(0L);
+        when(deviceMapper.selectById(5L)).thenReturn(device);
+        UserContextHolder.set(new AuthPrincipal(2L, "admin", List.of("ADMINISTRATOR")));
+        WorkOrderService service = newService(workOrderMapper, deviceMapper);
+
+        Map<String, Object> result = service.update("11", Map.of("status", "已关闭"));
+
+        assertThat(result).containsEntry("status", "已关闭");
+        assertThat(workOrder.getFinishTime()).isNotNull();
+        assertThat(device.getStatus()).isZero();
+        assertThat(device.getRunningStatus()).isEqualTo("停用");
+        assertThat(device.getLastInspectionAt()).isEqualTo(LocalDate.now());
+        verify(deviceMapper).updateById(device);
+    }
+
+    @Test
+    void activeSafetyPermitPreventsAdministratorFromClosingOrder() {
+        WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        WorkOrder workOrder = new WorkOrder();
+        workOrder.setId(12L);
+        workOrder.setStatus("待确认");
+        workOrder.setDeleted(0);
+        when(workOrderMapper.selectById(12L)).thenReturn(workOrder);
+        when(jdbcTemplate.queryForObject(any(String.class), any(Class.class), any(Object[].class))).thenReturn(1);
+        UserContextHolder.set(new AuthPrincipal(2L, "admin", List.of("ADMINISTRATOR")));
+        WorkOrderService service = newService(workOrderMapper, deviceMapper, jdbcTemplate);
+
+        assertThatThrownBy(() -> service.update("12", Map.of("status", "已关闭")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("安全作业许可证");
+    }
+
+    @Test
+    void maintenanceUserCannotCreateOrderForAnotherAssignee() {
+        WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        UserContextHolder.set(new AuthPrincipal(7L, "worker", List.of("USER")));
+        WorkOrderService service = newService(workOrderMapper, deviceMapper);
+
+        assertThatThrownBy(() -> service.create(Map.of(
+                "title", "越权工单", "assignedUserId", 8
+        ))).isInstanceOf(BusinessException.class)
+                .hasMessageContaining("不能把新建工单分派给其他人员");
+    }
+
+    @Test
+    void genericUpdateCannotBypassAssignmentWorkflow() {
+        WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        WorkOrder workOrder = new WorkOrder();
+        workOrder.setId(13L);
+        workOrder.setStatus("待分派");
+        workOrder.setDeleted(0);
+        when(workOrderMapper.selectById(13L)).thenReturn(workOrder);
+        UserContextHolder.set(new AuthPrincipal(2L, "admin", List.of("ADMINISTRATOR")));
+        WorkOrderService service = newService(workOrderMapper, deviceMapper);
+
+        assertThatThrownBy(() -> service.update("13", Map.of("assignedUserId", 7)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("专用分派接口");
+    }
+
     private WorkOrderService newService(WorkOrderMapper workOrderMapper, DeviceMapper deviceMapper) {
+        return newService(workOrderMapper, deviceMapper, mock(JdbcTemplate.class));
+    }
+
+    private WorkOrderService newService(WorkOrderMapper workOrderMapper, DeviceMapper deviceMapper,
+                                        JdbcTemplate jdbcTemplate) {
         return new WorkOrderService(
                 workOrderMapper,
                 deviceMapper,
+                mock(UserMapper.class),
                 new ObjectMapper(),
                 mock(LanguageModelService.class),
-                mock(PromptTemplateService.class)
+                mock(PromptTemplateService.class),
+                jdbcTemplate
         );
     }
 }

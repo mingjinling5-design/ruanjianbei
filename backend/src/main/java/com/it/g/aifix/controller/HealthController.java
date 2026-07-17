@@ -6,11 +6,15 @@ import com.it.g.aifix.service.vector.MilvusImageVectorStoreService;
 import com.it.g.aifix.service.vector.MilvusVectorStoreService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 @RestController
 @Tag(name = "系统健康", description = "服务健康检查接口")
@@ -19,6 +23,13 @@ public class HealthController {
     private final RedisHealthService redisHealthService;
     private final MilvusVectorStoreService milvusVectorStoreService;
     private final MilvusImageVectorStoreService milvusImageVectorStoreService;
+
+    /**
+     * Dependency checks must never hold the health endpoint open for the full
+     * Milvus RPC deadline when an external vector service is unreachable.
+     */
+    @Value("${aifix.health.dependency-timeout-ms:1500}")
+    private long dependencyTimeoutMs = 1500L;
 
     public HealthController(
             RedisHealthService redisHealthService,
@@ -39,9 +50,41 @@ public class HealthController {
     @GetMapping("/api/health")
     @Operation(summary = "健康检查", description = "返回当前后端服务和依赖组件健康状态。")
     public ApiResponse<Map<String, Object>> health() {
-        RedisHealthService.RedisHealthStatus redis = redisHealthService.check();
-        MilvusVectorStoreService.CollectionStatus textVector = milvusVectorStoreService.checkCollection();
-        MilvusImageVectorStoreService.CollectionStatus imageVector = milvusImageVectorStoreService.checkCollection();
+        CompletableFuture<RedisHealthService.RedisHealthStatus> redisFuture =
+                CompletableFuture.supplyAsync(redisHealthService::check);
+        CompletableFuture<MilvusVectorStoreService.CollectionStatus> textVectorFuture =
+                CompletableFuture.supplyAsync(milvusVectorStoreService::checkCollection);
+        CompletableFuture<MilvusImageVectorStoreService.CollectionStatus> imageVectorFuture =
+                CompletableFuture.supplyAsync(milvusImageVectorStoreService::checkCollection);
+
+        RedisHealthService.RedisHealthStatus redis = await(
+                redisFuture,
+                new RedisHealthService.RedisHealthStatus("DOWN", false, null, "Health check timed out")
+        );
+        MilvusVectorStoreService.CollectionStatus textVector = await(
+                textVectorFuture,
+                new MilvusVectorStoreService.CollectionStatus(
+                        "DOWN",
+                        false,
+                        "unknown",
+                        null,
+                        "unknown",
+                        null,
+                        "Health check timed out"
+                )
+        );
+        MilvusImageVectorStoreService.CollectionStatus imageVector = await(
+                imageVectorFuture,
+                new MilvusImageVectorStoreService.CollectionStatus(
+                        "DOWN",
+                        false,
+                        "unknown",
+                        null,
+                        "unknown",
+                        null,
+                        "Health check timed out"
+                )
+        );
         String overallStatus = redis.available() && textVector.available() && imageVector.available() ? "UP" : "DEGRADED";
 
         Map<String, Object> components = new LinkedHashMap<>();
@@ -54,5 +97,17 @@ public class HealthController {
         body.put("status", overallStatus);
         body.put("components", components);
         return ApiResponse.success(body);
+    }
+
+    private <T> T await(CompletableFuture<T> future, T fallback) {
+        long timeout = Math.max(100L, dependencyTimeoutMs);
+        try {
+            return future.get(timeout, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException exception) {
+            future.cancel(true);
+            return fallback;
+        } catch (Exception exception) {
+            return fallback;
+        }
     }
 }

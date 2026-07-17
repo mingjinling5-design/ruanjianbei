@@ -45,16 +45,23 @@
 
   function normalizeWorkOrder(row = {}) {
     const status = normalizeStatus(row.status);
-    const progressByStatus = { '待处理': 20, '处理中': 55, '待确认': 90, '已关闭': 100 };
+    const progressByStatus = { '待分派': 5, '待接单': 10, '待处理': 20, '处理中': 55, '已暂停': 55, '等待备件': 55, '待确认': 90, '已完成': 100, '已关闭': 100 };
     return {
       id: text(row.code || row.workOrderNo || row.id),
       backendId: text(row.id),
+      deviceId: row.deviceId == null ? '' : text(row.deviceId),
       device: text(row.deviceName || row.device, '未关联设备'),
       type: text(row.deviceModel || row.type),
       fault: text(row.problemDesc || row.fault || row.title, '未填写故障描述'),
       priority: text(row.priority, '中'),
       status,
-      team: text(row.contact || row.team, '未分派'),
+      team: text(row.assigneeName || row.assignedTeam || row.contact || row.team, '未分派'),
+      assignedUserId: row.assignedUserId == null ? '' : text(row.assignedUserId),
+      acceptedAt: text(row.acceptedAt),
+      dueAt: text(row.dueAt),
+      pausedAt: text(row.pausedAt),
+      pauseReason: text(row.pauseReason),
+      overdue: Boolean(row.overdue),
       submittedAt: text(row.submitTime || row.submittedAt || row.createdAt),
       closedAt: text(row.finishTime || row.closedAt),
       hours: row.hours === undefined ? null : row.hours,
@@ -152,8 +159,11 @@
   async function refresh() {
     const api = window.MaintenanceApi;
     if (!api) return { workOrders, devices, knowledgeItems, searchLogs };
+    const orderLoader = localStorage.getItem('role') === 'user' && typeof api.listMyWorkOrders === 'function'
+      ? () => api.listMyWorkOrders()
+      : () => api.listWorkOrders();
     const [orderResponse, deviceResponse, knowledgeResponse] = await Promise.allSettled([
-      api.listWorkOrders(),
+      orderLoader(),
       api.listDevices(),
       api.listKnowledge()
     ]);

@@ -26,9 +26,16 @@ public record RegisterRequest(
         @Size(max = 120, message = "班组/部门不能超过 120 个字符")
         String groupName,
 
+        Long teamId,
+
         String roleCode
 ) {
     public RegisterRequest(String username, String password, String realName, String phone, String email) {
-        this(username, password, realName, phone, email, null, null);
+        this(username, password, realName, phone, email, null, null, null);
+    }
+
+    public RegisterRequest(String username, String password, String realName, String phone, String email,
+                           String groupName, String roleCode) {
+        this(username, password, realName, phone, email, groupName, null, roleCode);
     }
 }

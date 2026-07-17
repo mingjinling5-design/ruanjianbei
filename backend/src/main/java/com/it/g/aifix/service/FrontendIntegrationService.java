@@ -150,7 +150,9 @@ public class FrontendIntegrationService {
     }
 
     public Map<String, Object> knowledgeDetail(Long id) {
-        return documentRow(requireDocument(id));
+        KnowledgeDocument document = requireDocument(id);
+        ensureCanViewDocument(document);
+        return documentRow(document);
     }
 
     @Transactional
@@ -172,6 +174,7 @@ public class FrontendIntegrationService {
     @Transactional
     public Map<String, Object> updateKnowledgeItem(Long id, Map<String, Object> body) {
         KnowledgeDocument document = requireDocument(id);
+        ensureCanModifyDocument(document);
         if (body.containsKey("title")) document.setTitle(requiredText(body, "title", "知识标题不能为空"));
         if (body.containsKey("deviceId")) document.setDeviceId(activeDeviceId(body.get("deviceId")));
         Long libraryId = body.containsKey("libraryId")
@@ -219,6 +222,7 @@ public class FrontendIntegrationService {
     @Transactional
     public Map<String, Object> deleteKnowledgeItem(Long id) {
         KnowledgeDocument document = requireDocument(id);
+        ensureCanModifyDocument(document);
         document.setDeleted(1);
         documentMapper.updateById(document);
         createLog("删除知识条目", String.valueOf(id));
@@ -258,6 +262,7 @@ public class FrontendIntegrationService {
         if (record == null || Integer.valueOf(1).equals(record.getDeleted())) {
             throw new BusinessException("附件不存在");
         }
+        ensureAttachmentOwnerOrManager(record);
         return attachmentRow(record);
     }
 
@@ -267,6 +272,7 @@ public class FrontendIntegrationService {
         if (record == null || Integer.valueOf(1).equals(record.getDeleted())) {
             throw new BusinessException("附件不存在");
         }
+        ensureAttachmentOwnerOrManager(record);
         record.setStatus("DELETED");
         record.setDeleted(1);
         attachmentMapper.updateById(record);
@@ -289,6 +295,8 @@ public class FrontendIntegrationService {
                 .eq(KnowledgeDocument::getDeleted, 0)
                 .eq(KnowledgeDocument::getSourceType, "CASE")
                 .orderByDesc(KnowledgeDocument::getId);
+        AuthPrincipal principal = UserContextHolder.get();
+        if (!isAdministratorOrReviewer(principal)) query.eq(KnowledgeDocument::getUploaderId, principal.userId());
         if (status != null && !status.isBlank() && !"全部".equals(status)) query.eq(KnowledgeDocument::getReviewStatus, status);
         if (keyword != null && !keyword.isBlank()) {
             query.and(wrapper -> wrapper
@@ -301,6 +309,10 @@ public class FrontendIntegrationService {
 
     @Transactional
     public Map<String, Object> reviewExperience(Long id, boolean approved, String reason) {
+        KnowledgeDocument candidate = requireDocument(id);
+        if (!"CASE".equals(candidate.getSourceType())) {
+            throw BusinessException.badRequest("只能审核维修经验记录");
+        }
         KnowledgeDocument document = approved
                 ? knowledgeDocumentService.approve(id, "经验审核通过")
                 : knowledgeDocumentService.reject(id, reason == null || reason.isBlank() ? "经验审核未通过" : reason, "经验审核驳回");
@@ -322,13 +334,10 @@ public class FrontendIntegrationService {
 
     @Transactional
     public Map<String, Object> updateUserStatus(Long id, String status) {
-        User user = userMapper.selectById(id);
-        if (user == null || Integer.valueOf(1).equals(user.getDeleted())) throw new BusinessException("用户不存在");
         boolean enabled = "启用".equals(status) || "ACTIVE".equalsIgnoreCase(status) || "1".equals(status);
-        user.setStatus(enabled ? 1 : 0);
-        userMapper.updateById(user);
+        Map<String, Object> updated = userService.updateUser(id, Map.of("status", enabled ? "启用" : "停用"));
         createLog("更新用户状态", id + " -> " + (enabled ? "启用" : "停用"));
-        return Map.of("id", id, "status", enabled ? "启用" : "停用");
+        return updated;
     }
 
     public List<Map<String, Object>> listAdminLogs(String keyword) {
@@ -347,6 +356,7 @@ public class FrontendIntegrationService {
         User user = authService.createUser(request);
         Map<String, Object> profile = new LinkedHashMap<>();
         profile.put("groupName", request.groupName());
+        if (request.teamId() != null) profile.put("teamId", request.teamId());
         profile.put("roleCode", request.roleCode() == null || request.roleCode().isBlank() ? RoleCodes.USER : request.roleCode());
         Map<String, Object> row = userService.updateUser(user.getId(), profile);
         createLog("新增用户", user.getUsername());
@@ -464,6 +474,34 @@ public class FrontendIntegrationService {
         row.put("createdAt", item.getCreatedAt());
         row.put("updatedAt", item.getUpdatedAt());
         return row;
+    }
+
+    private void ensureCanViewDocument(KnowledgeDocument document) {
+        AuthPrincipal principal = UserContextHolder.get();
+        if (isAdministratorOrReviewer(principal) || ReviewStatus.APPROVED.equals(document.getReviewStatus())
+                || principal.userId().equals(document.getUploaderId())) return;
+        throw BusinessException.forbidden("只能查看已审核知识或本人提交的待审核内容");
+    }
+
+    private void ensureCanModifyDocument(KnowledgeDocument document) {
+        AuthPrincipal principal = UserContextHolder.get();
+        if (isAdministratorOrReviewer(principal)) return;
+        if (!principal.userId().equals(document.getUploaderId())) {
+            throw BusinessException.forbidden("只能修改或删除本人提交的知识内容");
+        }
+        if (ReviewStatus.APPROVED.equals(document.getReviewStatus())) {
+            throw BusinessException.badRequest("已审核入库的知识不能直接修改或删除，请提交修正反馈重新审核");
+        }
+    }
+
+    private void ensureAttachmentOwnerOrManager(AttachmentRecord record) {
+        AuthPrincipal principal = UserContextHolder.get();
+        if (isAdministratorOrReviewer(principal) || principal.userId().equals(record.getUploaderId())) return;
+        throw BusinessException.forbidden("只能查看或删除本人上传的附件");
+    }
+
+    private boolean isAdministratorOrReviewer(AuthPrincipal principal) {
+        return principal.roles().contains(RoleCodes.ADMINISTRATOR) || principal.roles().contains(RoleCodes.REVIEWER);
     }
 
     private Map<String, Object> attachmentRow(AttachmentRecord item) {

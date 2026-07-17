@@ -4,6 +4,12 @@ import type { Role } from '@/types'
 
 const AuthSiteView = () => import('@/views/AuthSiteView.vue')
 const AdminCompleteView = () => import('@/views/admin/AdminCompleteView.vue')
+const AdminOperationsView = () => import('@/views/admin/AdminOperationsView.vue')
+const AdminWorkDispatchView = () => import('@/views/admin/AdminWorkDispatchView.vue')
+const AdminTeamsView = () => import('@/views/admin/AdminTeamsView.vue')
+const AdminSafetyPermitsView = () => import('@/views/admin/AdminSafetyPermitsView.vue')
+const AdminSparePartsView = () => import('@/views/admin/AdminSparePartsView.vue')
+const AdminMaintenancePlansView = () => import('@/views/admin/AdminMaintenancePlansView.vue')
 const UserHomeCompleteView = () => import('@/views/user/UserHomeCompleteView.vue')
 const UserWorkbenchCompleteView = () => import('@/views/user/UserWorkbenchCompleteView.vue')
 const UserTasksCompleteView = () => import('@/views/user/UserTasksCompleteView.vue')
@@ -91,6 +97,12 @@ const router = createRouter({
     { path: '/admin/profile', name: 'AdminProfile', component: AdminCompleteView, meta: { role: 'admin', adminView: 'profile' } },
     { path: '/admin/settings', name: 'AdminSettings', component: AdminCompleteView, meta: { role: 'admin', adminView: 'settings' } },
     { path: '/admin/logs', name: 'AdminLogs', component: AdminCompleteView, meta: { role: 'admin', adminView: 'logs' } },
+    { path: '/admin/operations', name: 'AdminOperations', component: AdminOperationsView, meta: { role: 'admin' } },
+    { path: '/admin/orders/dispatch', name: 'AdminWorkDispatch', component: AdminWorkDispatchView, meta: { role: 'admin' } },
+    { path: '/admin/users/teams', name: 'AdminTeams', component: AdminTeamsView, meta: { role: 'admin' } },
+    { path: '/admin/audit/permits', name: 'AdminSafetyPermits', component: AdminSafetyPermitsView, meta: { role: 'admin' } },
+    { path: '/admin/spare-parts', name: 'AdminSpareParts', component: AdminSparePartsView, meta: { role: 'admin' } },
+    { path: '/admin/devices/maintenance', name: 'AdminMaintenancePlans', component: AdminMaintenancePlansView, meta: { role: 'admin' } },
     { path: '/admin/index.html', redirect: '/admin/overview' },
     { path: '/not-found', name: 'NotFound', component: NotFoundView, meta: { public: true } },
     { path: '/:pathMatch(.*)*', redirect: '/not-found' }

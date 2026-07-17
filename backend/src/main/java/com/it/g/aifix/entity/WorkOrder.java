@@ -23,6 +23,13 @@ public class WorkOrder {
     private String contact;
     private String contactPhone;
     private String contactEmail;
+    private Long assignedUserId;
+    private String assignedTeam;
+    private LocalDateTime acceptedAt;
+    private LocalDateTime plannedStartAt;
+    private LocalDateTime dueAt;
+    private LocalDateTime pausedAt;
+    private String pauseReason;
     private String record;
     private LocalDateTime finishTime;
     private String faultPath;
@@ -145,6 +152,62 @@ public class WorkOrder {
 
     public void setContactEmail(String contactEmail) {
         this.contactEmail = contactEmail;
+    }
+
+    public Long getAssignedUserId() {
+        return assignedUserId;
+    }
+
+    public void setAssignedUserId(Long assignedUserId) {
+        this.assignedUserId = assignedUserId;
+    }
+
+    public String getAssignedTeam() {
+        return assignedTeam;
+    }
+
+    public void setAssignedTeam(String assignedTeam) {
+        this.assignedTeam = assignedTeam;
+    }
+
+    public LocalDateTime getAcceptedAt() {
+        return acceptedAt;
+    }
+
+    public void setAcceptedAt(LocalDateTime acceptedAt) {
+        this.acceptedAt = acceptedAt;
+    }
+
+    public LocalDateTime getPlannedStartAt() {
+        return plannedStartAt;
+    }
+
+    public void setPlannedStartAt(LocalDateTime plannedStartAt) {
+        this.plannedStartAt = plannedStartAt;
+    }
+
+    public LocalDateTime getDueAt() {
+        return dueAt;
+    }
+
+    public void setDueAt(LocalDateTime dueAt) {
+        this.dueAt = dueAt;
+    }
+
+    public LocalDateTime getPausedAt() {
+        return pausedAt;
+    }
+
+    public void setPausedAt(LocalDateTime pausedAt) {
+        this.pausedAt = pausedAt;
+    }
+
+    public String getPauseReason() {
+        return pauseReason;
+    }
+
+    public void setPauseReason(String pauseReason) {
+        this.pauseReason = pauseReason;
     }
 
     public String getRecord() {

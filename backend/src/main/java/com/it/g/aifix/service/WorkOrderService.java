@@ -6,21 +6,26 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.entity.Device;
+import com.it.g.aifix.entity.User;
 import com.it.g.aifix.entity.WorkOrder;
 import com.it.g.aifix.mapper.DeviceMapper;
+import com.it.g.aifix.mapper.UserMapper;
 import com.it.g.aifix.mapper.WorkOrderMapper;
 import com.it.g.aifix.security.AuthPrincipal;
 import com.it.g.aifix.security.UserContextHolder;
 import com.it.g.aifix.service.model.LanguageModelService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -41,23 +46,27 @@ public class WorkOrderService {
 
     private final WorkOrderMapper workOrderMapper;
     private final DeviceMapper deviceMapper;
+    private final UserMapper userMapper;
     private final ObjectMapper objectMapper;
     private final LanguageModelService languageModelService;
     private final PromptTemplateService promptTemplateService;
+    private final JdbcTemplate jdbcTemplate;
 
-    public WorkOrderService(WorkOrderMapper workOrderMapper, DeviceMapper deviceMapper, ObjectMapper objectMapper,
-                            LanguageModelService languageModelService, PromptTemplateService promptTemplateService) {
+    public WorkOrderService(WorkOrderMapper workOrderMapper, DeviceMapper deviceMapper, UserMapper userMapper, ObjectMapper objectMapper,
+                            LanguageModelService languageModelService, PromptTemplateService promptTemplateService,
+                            JdbcTemplate jdbcTemplate) {
         this.workOrderMapper = workOrderMapper;
         this.deviceMapper = deviceMapper;
+        this.userMapper = userMapper;
         this.objectMapper = objectMapper;
         this.languageModelService = languageModelService;
         this.promptTemplateService = promptTemplateService;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     public List<Map<String, Object>> myWorkOrders(String status, String keyword) {
         AuthPrincipal principal = UserContextHolder.get();
-        String userDisplayName = principal.username();
-        return listByUser(userDisplayName, status, keyword);
+        return listByAssignedUser(principal.userId(), principal.username(), status, keyword);
     }
 
     public Map<String, Object> summary(Map<String, Object> body) {
@@ -122,9 +131,11 @@ public class WorkOrderService {
         Map<String, Object> request = normalizeBody(body);
         WorkOrder workOrder = new WorkOrder();
         fillCommonFields(workOrder, request, false);
+        assignCreatorIfMaintenanceUser(workOrder);
+        normalizeInitialAssignee(workOrder);
         workOrder.setWorkOrderNo(generateWorkOrderNo());
         workOrder.setTitle(text(request, "title", workOrder.getDeviceName() + " \u6545\u969c\u5de5\u5355"));
-        workOrder.setStatus(text(request, "status", "\u5904\u7406\u4e2d"));
+        workOrder.setStatus(workOrder.getAssignedUserId() == null ? "待分派" : "待接单");
         workOrder.setSource(text(request, "source", "\u4eba\u5de5\u521b\u5efa"));
         workOrder.setRecord(text(request, "record", "\u65b0\u5efa\u5de5\u5355\uff0c\u7b49\u5f85\u5904\u7406\u3002"));
         workOrder.setDeleted(0);
@@ -186,8 +197,49 @@ public class WorkOrderService {
                 .toList();
     }
 
+    private List<Map<String, Object>> listByAssignedUser(Long userId, String username, String status, String keyword) {
+        List<WorkOrder> rows = new ArrayList<>(workOrderMapper.selectList(
+                applyWorkOrderFilters(new LambdaQueryWrapper<WorkOrder>()
+                        .eq(WorkOrder::getDeleted, 0)
+                        .eq(WorkOrder::getAssignedUserId, userId), status, keyword)
+        ));
+        if (username != null && !username.isBlank()) {
+            rows.addAll(workOrderMapper.selectList(
+                    applyWorkOrderFilters(new LambdaQueryWrapper<WorkOrder>()
+                            .eq(WorkOrder::getDeleted, 0)
+                            .isNull(WorkOrder::getAssignedUserId)
+                            .eq(WorkOrder::getContact, username), status, keyword)
+            ));
+        }
+        Map<Long, WorkOrder> deduplicated = new LinkedHashMap<>();
+        rows.forEach(row -> deduplicated.putIfAbsent(row.getId(), row));
+        return deduplicated.values().stream()
+                .sorted(Comparator.comparing(WorkOrder::getSubmitTime,
+                                Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(WorkOrder::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                .map(this::toListMap)
+                .toList();
+    }
+
+    private LambdaQueryWrapper<WorkOrder> applyWorkOrderFilters(LambdaQueryWrapper<WorkOrder> wrapper,
+                                                                 String status, String keyword) {
+        if (status != null && !status.isBlank() && !"全部".equals(status) && !"all".equalsIgnoreCase(status)) {
+            wrapper.eq(WorkOrder::getStatus, status.strip());
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            String normalizedKeyword = keyword.strip();
+            wrapper.and(condition -> condition
+                    .like(WorkOrder::getWorkOrderNo, normalizedKeyword)
+                    .or().like(WorkOrder::getTitle, normalizedKeyword)
+                    .or().like(WorkOrder::getDeviceName, normalizedKeyword)
+                    .or().like(WorkOrder::getProblemDesc, normalizedKeyword));
+        }
+        return wrapper;
+    }
+
     public Map<String, Object> detail(String idOrNo) {
         WorkOrder workOrder = findByIdOrNo(idOrNo);
+        ensureCanView(workOrder);
         return toDetailMap(workOrder);
     }
 
@@ -195,6 +247,14 @@ public class WorkOrderService {
     public Map<String, Object> update(String idOrNo, Map<String, Object> body) {
         Map<String, Object> request = normalizeBody(body);
         WorkOrder workOrder = findByIdOrNo(idOrNo);
+        ensureCanModify(workOrder, request);
+        if (request.containsKey("assignedUserId") || request.containsKey("assignedTeam")) {
+            throw BusinessException.badRequest("工单分派或转派必须使用专用分派接口");
+        }
+        boolean closing = request.containsKey("status")
+                && "已关闭".equals(normalizeStatus(text(request, "status", workOrder.getStatus()), workOrder.getStatus()))
+                && !"已关闭".equals(workOrder.getStatus());
+        if (closing) validateCloseTransition(workOrder);
         if (request.containsKey("deviceId")) workOrder.setDeviceId(parseLong(request.get("deviceId")));
         if (request.containsKey("deviceName")) workOrder.setDeviceName(text(request, "deviceName", workOrder.getDeviceName()));
         if (request.containsKey("deviceModel")) workOrder.setDeviceModel(text(request, "deviceModel", workOrder.getDeviceModel()));
@@ -217,6 +277,8 @@ public class WorkOrderService {
         if (request.containsKey("team")) workOrder.setContact(text(request, "team", workOrder.getContact()));
         if (request.containsKey("contactPhone")) workOrder.setContactPhone(text(request, "contactPhone", workOrder.getContactPhone()));
         if (request.containsKey("contactEmail")) workOrder.setContactEmail(text(request, "contactEmail", workOrder.getContactEmail()));
+        if (request.containsKey("plannedStartAt")) workOrder.setPlannedStartAt(parseDateTime(request.get("plannedStartAt"), workOrder.getPlannedStartAt()));
+        if (request.containsKey("dueAt")) workOrder.setDueAt(parseDateTime(request.get("dueAt"), workOrder.getDueAt()));
         if (request.containsKey("faultPath")) workOrder.setFaultPath(text(request, "faultPath", workOrder.getFaultPath()));
         if (request.containsKey("faultPhenomenon")) workOrder.setFaultPhenomenon(text(request, "faultPhenomenon", workOrder.getFaultPhenomenon()));
         if (request.containsKey("fault")) workOrder.setFaultPhenomenon(text(request, "fault", workOrder.getFaultPhenomenon()));
@@ -236,6 +298,7 @@ public class WorkOrderService {
         if (request.containsKey("maintenanceAdvice")) workOrder.setMaintenanceAdvice(text(request, "maintenanceAdvice", workOrder.getMaintenanceAdvice()));
         if (request.containsKey("metadata")) workOrder.setMetadataJson(writeJson(valueOrDefault(request, "metadata", Map.of())));
         workOrderMapper.updateById(workOrder);
+        if (closing) restoreDeviceAfterMaintenance(workOrder.getDeviceId());
         return toDetailMap(workOrder);
     }
 
@@ -283,12 +346,9 @@ public class WorkOrderService {
 
     @Transactional
     public Map<String, Object> close(String idOrNo, Map<String, Object> body) {
+        ensureAdministratorOrReviewer();
         Map<String, Object> request = new LinkedHashMap<>(normalizeBody(body));
         request.put("status", "已关闭");
-        WorkOrder workOrder = findByIdOrNo(idOrNo);
-        request.put("status", "已关闭");
-        workOrder.setFinishTime(LocalDateTime.now());
-        workOrderMapper.updateById(workOrder);
         return update(idOrNo, request);
     }
 
@@ -297,6 +357,7 @@ public class WorkOrderService {
         Map<String, Object> request = normalizeBody(body);
         WorkOrder workOrder = new WorkOrder();
         fillCommonFields(workOrder, request, true);
+        assignCreatorIfMaintenanceUser(workOrder);
         workOrder.setWorkOrderNo(generateWorkOrderNo());
         workOrder.setTitle(text(request, "title", text(request, "deviceModel", workOrder.getDeviceName()) + " \u667a\u80fd\u5904\u7406\u5de5\u5355"));
         workOrder.setStatus(text(request, "status", "\u5f85\u786e\u8ba4"));
@@ -320,6 +381,10 @@ public class WorkOrderService {
         workOrder.setContact(text(request, "contact", text(request, "handler", "\u5f53\u524d\u7528\u6237")));
         workOrder.setContactPhone(text(request, "contactPhone", ""));
         workOrder.setContactEmail(text(request, "contactEmail", ""));
+        workOrder.setAssignedUserId(parseLong(request.get("assignedUserId")));
+        workOrder.setAssignedTeam(text(request, "assignedTeam", ""));
+        workOrder.setPlannedStartAt(parseDateTime(request.get("plannedStartAt"), null));
+        workOrder.setDueAt(parseDateTime(request.get("dueAt"), null));
         workOrder.setFaultPath(text(request, "faultPath", workOrder.getDeviceModel()));
         workOrder.setFaultPhenomenon(text(request, "faultPhenomenon", workOrder.getProblemDesc()));
         workOrder.setAiFaultCause(text(request, "aiFaultCause", text(request, "aiJudgement", "AI \u521d\u6b65\u5224\u65ad\u9700\u7ed3\u5408\u8bbe\u5907\u624b\u518c\u4e0e\u73b0\u573a\u7ee7\u7eed\u5206\u6790\u3002")));
@@ -384,6 +449,16 @@ public class WorkOrderService {
         result.put("priority", workOrder.getPriority());
         result.put("source", workOrder.getSource());
         result.put("contact", emptyIfNull(workOrder.getContact()));
+        result.put("assignedUserId", workOrder.getAssignedUserId());
+        result.put("assignedTeam", emptyIfNull(workOrder.getAssignedTeam()));
+        result.put("assigneeName", assigneeName(workOrder.getAssignedUserId()));
+        result.put("acceptedAt", formatDateTime(workOrder.getAcceptedAt()));
+        result.put("plannedStartAt", formatDateTime(workOrder.getPlannedStartAt()));
+        result.put("dueAt", formatDateTime(workOrder.getDueAt()));
+        result.put("pausedAt", formatDateTime(workOrder.getPausedAt()));
+        result.put("pauseReason", emptyIfNull(workOrder.getPauseReason()));
+        result.put("overdue", workOrder.getDueAt() != null && LocalDateTime.now().isAfter(workOrder.getDueAt())
+                && !List.of("已关闭", "已完成").contains(workOrder.getStatus()));
         result.put("record", emptyIfNull(workOrder.getRecord()));
         result.put("finishTime", formatDateTime(workOrder.getFinishTime()));
         return result;
@@ -510,6 +585,130 @@ public class WorkOrderService {
         return body == null ? Map.of() : body;
     }
 
+    private void assignCreatorIfMaintenanceUser(WorkOrder workOrder) {
+        AuthPrincipal principal = principalOrNull();
+        if (principal == null || !principal.roles().contains("USER")) return;
+        if (workOrder.getAssignedUserId() != null && !principal.userId().equals(workOrder.getAssignedUserId())) {
+            throw BusinessException.forbidden("维修人员不能把新建工单分派给其他人员");
+        }
+        User user = userMapper.selectById(principal.userId());
+        if (user == null || Integer.valueOf(1).equals(user.getDeleted()) || !Integer.valueOf(1).equals(user.getStatus())) {
+            throw BusinessException.forbidden("当前维修人员账号未启用");
+        }
+        if (user.getTeamId() == null || user.getGroupName() == null || user.getGroupName().isBlank()) {
+            throw BusinessException.badRequest("当前维修人员尚未加入维修班组，不能创建或接收工单");
+        }
+        workOrder.setAssignedUserId(user.getId());
+        workOrder.setAssignedTeam(user.getGroupName());
+        workOrder.setContact(principal.username());
+    }
+
+    private void normalizeInitialAssignee(WorkOrder workOrder) {
+        if (workOrder.getAssignedUserId() == null) {
+            workOrder.setAssignedTeam("");
+            return;
+        }
+        User assignee = userMapper.selectById(workOrder.getAssignedUserId());
+        if (assignee == null || Integer.valueOf(1).equals(assignee.getDeleted()) || !Integer.valueOf(1).equals(assignee.getStatus())) {
+            throw BusinessException.badRequest("责任人不存在或未启用");
+        }
+        if (assignee.getTeamId() == null || assignee.getGroupName() == null || assignee.getGroupName().isBlank()) {
+            throw BusinessException.badRequest("责任人尚未加入维修班组，请先完成班组设置");
+        }
+        workOrder.setAssignedTeam(assignee.getGroupName());
+    }
+
+    private void ensureCanView(WorkOrder workOrder) {
+        AuthPrincipal principal = principalOrNull();
+        if (principal == null || isAdministratorOrReviewer(principal)) return;
+        if (workOrder.getAssignedUserId() != null && workOrder.getAssignedUserId().equals(principal.userId())) return;
+        if (workOrder.getAssignedUserId() == null && principal.username().equals(workOrder.getContact())) return;
+        throw BusinessException.forbidden("只能查看分派给自己的工单");
+    }
+
+    private void ensureCanModify(WorkOrder workOrder, Map<String, Object> request) {
+        AuthPrincipal principal = principalOrNull();
+        if (principal == null || isAdministratorOrReviewer(principal)) return;
+        if (workOrder.getAssignedUserId() == null || !workOrder.getAssignedUserId().equals(principal.userId())) {
+            throw BusinessException.forbidden("只能处理分派给自己的工单");
+        }
+        if (request.containsKey("assignedUserId") || request.containsKey("assignedTeam")
+                || request.containsKey("deviceId") || request.containsKey("priority") || request.containsKey("source")) {
+            throw BusinessException.forbidden("维修人员不能修改工单分派、设备或优先级");
+        }
+        if (request.containsKey("status")) {
+            String nextStatus = normalizeStatus(text(request, "status", workOrder.getStatus()), workOrder.getStatus());
+            if (List.of("已关闭", "已完成").contains(nextStatus)) {
+                throw BusinessException.forbidden("维修人员只能提交待确认，闭环需要管理员确认");
+            }
+        }
+    }
+
+    private void ensureAdministratorOrReviewer() {
+        AuthPrincipal principal = principalOrNull();
+        if (principal != null && !isAdministratorOrReviewer(principal)) {
+            throw BusinessException.forbidden("只有管理员或审核员可以确认闭环");
+        }
+    }
+
+    private void validateCloseTransition(WorkOrder workOrder) {
+        ensureAdministratorOrReviewer();
+        Integer activePermits = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM safety_permits
+                WHERE work_order_id=? AND deleted=0 AND permit_status IN ('DRAFT','PENDING_REVIEW','APPROVED')
+                """, Integer.class, workOrder.getId());
+        if (activePermits != null && activePermits > 0) {
+            throw BusinessException.badRequest("该工单仍有未关闭的安全作业许可证，请先完成许可证闭环");
+        }
+        if ("预防性维护".equals(workOrder.getSource()) && !"待确认".equals(workOrder.getStatus())) {
+            throw BusinessException.badRequest("预防性维护工单必须由维修人员提交结果后才能闭环");
+        }
+        if ("预防性维护".equals(workOrder.getSource())
+                && (workOrder.getFinalResult() == null || workOrder.getFinalResult().isBlank())) {
+            throw BusinessException.badRequest("预防性维护工单缺少维修结果，不能闭环");
+        }
+    }
+
+    private boolean isAdministratorOrReviewer(AuthPrincipal principal) {
+        return principal.roles().contains("ADMINISTRATOR") || principal.roles().contains("REVIEWER");
+    }
+
+    private AuthPrincipal principalOrNull() {
+        try {
+            return UserContextHolder.get();
+        } catch (BusinessException exception) {
+            if (Integer.valueOf(401).equals(exception.getCode())) return null;
+            throw exception;
+        }
+    }
+
+    private void restoreDeviceAfterMaintenance(Long deviceId) {
+        if (deviceId == null) return;
+        Device device = deviceMapper.selectById(deviceId);
+        if (device == null || Integer.valueOf(1).equals(device.getDeleted())) return;
+        device.setLastInspectionAt(LocalDate.now());
+        Long activeMaintenanceOrders = workOrderMapper.selectCount(new LambdaQueryWrapper<WorkOrder>()
+                .eq(WorkOrder::getDeviceId, deviceId)
+                .eq(WorkOrder::getDeleted, 0)
+                .isNotNull(WorkOrder::getAcceptedAt)
+                .notIn(WorkOrder::getStatus, List.of("已完成", "已关闭")));
+        if (activeMaintenanceOrders != null && activeMaintenanceOrders > 0) {
+            device.setRunningStatus("检修中");
+        } else {
+            device.setRunningStatus(Integer.valueOf(0).equals(device.getStatus()) ? "停用" : "运行中");
+        }
+        device.setUpdatedAt(LocalDateTime.now());
+        deviceMapper.updateById(device);
+    }
+
+    private String assigneeName(Long userId) {
+        if (userId == null) return "";
+        User user = userMapper.selectById(userId);
+        if (user == null || Integer.valueOf(1).equals(user.getDeleted())) return "";
+        if (user.getRealName() != null && !user.getRealName().isBlank()) return user.getRealName();
+        return emptyIfNull(user.getUsername());
+    }
+
     private Map<String, Object> mapValue(Object value) {
         if (!(value instanceof Map<?, ?> rawMap)) {
             return Map.of();
@@ -541,7 +740,7 @@ public class WorkOrderService {
     }
 
     private String normalizeStatus(String status, String fallback) {
-        return List.of("待处理", "处理中", "待确认", "已关闭").contains(status) ? status : fallback;
+        return List.of("待分派", "待接单", "待处理", "处理中", "已暂停", "等待备件", "待确认", "已完成", "已关闭").contains(status) ? status : fallback;
     }
 
     private Object valueOrDefault(Map<String, Object> body, String key, Object defaultValue) {

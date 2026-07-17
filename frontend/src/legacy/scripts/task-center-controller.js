@@ -107,7 +107,7 @@
   }
 
   async function loadOrders() {
-    const response = await window.MaintenanceApi.listWorkOrders();
+    const response = await window.MaintenanceApi.listMyWorkOrders();
     replaceRows(chartData.workOrders, responseRows(response).map(chartData.normalizeWorkOrder));
   }
 

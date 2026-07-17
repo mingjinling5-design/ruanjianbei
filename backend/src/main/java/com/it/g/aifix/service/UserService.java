@@ -36,17 +36,20 @@ public class UserService {
     private final UserRoleMapper userRoleMapper;
     private final RoleMapper roleMapper;
     private final FileStorageService fileStorageService;
+    private final MaintenanceTeamService maintenanceTeamService;
 
     public UserService(
             UserMapper userMapper,
             UserRoleMapper userRoleMapper,
             RoleMapper roleMapper,
-            FileStorageService fileStorageService
+            FileStorageService fileStorageService,
+            MaintenanceTeamService maintenanceTeamService
     ) {
         this.userMapper = userMapper;
         this.userRoleMapper = userRoleMapper;
         this.roleMapper = roleMapper;
         this.fileStorageService = fileStorageService;
+        this.maintenanceTeamService = maintenanceTeamService;
     }
 
     public List<Map<String, Object>> listUsers() {
@@ -147,6 +150,8 @@ public class UserService {
             throw new BusinessException("用户不存在");
         }
 
+        Long previousTeamId = user.getTeamId();
+        String previousGroupName = text(user.getGroupName(), "");
         String username = text(firstValue(body, "username", "account"), null);
         if (username != null && !username.isBlank() && !username.equals(user.getUsername())) {
             if (username.length() > 64) {
@@ -171,14 +176,24 @@ public class UserService {
         setIfPresent(body, "name", user::setRealName);
         setIfPresent(body, "phone", user::setPhone);
         setIfPresent(body, "email", user::setEmail);
-        setIfPresent(body, "groupName", user::setGroupName);
-        setIfPresent(body, "group", user::setGroupName);
+        String roleCode = text(firstValue(body, "roleCode", "role"), null);
+        String effectiveRoleCode = roleCode == null || roleCode.isBlank()
+                ? rolesForUser(user.getId()).stream().map(Role::getRoleCode).findFirst().orElse(RoleCodes.USER)
+                : normalizeRoleCode(roleCode);
+        applyTeamAssignment(user, body, effectiveRoleCode);
         if (body.containsKey("status")) {
             user.setStatus(enabledStatus(body.get("status")) ? 1 : 0);
         }
+        boolean remainsAvailableForMaintenance = RoleCodes.USER.equals(normalizeRoleCode(effectiveRoleCode))
+                && Integer.valueOf(1).equals(user.getStatus())
+                && user.getTeamId() != null;
+        maintenanceTeamService.validateMemberAvailabilityChange(user.getId(), remainsAvailableForMaintenance);
         userMapper.updateById(user);
+        if (!Objects.equals(previousTeamId, user.getTeamId())
+                || !Objects.equals(previousGroupName, text(user.getGroupName(), ""))) {
+            maintenanceTeamService.syncMemberTeamName(user.getId(), user.getGroupName());
+        }
 
-        String roleCode = text(firstValue(body, "roleCode", "role"), null);
         if (roleCode != null && !roleCode.isBlank()) {
             replaceRoles(user.getId(), normalizeRoleCode(roleCode));
         }
@@ -255,6 +270,7 @@ public class UserService {
         item.put("realName", text(user.getRealName(), ""));
         item.put("groupName", groupName);
         item.put("group", groupName);
+        item.put("teamId", user.getTeamId());
         item.put("role", roleNames.isEmpty() ? "未分配" : String.join(", ", roleNames));
         item.put("roleCode", roleCodes.isEmpty() ? "" : roleCodes.get(0));
         item.put("roleCodes", roleCodes);
@@ -324,6 +340,55 @@ public class UserService {
     private void setIfPresent(Map<String, Object> body, String key, java.util.function.Consumer<String> setter) {
         if (!body.containsKey(key)) return;
         setter.accept(text(body.get(key), ""));
+    }
+
+    private void applyTeamAssignment(User user, Map<String, Object> body, String roleCode) {
+        boolean maintenanceUser = RoleCodes.USER.equals(normalizeRoleCode(roleCode));
+        if (!maintenanceUser) {
+            user.setTeamId(null);
+            setIfPresent(body, "groupName", user::setGroupName);
+            setIfPresent(body, "group", user::setGroupName);
+            return;
+        }
+
+        if (body.containsKey("teamId")) {
+            Long teamId = nullableLong(body.get("teamId"));
+            if (teamId == null) {
+                user.setTeamId(null);
+                user.setGroupName(text(firstValue(body, "groupName", "group"), "未分组"));
+                return;
+            }
+            Map<String, Object> team = maintenanceTeamService.requireActiveTeam(teamId);
+            user.setTeamId(teamId);
+            user.setGroupName(String.valueOf(team.get("teamName")));
+            return;
+        }
+
+        if (body.containsKey("groupName") || body.containsKey("group")) {
+            String groupName = text(firstValue(body, "groupName", "group"), "未分组");
+            if ("未分组".equals(groupName)) {
+                user.setTeamId(null);
+                user.setGroupName(groupName);
+                return;
+            }
+            Long teamId = maintenanceTeamService.findTeamIdByName(groupName);
+            if (teamId == null) {
+                throw BusinessException.badRequest("维修班组不存在，请先在班组设置中创建");
+            }
+            user.setTeamId(teamId);
+            user.setGroupName(groupName);
+        }
+    }
+
+    private Long nullableLong(Object value) {
+        if (value == null) return null;
+        String text = String.valueOf(value).trim();
+        if (text.isBlank() || "null".equalsIgnoreCase(text) || "0".equals(text)) return null;
+        try {
+            return Long.parseLong(text);
+        } catch (NumberFormatException ex) {
+            throw BusinessException.badRequest("班组ID格式不正确");
+        }
     }
 
     private String text(Object value, String fallback) {

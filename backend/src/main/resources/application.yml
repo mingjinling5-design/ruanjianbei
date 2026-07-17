@@ -42,6 +42,12 @@ knife4j:
     language: zh_cn
 
 aifix:
+  health:
+    dependency-timeout-ms: ${AIFIX_HEALTH_DEPENDENCY_TIMEOUT_MS:1500}
+  local-inference:
+    enabled: ${AIFIX_LOCAL_INFERENCE_ENABLED:false}
+    endpoint: ${AIFIX_LOCAL_INFERENCE_ENDPOINT:http://127.0.0.1:8091}
+    timeout-seconds: ${AIFIX_LOCAL_INFERENCE_TIMEOUT_SECONDS:3}
   demo-data:
     enabled: ${AIFIX_DEMO_DATA_ENABLED:false}
   dev-auth:

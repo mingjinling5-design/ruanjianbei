@@ -7,6 +7,7 @@ import com.it.g.aifix.dto.LegacyChatRequest;
 import com.it.g.aifix.dto.RagChatResult;
 import com.it.g.aifix.dto.RagEvidence;
 import com.it.g.aifix.service.RagOrchestratorService;
+import com.it.g.aifix.service.AiTrustService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.slf4j.Logger;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,9 +30,16 @@ public class ChatController {
     private static final Logger log = LoggerFactory.getLogger(ChatController.class);
 
     private final RagOrchestratorService ragOrchestratorService;
+    private final AiTrustService aiTrustService;
 
-    public ChatController(RagOrchestratorService ragOrchestratorService) {
+    @Autowired
+    public ChatController(RagOrchestratorService ragOrchestratorService, AiTrustService aiTrustService) {
         this.ragOrchestratorService = ragOrchestratorService;
+        this.aiTrustService = aiTrustService;
+    }
+
+    ChatController(RagOrchestratorService ragOrchestratorService) {
+        this(ragOrchestratorService, new AiTrustService());
     }
 
     @PostMapping("/chat")
@@ -90,6 +99,7 @@ public class ChatController {
         body.put("mergedEvidences", mergedEvidences);
         body.put("retrieval", retrieval);
         body.put("degraded", degraded);
+        body.put("trust", aiTrustService.evaluate(prompt, String.valueOf(body.get("answer")), mergedEvidences, degraded));
         return body;
     }
 

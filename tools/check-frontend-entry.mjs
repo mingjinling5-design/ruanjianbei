@@ -40,7 +40,9 @@ const allowedLegacyBridgeFiles = new Set([
 ])
 
 const allowedPublicAssets = new Set([
-  'public/favicon.svg'
+  'public/favicon.svg',
+  'public/manifest.webmanifest',
+  'public/sw.js'
 ])
 
 async function walk(dir, results = []) {
