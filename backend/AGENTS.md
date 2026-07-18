@@ -3,6 +3,8 @@
 > **AI 须知**：这是你在这个项目中的动态记忆库。每次你犯了错被人类开发者纠正，或者人类开发者确立了新的微观契约（如某个特殊的字段命名规则），你**必须自动**更新这个文档。在编写新代码前，请务必先查阅此文档。
 
 ## 🔴 核心避坑指南 (Lessons Learned)
+- [2026-07-18] **面向 Windows PowerShell 5.1 的非 ASCII `.ps1` 必须使用 UTF-8 BOM**。无 BOM 的 UTF-8 中文字符串会按本地代码页读取，可能破坏引号并导致脚本在执行前语法失败；CI 必须同时检查 PowerShell 语法和“非 ASCII 脚本带 BOM”。
+- [2026-07-18] **`Set-StrictMode` 下不能假设管道结果一定有 `.Count`，子脚本参数也不能用成对字符串数组模拟具名参数**。0/1/N 项管道结果必须显式包装为 `@(...)`；调用 PowerShell 子脚本应使用 hashtable splatting，避免参数按位置错绑。
 - [2026-05-18] DashScope 官方 `dashscope-sdk-java` 的 `Generation`/`MultiModalConversation` 调用不要混用 OpenAI 兼容模式 `base-url`；当聊天模型切到 `qwen3.6`/`qwen3.5` 系列时，纯文本对话需要改走多模态接口，否则会稳定触发 `url error`。
 - [2026-05-19] MySQL 8.4 容器不要再通过 `command` 传入 `--default-authentication-plugin`；该参数会直接导致容器启动失败。需要用独立的初始化/修复脚本在数据库健康后统一执行 `CREATE USER` / `ALTER USER`，并显式指定 `caching_sha2_password`。
 - [2026-05-19] 新增或修改实体类字段时，必须同步更新数据库表结构；若修改涉及现有表字段，必须同时提供 `ALTER TABLE` 迁移脚本或启动期补表逻辑，不能只改 Java 实体和业务代码。

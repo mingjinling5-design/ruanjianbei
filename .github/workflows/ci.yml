@@ -60,6 +60,36 @@ jobs:
           fetch-depth: 2
       - name: Check whitespace
         run: git show --check --format= HEAD
+      - name: Validate PowerShell scripts
+        shell: pwsh
+        run: |
+          $failed = @()
+          foreach ($path in @(git ls-files '*.ps1')) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              (Join-Path $PWD $path),
+              [ref]$tokens,
+              [ref]$errors
+            ) | Out-Null
+            if ($errors.Count -gt 0) {
+              $failed += "${path}: $($errors[0].Message)"
+            }
+
+            $bytes = [System.IO.File]::ReadAllBytes((Join-Path $PWD $path))
+            $hasNonAscii = @($bytes | Where-Object { $_ -gt 127 }).Count -gt 0
+            $hasUtf8Bom = $bytes.Length -ge 3 `
+              -and $bytes[0] -eq 0xEF `
+              -and $bytes[1] -eq 0xBB `
+              -and $bytes[2] -eq 0xBF
+            if ($hasNonAscii -and -not $hasUtf8Bom) {
+              $failed += "${path}: non-ASCII PowerShell scripts must use UTF-8 BOM for Windows PowerShell 5.1"
+            }
+          }
+          if ($failed.Count -gt 0) {
+            $failed | ForEach-Object { Write-Error $_ }
+            exit 1
+          }
       - name: Reject generated artifacts
         shell: bash
         run: |

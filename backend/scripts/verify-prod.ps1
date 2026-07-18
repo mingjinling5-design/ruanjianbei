@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Production deployment verification script for the aifix backend.
 

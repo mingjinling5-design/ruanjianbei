@@ -6,9 +6,29 @@ Aifix 是面向工业设备检修场景的智能运维系统。系统将设备�
 
 系统只保留两种正式角色：`ADMINISTRATOR`（管理员）和 `USER`（维修人员）。AI 输出始终作为辅助建议，关键操作仍由真实用户确认，知识来源、工单状态、安全记录和操作日志用于解释每一步为什么有效。
 
+## 当前交付状态
+
+当前交付分支为 [`frontend`](https://github.com/mingjinling5-design/ruanjianbei/tree/frontend)，交付版本为 **AIFix V1.0.0**，最后一次完整审查日期为 **2026-07-18**。本次审查不是只检查页面能否打开，而是同时验证代码、数据库迁移、配置、运行依赖、真实接口、AI/RAG、浏览器流程、交付包和文档一致性。
+
+| 维度 | 当前结论 | 可核验证据 |
+| --- | --- | --- |
+| 仓库完整性 | 本次提交后 736 个受控文件全部存在，未发现疑似密钥 | Git 文件审计、敏感模式扫描 |
+| 后端质量 | 183/183 测试通过 | Maven Surefire 汇总 |
+| 前端质量 | TypeScript 与生产构建通过，入口审计通过 | `npm run build`、`npm run audit:entry` |
+| 浏览器流程 | 46/46 通过，覆盖桌面、笔记本、平板和手机 | Playwright Chromium 单 worker 回归 |
+| 真实业务接口 | 健康、登录、CRUD、Chat/RAG、SSE 均通过 | 最小验证、CRUD、Chat/RAG 冒烟 |
+| 检索质量 | 27/27 通过，关键词与引用覆盖率均为 100% | Qwen embedding/rerank 质量回归 |
+| 完整 MVP | 10/10 通过 | 上传、审核、索引、检索、AI、工单、看板、质量回归 |
+| 数据迁移 | 36 个 Flyway 迁移，无重复版本 | 迁移清单审计，当前最高 V37 |
+| 文档 | 53 份 Markdown 本地链接无失效项 | 文档链接审计 |
+| 交付 | 安装包、源码包、SHA-256 和六类正式文档齐全 | `release/`、`交付材料/` |
+
+完整审查证据、发现的问题、修复项和残余风险见 [项目完整性与成功性审查报告](交付材料/07_项目完整性审查报告.md)。
+
 ## 目录
 
 - [项目特点](#项目特点)
+- [当前交付状态](#当前交付状态)
 - [核心业务能力](#核心业务能力)
 - [业务闭环](#业务闭环)
 - [角色与权限](#角色与权限)
@@ -20,8 +40,10 @@ Aifix 是面向工业设备检修场景的智能运维系统。系统将设备�
 - [本地开发](#本地开发)
 - [配置说明](#配置说明)
 - [测试与质量验证](#测试与质量验证)
+- [交付包与版本校验](#交付包与版本校验)
 - [生产部署](#生产部署)
 - [安全设计](#安全设计)
+- [已知边界](#已知边界)
 - [常见问题](#常见问题)
 - [文档索引](#文档索引)
 
@@ -35,6 +57,8 @@ Aifix 是面向工业设备检修场景的智能运维系统。系统将设备�
 - **双角色权限模型**：维修人员负责执行已分派任务，管理员负责治理、分派、审批和最终关闭，历史审核记录不会因角色收口而丢失。
 - **可重复质量验证**：提供单元测试、浏览器 E2E、核心 CRUD 冒烟、Chat/RAG 冒烟和检索质量回归脚本。
 - **国产化交付**：支持构建 LoongArch / 银河麒麟部署包，生产运行不依赖 Docker。
+
+“通过完整审查”表示当前仓库在本节所列环境和数据上达到可构建、可启动、可回归、可交付的 V1.0.0 基线，不等同于对任意硬件规模、任意第三方模型服务或所有生产网络条件作无限保证。容量、灾备、目标 LoongArch 硬件和组织级安全合规仍需在实际部署环境验收。
 
 ## 核心业务能力
 
@@ -215,6 +239,10 @@ ruanjianbei/
 │   ├── src/views/                 用户端和管理端页面
 │   └── public/                    静态资源
 ├── e2e-browser-test/              Playwright 浏览器与响应式测试
+├── document/                      项目概要、接口、数据库和验收文档
+├── 交付材料/                       六类正式交付文档和完整性审查报告
+├── 打包模板/                       二进制安装包的 Compose、Nginx 和运维脚本
+├── release/                        V1.0.0 安装包、源码包与 SHA-256
 ├── tools/                         前端入口审计等仓库工具
 ├── start-all.ps1                  完整环境一键启动
 ├── start-minimal.ps1              最小 Docker 联调启动
@@ -422,14 +450,18 @@ cd .\backend
 # Chat 与 RAG 链路
 .\scripts\smoke-chat-rag.ps1
 
-# 检索质量、关键词覆盖和来源覆盖
+# 检索质量、关键词覆盖和来源覆盖（本地 provider）
 .\scripts\run-quality-regression.ps1 -BaseUrl "http://localhost:8080" -FailOnRegression
+
+# 当前服务使用外部 embedding/rerank 时必须显式授权
+.\scripts\run-quality-regression.ps1 -BaseUrl "http://localhost:8080" `
+  -FailOnRegression -AllowExternalProviders
 
 # 完整 MVP 后端链路
 .\scripts\e2e-smoke-test.ps1 -RequireModelSuccess
 ```
 
-最近一次交付基线：
+2026-07-18 完整审查基线：
 
 | 检查 | 结果 |
 | --- | --- |
@@ -438,12 +470,47 @@ cd .\backend
 | 检索质量回归 | 27/27 通过 |
 | 核心 CRUD 冒烟 | 全部通过 |
 | Chat/RAG 冒烟 | 通过 |
+| 完整 MVP 后端链路 | 10/10 通过 |
+| 开发/生产 Compose 解析 | 通过 |
+| PowerShell 语法与 Windows UTF-8 编码 | 通过 |
 | 前端构建、TypeScript、入口审计 | 通过 |
 | npm 生产依赖审计 | 0 个漏洞 |
 
-这些数字是交付时的验证快照，后续修改仍应重新执行对应测试。GitHub Actions 会在 `main`、`frontend`、`codex/**` 分支推送和 Pull Request 时自动运行后端、前端及仓库清洁检查。
+这些数字是指定日期、当前分支和当前测试数据下的验证快照，后续修改仍应重新执行对应测试。GitHub Actions 会在 `main`、`frontend`、`codex/**` 分支推送和 Pull Request 时自动运行后端、前端、PowerShell 语法/编码及仓库清洁检查。
+
+## 交付包与版本校验
+
+| 交付物 | 用途 |
+| --- | --- |
+| [AIFix-V1.0.0-install.zip](release/AIFix-V1.0.0-install.zip) | 已构建后端 JAR、前端静态文件、Nginx、Compose 和启停/健康脚本 |
+| [AIFix-V1.0.0-source.zip](release/AIFix-V1.0.0-source.zip) | 可重新构建的前后端源码、测试、迁移、脚本和文档 |
+| [CHECKSUMS.sha256](release/CHECKSUMS.sha256) | 两个 ZIP 的 SHA-256 完整性校验 |
+| [正式交付目录](交付材料/README.md) | 需求、设计、产品、测试、部署、源码和完整性审查入口 |
+
+下载后先执行：
+
+```powershell
+Get-FileHash .\AIFix-V1.0.0-install.zip -Algorithm SHA256
+Get-FileHash .\AIFix-V1.0.0-source.zip -Algorithm SHA256
+```
+
+结果必须与 `CHECKSUMS.sha256` 一致。安装包中的 `.env.example` 只包含占位值，启动脚本会拒绝未替换的 `CHANGE_ME`、短 JWT 密钥和缺失的模型 Key。
+
+从源码重新生成全部交付产物：
+
+```powershell
+.\tools\build-release.ps1
+```
+
+该脚本默认重跑后端测试、前端构建和入口审计，再按排除规则组装两个 ZIP、检查敏感/生成条目并写入 SHA-256。只在本轮测试和构建已经完成且产物未变化时，才可使用 `-SkipTests -SkipBuild`。
 
 ## 生产部署
+
+### 通用 Docker 安装包
+
+需要快速部署 V1.0.0 时，解压 `release/AIFix-V1.0.0-install.zip`，复制 `.env.example` 为 `.env`，替换全部占位凭据后执行 `start.ps1`。完整步骤、备份、升级、回滚和卸载要求见 [软件安装及部署文档](交付材料/05_软件安装部署文档.md)。
+
+### LoongArch / 银河麒麟
 
 比赛目标环境为 LoongArch + 银河麒麟 V10/V11 + Java 17。生产版本不依赖 Docker：后端以 Spring Boot Jar 运行，前端静态文件由 Nginx 托管，MySQL、Redis 和 Milvus/Zilliz 使用目标环境提供的服务。
 
@@ -491,6 +558,15 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.
 - Agent 写操作必须进入人工确认队列，拒绝后不会执行工具。
 - 日志会脱敏 Authorization、Token 和 API Key，不应记录完整凭据。
 - 生产环境必须通过环境变量或受控密钥服务注入凭据，禁止提交 `.env.local`、Token、数据库密码和云端密钥。
+
+## 已知边界
+
+- 当前 Vite 构建成功，但 ECharts vendor chunk 约 1.13 MB，仍有按图表页面继续拆包的性能优化空间。
+- Qwen、OCR 和 Zilliz/Milvus 的可用性、延迟和费用受第三方服务、网络、账号额度和区域策略影响。
+- 27 条质量用例覆盖当前设备检修知识样本，不代表所有行业、设备型号和自然语言表达都已穷尽。
+- 本次完成了功能回归和真实链路验证，未执行目标生产数据规模下的专项并发压测、长稳测试和灾难恢复演练。
+- LoongArch / 银河麒麟脚本和部署材料已提供，但最终硬件兼容结论必须来自目标机器验收记录，不能由 x86 开发机演练替代。
+- 完整 MVP 冒烟会创建可审计的测试知识文档和测试工单；共享环境运行前应确认测试数据管理策略。
 
 ## 常见问题
 
@@ -552,6 +628,14 @@ REDIS_PORT=6379
 | 文档 | 用途 |
 | --- | --- |
 | [产品原则](PRODUCT.md) | 用户、目标、设计原则和文案边界 |
+| [正式交付目录](交付材料/README.md) | 六类软件交付文档和验收入口 |
+| [完整性审查报告](交付材料/07_项目完整性审查报告.md) | 审查范围、证据、修复和残余风险 |
+| [软件功能需求分析](交付材料/01_软件功能需求分析文档.md) | 角色、功能、非功能需求和验收编号 |
+| [软件功能设计](交付材料/02_软件功能设计文档.md) | 架构、模块、状态机、数据和接口设计 |
+| [软件产品说明书](交付材料/03_软件产品说明书.md) | 用户端与管理员端操作说明 |
+| [软件功能测试报告](交付材料/04_软件功能测试报告.md) | 构建、自动化、浏览器和真实接口结果 |
+| [软件安装部署](交付材料/05_软件安装部署文档.md) | 安装、配置、备份、升级和故障处理 |
+| [软件源文件说明](交付材料/06_软件源文件说明.md) | 源码结构、构建方式和排除项 |
 | [前端开发说明](frontend/README.md) | 前端目录、开发与构建 |
 | [前端接口预留](frontend/API_INTERFACE.md) | 前端接口层说明 |
 | [后端开发说明](backend/README.md) | 后端启动、配置与接口入口 |

@@ -1,0 +1,12 @@
+AIFix V1.0.0
+Build date: 2026-07-18
+Source branch: frontend
+Frontend build: PASS (Vite, 2348 modules transformed)
+Backend tests: PASS (183 run, 0 failures, 0 errors, 0 skipped)
+Browser E2E: PASS (46 run, 0 failures)
+CRUD smoke: PASS (knowledge, device/work order, team, attachment)
+Chat/RAG smoke: PASS (hybrid retrieval, sync chat, SSE)
+Quality regression: PASS (27/27, Qwen embedding/rerank)
+Full MVP smoke: PASS (10/10)
+PowerShell audit: PASS (syntax and Windows UTF-8 encoding)
+Backend package: PASS (Spring Boot executable JAR)
