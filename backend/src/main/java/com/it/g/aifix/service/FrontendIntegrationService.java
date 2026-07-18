@@ -149,6 +149,23 @@ public class FrontendIntegrationService {
         return libraryRow(library);
     }
 
+    @Transactional
+    public Map<String, Object> deleteLibrary(Long id) {
+        KnowledgeLibrary library = requireLibrary(id);
+        long activeDocumentCount = documentMapper.selectCount(new LambdaQueryWrapper<KnowledgeDocument>()
+                .eq(KnowledgeDocument::getDeleted, 0)
+                .eq(KnowledgeDocument::getSourceType, "LIBRARY:" + id));
+        if (activeDocumentCount > 0) {
+            throw BusinessException.badRequest("知识库中仍有 " + activeDocumentCount + " 条有效知识，请先迁移或删除知识条目");
+        }
+        library.setStatus("ARCHIVED");
+        library.setDeleted(1);
+        library.setUpdatedAt(LocalDateTime.now());
+        libraryMapper.updateById(library);
+        createLog("删除知识库", library.getName());
+        return Map.of("id", id, "deleted", true);
+    }
+
     public Map<String, Object> knowledgeDetail(Long id) {
         KnowledgeDocument document = requireDocument(id);
         ensureCanViewDocument(document);
@@ -501,7 +518,7 @@ public class FrontendIntegrationService {
     }
 
     private boolean isAdministratorOrReviewer(AuthPrincipal principal) {
-        return principal.roles().contains(RoleCodes.ADMINISTRATOR) || principal.roles().contains(RoleCodes.REVIEWER);
+        return principal.roles().contains(RoleCodes.ADMINISTRATOR);
     }
 
     private Map<String, Object> attachmentRow(AttachmentRecord item) {

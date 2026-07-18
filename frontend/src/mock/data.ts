@@ -3,7 +3,7 @@ import type { DeviceRow, ExperienceSubmission, KnowledgeRow, MenuItem, RepairSte
 export const userMenus: MenuItem[] = [
   { id: 'create', label: '新建工单', icon: 'Plus' },
   { id: 'chat', label: '智能对话', icon: 'ChatDotRound' },
-  { id: 'knowledge', label: 'AI 知识库', icon: 'Files' },
+  { id: 'knowledge', label: '智能知识库', icon: 'Files' },
   { id: 'orders', label: '我的工单', icon: 'Tickets' },
   { id: 'experience', label: '提交个人经验', icon: 'EditPen' }
 ]
@@ -35,7 +35,7 @@ export const workOrderRows: WorkOrderDetail[] = [
     finishTime: '',
     faultPath: '动力车间 / 3 号线 / 控制柜',
     faultPhenomenon: 'E03 报警、温度 67 摄氏度、风扇异响、柜门有轻微振动。',
-    aiFaultCause: 'AI 判断散热风扇积尘、轴承润滑不足或温度传感器漂移均可能触发该故障。',
+    aiFaultCause: '智能判断散热风扇积尘、轴承润滑不足或温度传感器漂移均可能触发该故障。',
     manualFaultCause: '待维修人员复核后填写。',
     diagnosisSource: '大模型知识库查询',
     replaceMaterials: '待确认是否更换散热风扇、轴承润滑脂。',
@@ -106,7 +106,7 @@ export const workOrderRows: WorkOrderDetail[] = [
 export const knowledgeRows: KnowledgeRow[] = [
   { id: 'kb-001', title: 'DX-2025 控制柜维护手册', device: 'DX-2025', type: 'PDF', status: '已入库' },
   { id: 'kb-002', title: 'E03 报警处理经验汇总', device: '通用控制柜', type: '案例', status: '已入库' },
-  { id: 'kb-003', title: '高压泵站密封件更换 SOP', device: 'GX-420', type: 'DOCX', status: '已入库' }
+  { id: 'kb-003', title: '高压泵站密封件更换作业指引', device: 'GX-420', type: 'DOCX', status: '已入库' }
 ]
 
 export const userRows: UserRow[] = [
@@ -136,7 +136,7 @@ export const experienceRows: ExperienceSubmission[] = [
     faultPhenomenon: '运行 2 小时后温升异常，面板报警 E03，散热风扇异响。',
     process: '停机断电后清理滤网，拆检散热风扇，补充轴承润滑脂，复测温度恢复正常。',
     summary: 'E03 不一定是温度传感器损坏，应先检查散热通道、风扇和轴承润滑。',
-    aiOriginal: 'AI 初步判断温度传感器可能损坏。',
+    aiOriginal: '智能系统初步判断温度传感器可能损坏。',
     manualCorrection: '应优先排查散热和机械部件，传感器作为后续复核项。',
     submitter: '张工',
     submitTime: '2026-05-16 10:30',

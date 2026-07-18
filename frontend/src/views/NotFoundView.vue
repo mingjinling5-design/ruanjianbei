@@ -1,7 +1,7 @@
 <template>
   <section class="not-found-page">
     <main class="not-found-panel">
-      <span class="section-label">ROUTE CHECK</span>
+      <span class="section-label">路由检查</span>
       <h1>页面不存在</h1>
       <p>当前地址没有匹配到可用功能入口。可以返回工作台，或切换到对应登录入口重新进入系统。</p>
       <div class="route-info">

@@ -16,7 +16,7 @@
 
     <main class="create-main">
       <section class="intro-panel">
-        <span class="section-label">KNOWLEDGE FLOW</span>
+        <span class="section-label">知识创建流程</span>
         <h1>{{ pageTitle }}</h1>
         <p>{{ introText }}</p>
         <div class="flow-steps">
@@ -61,7 +61,7 @@
               <el-form-item label="知识类型">
                 <el-select v-model="itemForm.type" placeholder="选择类型">
                   <el-option label="案例" value="案例" />
-                  <el-option label="SOP" value="SOP" />
+                  <el-option label="标准作业指引" value="SOP" />
                   <el-option label="PDF" value="PDF" />
                   <el-option label="DOCX" value="DOCX" />
                 </el-select>

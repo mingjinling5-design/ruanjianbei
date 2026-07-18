@@ -1,6 +1,6 @@
 <template>
   <div class="legacy-static-page h-screen flex flex-col overflow-hidden">
-    <nav class="bg-primary text-white h-14 flex items-center justify-between px-6 shrink-0 z-50 shadow-md">
+    <nav class="user-primary-nav bg-primary text-white h-14 flex items-center justify-between px-6 shrink-0 z-50 shadow-md">
             <div class="flex items-center space-x-3">
                 <i class="fa-solid fa-cube text-2xl"></i>
                 <span class="text-xl font-bold tracking-wide">智能设备检修系统</span>
@@ -9,7 +9,7 @@
                 <a href="/user/home" class="px-4 py-2 bg-white/20 rounded cursor-pointer border-b-2 border-white transition">首页</a>
                 <a href="/user/workbench" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">工作台</a>
                 <a href="/user/tasks" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">任务中心</a>
-                <a href="/user/knowledge" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">AI知识库</a>
+                <a href="/user/knowledge" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">智能知识库</a>
                 <a href="/user/devices" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">设备台账</a>
             </div>
             <UserTopbarActions />
@@ -21,13 +21,13 @@
                 <div class="hero-bg rounded-2xl shadow-sm h-80 flex items-center px-10 relative">
                     <div class="z-10 w-1/2">
                         <div class="text-blue-600 font-bold bg-blue-100/80 inline-block px-3 py-1 rounded-full text-sm mb-4">
-                            <i class="fa-solid fa-robot mr-1"></i> AI赋能设备检修全流程
+                            <i class="fa-solid fa-robot mr-1"></i> 智能技术赋能设备检修全流程
                         </div>
                         <h1 class="text-4xl font-extrabold text-gray-900 mb-4 tracking-tight">让设备检修更<span class="text-blue-600">智能</span>、更<span class="text-blue-600">高效</span>、更<span class="text-blue-600">规范</span></h1>
-                        <p class="text-gray-600 text-base mb-6 leading-relaxed max-w-xl">融合AI辅助诊断、知识沉淀、多模态检索与工单闭环管理，驱动检修业务数字化升级。</p>
+                        <p class="text-gray-600 text-base mb-6 leading-relaxed max-w-xl">融合智能辅助诊断、知识沉淀、多模态检索与工单闭环管理，驱动检修业务数字化升级。</p>
                         
                         <div class="flex gap-4">
-                            <div class="flex items-center bg-white/60 px-4 py-2 rounded-lg text-sm text-gray-700 font-medium border border-white"><img src="https://img.icons8.com/color/48/artificial-intelligence.png" class="w-5 h-5 mr-2"> AI辅助诊断</div>
+                            <div class="flex items-center bg-white/60 px-4 py-2 rounded-lg text-sm text-gray-700 font-medium border border-white"><img src="https://img.icons8.com/color/48/artificial-intelligence.png" class="w-5 h-5 mr-2"> 智能辅助诊断</div>
                             <div class="flex items-center bg-white/60 px-4 py-2 rounded-lg text-sm text-gray-700 font-medium border border-white"><img src="https://img.icons8.com/color/48/books.png" class="w-5 h-5 mr-2"> 知识沉淀复用</div>
                             <div class="flex items-center bg-white/60 px-4 py-2 rounded-lg text-sm text-gray-700 font-medium border border-white"><img src="https://img.icons8.com/color/48/search--v1.png" class="w-5 h-5 mr-2"> 多模态检索</div>
                             <div class="flex items-center bg-white/60 px-4 py-2 rounded-lg text-sm text-gray-700 font-medium border border-white"><img src="https://img.icons8.com/color/48/refresh--v1.png" class="w-5 h-5 mr-2"> 工单闭环管理</div>

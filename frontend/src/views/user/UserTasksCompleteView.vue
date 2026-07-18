@@ -1,6 +1,6 @@
 <template>
   <div class="legacy-static-page min-h-screen text-gray-800">
-    <nav class="flex h-14 items-center justify-between bg-[#16428c] px-6 text-white shadow-md">
+    <nav class="user-primary-nav flex h-14 items-center justify-between bg-[#16428c] px-6 text-white shadow-md">
         <div class="flex items-center space-x-3">
           <i class="fa-solid fa-cube text-2xl"></i>
           <span class="text-xl font-bold">智能设备检修系统</span>
@@ -9,13 +9,13 @@
           <a href="/user/home" class="rounded px-4 py-2 transition hover:bg-white/10">首页</a>
           <a href="/user/workbench" class="rounded px-4 py-2 transition hover:bg-white/10">工作台</a>
           <a href="/user/tasks" class="rounded border-b-2 border-white bg-white/20 px-4 py-2 transition">任务中心</a>
-          <a href="/user/knowledge" class="rounded px-4 py-2 transition hover:bg-white/10">AI知识库</a>
+          <a href="/user/knowledge" class="rounded px-4 py-2 transition hover:bg-white/10">智能知识库</a>
           <a href="/user/devices" class="rounded px-4 py-2 transition hover:bg-white/10">设备台账</a>
         </div>
         <UserTopbarActions />
       </nav>
       <main class="space-y-4 p-5">
-        <section class="flex items-center justify-between">
+        <section class="task-page-heading flex items-center justify-between">
           <div>
             <h1 class="text-xl font-extrabold">任务中心</h1>
             <p class="mt-1 text-sm text-gray-500">员工提交和推进工单，管理员端会同步看到真实状态。</p>
@@ -26,7 +26,7 @@
           </div>
         </section>
 
-        <section id="metricGrid" class="grid grid-cols-4 gap-3"></section>
+        <section id="metricGrid" class="task-metric-grid grid grid-cols-4 gap-3"></section>
 
         <section class="rounded-xl border border-gray-100 bg-white shadow-sm">
           <div class="flex flex-wrap items-center gap-3 border-b border-gray-100 p-4">
@@ -56,7 +56,7 @@
           </div>
         </section>
 
-        <section class="grid grid-cols-2 gap-4">
+        <section class="task-chart-grid grid grid-cols-2 gap-4">
           <div class="rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
             <div class="mb-3 flex items-center justify-between"><h2 class="font-bold">工单状态分布</h2><span class="text-xs text-gray-400">实时统计</span></div>
             <div id="statusChart" class="h-52"></div>
@@ -125,4 +125,14 @@ onBeforeUnmount(() => {
 .legacy-static-page { background: #f0f2f5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     .custom-table th { padding: 12px 14px; background: #f8fafc; color: #64748b; font-size: 12px; text-align: left; }
     .custom-table td { padding: 13px 14px; border-top: 1px solid #f1f5f9; font-size: 13px; }
+    @media (max-width: 760px) {
+      main { padding: 14px !important; }
+      .task-page-heading { align-items: flex-start; flex-direction: column; gap: 12px; }
+      .task-page-heading > div:last-child { display: flex; width: 100%; }
+      .task-page-heading button { flex: 1 1 0; }
+      .task-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+      .task-chart-grid { grid-template-columns: minmax(0, 1fr) !important; }
+      #createForm .grid-cols-2 { grid-template-columns: minmax(0, 1fr) !important; }
+      #createForm .col-span-2 { grid-column: 1 / -1 !important; }
+    }
 </style>

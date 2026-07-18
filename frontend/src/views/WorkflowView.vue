@@ -25,7 +25,7 @@
     </el-card>
 
     <aside class="data-panel standard-panel">
-      <div class="section-label">STANDARD</div>
+      <div class="section-label">标准作业</div>
       <h3>作业留痕要求</h3>
       <ul>
         <li>停机断电、挂牌上锁必须拍照留证。</li>

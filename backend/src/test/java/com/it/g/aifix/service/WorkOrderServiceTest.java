@@ -195,7 +195,19 @@ class WorkOrderServiceTest {
 
         assertThatThrownBy(() -> service.close("10", Map.of()))
                 .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("只有管理员或审核员");
+                .hasMessageContaining("只有管理员");
+    }
+
+    @Test
+    void legacyReviewerRoleCannotCloseOrder() {
+        WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        UserContextHolder.set(new AuthPrincipal(9L, "legacy-auditor", List.of("REVIEWER")));
+        WorkOrderService service = newService(workOrderMapper, deviceMapper);
+
+        assertThatThrownBy(() -> service.close("10", Map.of()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("只有管理员");
     }
 
     @Test

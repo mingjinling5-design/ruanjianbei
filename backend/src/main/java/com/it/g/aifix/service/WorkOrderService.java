@@ -647,7 +647,7 @@ public class WorkOrderService {
     private void ensureAdministratorOrReviewer() {
         AuthPrincipal principal = principalOrNull();
         if (principal != null && !isAdministratorOrReviewer(principal)) {
-            throw BusinessException.forbidden("只有管理员或审核员可以确认闭环");
+            throw BusinessException.forbidden("只有管理员可以确认闭环");
         }
     }
 
@@ -670,7 +670,7 @@ public class WorkOrderService {
     }
 
     private boolean isAdministratorOrReviewer(AuthPrincipal principal) {
-        return principal.roles().contains("ADMINISTRATOR") || principal.roles().contains("REVIEWER");
+        return principal.roles().contains("ADMINISTRATOR");
     }
 
     private AuthPrincipal principalOrNull() {

@@ -6,13 +6,13 @@
       </nav>
       <main class="max-w-4xl mx-auto p-6">
         <section class="rounded-2xl bg-white border border-gray-100 shadow-sm p-7">
-          <div class="text-xs font-bold text-blue-600">ATTACHMENT PREVIEW</div>
+          <div class="text-xs font-bold text-blue-600">附件预览</div>
           <h1 id="fileName" class="text-2xl font-extrabold mt-2">附件加载中</h1>
           <div class="grid grid-cols-3 gap-3 mt-6 text-sm" id="fileMeta"></div>
           <div id="previewBox" class="mt-6 rounded-2xl border border-dashed border-blue-200 bg-blue-50 p-8 text-center text-blue-700">
             <i class="fa-solid fa-file-lines text-5xl"></i>
             <p class="font-bold mt-3">文件卡片预览</p>
-            <p class="text-sm mt-2">当前页面展示后端附件信息。图片类文件可在真实对象 URL 存在时显示预览。</p>
+            <p class="text-sm mt-2">当前页面展示后端附件信息。图片类文件可在真实对象地址存在时显示预览。</p>
           </div>
         </section>
       </main>

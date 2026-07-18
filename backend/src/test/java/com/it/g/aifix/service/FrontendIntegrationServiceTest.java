@@ -3,8 +3,10 @@ package com.it.g.aifix.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.domain.ReviewStatus;
+import com.it.g.aifix.entity.AdminOperationLog;
 import com.it.g.aifix.entity.AttachmentRecord;
 import com.it.g.aifix.entity.KnowledgeDocument;
+import com.it.g.aifix.entity.KnowledgeLibrary;
 import com.it.g.aifix.mapper.AdminOperationLogMapper;
 import com.it.g.aifix.mapper.AttachmentRecordMapper;
 import com.it.g.aifix.mapper.DeviceMapper;
@@ -27,6 +29,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -112,5 +116,43 @@ class FrontendIntegrationServiceTest {
                 () -> service.getAttachment(5L));
 
         assertEquals("只能查看或删除本人上传的附件", exception.getMessage());
+    }
+
+    @Test
+    void deleteLibrarySoftDeletesEmptyLibrary() {
+        KnowledgeLibrary library = library(12L, "临时知识库");
+        when(libraryMapper.selectById(12L)).thenReturn(library);
+        when(documentMapper.selectCount(any())).thenReturn(0L);
+        UserContextHolder.set(new AuthPrincipal(1L, "admin", List.of("ADMINISTRATOR")));
+
+        Map<String, Object> result = service.deleteLibrary(12L);
+
+        assertEquals(true, result.get("deleted"));
+        assertEquals(1, library.getDeleted());
+        assertEquals("ARCHIVED", library.getStatus());
+        verify(libraryMapper).updateById(library);
+        verify(logMapper).insert(any(AdminOperationLog.class));
+    }
+
+    @Test
+    void deleteLibraryRejectsLibraryWithActiveDocuments() {
+        KnowledgeLibrary library = library(12L, "在用知识库");
+        when(libraryMapper.selectById(12L)).thenReturn(library);
+        when(documentMapper.selectCount(any())).thenReturn(3L);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> service.deleteLibrary(12L));
+
+        assertEquals("知识库中仍有 3 条有效知识，请先迁移或删除知识条目", exception.getMessage());
+        verify(libraryMapper, org.mockito.Mockito.never()).updateById(any(KnowledgeLibrary.class));
+        verifyNoInteractions(logMapper);
+    }
+
+    private KnowledgeLibrary library(Long id, String name) {
+        KnowledgeLibrary library = new KnowledgeLibrary();
+        library.setId(id);
+        library.setName(name);
+        library.setStatus("ACTIVE");
+        library.setDeleted(0);
+        return library;
     }
 }

@@ -30,7 +30,7 @@ public class WorkOrderController {
     }
 
     @GetMapping("/work-orders")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "查询工单列表", description = "按状态和关键字查询工单列表。")
     public ApiResponse<List<Map<String, Object>>> workOrders(
             @RequestParam(required = false) String status,
@@ -77,7 +77,7 @@ public class WorkOrderController {
     }
 
     @PostMapping("/work-orders/{id}/close")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "Close work order", description = "Compatibility endpoint for demo work-order closure.")
     public ApiResponse<Map<String, Object>> closeWorkOrder(
             @PathVariable String id,

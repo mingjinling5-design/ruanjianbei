@@ -35,7 +35,7 @@ public class KnowledgeDocumentController {
     }
 
     @PostMapping
-    @RequireRoles({RoleCodes.USER, RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
     @Operation(summary = "上传知识文档", description = "上传知识文档文件并写入文档元数据，进入审核流程。")
     public ApiResponse<KnowledgeDocument> upload(
             @RequestParam @NotBlank String title,
@@ -58,15 +58,22 @@ public class KnowledgeDocumentController {
         return ApiResponse.success(knowledgeDocumentService.detail(id));
     }
 
+    @PostMapping("/{id}/reindex")
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
+    @Operation(summary = "Reindex knowledge document", description = "Creates a fresh parse or text-index task after an indexing failure or provider change.")
+    public ApiResponse<KnowledgeDocument> reindex(@PathVariable Long id) {
+        return ApiResponse.success(knowledgeDocumentService.reindex(id));
+    }
+
     @PostMapping("/batch")
-    @RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "Batch operate knowledge documents", description = "Approve, reject, or delete selected knowledge documents.")
     public ApiResponse<Map<String, Object>> batch(@RequestBody Map<String, Object> body) {
         return ApiResponse.success(knowledgeDocumentService.batch(body));
     }
 
     @PostMapping("/{id}/approve")
-    @RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "通过知识文档审核", description = "审核通过指定知识文档，并记录审核备注。")
     public ApiResponse<KnowledgeDocument> approve(
             @PathVariable Long id,
@@ -76,7 +83,7 @@ public class KnowledgeDocumentController {
     }
 
     @PostMapping("/{id}/reject")
-    @RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "驳回知识文档审核", description = "驳回指定知识文档，并记录驳回原因与备注。")
     public ApiResponse<KnowledgeDocument> reject(@PathVariable Long id, @Valid @org.springframework.web.bind.annotation.RequestBody RejectRequest request) {
         return ApiResponse.success(knowledgeDocumentService.reject(id, request.reason(), request.remark()));

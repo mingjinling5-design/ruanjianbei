@@ -59,9 +59,9 @@ test('管理员教学中心包含全部治理区域并可跳转到真实模块',
   await page.locator('[data-guided-tour-trigger]').click()
   const center = page.getByRole('dialog', { name: '管理员新手教学中心' })
   await expect(center).toBeVisible()
-  await expect(center.getByRole('heading', { name: '工单分派与 SLA', exact: true })).toBeVisible()
+  await expect(center.getByRole('heading', { name: '工单分派与时限', exact: true })).toBeVisible()
   await expect(center.getByRole('heading', { name: '安全许可证复核', exact: true })).toBeVisible()
-  await expect(center.getByRole('heading', { name: '备件库存与设备 BOM', exact: true })).toBeVisible()
+  await expect(center.getByRole('heading', { name: '备件库存与设备物料清单', exact: true })).toBeVisible()
   await expect(center.getByRole('heading', { name: '公告、系统设置与个人中心', exact: true })).toBeVisible()
   await expect(page.locator('.guided-tour-module-list article')).toHaveCount(14)
 

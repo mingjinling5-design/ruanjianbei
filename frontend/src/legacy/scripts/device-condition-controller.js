@@ -79,7 +79,7 @@
       const data = unwrap(await api.getDeviceReliability(id)) || {};
       const stats = document.getElementById('reliabilityStats');
       if (stats) stats.innerHTML = [
-        ['MTBF', `${data.mtbfHours || 0}h`], ['MTTR', `${data.mttrMinutes || 0}min`],
+        ['平均故障间隔', `${data.mtbfHours || 0}h`], ['平均修复时间', `${data.mttrMinutes || 0}min`],
         ['停机', `${data.downtimeMinutes || 0}min`], ['重复故障', `${data.repeatFailureRate || 0}%`]
       ].map(item => `<div class="rounded-lg bg-gray-50 p-2"><span class="text-gray-400">${item[0]}</span><b class="block mt-1 text-gray-700">${item[1]}</b></div>`).join('');
       const list = document.getElementById('faultHistoryList');
@@ -96,7 +96,7 @@
         const safety = Number(valueOf(row, 'safetyStock', 'safety_stock') || 0);
         const low = stock <= safety;
         return `<div class="rounded-xl border ${low ? 'border-orange-200 bg-orange-50' : 'border-gray-100'} p-3"><div class="flex justify-between"><b>${escapeHtml(valueOf(row, 'partName', 'part_name'))}</b><span class="text-xs ${low ? 'text-orange-600' : 'text-green-600'}">${low ? '库存不足' : '库存正常'}</span></div><div class="mt-1 text-xs text-gray-500">${escapeHtml(valueOf(row, 'partCode', 'part_code'))} · 库存 ${stock} / 安全库存 ${safety}</div></div>`;
-      }).join('') || '<div class="rounded-xl border border-dashed border-gray-200 p-5 text-center text-gray-400">尚未配置设备 BOM</div>';
+      }).join('') || '<div class="rounded-xl border border-dashed border-gray-200 p-5 text-center text-gray-400">尚未配置设备物料清单</div>';
     }
 
     async function loadMaintenanceContext() {

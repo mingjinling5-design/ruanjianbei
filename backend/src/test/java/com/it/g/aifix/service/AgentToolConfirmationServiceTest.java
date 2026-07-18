@@ -78,6 +78,23 @@ class AgentToolConfirmationServiceTest {
     }
 
     @Test
+    void legacyRoleAliasesCannotManageAnotherUsersConfirmation() {
+        CountingWriteTool tool = new CountingWriteTool(true);
+        Fixture fixture = new Fixture(tool);
+        when(fixture.confirmationMapper.selectOne(any())).thenReturn(waitingConfirmation());
+        when(fixture.runMapper.selectOne(any())).thenReturn(run(8L));
+
+        for (String legacyRole : List.of("ADMIN", "admin", "REVIEWER", "reviewer")) {
+            UserContextHolder.set(new AuthPrincipal(7L, "u7", List.of(legacyRole)));
+            assertThatThrownBy(() -> fixture.service.confirm("confirm-1"))
+                    .as("legacy role %s must not manage another user's confirmation", legacyRole)
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessageContaining("无权");
+        }
+        assertThat(tool.calls).isZero();
+    }
+
+    @Test
     void rejectedConfirmationCannotBeConfirmedLater() {
         CountingWriteTool tool = new CountingWriteTool(true);
         Fixture fixture = new Fixture(tool);

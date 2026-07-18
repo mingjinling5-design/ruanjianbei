@@ -39,7 +39,7 @@ public class SopController {
     }
 
     @PostMapping("/record")
-    @RequireRoles({RoleCodes.USER, RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
     @Operation(summary = "提交 SOP 执行记录", description = "提交标准作业流程执行记录。")
     public ApiResponse<SopRecord> submitRecord(@Valid @RequestBody SubmitSopRecordRequest request) {
         return ApiResponse.success(sopService.submitRecord(request));

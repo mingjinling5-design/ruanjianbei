@@ -1,6 +1,6 @@
 <template>
   <div class="device-ledger min-h-screen bg-slate-100 text-slate-800">
-    <nav class="flex min-h-14 items-center justify-between bg-[#16428c] px-6 text-white shadow-md">
+    <nav class="user-primary-nav flex min-h-14 items-center justify-between bg-[#16428c] px-6 text-white shadow-md">
       <div class="flex items-center gap-3">
         <i class="fa-solid fa-cube text-2xl"></i>
         <span class="text-xl font-bold tracking-wide">智能设备检修系统</span>
@@ -10,7 +10,7 @@
         <RouterLink to="/user/home" class="rounded px-4 py-2 transition hover:bg-white/10">首页</RouterLink>
         <RouterLink to="/user/workbench" class="rounded px-4 py-2 transition hover:bg-white/10">工作台</RouterLink>
         <RouterLink to="/user/tasks" class="rounded px-4 py-2 transition hover:bg-white/10">任务中心</RouterLink>
-        <RouterLink to="/user/knowledge" class="rounded px-4 py-2 transition hover:bg-white/10">AI知识库</RouterLink>
+        <RouterLink to="/user/knowledge" class="rounded px-4 py-2 transition hover:bg-white/10">智能知识库</RouterLink>
         <RouterLink to="/user/devices" class="rounded border-b-2 border-white bg-white/20 px-4 py-2 transition">设备台账</RouterLink>
       </div>
 
@@ -22,7 +22,7 @@
         <header class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div class="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <div class="text-xs font-black uppercase tracking-[0.16em] text-blue-600">Device Ledger</div>
+              <div class="text-xs font-black tracking-[0.08em] text-blue-600">设备台账</div>
               <h1 class="mt-2 text-2xl font-black text-slate-950">设备台账</h1>
               <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
                 查看已登记设备的运行状态、保养时间和档案详情。新增、编辑和停用设备由管理员端维护。
@@ -157,7 +157,7 @@
         <div class="border-b border-slate-100 p-5">
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
-              <div class="text-xs font-black uppercase tracking-[0.14em] text-blue-600">Device Detail</div>
+              <div class="text-xs font-black tracking-[0.08em] text-blue-600">设备详情</div>
               <h2 class="mt-2 truncate text-xl font-black text-slate-950">{{ activeDevice?.name || '设备详情' }}</h2>
               <p class="mt-1 truncate text-sm text-slate-500">{{ activeDevice ? [activeDevice.code, activeDevice.type, activeDevice.area].filter(Boolean).join(' / ') : '从左侧台账选择一台设备' }}</p>
             </div>

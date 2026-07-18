@@ -37,7 +37,7 @@ type MockKnowledgeLibrary = {
 const mockKnowledgeLibraries: MockKnowledgeLibrary[] = [
   { id: 'lib-001', name: '检修手册库', category: '文档', description: '设备维修手册、操作指南和安全规范。', itemCount: mockKnowledge.filter((item) => item.type === 'PDF').length, owner: '设备管理部' },
   { id: 'lib-002', name: '故障经验库', category: '案例', description: '现场人员沉淀并通过审核的处理经验。', itemCount: mockKnowledge.filter((item) => item.type === '案例').length, owner: '检修班组' },
-  { id: 'lib-003', name: '标准作业库', category: '规程', description: 'SOP、点检流程和闭环要求。', itemCount: mockKnowledge.filter((item) => item.type !== 'PDF' && item.type !== '案例').length, owner: '安全质量部' }
+  { id: 'lib-003', name: '标准作业库', category: '规程', description: '标准作业指引、点检流程和闭环要求。', itemCount: mockKnowledge.filter((item) => item.type !== 'PDF' && item.type !== '案例').length, owner: '安全质量部' }
 ]
 const mockAttachments = [
   { id: 'att-001', name: 'DX-2025 控制柜现场照片.jpg', contentType: 'image/jpeg', size: 482560, createdAt: '2026-06-12 10:24:00' },
@@ -46,7 +46,7 @@ const mockAttachments = [
 const mockAdminLogs = [
   { id: 'log-001', operatorName: '系统管理员', action: '审核经验', detail: '通过 E03 报警处理经验并写入知识库', createdAt: '2026-06-15 09:20:00' },
   { id: 'log-002', operatorName: '系统管理员', action: '维护设备', detail: '更新 GX-420 高压泵站下次保养计划', createdAt: '2026-06-15 14:35:00' },
-  { id: 'log-003', operatorName: '审核员', action: '导出数据', detail: '导出管理员端知识库治理报表', createdAt: '2026-06-16 10:02:00' }
+  { id: 'log-003', operatorName: '系统管理员', action: '导出数据', detail: '导出管理员端知识库治理报表', createdAt: '2026-06-16 10:02:00' }
 ]
 
 const deviceDetailSeed: Record<string, Partial<DeviceRow>> = {
@@ -93,7 +93,7 @@ const deviceDetailSeed: Record<string, Partial<DeviceRow>> = {
     risk: '高',
     description: '泵体底部曾出现油迹和压力波动，当前处于复测确认阶段。',
     maintenancePlan: '每 15 天复核密封件、接头扭矩和压力曲线。',
-    documents: ['GX-420 密封件更换 SOP.docx', '压力复测记录.csv'],
+    documents: ['GX-420 密封件更换作业指引.docx', '压力复测记录.csv'],
     lifecycle: [
       { time: '2023-11-02', title: '安装投运', desc: '完成泵站安装和压力标定。' },
       { time: '2026-05-15', title: '更换密封圈', desc: '处理底部渗漏并完成压力复测。' },
@@ -150,6 +150,16 @@ export const mockKnowledgeMutations = {
     }
     mockKnowledgeLibraries.unshift(created)
     return wait(created)
+  },
+
+  deleteKnowledgeLibrary(id: string) {
+    const index = mockKnowledgeLibraries.findIndex((item) => item.id === id)
+    if (index < 0) return Promise.reject(new Error('知识库不存在'))
+    if (mockKnowledgeLibraries[index].itemCount > 0) {
+      return Promise.reject(new Error('知识库中仍有有效知识，请先迁移或删除知识条目'))
+    }
+    mockKnowledgeLibraries.splice(index, 1)
+    return wait({ id, deleted: true })
   },
 
   createKnowledgeItem(data: Record<string, unknown>) {
@@ -223,7 +233,7 @@ export const mockApi = {
         { label: '处理中工单', value: String(mockWorkOrders.filter((item) => item.status === '处理中').length), trend: '今日新增 2' },
         { label: '待确认工单', value: String(mockWorkOrders.filter((item) => item.status === '待确认').length), trend: '等待用户确认' },
         { label: '已关闭工单', value: String(mockWorkOrders.filter((item) => item.status === '已关闭').length), trend: '闭环率 92%' },
-        { label: '知识条目', value: String(mockKnowledge.length), trend: '可用于 AI 查询' }
+        { label: '知识条目', value: String(mockKnowledge.length), trend: '可用于智能查询' }
       ],
       orders: mockWorkOrders,
       knowledge: mockKnowledge
@@ -281,9 +291,9 @@ export const mockApi = {
       finishTime: '',
       faultPath: '待补充故障路径',
       faultPhenomenon: data.problemDesc || '待补充故障现象',
-      aiFaultCause: 'AI 初步判断需结合设备手册、历史工单和现场照片继续分析。',
+      aiFaultCause: '智能系统的初步判断需结合设备手册、历史工单和现场照片继续分析。',
       manualFaultCause: '待人工填写。',
-      diagnosisSource: data.source === 'AI 生成' ? '大模型知识库查询' : '人工诊断',
+    diagnosisSource: data.source === 'AI 生成' ? '大模型知识库查询' : '人工诊断',
       replaceMaterials: '待确认更换零件或耗材。',
       resultImages: [],
       timeline: [{ time: '刚刚', title: '创建工单', desc: `${data.source || '人工创建'}，等待维修处理。` }]
@@ -330,7 +340,7 @@ export const mockApi = {
     return wait([
       { id: 'lib-001', name: '检修手册库', category: '文档', description: '设备维修手册、操作指南和安全规范。', itemCount: mockKnowledge.filter((item) => item.type === 'PDF').length },
       { id: 'lib-002', name: '故障经验库', category: '案例', description: '现场人员沉淀并通过审核的处理经验。', itemCount: mockKnowledge.filter((item) => item.type === '案例').length },
-      { id: 'lib-003', name: '标准作业库', category: '规程', description: 'SOP、点检流程和闭环要求。', itemCount: mockKnowledge.filter((item) => item.type !== 'PDF' && item.type !== '案例').length }
+      { id: 'lib-003', name: '标准作业库', category: '规程', description: '标准作业指引、点检流程和闭环要求。', itemCount: mockKnowledge.filter((item) => item.type !== 'PDF' && item.type !== '案例').length }
     ])
   },
 
@@ -462,7 +472,7 @@ export const mockApi = {
       submitTime: data.submitTime,
       status: data.status,
       priority: data.riskReminder.includes('高') ? '高' : '中',
-      source: 'AI 生成',
+    source: 'AI 生成',
       contact: data.handler,
       contactPhone: data.contactPhone,
       contactEmail: '',
@@ -510,7 +520,7 @@ export const mockApi = {
     return wait<SearchResultItem[]>([
       { title: '精准语义匹配', desc: `已结合${model || '设备型号'}、${text || '故障描述'}${hasImage ? '和故障图片' : ''}匹配检修资料。`, tags: ['文本语义', '设备型号', hasImage ? '图片特征' : '无图片'], source: '检修手册', score: 0.93, category: '精准语义匹配' },
       { title: '跨模态相似案例', desc: '历史案例显示，温升异常常与散热通道堵塞、风扇老化或轴承润滑不足相关。', tags: ['历史工单', '经验案例'], source: '知识图谱', score: 0.89, category: '跨模态相似案例' },
-      { title: '推荐作业流程', desc: '建议推送二级检修流程：停机断电、故障码复核、部件检查、试运行归档。', tags: ['SOP', '合规提醒'], source: '标准作业库', score: 0.86, category: '推荐作业流程' }
+      { title: '推荐作业流程', desc: '建议推送二级检修流程：停机断电、故障码复核、部件检查、试运行归档。', tags: ['作业指引', '合规提醒'], source: '标准作业库', score: 0.86, category: '推荐作业流程' }
     ])
   }
 }

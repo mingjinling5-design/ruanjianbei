@@ -6,6 +6,7 @@ import com.it.g.aifix.config.MilvusProperties;
 import com.it.g.aifix.config.StorageProperties;
 import com.it.g.aifix.dto.response.KnowledgeListItemResponse;
 import com.it.g.aifix.dto.response.AuditListItemResponse;
+import com.it.g.aifix.domain.RoleCodes;
 import com.it.g.aifix.domain.ReviewStatus;
 import com.it.g.aifix.domain.VectorStatus;
 import com.it.g.aifix.entity.AuditRecord;
@@ -91,7 +92,9 @@ public class KnowledgeDocumentService {
             String extension = resolveExtension(originalName);
             String storedName = UUID.randomUUID() + extension;
             String normalizedSourceType = sourceType == null || sourceType.isBlank() ? "UPLOAD" : sourceType.strip();
-            boolean autoApprove = SOURCE_FRONTEND_UPLOAD.equalsIgnoreCase(normalizedSourceType);
+            var principal = UserContextHolder.get();
+            boolean autoApprove = SOURCE_FRONTEND_UPLOAD.equalsIgnoreCase(normalizedSourceType)
+                    && principal.roles().contains(RoleCodes.ADMINISTRATOR);
             Path uploadDir = Path.of(storageProperties.uploadDir()).toAbsolutePath().normalize();
             Files.createDirectories(uploadDir);
             Path target = uploadDir.resolve(storedName);
@@ -107,7 +110,7 @@ public class KnowledgeDocumentService {
             document.setFileUrl(storageProperties.publicPrefix() + "/" + storedName);
             document.setFileSize(file.getSize());
             document.setContentHash(contentHash);
-            document.setUploaderId(UserContextHolder.get().userId());
+            document.setUploaderId(principal.userId());
             document.setDeviceId(deviceId);
             document.setReviewStatus(autoApprove ? ReviewStatus.APPROVED : ReviewStatus.PENDING);
             document.setParseStatus("UPLOADED");
@@ -140,6 +143,34 @@ public class KnowledgeDocumentService {
 
     public KnowledgeDocument detail(Long documentId) {
         return getDocument(documentId);
+    }
+
+    @Transactional
+    public KnowledgeDocument reindex(Long documentId) {
+        KnowledgeDocument document = getDocument(documentId);
+        if (!ReviewStatus.APPROVED.equals(document.getReviewStatus())) {
+            throw BusinessException.badRequest("Only approved knowledge documents can be reindexed");
+        }
+
+        document.setVectorStatus(VectorStatus.NOT_INDEXED);
+        document.setVectorCollection(milvusProperties.collection());
+        document.setUpdatedAt(LocalDateTime.now());
+        documentMapper.updateById(document);
+
+        if ("PARSED".equalsIgnoreCase(document.getParseStatus())
+                && document.getChunkCount() != null
+                && document.getChunkCount() > 0) {
+            documentIndexTaskService.createTask(
+                    documentId,
+                    null,
+                    DocumentIndexTaskService.TYPE_TEXT_CHUNK_INDEX
+            );
+        } else {
+            document.setParseStatus("UPLOADED");
+            documentMapper.updateById(document);
+            documentIndexTaskService.createDocumentParseTask(documentId);
+        }
+        return document;
     }
 
     @Transactional

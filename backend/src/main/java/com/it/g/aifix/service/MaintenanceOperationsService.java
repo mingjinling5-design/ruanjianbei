@@ -862,7 +862,7 @@ public class MaintenanceOperationsService {
     }
 
     private boolean isAdministratorOrReviewer(AuthPrincipal principal) {
-        return principal.roles().contains(RoleCodes.ADMINISTRATOR) || principal.roles().contains(RoleCodes.REVIEWER);
+        return principal.roles().contains(RoleCodes.ADMINISTRATOR);
     }
 
     private Map<String, Object> requireSparePart(Long partId, boolean forUpdate) {

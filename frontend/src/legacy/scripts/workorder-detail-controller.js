@@ -135,7 +135,7 @@
     if (!sopTemplate) {
       status.textContent = '未加载';
       status.className = 'rounded-full border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-bold text-gray-500';
-      meta.textContent = '请选择检修等级并加载匹配的 SOP 模板。';
+      meta.textContent = '请选择检修等级并加载匹配的标准作业指引。';
       stepsContainer.innerHTML = '';
       submitButton.classList.add('hidden');
       hint.textContent = '';
@@ -175,7 +175,7 @@
     const hint = byId('sopHint');
     const model = order?.type || order?.deviceModel || '';
     if (!model) {
-      if (hint) hint.textContent = '当前工单没有设备型号，无法匹配个性化 SOP。';
+      if (hint) hint.textContent = '当前工单没有设备型号，无法匹配对应的标准作业指引。';
       return;
     }
     status.textContent = '加载中';
@@ -191,7 +191,7 @@
       sopTemplate = window.AifixOfflineCache?.get(`sop:${model}:${level}`) || null;
       sopSteps = parseSopSteps(sopTemplate);
       renderSop();
-      if (hint) hint.textContent = sopTemplate ? '当前离线，已加载最近缓存的 SOP 模板。' : (error.message || '未找到匹配 SOP 模板，请联系管理员配置。');
+      if (hint) hint.textContent = sopTemplate ? '当前离线，已加载最近缓存的标准作业指引。' : (error.message || '未找到匹配的标准作业指引，请联系管理员配置。');
     }
   }
 
@@ -242,7 +242,7 @@
       };
       if (!navigator.onLine && window.AifixOfflineQueue) {
         window.AifixOfflineQueue.enqueue({ type: 'sop-record', payload: sopPayload });
-        if (hint) hint.textContent = '当前离线，SOP 执行记录已保存到同步队列。';
+        if (hint) hint.textContent = '当前离线，标准作业指引执行记录已保存到同步队列。';
         byId('sopStatusTag').textContent = '待同步';
         return;
       }
@@ -262,14 +262,14 @@
           }));
         await Promise.allSettled(measurementTasks);
       }
-      if (hint) hint.textContent = `SOP 执行记录已提交：${record.recordNo || record.id || '成功'}。`;
+      if (hint) hint.textContent = `标准作业指引执行记录已提交：${record.recordNo || record.id || '成功'}。`;
       byId('sopStatusTag').textContent = '已提交';
       byId('sopStatusTag').className = 'rounded-full border border-green-200 bg-green-50 px-2.5 py-1 text-[11px] font-bold text-green-700';
     } catch (error) {
-      if (hint) hint.textContent = error.message || 'SOP 执行记录提交失败';
+      if (hint) hint.textContent = error.message || '标准作业指引执行记录提交失败';
     } finally {
       submitButton.disabled = false;
-      submitButton.textContent = '提交 SOP 执行记录';
+      submitButton.textContent = '提交标准作业指引执行记录';
     }
   }
 

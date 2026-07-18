@@ -2,7 +2,9 @@ package com.it.g.aifix.service;
 
 import com.it.g.aifix.config.MilvusProperties;
 import com.it.g.aifix.config.StorageProperties;
+import com.it.g.aifix.domain.RoleCodes;
 import com.it.g.aifix.domain.ReviewStatus;
+import com.it.g.aifix.domain.VectorStatus;
 import com.it.g.aifix.entity.KnowledgeDocument;
 import com.it.g.aifix.mapper.AuditRecordMapper;
 import com.it.g.aifix.mapper.DeviceMapper;
@@ -38,10 +40,10 @@ class KnowledgeDocumentServiceTest {
     }
 
     @Test
-    void frontendUploadIsApprovedAndQueuedForIndexing() {
+    void frontendUploadFromRegularUserRemainsPendingForReview() {
         Fixture fixture = new Fixture(uploadDir);
         fixture.assignInsertedId(88L);
-        UserContextHolder.set(new AuthPrincipal(7L, "frontend-user", List.of("USER")));
+        UserContextHolder.set(new AuthPrincipal(7L, "frontend-user", List.of(RoleCodes.USER)));
 
         KnowledgeDocument document = fixture.service.upload(
                 "spark plug manual",
@@ -50,16 +52,34 @@ class KnowledgeDocumentServiceTest {
                 file()
         );
 
-        assertThat(document.getReviewStatus()).isEqualTo(ReviewStatus.APPROVED);
-        assertThat(document.getApprovedAt()).isNotNull();
+        assertThat(document.getReviewStatus()).isEqualTo(ReviewStatus.PENDING);
+        assertThat(document.getApprovedAt()).isNull();
         assertThat(document.getUploaderId()).isEqualTo(7L);
         assertThat(document.getDeviceId()).isEqualTo(3L);
         assertThat(document.getVectorCollection()).isEqualTo("test_chunks");
-        verify(fixture.documentIndexTaskService).createDocumentParseTask(88L);
+        verify(fixture.documentIndexTaskService, never()).createDocumentParseTask(any());
 
         ArgumentCaptor<KnowledgeDocument> documentCaptor = ArgumentCaptor.forClass(KnowledgeDocument.class);
         verify(fixture.documentMapper).insert(documentCaptor.capture());
         assertThat(documentCaptor.getValue().getSourceType()).isEqualTo("FRONTEND_UPLOAD");
+    }
+
+    @Test
+    void frontendUploadFromAdministratorIsApprovedAndQueuedForIndexing() {
+        Fixture fixture = new Fixture(uploadDir);
+        fixture.assignInsertedId(89L);
+        UserContextHolder.set(new AuthPrincipal(8L, "admin-user", List.of(RoleCodes.ADMINISTRATOR)));
+
+        KnowledgeDocument document = fixture.service.upload(
+                "approved manual",
+                "FRONTEND_UPLOAD",
+                null,
+                file()
+        );
+
+        assertThat(document.getReviewStatus()).isEqualTo(ReviewStatus.APPROVED);
+        assertThat(document.getApprovedAt()).isNotNull();
+        verify(fixture.documentIndexTaskService).createDocumentParseTask(89L);
     }
 
     @Test
@@ -102,6 +122,30 @@ class KnowledgeDocumentServiceTest {
         assertThat(document.getSourceType()).isEqualTo("local_file");
         assertThat(document.getFileName()).isEqualTo("pump-check.md");
         assertThat(document.getReviewStatus()).isEqualTo(ReviewStatus.PENDING);
+        verify(fixture.documentIndexTaskService, never()).createDocumentParseTask(any());
+    }
+
+    @Test
+    void reindexParsedApprovedDocumentCreatesFreshTextIndexTask() {
+        Fixture fixture = new Fixture(uploadDir);
+        KnowledgeDocument document = new KnowledgeDocument();
+        document.setId(77L);
+        document.setReviewStatus(ReviewStatus.APPROVED);
+        document.setParseStatus("PARSED");
+        document.setVectorStatus(VectorStatus.FAILED);
+        document.setChunkCount(2);
+        document.setDeleted(0);
+        when(fixture.documentMapper.selectById(77L)).thenReturn(document);
+
+        KnowledgeDocument result = fixture.service.reindex(77L);
+
+        assertThat(result.getVectorStatus()).isEqualTo(VectorStatus.NOT_INDEXED);
+        assertThat(result.getVectorCollection()).isEqualTo("test_chunks");
+        verify(fixture.documentIndexTaskService).createTask(
+                77L,
+                null,
+                DocumentIndexTaskService.TYPE_TEXT_CHUNK_INDEX
+        );
         verify(fixture.documentIndexTaskService, never()).createDocumentParseTask(any());
     }
 

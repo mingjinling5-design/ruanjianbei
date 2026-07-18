@@ -1,59 +1,70 @@
+param(
+    [switch]$Force
+)
+
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-# 复用原脚本的路径/环境文件逻辑（保证定位准确）
 function Get-EnvMap {
     param([string]$EnvFile)
     $values = @{}
-    if (-not (Test-Path -LiteralPath $EnvFile)) {
-        return $values
-    }
+    if (-not (Test-Path -LiteralPath $EnvFile)) { return $values }
     foreach ($line in Get-Content -LiteralPath $EnvFile -Encoding UTF8) {
-        if ([string]::IsNullOrWhiteSpace($line) -or $line.TrimStart().StartsWith("#")) {
-            continue
-        }
+        if ([string]::IsNullOrWhiteSpace($line) -or $line.TrimStart().StartsWith("#")) { continue }
         $pair = $line.Split("=", 2)
-        if ($pair.Count -eq 2) {
-            $values[$pair[0].Trim()] = $pair[1].Trim()
-        }
+        if ($pair.Count -eq 2) { $values[$pair[0].Trim()] = $pair[1].Trim() }
     }
     return $values
 }
 
-# 1. 定位项目路径和环境配置（和启动/重启脚本完全一致）
+function Stop-LocalProjectProcesses {
+    param([string]$RepoRoot)
+    $escapedRoot = [regex]::Escape($RepoRoot)
+    $processes = @(Get-CimInstance Win32_Process | Where-Object {
+        -not [string]::IsNullOrWhiteSpace($_.CommandLine) -and
+        $_.CommandLine -match $escapedRoot -and
+        ($_.Name -in @("java.exe", "javaw.exe", "node.exe", "npm.exe", "npm.cmd"))
+    })
+    foreach ($process in $processes) {
+        Write-Host ("Stopping local process PID {0}: {1}" -f $process.ProcessId, $process.Name)
+        Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+}
+
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRoot = Join-Path $repoRoot "backend"
 $envFile = Join-Path $backendRoot ".env"
 $envLocalFile = Join-Path $backendRoot ".env.local"
 $effectiveEnvFile = if (Test-Path -LiteralPath $envLocalFile) { $envLocalFile } else { $envFile }
 $envMap = Get-EnvMap -EnvFile $effectiveEnvFile
+$useLocalMilvus = -not $envMap.ContainsKey("MILVUS_URI") -or [string]::IsNullOrWhiteSpace($envMap["MILVUS_URI"])
 
-# 2. 关闭确认（防止误操作）
-Write-Host "=== 一键关闭前后端服务 ===" -ForegroundColor Cyan
-Write-Host "项目根目录: $repoRoot"
-Write-Host "此操作会停止并关闭所有前端、后端Docker容器" -ForegroundColor Yellow
-Write-Host ""
-$confirmation = Read-Host "请输入 YES 确认关闭服务"
+Write-Host "=== Stop project services ===" -ForegroundColor Cyan
+Write-Host ("Repo root: {0}" -f $repoRoot)
+Write-Host "This stops project containers and local fallback processes. Data volumes are preserved." -ForegroundColor Yellow
 
-if ($confirmation -ne "YES") {
-    Write-Host "❌ 关闭操作已取消" -ForegroundColor Red
-    exit 0
+if (-not $Force) {
+    $confirmation = Read-Host "Type YES to continue"
+    if ($confirmation -ne "YES") {
+        Write-Host "Stop cancelled." -ForegroundColor Yellow
+        exit 0
+    }
 }
 
-# 3. 核心：停止所有服务
-Write-Host ""
-Write-Host "🔴 正在停止所有服务..." -ForegroundColor Red
-Push-Location $backendRoot
-try {
-    # 干净停止并删除容器/网络（数据保留，不删卷）
-    docker compose --env-file $effectiveEnvFile down
-    Write-Host ""
-    Write-Host "✅ 所有服务已成功关闭！" -ForegroundColor Green
+if (Test-Path -LiteralPath $backendRoot) {
+    Push-Location $backendRoot
+    try {
+        if (Get-Command docker -ErrorAction SilentlyContinue) {
+            $profileArgs = if ($useLocalMilvus) { @("--profile", "vector") } else { @() }
+            docker compose @profileArgs --env-file $effectiveEnvFile down
+            if ($LASTEXITCODE -ne 0) { throw "Docker Compose stop failed with exit code $LASTEXITCODE" }
+        } else {
+            Write-Warning "Docker command was not found. Only local processes will be stopped."
+        }
+    } finally {
+        Pop-Location
+    }
 }
-catch {
-    Write-Host "❌ 关闭失败: $_" -ForegroundColor Red
-    exit 1
-}
-finally {
-    Pop-Location
-}
+
+Stop-LocalProjectProcesses -RepoRoot $repoRoot
+Write-Host "All project services are stopped. Data volumes were preserved." -ForegroundColor Green

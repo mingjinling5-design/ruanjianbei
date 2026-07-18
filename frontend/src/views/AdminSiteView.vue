@@ -47,7 +47,7 @@
     <main class="admin-main">
       <header class="admin-commandbar">
         <div>
-          <div class="section-label">ADMIN SITE</div>
+          <div class="section-label">管理平台</div>
           <h1>{{ pageTitle }}</h1>
           <p>根据后台实时数据汇总审核、工单、知识库和设备状态。</p>
         </div>
@@ -70,7 +70,7 @@
         <div class="admin-panels">
           <section class="admin-panel">
             <div class="panel-head">
-              <div><div class="section-label">ORDERS</div><h2>最近工单</h2></div>
+              <div><div class="section-label">工单</div><h2>最近工单</h2></div>
               <el-button link type="primary" @click="setActive('orders')">查看全部</el-button>
             </div>
             <el-table :data="orders.slice(0, 5)" stripe>
@@ -80,7 +80,7 @@
             </el-table>
           </section>
           <section class="admin-panel">
-            <div class="section-label">RULE</div>
+            <div class="section-label">治理规则</div>
             <h2>管理员只做平台管理</h2>
             <p>管理员网页不包含注册入口，不混入普通用户工作台；普通用户网页也看不到用户、设备、知识库管理入口。</p>
           </section>
@@ -90,7 +90,7 @@
       <section v-if="active === 'orders'" class="admin-content">
         <section class="admin-panel">
           <div class="panel-head">
-            <div><div class="section-label">ORDER CONTROL</div><h2>工单监管</h2></div>
+            <div><div class="section-label">工单监管</div><h2>工单监管</h2></div>
             <div class="filters">
               <el-segmented v-model="status" :options="statusOptions" @change="loadOrders" />
               <el-input v-model="keyword" placeholder="搜索编号 / 设备 / 问题" clearable @change="loadOrders" />
@@ -119,7 +119,7 @@
       <section v-if="active === 'experienceAudit'" class="admin-content">
         <section class="admin-panel">
           <div class="panel-head">
-            <div><div class="section-label">EXPERIENCE AUDIT</div><h2>经验审核</h2></div>
+            <div><div class="section-label">经验审核</div><h2>经验审核</h2></div>
             <div class="filters">
               <el-segmented v-model="experienceStatus" :options="experienceStatusOptions" @change="loadExperiences" />
               <el-input v-model="experienceKeyword" placeholder="搜索标题 / 设备 / 提交人" clearable @change="loadExperiences" />
@@ -154,7 +154,7 @@
 
       <section v-if="active === 'users'" class="admin-content">
         <section class="admin-panel">
-          <div class="panel-head"><div><div class="section-label">USERS</div><h2>普通用户管理</h2></div><el-button type="primary">新增用户</el-button></div>
+          <div class="panel-head"><div><div class="section-label">用户管理</div><h2>普通用户管理</h2></div><el-button type="primary">新增用户</el-button></div>
           <el-table :data="users" stripe>
             <el-table-column prop="name" label="姓名" />
             <el-table-column prop="phone" label="手机号" />
@@ -167,7 +167,7 @@
       <section v-if="active === 'devices'" class="admin-content">
         <section class="admin-panel">
           <div class="panel-head">
-            <div><div class="section-label">DEVICES</div><h2>设备台账</h2></div>
+            <div><div class="section-label">设备管理</div><h2>设备台账</h2></div>
             <el-button type="primary" @click="openDeviceCreate">新增设备</el-button>
           </div>
           <el-table :data="devices" stripe @row-click="viewDeviceDetail">
@@ -195,7 +195,7 @@
       <section v-if="active === 'knowledge'" class="admin-content">
         <section class="admin-panel">
           <div class="panel-head">
-            <div><div class="section-label">KNOWLEDGE</div><h2>知识库管理</h2></div>
+            <div><div class="section-label">知识管理</div><h2>知识库管理</h2></div>
             <div>
               <input ref="fileInput" class="hidden-file" type="file" accept=".pdf,.doc,.docx,.txt" @change="uploadKnowledge" />
               <el-button type="primary" @click="fileInput?.click()">上传资料</el-button>
@@ -214,7 +214,7 @@
         <div class="admin-panels" style="grid-template-columns: minmax(0, 1fr);">
           <section class="admin-panel">
             <div class="panel-head">
-              <div><div class="section-label">PROFILE</div><h2>个人信息</h2></div>
+              <div><div class="section-label">个人资料</div><h2>个人信息</h2></div>
             </div>
             <div class="profile-container">
               <div class="profile-avatar-section">
@@ -252,7 +252,7 @@
 
           <section class="admin-panel">
             <div class="panel-head">
-              <div><div class="section-label">SECURITY</div><h2>安全设置</h2></div>
+              <div><div class="section-label">安全设置</div><h2>安全设置</h2></div>
             </div>
             <div class="security-list">
               <div class="security-item">
@@ -284,7 +284,7 @@
         <div class="admin-panels" style="grid-template-columns: minmax(0, 1fr);">
           <section class="admin-panel">
             <div class="panel-head">
-              <div><div class="section-label">NOTIFICATION</div><h2>通知设置</h2></div>
+              <div><div class="section-label">通知设置</div><h2>通知设置</h2></div>
             </div>
             <el-form label-position="left" label-width="160px">
               <el-form-item label="工单提醒">
@@ -310,7 +310,7 @@
 
           <section class="admin-panel">
             <div class="panel-head">
-              <div><div class="section-label">SYSTEM PARAMS</div><h2>系统参数</h2></div>
+              <div><div class="section-label">系统参数</div><h2>系统参数</h2></div>
             </div>
             <el-form label-position="left" label-width="160px">
               <el-form-item label="会话超时时间">
@@ -330,10 +330,10 @@
                   <span class="setting-desc">列表每页显示的数据条数</span>
                 </div>
               </el-form-item>
-              <el-form-item label="AI 诊断默认启用">
+              <el-form-item label="智能诊断默认启用">
                 <div class="setting-item">
                   <el-switch v-model="settingsForm.enableAIDiagnosis" />
-                  <span class="setting-desc">新工单自动触发 AI 诊断</span>
+                  <span class="setting-desc">新工单自动触发 智能诊断</span>
                 </div>
               </el-form-item>
             </el-form>
@@ -341,7 +341,7 @@
 
           <section class="admin-panel">
             <div class="panel-head">
-              <div><div class="section-label">MAINTENANCE</div><h2>备份与维护</h2></div>
+              <div><div class="section-label">备份维护</div><h2>备份与维护</h2></div>
             </div>
             <div class="maintenance-list">
               <div class="maintenance-item">
@@ -380,7 +380,7 @@
         <section class="admin-panel">
           <div class="panel-head">
             <div>
-              <div class="section-label">OPERATION LOGS</div>
+              <div class="section-label">操作日志</div>
               <h2>操作日志</h2>
             </div>
             <div class="filters">
@@ -417,7 +417,7 @@
       <div v-loading="detailLoading" class="admin-order-detail">
         <div class="detail-hero">
           <div v-if="selectedOrder">
-            <div class="section-label">ORDER DETAIL</div>
+            <div class="section-label">工单详情</div>
             <h2>{{ selectedOrder.title }}</h2>
             <span>{{ selectedOrder.code }} · {{ selectedOrder.submitTime }}</span>
           </div>
@@ -442,7 +442,7 @@
 
         <div class="detail-block">
           <h3>诊断与处理</h3>
-          <p><strong>AI 判断：</strong>{{ selectedOrder.aiFaultCause }}</p>
+          <p><strong>智能判断：</strong>{{ selectedOrder.aiFaultCause }}</p>
           <p><strong>人工复核：</strong>{{ selectedOrder.manualFaultCause }}</p>
           <p><strong>处理记录：</strong>{{ selectedOrder.record }}</p>
           <p><strong>更换材料：</strong>{{ selectedOrder.replaceMaterials }}</p>
@@ -470,7 +470,7 @@
       <div class="admin-device-detail">
         <div class="detail-hero">
           <div v-if="selectedDevice">
-            <div class="section-label">DEVICE DETAIL</div>
+            <div class="section-label">设备详情</div>
             <h2>{{ selectedDevice.name || selectedDevice.model }}</h2>
             <span>{{ selectedDevice.code || selectedDevice.id }} · {{ selectedDevice.location || selectedDevice.area || '未登记位置' }}</span>
           </div>

@@ -141,7 +141,7 @@ test.describe('前端质量治理 E2E 测试', () => {
       { label: '首页', hrefPattern: /user\/home/ },
       { label: '工作台', hrefPattern: /user\/workbench/ },
       { label: '任务中心', hrefPattern: /user\/tasks/ },
-      { label: 'AI知识库', hrefPattern: /user\/knowledge/i },
+      { label: '智能知识库', hrefPattern: /user\/knowledge/i },
       { label: '设备台账', hrefPattern: /user\/devices/i },
     ];
 
@@ -175,7 +175,7 @@ test.describe('前端质量治理 E2E 测试', () => {
     expectNoForbiddenRuntimeIssues(runtimeIssues, '任务中心');
   });
 
-  test('AI知识库详情必须显示真实正文或PDF预览', async ({ page }) => {
+  test('智能知识库详情必须显示真实正文或PDF预览', async ({ page }) => {
     const runtimeIssues = collectRuntimeIssues(page);
     await injectAuthBeforeLoad(page);
     await mockAllApiRoutes(page);
@@ -191,7 +191,7 @@ test.describe('前端质量治理 E2E 测试', () => {
     await expect(page.locator('#textContent'), '知识详情应渲染真实文档正文').toContainText('故障现象：设备启动后压力上升缓慢', { timeout: 10000 });
     await expect(page.locator('#loadingStatus')).toHaveText('文本内容加载完成');
 
-    expectNoForbiddenRuntimeIssues(runtimeIssues, 'AI知识库详情');
+    expectNoForbiddenRuntimeIssues(runtimeIssues, '智能知识库详情');
   });
 
   test('工单新增必须成功并在列表出现', async ({ page }) => {

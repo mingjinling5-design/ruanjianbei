@@ -136,7 +136,7 @@ const route = useRoute()
 const router = useRouter()
 const activeView = computed(() => String(route.meta.userAccountView || 'announcements'))
 const navItems = [
-  { path: '/user/home', label: '首页' }, { path: '/user/workbench', label: '工作台' }, { path: '/user/tasks', label: '任务中心' }, { path: '/user/knowledge', label: 'AI知识库' }, { path: '/user/devices', label: '设备台账' }
+  { path: '/user/home', label: '首页' }, { path: '/user/workbench', label: '工作台' }, { path: '/user/tasks', label: '任务中心' }, { path: '/user/knowledge', label: '智能知识库' }, { path: '/user/devices', label: '设备台账' }
 ]
 const accountNav = [
   { id: 'announcements', path: '/user/announcements', label: '公告与消息', note: '集中处理未读提醒', icon: 'fa-solid fa-bullhorn' },

@@ -22,7 +22,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/knowledge/index-tasks")
-@RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+@RequireRoles({RoleCodes.ADMINISTRATOR})
 @Tag(name = "Document Index Tasks", description = "Document parse and vector index task operations")
 public class DocumentIndexTaskController {
 

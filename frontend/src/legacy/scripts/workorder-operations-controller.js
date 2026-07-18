@@ -74,7 +74,7 @@
       try { if (typeof evidences === 'string') evidences = JSON.parse(evidences); } catch { evidences = []; }
       byId('safetyEvidence').value = Array.isArray(evidences) && evidences[0] ? evidences[0].value || '' : '';
       const rejected = status === 'REJECTED' ? `驳回原因：${permit.reject_reason || '请按复核意见整改'}。` : '';
-      setHint('safetyPermitHint', `许可证 ${permit.permit_no || permit.permitNo} 已保存。${status === 'PENDING_REVIEW' ? '请联系审核员完成复核。' : rejected}`);
+      setHint('safetyPermitHint', `许可证 ${permit.permit_no || permit.permitNo} 已保存。${status === 'PENDING_REVIEW' ? '请联系管理员完成复核。' : rejected}`);
     }
   }
 
@@ -184,7 +184,7 @@
         return setHint('maintenanceEventHint', '当前离线，维修历史已保存到同步队列。');
       }
       const result = unwrap(await window.MaintenanceApi.saveMaintenanceEvent(queryId, payload)) || {};
-      setHint('maintenanceEventHint', `已归档并提交管理员确认：MTTR ${result.mttrMinutes || 0} 分钟，MTBF ${result.mtbfHours || 0} 小时。`);
+      setHint('maintenanceEventHint', `已归档并提交管理员确认：平均修复时间 ${result.mttrMinutes || 0} 分钟，平均故障间隔 ${result.mtbfHours || 0} 小时。`);
       setTimeout(() => location.reload(), 450);
     } catch (error) {
       setHint('maintenanceEventHint', error.message || '维修历史归档失败', true);
@@ -210,32 +210,37 @@
     }
   }
 
-  async function loadWorkOrderSpareParts() {
+  async function loadWorkOrderSpareParts(options = {}) {
+    const preserveHint = Boolean(options.preserveHint);
     const select = byId('workOrderSparePart');
     const previousPartId = select?.value || '';
     if (!select || !detail?.deviceId) {
       if (select) select.innerHTML = '<option value="">工单未关联设备</option>';
-      return;
+      return false;
     }
     try {
       bomParts = unwrap(await window.MaintenanceApi.getDeviceBom(detail.deviceId)) || [];
       select.innerHTML = bomParts.length
-        ? `<option value="">选择设备 BOM 备件</option>${bomParts.map(item => `<option value="${escapeHtml(item.sparePartId)}">${escapeHtml(item.partCode)} · ${escapeHtml(item.partName)}（库存 ${escapeHtml(item.stockQuantity)}）</option>`).join('')}`
-        : '<option value="">管理员尚未为该设备配置 BOM</option>';
+        ? `<option value="">选择设备物料清单中的备件</option>${bomParts.map(item => `<option value="${escapeHtml(item.sparePartId)}">${escapeHtml(item.partCode)} · ${escapeHtml(item.partName)}（库存 ${escapeHtml(item.stockQuantity)}）</option>`).join('')}`
+        : '<option value="">管理员尚未为该设备配置物料清单</option>';
       if (previousPartId && bomParts.some(item => String(item.sparePartId) === previousPartId)) select.value = previousPartId;
       select.disabled = !bomParts.length;
       byId('saveWorkOrderInventoryBtn').disabled = !bomParts.length;
-      setHint('workOrderInventoryHint', bomParts.length ? '请选择备件并登记实际领用或退库数量。' : '请联系管理员先在“备件与设备 BOM”中配置适配备件。');
+      if (!preserveHint) {
+        setHint('workOrderInventoryHint', bomParts.length ? '请选择备件并登记实际领用或退库数量。' : '请联系管理员先在“备件与设备物料清单”中配置适配备件。');
+      }
+      return true;
     } catch (error) {
-      select.innerHTML = '<option value="">设备 BOM 加载失败</option>';
-      setHint('workOrderInventoryHint', error.message || '设备 BOM 加载失败', true);
+      select.innerHTML = '<option value="">设备物料清单加载失败</option>';
+      setHint('workOrderInventoryHint', error.message || '设备物料清单加载失败', true);
+      return false;
     }
   }
 
   async function saveInventoryTransaction() {
     const partId = byId('workOrderSparePart')?.value;
     const quantity = Number(byId('workOrderInventoryQuantity')?.value || 0);
-    if (!partId) return setHint('workOrderInventoryHint', '请选择管理员已配置的设备 BOM 备件。', true);
+    if (!partId) return setHint('workOrderInventoryHint', '请选择管理员已配置的设备物料清单中的备件。', true);
     if (!(quantity > 0)) return setHint('workOrderInventoryHint', '领用或退库数量必须大于 0。', true);
     try {
       const type = byId('workOrderInventoryType').value;
@@ -246,9 +251,10 @@
         note: byId('workOrderInventoryNote').value.trim()
       });
       byId('workOrderInventoryNote').value = '';
-      setHint('workOrderInventoryHint', type === 'RETURN' ? '退库已登记，管理员库存已同步。' : '领用已登记，管理员库存已同步。');
-      await loadWorkOrderSpareParts();
+      const successMessage = type === 'RETURN' ? '退库已登记，管理员库存已同步。' : '领用已登记，管理员库存已同步。';
+      const partsReloaded = await loadWorkOrderSpareParts({ preserveHint: true });
       await loadInventoryHistory();
+      if (partsReloaded) setHint('workOrderInventoryHint', successMessage);
     } catch (error) {
       setHint('workOrderInventoryHint', error.message || '备件流水登记失败', true);
     }

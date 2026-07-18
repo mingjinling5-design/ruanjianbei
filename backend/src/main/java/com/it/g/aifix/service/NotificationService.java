@@ -267,7 +267,7 @@ public class NotificationService {
     }
 
     private boolean isAdmin(AuthPrincipal principal) {
-        return principal.roles().contains(RoleCodes.ADMINISTRATOR) || principal.roles().contains(RoleCodes.REVIEWER);
+        return principal.roles().contains(RoleCodes.ADMINISTRATOR);
     }
 
     private boolean matchesStatus(String requestedStatus, boolean read) {

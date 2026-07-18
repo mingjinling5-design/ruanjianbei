@@ -15,7 +15,7 @@
 | `GET` | `/api/sse-events?runId=...` | 按 Run 恢复最近 SSE 事件 |
 | `GET` | `/api/sse-events?conversationId=...` | 按会话恢复最近 SSE 事件 |
 
-所有接口都需要 JWT。普通用户只能访问自己的 Agent run；管理员和审核员只能在工具确认接口里管理全部待确认记录，Run 详情仍按当前权限逻辑校验所有者。
+所有接口都需要 JWT。普通用户只能访问自己的 Agent run；管理员只能在工具确认接口里管理全部待确认记录，Run 详情仍按当前权限逻辑校验所有者。
 
 ## 2. 创建请求
 

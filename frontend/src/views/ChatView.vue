@@ -1,7 +1,7 @@
 <template>
   <section class="page-section chat-layout">
     <aside class="chat-side data-panel">
-      <div class="section-label">CONSULTATION</div>
+      <div class="section-label">智能咨询</div>
       <h2>检修咨询</h2>
       <p>结合设备型号、报警码、历史案例和标准作业流程生成建议，并保留人工复核入口。</p>
       <div class="quick-prompts">
@@ -311,7 +311,7 @@ async function sendChat() {
       }
     }, 22)
   } catch (error) {
-    reply.content = error instanceof Error ? error.message : 'AI 对话请求失败'
+    reply.content = error instanceof Error ? error.message : '智能对话请求失败'
     reply.streaming = false
     generating.value = false
   }

@@ -33,7 +33,7 @@
       <section v-else-if="detailKind === 'workorder'" class="detail-card">
         <div class="hero-row">
           <div>
-            <span class="section-label">WORK ORDER</span>
+            <span class="section-label">工单</span>
             <h1>{{ workOrder.title || workOrder.problemDesc || '工单详情' }}</h1>
             <p>{{ workOrder.code || workOrder.id }} / {{ workOrder.deviceName || '未关联设备' }}</p>
           </div>
@@ -52,8 +52,8 @@
           <p>{{ workOrder.faultPhenomenon || workOrder.problemDesc || '未填写故障现象。' }}</p>
         </div>
         <div class="detail-block">
-          <h2>AI 判断</h2>
-          <p>{{ workOrder.aiFaultCause || '暂无 AI 判断。' }}</p>
+          <h2>智能判断</h2>
+          <p>{{ workOrder.aiFaultCause || '暂无 智能判断。' }}</p>
         </div>
         <div class="detail-block">
           <h2>人工处理记录</h2>
@@ -76,7 +76,7 @@
       <section v-else-if="detailKind === 'device'" class="detail-card">
         <div class="hero-row">
           <div>
-            <span class="section-label">DEVICE</span>
+            <span class="section-label">设备</span>
             <h1>{{ device.name || device.model || '设备详情' }}</h1>
             <p>{{ device.code || device.id }} / {{ device.area || '未登记区域' }}</p>
           </div>
@@ -114,7 +114,7 @@
       <section v-else-if="detailKind === 'knowledge'" class="detail-card">
         <div class="hero-row">
           <div>
-            <span class="section-label">KNOWLEDGE</span>
+            <span class="section-label">知识管理</span>
             <h1>{{ knowledge.title || '知识详情' }}</h1>
             <p>{{ knowledge.device || knowledge.source || '知识库' }} / {{ knowledge.type || '文档' }}</p>
           </div>
@@ -122,7 +122,7 @@
         </div>
 
         <div class="info-grid">
-          <article><span>文档 ID</span><strong>{{ knowledge.id || '--' }}</strong></article>
+          <article><span>文档编号</span><strong>{{ knowledge.id || '--' }}</strong></article>
           <article><span>分类</span><strong>{{ knowledge.type || '--' }}</strong></article>
           <article><span>关联设备</span><strong>{{ knowledge.device || '--' }}</strong></article>
           <article><span>状态</span><strong>{{ knowledge.status || '--' }}</strong></article>
@@ -142,7 +142,7 @@
       <section v-else-if="detailKind === 'category'" class="detail-card">
         <div class="hero-row">
           <div>
-            <span class="section-label">KNOWLEDGE CATEGORY</span>
+            <span class="section-label">知识分类</span>
             <h1>知识分类浏览</h1>
             <p>按类型、设备和关键词筛选当前知识库数据。</p>
           </div>
@@ -166,7 +166,7 @@
       <section v-else class="detail-card">
         <div class="hero-row">
           <div>
-            <span class="section-label">ATTACHMENT</span>
+            <span class="section-label">附件</span>
             <h1>{{ attachment.name || attachment.fileName || attachment.originalName || '附件详情' }}</h1>
             <p>{{ attachment.contentType || attachment.type || '未知类型' }}</p>
           </div>
@@ -174,7 +174,7 @@
         </div>
 
         <div class="info-grid">
-          <article><span>附件 ID</span><strong>{{ attachment.id || id || '--' }}</strong></article>
+          <article><span>附件编号</span><strong>{{ attachment.id || id || '--' }}</strong></article>
           <article><span>文件类型</span><strong>{{ attachment.contentType || attachment.type || '--' }}</strong></article>
           <article><span>文件大小</span><strong>{{ formatSize(attachment.size || attachment.fileSize) }}</strong></article>
           <article><span>上传时间</span><strong>{{ attachment.createdAt || attachment.uploadTime || '--' }}</strong></article>
@@ -277,7 +277,7 @@ async function loadData() {
       categoryFilter.value = String(route.query.id || '全部')
       if (!categoryOptions.value.includes(categoryFilter.value)) categoryFilter.value = '全部'
     } else {
-      if (!id.value) throw new Error('缺少附件 ID')
+      if (!id.value) throw new Error('缺少附件编号')
       attachment.value = await api.getAttachmentDetail(id.value) as Record<string, unknown>
     }
   } catch (err) {

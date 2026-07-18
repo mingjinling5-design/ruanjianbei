@@ -1,6 +1,6 @@
 # Chat/RAG 质量回归
 
-更新时间：2026-06-06
+更新时间：2026-07-17
 
 `scripts/smoke-chat-rag.ps1` 用于检查服务连通性和接口响应形状。需要可归档的质量报告时，使用 `scripts/run-quality-regression.ps1` 对评测用例执行确定性指标检查。
 
@@ -23,23 +23,35 @@
 | `-MinPassRate` | 最小通过率，低于阈值时脚本非 0 退出 |
 | `-FailOnRegression` | 有失败用例或相对上一份报告退化时非 0 退出 |
 | `-AllowExternalProviders` | 明确允许外部 embedding/rerank provider |
+| `-SkipPersist` | 只生成本地报告，不写入后端评测运行记录 |
 
 ## 2. 离线 provider 约束
 
 默认情况下，脚本拒绝在可能调用外部 embedding 或 rerank provider 的配置下运行。启动后端前建议设置：
 
 ```dotenv
-AIFIX_AI_EMBEDDING_PROVIDER=none
-AIFIX_AI_RERANK_PROVIDER=none
+AIFIX_AI_EMBEDDING_PROVIDER=local
+AIFIX_AI_RERANK_PROVIDER=local
+MILVUS_COLLECTION=aifix_knowledge_chunks_local_hash_v1_1024
+MILVUS_IMAGE_COLLECTION=aifix_knowledge_images_local_hash_v1_1024
 ```
 
 原因：
 
 - `/api/knowledge/search/hybrid` 会触发 embedding 和 rerank 链路。
 - 质量回归需要可重复，不应默认消耗 DashScope 或其他外部服务额度。
-- `QWEN_RERANK_MODEL` 只表示启用 Qwen rerank 时使用的模型；`AIFIX_AI_RERANK_PROVIDER=none` 时后端使用本地 no-op rerank，不应调用 DashScope `text-rerank`。
+- `local` embedding 使用确定性 feature hashing，不需要模型密钥。
+- `local` rerank 使用确定性词法重排，不调用 DashScope `text-rerank`。
+- 本地哈希向量不得与云 embedding 向量混入同一个 Milvus collection，因此 collection 名包含 `local_hash_v1` 版本标识。
 
-注意当前后端没有 embedding no-op bean。`AIFIX_AI_EMBEDDING_PROVIDER=none` 是质量回归脚本的安全门槛，但 `AiCapabilityConfig` 对 embedding 仍会在非 `mimo` 时回落到 Qwen 实现；如果进程里配置了真实 `DASHSCOPE_API_KEY`，仍可能发起 embedding 调用。严格离线回归时不要提供真实模型 Key，或在隔离网络中运行，并接受 hybrid 检索降级到 MySQL 文本 fallback 和关键词召回。
+若 `.env.local` 配置了远程 `MILVUS_URI`，它会覆盖 Docker 内的本地 Milvus。竞赛离线回归可在当前 PowerShell 进程临时指定：
+
+```powershell
+$env:MILVUS_URI = "http://milvus:19530"
+docker compose --env-file .env.local --profile vector up -d --build backend
+```
+
+该方式不修改密钥文件，关闭当前终端后即可恢复。不要把真实 Milvus token 写入文档或提交到仓库。
 
 `AIFIX_AI_CHAT_PROVIDER` 不参与该脚本的核心检查；脚本只调用混合检索接口，不调用聊天生成接口。
 
@@ -50,6 +62,16 @@ AIFIX_AI_RERANK_PROVIDER=none
 ```
 
 ## 3. 用例来源
+
+首次运行前，可通过正式的上传、审核、解析和向量索引链路幂等导入竞赛演示知识基线：
+
+```powershell
+.\scripts\seed-competition-knowledge.ps1 -BaseUrl "http://localhost:8080"
+```
+
+知识文件位于 `scripts/demo-knowledge/`，均明确标注为竞赛演示资料，不冒充制造商正式手册。若历史索引任务已达到最大重试次数，脚本会调用管理员接口 `POST /api/knowledge/documents/{id}/reindex` 创建新的索引任务。
+
+## 4. 用例定义
 
 脚本登录后会依次尝试以下可选接口：
 
@@ -82,7 +104,7 @@ scripts/eval_cases.sample.json
 | `minKeywordCoverage` | 关键词覆盖率阈值 |
 | `minCitationCoverage` | 来源覆盖率阈值 |
 
-## 4. 指标
+## 5. 指标
 
 该脚本只做确定性检查，不调用评测模型。
 
@@ -95,7 +117,7 @@ scripts/eval_cases.sample.json
 
 脚本使用 `mergedEvidences` 作为主要答案来源；为空时回退到 `textEvidences` 和 `imageEvidences`。
 
-## 5. 阈值
+## 6. 阈值
 
 按通过率判断 Run 级别状态：
 
@@ -110,15 +132,23 @@ $env:MIN_PASS_RATE = "0.8"
 .\scripts\run-quality-regression.ps1
 ```
 
-默认 `MIN_PASS_RATE=0`，用于保持 smoke 风格的宽松运行。设置阈值后，如果 `pass_rate < MIN_PASS_RATE`，脚本会非 0 退出。
+默认 `MIN_PASS_RATE=0.8`。如果 `pass_rate < MIN_PASS_RATE`，脚本会非 0 退出。仅做接口连通性排查时可以显式传入 `-MinPassRate 0 -SkipPersist`，但该结果不能作为质量验收通过证据。
 
-## 6. 报告
+## 7. 报告
 
 脚本在 `OutputDir` 写入：
 
 ```text
 quality-regression-<timestamp>.json
 quality-regression-<timestamp>.md
+```
+
+默认还会通过 `POST /api/eval/runs` 将运行汇总与逐用例明细持久化到 `eval_runs`、`eval_run_items`，可通过以下接口查询：
+
+```text
+GET /api/eval/runs
+GET /api/eval/runs/latest
+GET /api/eval/runs/{runId}
 ```
 
 汇总字段：
@@ -154,7 +184,7 @@ quality-regression-<timestamp>.md
 | `scores_json` | 各指标得分 |
 | `failure_reason` / `failureReason` | 失败原因 |
 
-## 7. 回归判断
+## 8. 回归判断
 
 启用 `-FailOnRegression` 后，脚本会和输出目录中上一份 `quality-regression-*.json` 对比：
 
@@ -165,7 +195,7 @@ quality-regression-<timestamp>.md
 
 满足任意条件时脚本非 0 退出。
 
-## 8. 输出示例
+## 9. 输出示例
 
 ```text
 Summary: status=FAIL total=2 passed=1 failed=1 passRate=0.5 minPassRate=0.8

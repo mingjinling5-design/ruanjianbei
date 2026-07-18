@@ -56,7 +56,7 @@ public class KnowledgeController {
     }
 
     @PostMapping("/upload")
-    @RequireRoles({RoleCodes.USER, RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
     @Operation(summary = "上传本地文件入库", description = "接收本地文件，解析文本后作为已审核知识保存。支持 .txt、.md、.pdf、.docx。")
     public ApiResponse<KnowledgeDocument> uploadLocalFile(
             @RequestPart("file") MultipartFile file,

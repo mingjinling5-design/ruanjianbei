@@ -90,7 +90,7 @@ aifix:
       provider: ${AIFIX_AI_CHAT_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
       model: ${QWEN_CHAT_MODEL:qwen3.6-flash}
     embedding:
-      provider: ${AIFIX_AI_EMBEDDING_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
+      provider: ${AIFIX_AI_EMBEDDING_PROVIDER:local}
       model: ${QWEN_EMBEDDING_MODEL:text-embedding-v4}
       dimensions: ${QWEN_EMBEDDING_DIMENSIONS:1024}
     vision:
@@ -108,7 +108,7 @@ aifix:
       provider: ${AIFIX_AI_IMAGE_EDIT_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
       model: ${QWEN_IMAGE_EDIT_MODEL:qwen-image-edit-plus}
     rerank:
-      provider: ${AIFIX_AI_RERANK_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
+      provider: ${AIFIX_AI_RERANK_PROVIDER:local}
       model: ${QWEN_RERANK_MODEL:qwen3-rerank}
     providers:
       qwen:
@@ -162,8 +162,8 @@ aifix:
     port: ${MILVUS_PORT:19530}
     token: ${MILVUS_TOKEN:}
     database: ${MILVUS_DATABASE:default}
-    collection: ${MILVUS_COLLECTION:aifix_knowledge_chunks_text_embedding_v4_1024}
-    image-collection: ${MILVUS_IMAGE_COLLECTION:aifix_knowledge_images_text_embedding_v4_1024}
+    collection: ${MILVUS_COLLECTION:aifix_knowledge_chunks_local_hash_v1_1024}
+    image-collection: ${MILVUS_IMAGE_COLLECTION:aifix_knowledge_images_local_hash_v1_1024}
     auto-create-collection: ${MILVUS_AUTO_CREATE_COLLECTION:true}
     connect-timeout-ms: ${MILVUS_CONNECT_TIMEOUT_MS:10000}
     rpc-deadline-ms: ${MILVUS_RPC_DEADLINE_MS:60000}

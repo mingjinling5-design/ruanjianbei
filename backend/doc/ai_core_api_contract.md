@@ -43,7 +43,6 @@ SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 | 角色码 | 说明 |
 | --- | --- |
 | `USER` | 普通用户 |
-| `REVIEWER` | 审核员 |
 | `ADMINISTRATOR` | 管理员 |
 
 ## 核心接口
@@ -78,7 +77,7 @@ SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 | --- | --- | --- |
 | `GET` | `/api/devices?keyword=` | 查询设备 |
 | `GET` | `/api/devices/{id}` | 设备详情 |
-| `POST` | `/api/devices` | 创建设备，审核员或管理员 |
+| `POST` | `/api/devices` | 创建设备，仅管理员 |
 | `GET` | `/api/equipment/models` | 前端型号下拉 |
 
 ### 知识库
@@ -188,7 +187,7 @@ SSE 接口返回 `text/event-stream`，不能按普通 JSON 处理。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `GET` | `/api/admin/overview` | 管理员总览，审核员或管理员 |
+| `GET` | `/api/admin/overview` | 管理员总览，仅管理员 |
 | `GET` | `/api/user/overview` | 普通用户工作台总览 |
 | `GET` | `/api/knowledge/libraries` | 知识库目录 |
 | `POST` | `/api/knowledge/libraries` | 创建知识库目录 |

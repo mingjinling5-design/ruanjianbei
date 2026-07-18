@@ -50,7 +50,7 @@ public class DeviceController {
     }
 
     @PostMapping("/devices")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "创建设备", security = @SecurityRequirement(name = "Authorization"))
     public ApiResponse<Device> create(@Valid @RequestBody CreateDeviceRequest request) {
         return ApiResponse.success(deviceService.create(request));
@@ -80,21 +80,21 @@ public class DeviceController {
     }
 
     @PutMapping("/devices/{id}")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "编辑设备")
     public ApiResponse<Device> update(@PathVariable Long id, @RequestBody Map<String, Object> body) {
         return ApiResponse.success(deviceService.update(id, body));
     }
 
     @DeleteMapping("/devices/{id}")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "删除设备", description = "逻辑删除设备，保留历史关联。")
     public ApiResponse<Map<String, Object>> delete(@PathVariable Long id) {
         return ApiResponse.success(deviceService.delete(id));
     }
 
     @PostMapping("/devices/batch")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "批量操作设备", description = "action 支持 edit、status、delete。")
     public ApiResponse<Map<String, Object>> batch(@RequestBody DeviceBatchRequest request) {
         return ApiResponse.success(deviceService.batch(request));
@@ -118,7 +118,7 @@ public class DeviceController {
     }
 
     @PostMapping("/devices/{id}/attachments")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "上传设备附件", description = "支持图片、PDF、Office、TXT、MD，限制 20MB。")
     public ApiResponse<Device> uploadAttachment(@PathVariable Long id, @RequestPart("file") MultipartFile file) {
         return ApiResponse.success(deviceService.uploadAttachment(id, file));

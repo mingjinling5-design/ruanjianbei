@@ -315,11 +315,7 @@ public class AgentToolConfirmationService {
         }
         return principal.roles().stream().anyMatch(role -> {
             String normalized = role == null ? "" : role.strip();
-            return RoleCodes.ADMINISTRATOR.equalsIgnoreCase(normalized)
-                    || "ADMIN".equalsIgnoreCase(normalized)
-                    || "admin".equalsIgnoreCase(normalized)
-                    || RoleCodes.REVIEWER.equalsIgnoreCase(normalized)
-                    || "reviewer".equalsIgnoreCase(normalized);
+            return RoleCodes.ADMINISTRATOR.equals(normalized);
         });
     }
 

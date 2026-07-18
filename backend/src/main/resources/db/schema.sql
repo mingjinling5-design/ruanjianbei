@@ -438,7 +438,6 @@ CREATE TABLE IF NOT EXISTS knowledge_graph_relations (
 
 INSERT INTO roles (role_code, role_name, description) VALUES
 ('ADMINISTRATOR', '管理员', '拥有用户管理、审核管理、系统配置等最高权限'),
-('REVIEWER', '审核员', '负责知识库文档、AI修正内容的审核'),
 ('USER', '维修人员', '使用检索、问答、上传知识内容和执行作业流程')
 ON DUPLICATE KEY UPDATE
 role_name = VALUES(role_name),

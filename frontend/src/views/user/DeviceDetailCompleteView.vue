@@ -1,16 +1,16 @@
 <template>
   <div class="legacy-static-page min-h-screen text-gray-800">
-    <nav class="h-14 bg-[#16428c] text-white px-6 flex items-center justify-between shadow-md">
+    <nav class="device-detail-nav h-14 bg-[#16428c] text-white px-6 flex items-center justify-between shadow-md">
         <div class="flex items-center gap-3"><i class="fa-solid fa-cube text-2xl"></i><span class="font-bold text-xl">智能设备检修系统</span></div>
         <button id="backBtn" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20"><i class="fa-solid fa-arrow-left mr-2"></i>返回设备台账</button>
       </nav>
       <main class="max-w-6xl mx-auto p-6 space-y-5">
         <section class="rounded-2xl bg-white border border-gray-100 shadow-sm p-6">
           <div class="flex justify-between gap-4">
-            <div><div class="text-xs font-bold text-blue-600">DEVICE DETAIL</div><h1 id="deviceTitle" class="text-2xl font-extrabold mt-2">1号空压机</h1><p id="deviceCode" class="text-sm text-gray-500 mt-2">AC-001</p></div>
+            <div><div class="text-xs font-bold text-blue-600">设备详情</div><h1 id="deviceTitle" class="text-2xl font-extrabold mt-2">1号空压机</h1><p id="deviceCode" class="text-sm text-gray-500 mt-2">AC-001</p></div>
             <span id="riskTag" class="h-fit rounded-full bg-orange-50 border border-orange-100 px-3 py-1 text-sm font-bold text-orange-600">风险中</span>
           </div>
-          <div id="deviceCards" class="grid grid-cols-4 gap-3 mt-6 text-sm"></div>
+          <div id="deviceCards" class="device-detail-summary grid grid-cols-4 gap-3 mt-6 text-sm"></div>
         </section>
         <section class="grid grid-cols-[1fr_380px] gap-5">
           <article class="rounded-2xl bg-white border border-gray-100 shadow-sm p-6">
@@ -39,7 +39,7 @@
         <section class="grid grid-cols-[1fr_380px] gap-5">
           <article class="rounded-2xl bg-white border border-gray-100 shadow-sm p-6">
             <div class="flex items-center justify-between"><div><h2 class="font-bold text-lg">现场检测数据</h2><p class="text-xs text-gray-500 mt-1">支持温度、振动、电流、压力等检测值与阈值告警</p></div><span id="conditionMode" class="text-xs font-bold text-blue-600">检测数据</span></div>
-            <form id="measurementForm" class="mt-4 grid grid-cols-8 gap-2 text-xs">
+            <form id="measurementForm" class="device-measurement-form mt-4 grid grid-cols-8 gap-2 text-xs">
               <input id="metricName" class="rounded-lg border border-gray-200 px-3 py-2" placeholder="指标名称，如轴承温度" required>
               <input id="metricCode" class="rounded-lg border border-gray-200 px-3 py-2" placeholder="编码 temperature" required>
               <input id="metricValue" type="number" step="any" class="rounded-lg border border-gray-200 px-3 py-2" placeholder="检测值" required>
@@ -53,7 +53,7 @@
             <div id="measurementList" class="mt-4 grid grid-cols-2 gap-3"></div>
           </article>
           <aside class="rounded-2xl bg-white border border-gray-100 shadow-sm p-5">
-            <h2 class="font-bold text-lg">适配备件 BOM</h2>
+            <h2 class="font-bold text-lg">适配备件物料清单</h2>
             <p class="text-xs text-gray-500 mt-1">显示库存和安全库存，低库存自动提醒</p>
             <div id="deviceBomList" class="mt-3 space-y-3 text-sm"></div>
           </aside>
@@ -94,4 +94,18 @@ onBeforeUnmount(() => {
 
 <style>
 .legacy-static-page { background:#f0f2f5; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+@media (max-width: 760px) {
+  .device-detail-nav { height: auto !important; min-width: 0; gap: 10px; padding: 10px 12px !important; }
+  .device-detail-nav > div { min-width: 0; }
+  .device-detail-nav span { overflow: hidden; font-size: 16px !important; text-overflow: ellipsis; white-space: nowrap; }
+  .device-detail-nav button { flex: 0 0 auto; padding: 8px 10px !important; }
+  main { padding: 14px !important; }
+  main > section:first-child { padding: 18px !important; }
+  .device-detail-summary { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  main > section.grid { grid-template-columns: minmax(0, 1fr) !important; }
+  main > section.grid > article,
+  main > section.grid > aside { min-width: 0; }
+  .device-measurement-form { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  #measurementList { grid-template-columns: minmax(0, 1fr) !important; }
+}
 </style>

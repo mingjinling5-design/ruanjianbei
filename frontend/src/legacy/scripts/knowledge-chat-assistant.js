@@ -288,7 +288,7 @@
     const node = document.createElement('div');
     node.className = 'flex items-start gap-2';
     node.innerHTML = `
-      <div class="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0 mt-1 shadow-sm">AI</div>
+      <div class="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0 mt-1 shadow-sm">智</div>
       <div class="bg-white border border-gray-100 text-gray-700 px-3 py-3 rounded-2xl rounded-tl-none shadow-sm max-w-[85%] relative">
         <div class="assistant-text whitespace-pre-line text-xs leading-6"></div>
                     ${options.trust ? `<div class="mt-2 rounded-lg border ${options.trust.requiresHumanConfirmation ? 'border-orange-200 bg-orange-50 text-orange-700' : 'border-green-200 bg-green-50 text-green-700'} px-2 py-1.5 text-[10px]"><b>AI可信度 ${escapeHtml(options.trust.confidence)}%</b> · 风险 ${escapeHtml(options.trust.riskLevel)} · 证据 ${escapeHtml(options.trust.evidenceCount)} 条${options.trust.requiresHumanConfirmation ? '<br><b>执行前需要人工确认</b>' : ''}${Array.isArray(options.trust.warnings) && options.trust.warnings.length ? `<ul class="mt-1 list-disc pl-4">${options.trust.warnings.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : ''}</div>` : ''}

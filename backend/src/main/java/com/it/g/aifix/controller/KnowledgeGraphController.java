@@ -26,7 +26,7 @@ public class KnowledgeGraphController {
     }
 
     @GetMapping
-    @RequireRoles({RoleCodes.USER, RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
     @Operation(summary = "Query knowledge graph")
     public ApiResponse<Map<String, Object>> graph(
             @RequestParam(required = false) Long documentId,
@@ -37,7 +37,7 @@ public class KnowledgeGraphController {
     }
 
     @PostMapping("/{documentId}/rebuild")
-    @RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "Rebuild graph for approved document")
     public ApiResponse<Map<String, Object>> rebuild(@PathVariable Long documentId) {
         return ApiResponse.success(knowledgeGraphService.rebuildDocument(documentId));

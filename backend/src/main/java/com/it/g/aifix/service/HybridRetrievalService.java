@@ -16,6 +16,7 @@ import com.it.g.aifix.mapper.KnowledgeDocumentMapper;
 import com.it.g.aifix.service.ai.rerank.RerankCandidate;
 import com.it.g.aifix.service.ai.rerank.RerankResult;
 import com.it.g.aifix.service.ai.rerank.RerankService;
+import com.it.g.aifix.service.ai.rerank.LocalLexicalRerankService;
 import com.it.g.aifix.service.model.EmbeddingModelService;
 import com.it.g.aifix.service.vector.ImageVectorSearchResult;
 import com.it.g.aifix.service.vector.ImageVectorStoreService;
@@ -50,7 +51,8 @@ public class HybridRetrievalService {
     private static final int DEFAULT_IMAGE_TOP_K = 3;
     private static final int MAX_TOP_K = 20;
     private static final int MAX_RERANK_CANDIDATES = 20;
-    private static final double MIN_RELEVANCE_SCORE = 0.35;
+    private static final double HOSTED_MIN_RELEVANCE_SCORE = 0.35;
+    private static final double LOCAL_MIN_RELEVANCE_SCORE = 0.08;
     private static final int RRF_K = 60;
     private static final double EXACT_SIGNAL_BOOST = 1.3;
     private static final Pattern TECHNICAL_CONSTRAINT_PATTERN = Pattern.compile(
@@ -218,8 +220,11 @@ public class HybridRetrievalService {
         merged = filterMergedByTechnicalConstraints(query, merged, fusedTextEvidences);
         double confidence = extractConfidence(merged);
         boolean hasGenuineRerank = hasGenuineRerankScore(merged);
-        if (hasGenuineRerank && confidence < MIN_RELEVANCE_SCORE && !hasDeterministicRecallEvidence(merged)) {
-            log.info("Retrieval confidence {} below threshold {}, returning empty evidences", confidence, MIN_RELEVANCE_SCORE);
+        double minRelevanceScore = rerankService instanceof LocalLexicalRerankService
+                ? LOCAL_MIN_RELEVANCE_SCORE
+                : HOSTED_MIN_RELEVANCE_SCORE;
+        if (hasGenuineRerank && confidence < minRelevanceScore && !hasDeterministicRecallEvidence(merged)) {
+            log.info("Retrieval confidence {} below threshold {}, returning empty evidences", confidence, minRelevanceScore);
             return new HybridRetrievalResponse(query, List.of(), List.of(), List.of(), confidence);
         }
         if (!supportsTechnicalConstraints(query, merged)) {
@@ -791,7 +796,7 @@ public class HybridRetrievalService {
             return evidences == null ? List.of() : evidences;
         }
         return evidences.stream()
-                .filter(evidence -> evidenceSupportsTechnicalConstraints(evidence, constraints))
+                .filter(evidence -> evidenceSupportsTechnicalConstraintScope(evidence, constraints))
                 .toList();
     }
 
@@ -805,7 +810,7 @@ public class HybridRetrievalService {
             return imageEvidences == null ? List.of() : imageEvidences;
         }
         return imageEvidences.stream()
-                .filter(image -> evidenceSupportsTechnicalConstraints(image, constraints)
+                .filter(image -> evidenceSupportsTechnicalConstraintScope(image, constraints)
                         || isRelatedToAnyTextEvidence(image, supportedTextEvidences))
                 .toList();
     }
@@ -820,7 +825,7 @@ public class HybridRetrievalService {
             return merged == null ? List.of() : merged;
         }
         return merged.stream()
-                .filter(evidence -> evidenceSupportsTechnicalConstraints(evidence, constraints)
+                .filter(evidence -> evidenceSupportsTechnicalConstraintScope(evidence, constraints)
                         || (evidence.evidenceType() == RagEvidenceType.IMAGE
                         && isRelatedToAnyTextEvidence(evidence, supportedTextEvidences)))
                 .toList();
@@ -844,6 +849,26 @@ public class HybridRetrievalService {
             }
         }
         return true;
+    }
+
+    private boolean evidenceSupportsTechnicalConstraintScope(RagEvidence evidence, Set<String> constraints) {
+        if (constraints == null || constraints.size() <= 1) {
+            return evidenceSupportsTechnicalConstraints(evidence, constraints);
+        }
+        String evidenceText = normalizeForKey(joinEvidenceSearchText(List.of(evidence)));
+        if (evidenceText.isBlank()) {
+            return false;
+        }
+        String compactEvidenceText = evidenceText.replace(" ", "");
+        for (String token : constraints) {
+            String normalizedToken = normalizeForKey(token);
+            if (!normalizedToken.isBlank()
+                    && (evidenceText.contains(normalizedToken)
+                    || compactEvidenceText.contains(normalizedToken.replace(" ", "")))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean isRelatedToAnyTextEvidence(RagEvidence image, List<RagEvidence> textEvidences) {

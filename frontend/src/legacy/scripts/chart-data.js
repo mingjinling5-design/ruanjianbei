@@ -86,7 +86,7 @@
       RUNNING: '运行中',
       NORMAL: '运行中',
       DISABLED: '停用',
-      STOPPED: '停用',
+       STOPPED: '停用',
       REPAIRING: '检修中',
       MAINTENANCE: '检修中',
       FAULT: '异常',

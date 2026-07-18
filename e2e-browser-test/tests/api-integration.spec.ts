@@ -140,7 +140,7 @@ test.describe('Frontend Page Tests', () => {
       localStorage.setItem('role', 'user');
     }, authToken);
     await page.goto('/user/home', { waitUntil: 'domcontentloaded' });
-    const knowledgeLink = page.locator('nav a', { hasText: 'AI知识库' }).first();
+    const knowledgeLink = page.locator('nav a', { hasText: '智能知识库' }).first();
     await expect(knowledgeLink, 'homepage must expose a real knowledge navigation link').toBeVisible();
     await expect(knowledgeLink).toHaveAttribute('href', /ai知识库|knowledge/i);
     await knowledgeLink.click();

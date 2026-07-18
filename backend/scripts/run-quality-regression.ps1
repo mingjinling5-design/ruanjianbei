@@ -6,7 +6,8 @@ param(
     [string]$Password = "123456",
     [string]$CasesFile,
     [double]$MinPassRate = -1,
-    [switch]$AllowExternalProviders
+    [switch]$AllowExternalProviders,
+    [switch]$SkipPersist
 )
 
 Set-StrictMode -Version Latest
@@ -351,14 +352,14 @@ function Assert-OfflineProviders {
     }
     if (-not $AllowExternalProviders) {
         $unsafe = @()
-        if ($embeddingProvider -ne "none") {
+        if ($embeddingProvider -notin @("none", "local", "local-hash")) {
             $unsafe += "AIFIX_AI_EMBEDDING_PROVIDER=$embeddingProvider"
         }
-        if ($rerankProvider -ne "none") {
+        if ($rerankProvider -notin @("none", "local", "local-lexical")) {
             $unsafe += "AIFIX_AI_RERANK_PROVIDER=$rerankProvider"
         }
         if ($unsafe.Count -gt 0) {
-            throw "Quality regression refused to run because it may call external AI providers: $($unsafe -join ', '). Set AIFIX_AI_EMBEDDING_PROVIDER=none and AIFIX_AI_RERANK_PROVIDER=none before starting the backend, or pass -AllowExternalProviders intentionally."
+            throw "Quality regression refused to run because it may call external AI providers: $($unsafe -join ', '). Use local embedding/rerank providers before starting the backend, or pass -AllowExternalProviders intentionally."
         }
     }
     return $summary
@@ -601,7 +602,11 @@ function New-MarkdownReport {
         $lines.Add("")
         $lines.Add("- Baseline file: $($Report.baselineComparison.baselineFile)")
         $lines.Add("- Regression detected: $($Report.baselineComparison.regressionDetected)")
-        $lines.Add("- Notes: $($Report.baselineComparison.notes -join '; ')")
+        $notesText = [string]($Report.baselineComparison.notes -join "; ")
+        if ([string]::IsNullOrWhiteSpace($notesText)) {
+            $notesText = "none"
+        }
+        $lines.Add("- Notes: $notesText")
     }
     return ($lines -join "`n")
 }
@@ -613,7 +618,7 @@ $envLocalFile = Join-Path $backendRoot ".env.local"
 $effectiveEnvFile = if (Test-Path -LiteralPath $envLocalFile) { $envLocalFile } else { $envFile }
 $envMap = Get-EnvMap -EnvFile $effectiveEnvFile
 if ($MinPassRate -lt 0) {
-    $MinPassRate = [double](Get-ConfigValue -EnvMap $envMap -Name "MIN_PASS_RATE" -DefaultValue "0")
+    $MinPassRate = [double](Get-ConfigValue -EnvMap $envMap -Name "MIN_PASS_RATE" -DefaultValue "0.8")
 }
 if ($MinPassRate -lt 0 -or $MinPassRate -gt 1) {
     throw "MIN_PASS_RATE must be between 0 and 1. Actual value: $MinPassRate"
@@ -726,6 +731,7 @@ if ($null -ne $baselineFile) {
 }
 
 $report = [pscustomobject]@{
+    runId = "quality-regression-$timestamp"
     generatedAt = (Get-Date).ToString("o")
     baseUrl = $BaseUrl
     caseSource = $caseLoad.source
@@ -749,10 +755,63 @@ $report = [pscustomobject]@{
     cases = @($caseResultsArray)
     failures = @($caseResultsArray | Where-Object { -not $_.passed })
     baselineComparison = $baselineComparison
+    reportJsonPath = $jsonPath
+    reportMdPath = $mdPath
 }
 
 $report | ConvertTo-Json -Depth 16 | Set-Content -LiteralPath $jsonPath -Encoding UTF8
 New-MarkdownReport -Report $report | Set-Content -LiteralPath $mdPath -Encoding UTF8
+
+if (-not $SkipPersist) {
+    $persistCases = @($caseResultsArray | ForEach-Object {
+        [pscustomobject]@{
+            caseId = $_.caseId
+            title = $_.title
+            queryText = $_.query
+            responseOk = $_.responseOk
+            passed = $_.passed
+            latencyMs = $_.latencyMs
+            keywordCoverage = $_.keywordCoverage
+            citationCoverage = $_.citationCoverage
+            actualAnswer = $_.actual_answer
+            actualSources = $_.actual_sources_json
+            scores = $_.scores_json
+            failureReason = $_.failureReason
+        }
+    })
+    $persistPayload = [pscustomobject]@{
+        runId = $report.runId
+        status = $report.status
+        caseSource = $report.caseSource
+        generatedAt = $report.generatedAt
+        thresholds = $report.thresholds
+        summary = [pscustomobject]@{
+            total = $report.summary.total
+            passed = $report.summary.passed
+            failed = $report.summary.failed
+            passRate = $report.summary.pass_rate
+            responseOkCases = $report.summary.responseOkCases
+            responseSuccessRate = $report.summary.responseSuccessRate
+            averageKeywordCoverage = $report.summary.averageKeywordCoverage
+            averageCitationCoverage = $report.summary.averageCitationCoverage
+        }
+        reportJsonPath = $report.reportJsonPath
+        reportMdPath = $report.reportMdPath
+        failureReason = $null
+        cases = $persistCases
+    }
+    $persistResponse = Invoke-JsonUtf8 `
+        -Uri "$BaseUrl/api/eval/runs" `
+        -Method Post `
+        -Headers $headers `
+        -ContentType "application/json; charset=utf-8" `
+        -Body ($persistPayload | ConvertTo-Json -Depth 16) `
+        -TimeoutSec 60
+    if ($persistResponse.code -ne 200 -or [string]::IsNullOrWhiteSpace([string]$persistResponse.data.runId)) {
+        throw "Quality regression report persistence failed: /api/eval/runs returned an invalid response."
+    }
+    Write-Host "Persisted run: $($persistResponse.data.runId)"
+}
 
 Write-Host ""
 Write-Host "Quality regression completed."

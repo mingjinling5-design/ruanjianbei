@@ -181,7 +181,12 @@ public class DocumentIndexTaskService {
             runTask(task);
             markSuccess(task);
         } catch (Exception exception) {
-            log.warn("Document index task {} failed", taskId, exception);
+            log.warn(
+                    "Document index task {} failed: {}: {}",
+                    taskId,
+                    exception.getClass().getSimpleName(),
+                    formatErrorMessage(exception, MAX_TASK_ERROR_LENGTH)
+            );
             markFailed(task, exception);
         }
     }
@@ -319,7 +324,12 @@ public class DocumentIndexTaskService {
         } catch (DuplicateKeyException ignored) {
             log.debug("Document index task {} already has max retry alert", task.getId());
         } catch (Exception alertException) {
-            log.warn("Create document index task alert failed for task {}", task.getId(), alertException);
+            log.warn(
+                    "Create document index task alert failed for task {}: {}: {}",
+                    task.getId(),
+                    alertException.getClass().getSimpleName(),
+                    formatErrorMessage(alertException, MAX_ALERT_MESSAGE_LENGTH)
+            );
         }
     }
 

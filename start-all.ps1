@@ -82,12 +82,23 @@ function Get-MaskedValue {
     if ([string]::IsNullOrWhiteSpace($Value)) {
         return "MISSING"
     }
+    return "SET"
+}
 
-    if ($Value.Length -le 8) {
-        return "SET"
+function Test-WeakJwtSecret {
+    param([string]$Value)
+
+    if ([string]::IsNullOrWhiteSpace($Value)) {
+        return $true
     }
 
-    return "{0}***{1}" -f $Value.Substring(0, 4), $Value.Substring($Value.Length - 4)
+    return $Value.Trim().ToLowerInvariant() -in @(
+        "please-change-this-secret-before-production",
+        "please-change-this-jwt-secret",
+        "change-this-secret",
+        "test-secret",
+        "test-secret-for-context-load-only"
+    )
 }
 
 function Stop-BackendJarProcesses {
@@ -216,6 +227,30 @@ function Wait-HttpReady {
     throw "Timed out waiting for service: $Url"
 }
 
+function Wait-ApplicationHealthUp {
+    param(
+        [string]$Url,
+        [int]$TimeoutSeconds
+    )
+
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $lastStatus = "UNAVAILABLE"
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $health = Invoke-RestMethod -Uri $Url -Method Get -TimeoutSec 15
+            $lastStatus = [string]$health.data.status
+            if ($health.code -eq 200 -and $lastStatus -eq "UP") {
+                return
+            }
+        } catch {
+            $lastStatus = $_.Exception.Message
+        }
+        Start-Sleep -Seconds 3
+    }
+
+    throw "Timed out waiting for application dependencies: $Url (last status: $lastStatus)"
+}
+
 function Show-ContainerStatus {
     param([string]$BackendRoot)
 
@@ -241,16 +276,21 @@ function Test-HttpAvailable {
 function Invoke-FullDockerComposeStartup {
     param(
         [string]$BackendRoot,
-        [string]$EffectiveEnvFile
+        [string]$EffectiveEnvFile,
+        [bool]$UseLocalMilvus
     )
 
     Push-Location $BackendRoot
     try {
+        $profileArgs = if ($UseLocalMilvus) { @("--profile", "vector") } else { @() }
+        if ($UseLocalMilvus) {
+            Write-Host "Local Milvus mode enabled; starting etcd, MinIO, and Milvus."
+        }
         Write-Host "Recreating backend container so Docker DNS/env changes are applied..."
         $previousErrorActionPreference = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
         try {
-            $cleanupOutput = docker compose --env-file $EffectiveEnvFile rm -sf backend mysql-setup 2>&1
+            $cleanupOutput = docker compose @profileArgs --env-file $EffectiveEnvFile rm -sf backend mysql-setup 2>&1
             $cleanupExitCode = $LASTEXITCODE
         } finally {
             $ErrorActionPreference = $previousErrorActionPreference
@@ -267,7 +307,7 @@ function Invoke-FullDockerComposeStartup {
         $previousErrorActionPreference = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
         try {
-            $composeOutput = docker compose --env-file $EffectiveEnvFile up -d --build --remove-orphans --pull never 2>&1
+            $composeOutput = docker compose @profileArgs --env-file $EffectiveEnvFile up -d --build --remove-orphans --pull never 2>&1
             $composeExitCode = $LASTEXITCODE
         } finally {
             $ErrorActionPreference = $previousErrorActionPreference
@@ -465,6 +505,8 @@ $redisPort = Get-ConfigValue -EnvMap $envMap -Name "REDIS_PORT" -DefaultValue "6
 $mysqlDatabase = Get-ConfigValue -EnvMap $envMap -Name "MYSQL_DATABASE" -DefaultValue "aifix"
 $mysqlUser = Get-ConfigValue -EnvMap $envMap -Name "MYSQL_USER" -DefaultValue "aifix"
 $mysqlPassword = Get-ConfigValue -EnvMap $envMap -Name "MYSQL_PASSWORD" -DefaultValue "aifix123"
+$milvusUri = Get-ConfigValue -EnvMap $envMap -Name "MILVUS_URI"
+$useLocalMilvus = [string]::IsNullOrWhiteSpace($milvusUri)
 
 Write-Host ""
 Write-Host "Aifix full project startup" -ForegroundColor Cyan
@@ -480,6 +522,7 @@ Write-Host ("- MYSQL_PORT: {0}" -f $mysqlPort)
 Write-Host ("- REDIS_PORT: {0}" -f $redisPort)
 Write-Host ("- MYSQL_DATABASE: {0}" -f $mysqlDatabase)
 Write-Host ("- MYSQL_USER: {0}" -f $mysqlUser)
+Write-Host ("- MILVUS_MODE: {0}" -f $(if ($useLocalMilvus) { "local" } else { "external" }))
 Write-Host ""
 
 if (-not (Test-Path -LiteralPath $backendRoot)) {
@@ -494,8 +537,17 @@ if (-not (Test-Path -LiteralPath $effectiveEnvFile)) {
 if ([string]::IsNullOrWhiteSpace($dashscopeApiKey)) {
     throw "Missing DASHSCOPE_API_KEY in backend/.env.local or process environment."
 }
-if ([string]::IsNullOrWhiteSpace($jwtSecret) -or $jwtSecret -eq "please-change-this-jwt-secret") {
-    Write-Warning "AIFIX_JWT_SECRET is blank or still using the default placeholder. Local startup can continue, but change it before real deployment."
+if (Test-WeakJwtSecret -Value $jwtSecret) {
+    $randomBytes = New-Object byte[] 48
+    $randomGenerator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $randomGenerator.GetBytes($randomBytes)
+    } finally {
+        $randomGenerator.Dispose()
+    }
+    $jwtSecret = [Convert]::ToBase64String($randomBytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+    [Environment]::SetEnvironmentVariable("AIFIX_JWT_SECRET", $jwtSecret, "Process")
+    Write-Warning "AIFIX_JWT_SECRET is missing or uses the default. A random temporary secret is active for this run. Configure a persistent strong secret for deployment."
 }
 
 Start-DockerDesktopIfNeeded -TimeoutSeconds $DockerTimeoutSeconds
@@ -504,7 +556,10 @@ Invoke-BackendPackage -BackendRoot $backendRoot
 
 Write-Host ""
 Write-Host "Starting Docker Compose services: MySQL, Redis, backend, frontend..."
-$composeStarted = Invoke-FullDockerComposeStartup -BackendRoot $backendRoot -EffectiveEnvFile $effectiveEnvFile
+$composeStarted = Invoke-FullDockerComposeStartup `
+    -BackendRoot $backendRoot `
+    -EffectiveEnvFile $effectiveEnvFile `
+    -UseLocalMilvus $useLocalMilvus
 if (-not $composeStarted) {
     Start-LocalFallbackStack `
         -BackendRoot $backendRoot `
@@ -525,11 +580,7 @@ $backendBaseUrl = "http://localhost:$backendPort"
 $frontendBaseUrl = "http://localhost:$frontendPort"
 Wait-HttpReady -Url "$backendBaseUrl/api/health/live" -TimeoutSeconds $ServiceTimeoutSeconds
 Wait-HttpReady -Url "$frontendBaseUrl/" -TimeoutSeconds $ServiceTimeoutSeconds
-
-$health = Invoke-RestMethod -Uri "$backendBaseUrl/api/health/live" -Method Get -TimeoutSec 15
-if ($health.code -ne 200 -or $health.data.status -ne "UP") {
-    throw "Backend health check failed."
-}
+Wait-ApplicationHealthUp -Url "$backendBaseUrl/api/health" -TimeoutSeconds $ServiceTimeoutSeconds
 
 Write-Host ""
 Write-Host "Container status" -ForegroundColor Cyan
@@ -549,6 +600,6 @@ Write-Host ("Knife4j docs:  {0}/doc.html" -f $backendBaseUrl)
 Write-Host ("MySQL:         localhost:{0} / database={1} / user={2}" -f $mysqlPort, $mysqlDatabase, $mysqlUser)
 Write-Host ("Redis:         localhost:{0}" -f $redisPort)
 Write-Host ""
-Write-Host "Default demo accounts: admin / 123456, auditor / 123456, worker / 123456"
+Write-Host "Default demo accounts: admin / 123456, worker / 123456"
 
 Stop-Transcript | Out-Null

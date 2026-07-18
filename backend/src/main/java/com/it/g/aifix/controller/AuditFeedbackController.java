@@ -27,7 +27,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/audit")
-@RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+@RequireRoles({RoleCodes.ADMINISTRATOR})
 @Tag(name = "审核反馈", description = "AI 反馈审核与处理接口")
 @Validated
 public class AuditFeedbackController {

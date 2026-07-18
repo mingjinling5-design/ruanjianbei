@@ -86,14 +86,14 @@ public class MaintenanceOperationsController {
     }
 
     @PostMapping("/safety/permits/{id}/approve")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     public ApiResponse<Map<String, Object>> approveSafetyPermit(@PathVariable Long id,
                                                                 @RequestBody Map<String, Object> body) {
         return ApiResponse.success(operationsService.approveSafetyPermit(id, body));
     }
 
     @PostMapping("/safety/permits/{id}/reject")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     public ApiResponse<Map<String, Object>> rejectSafetyPermit(@PathVariable Long id,
                                                                 @RequestBody Map<String, Object> body) {
         return ApiResponse.success(operationsService.rejectSafetyPermit(id, body));
@@ -106,7 +106,7 @@ public class MaintenanceOperationsController {
     }
 
     @PostMapping("/work-orders/{id}/assign")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "分派或转派工单")
     public ApiResponse<Map<String, Object>> assign(@PathVariable String id, @RequestBody Map<String, Object> body) {
         return ApiResponse.success(operationsService.assignWorkOrder(id, body));
@@ -146,13 +146,13 @@ public class MaintenanceOperationsController {
     }
 
     @GetMapping("/reliability/overview")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     public ApiResponse<Map<String, Object>> reliabilityOverview() {
         return ApiResponse.success(operationsService.reliabilityOverview());
     }
 
     @PostMapping("/spare-parts")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     public ApiResponse<Map<String, Object>> createSparePart(@RequestBody Map<String, Object> body) {
         return ApiResponse.success(operationsService.createSparePart(body));
     }
@@ -176,21 +176,21 @@ public class MaintenanceOperationsController {
     }
 
     @PutMapping("/spare-parts/{partId}")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     public ApiResponse<Map<String, Object>> updateSparePart(@PathVariable Long partId,
                                                             @RequestBody Map<String, Object> body) {
         return ApiResponse.success(operationsService.updateSparePart(partId, body));
     }
 
     @DeleteMapping("/spare-parts/{partId}")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     public ApiResponse<Void> deleteSparePart(@PathVariable Long partId) {
         operationsService.deleteSparePart(partId);
         return ApiResponse.success();
     }
 
     @PostMapping("/devices/{deviceId}/bom")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     public ApiResponse<Map<String, Object>> addBom(@PathVariable Long deviceId, @RequestBody Map<String, Object> body) {
         return ApiResponse.success(operationsService.addBom(deviceId, body));
     }
@@ -201,14 +201,14 @@ public class MaintenanceOperationsController {
     }
 
     @DeleteMapping("/devices/{deviceId}/bom/{bomId}")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     public ApiResponse<Void> removeBom(@PathVariable Long deviceId, @PathVariable Long bomId) {
         operationsService.removeBom(deviceId, bomId);
         return ApiResponse.success();
     }
 
     @PostMapping("/preventive-plans")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     public ApiResponse<Map<String, Object>> createPreventivePlan(@RequestBody Map<String, Object> body) {
         return ApiResponse.success(operationsService.createPreventivePlan(body));
     }
@@ -220,21 +220,21 @@ public class MaintenanceOperationsController {
     }
 
     @PutMapping("/preventive-plans/{planId}")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     public ApiResponse<Map<String, Object>> updatePreventivePlan(@PathVariable Long planId,
                                                                  @RequestBody Map<String, Object> body) {
         return ApiResponse.success(operationsService.updatePreventivePlan(planId, body));
     }
 
     @DeleteMapping("/preventive-plans/{planId}")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     public ApiResponse<Void> deletePreventivePlan(@PathVariable Long planId) {
         operationsService.deletePreventivePlan(planId);
         return ApiResponse.success();
     }
 
     @PostMapping("/preventive-plans/run-due")
-    @RequireRoles({RoleCodes.ADMINISTRATOR, RoleCodes.REVIEWER})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     public ApiResponse<Map<String, Object>> runDuePreventivePlans() {
         return ApiResponse.success(operationsService.runDuePreventivePlans());
     }

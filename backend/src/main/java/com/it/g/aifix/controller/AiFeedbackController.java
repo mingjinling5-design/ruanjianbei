@@ -38,7 +38,7 @@ public class AiFeedbackController {
      * @return 已落库的反馈详情
      */
     @PostMapping
-    @RequireRoles({RoleCodes.USER, RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
     @Operation(
             summary = "提交 AI 反馈",
             description = "提交用户对 AI 回答的纠错建议，统一返回审核前的反馈详情。",

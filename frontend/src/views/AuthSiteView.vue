@@ -19,7 +19,7 @@
         <div class="quick-stats">
           <article>
             <span>真实登录</span>
-            <strong>JWT</strong>
+              <strong>安全令牌</strong>
           </article>
           <article>
             <span>入口隔离</span>
@@ -27,7 +27,7 @@
           </article>
           <article>
             <span>页面体系</span>
-            <strong>新版 UI</strong>
+              <strong>新版界面</strong>
           </article>
         </div>
       </section>

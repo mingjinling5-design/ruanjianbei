@@ -1,6 +1,7 @@
 package com.it.g.aifix.controller;
 
 import com.it.g.aifix.common.ApiResponse;
+import com.it.g.aifix.domain.RoleCodes;
 import com.it.g.aifix.dto.LoginRequest;
 import com.it.g.aifix.dto.LoginResponse;
 import com.it.g.aifix.dto.RegisterRequest;
@@ -54,7 +55,7 @@ public class AuthController {
         return ApiResponse.success(Map.of(
                 "userId", principal.userId(),
                 "username", principal.username(),
-                "role", principal.roles().stream().anyMatch(role -> "ADMINISTRATOR".equals(role) || "REVIEWER".equals(role)) ? "admin" : "user",
+                "role", principal.roles().contains(RoleCodes.ADMINISTRATOR) ? "admin" : "user",
                 "roles", principal.roles()
         ));
     }

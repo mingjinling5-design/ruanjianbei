@@ -292,14 +292,12 @@ public class UserService {
     private String roleNameForCode(String roleCode) {
         return switch (normalizeRoleCode(roleCode)) {
             case RoleCodes.ADMINISTRATOR -> "管理员";
-            case RoleCodes.REVIEWER -> "审核员";
             default -> "维修人员";
         };
     }
 
     private String defaultGroup(List<String> roleCodes) {
         if (roleCodes.stream().anyMatch(RoleCodes.ADMINISTRATOR::equals)) return "平台管理组";
-        if (roleCodes.stream().anyMatch(RoleCodes.REVIEWER::equals)) return "知识审核组";
         if (roleCodes.stream().anyMatch(RoleCodes.USER::equals)) return "维修班组";
         return "未分组";
     }
@@ -307,9 +305,6 @@ public class UserService {
     private String scopeForCodes(List<String> roleCodes) {
         if (roleCodes.stream().anyMatch(RoleCodes.ADMINISTRATOR::equals)) {
             return "管理总览、审核中心、工单监管、知识库、设备、用户权限、系统日志";
-        }
-        if (roleCodes.stream().anyMatch(RoleCodes.REVIEWER::equals)) {
-            return "审核中心、知识库审核、设备查看、工单查看";
         }
         if (roleCodes.stream().anyMatch(RoleCodes.USER::equals)) {
             return "员工端工作台、工单处理、知识检索、设备查看";
@@ -321,7 +316,9 @@ public class UserService {
         String text = text(value, RoleCodes.USER).trim();
         String upper = text.toUpperCase();
         if (upper.contains("ADMIN") || text.contains("管理员")) return RoleCodes.ADMINISTRATOR;
-        if (upper.contains("REVIEW") || upper.contains("AUDIT") || text.contains("审核")) return RoleCodes.REVIEWER;
+        if (upper.contains("REVIEW") || upper.contains("AUDIT") || text.contains("审核")) {
+            throw BusinessException.badRequest("系统仅支持管理员和维修人员两种角色");
+        }
         return RoleCodes.USER;
     }
 

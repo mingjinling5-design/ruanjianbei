@@ -65,7 +65,7 @@
 
 `POST /api/knowledge/images/{imageId}/describe`
 
-角色：`REVIEWER` 或 `ADMINISTRATOR`
+角色：`ADMINISTRATOR`
 
 行为：
 
@@ -78,7 +78,7 @@
 
 `POST /api/knowledge/images/{imageId}/reindex`
 
-角色：`REVIEWER` 或 `ADMINISTRATOR`
+角色：`ADMINISTRATOR`
 
 行为：
 
@@ -93,7 +93,7 @@
 
 `POST /api/knowledge/search/hybrid`
 
-角色：`USER`、`REVIEWER`、`ADMINISTRATOR`
+角色：`USER`、`ADMINISTRATOR`
 
 ```json
 {

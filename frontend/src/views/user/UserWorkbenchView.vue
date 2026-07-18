@@ -60,7 +60,7 @@
         <section id="current-workorder" :class="['current-order', { 'section-highlight': highlightedSectionId === 'current-workorder' }]">
           <div class="order-slide">
             <div class="order-kicker">
-              <span>PENDING WORK ORDERS</span>
+              <span>待处理工单</span>
               <b>{{ currentOrderCounter }}</b>
             </div>
             <h2>{{ currentOrderTitle }}</h2>
@@ -188,7 +188,7 @@
             <div>
               <span>任务中心</span>
               <h1>待处理工单与今日检修任务</h1>
-              <p>对应静态“任务中心.html”，保留白底蓝色工作台风格，并从真实工单接口加载。</p>
+        <p>保留白底蓝色工作台风格，并从真实工单接口加载。</p>
             </div>
             <button class="soft-button primary" @click="router.push('/user/dashboard')">返回工作台</button>
           </div>
@@ -211,9 +211,9 @@
         <section v-else-if="activeUserPage === 'knowledge'" class="subpage-panel">
           <div class="subpage-head">
             <div>
-              <span>AI知识库</span>
+              <span>智能知识库</span>
               <h1>检修知识检索与推荐</h1>
-              <p>对应静态“ai知识库.html”，在 Vue 中展示知识条目并保留右侧智能问答入口。</p>
+        <p>在页面中展示知识条目并保留右侧智能问答入口。</p>
             </div>
             <button class="soft-button primary" @click="scrollToChat">打开智能对话</button>
           </div>
@@ -232,7 +232,7 @@
             <div>
               <span>设备台账</span>
               <h1>设备状态、健康分与巡检计划</h1>
-              <p>对应静态“设备台账.html”，展示设备模型、区域、状态和健康风险。</p>
+        <p>展示设备模型、区域、状态和健康风险。</p>
             </div>
             <button class="soft-button primary" @click="router.push('/user/dashboard')">返回工作台</button>
           </div>
@@ -294,7 +294,7 @@
         <section ref="chatMessagesRef" class="chat-messages">
           <div v-if="!chatMessages.length" class="system-message">已载入当前设备上下文，可直接描述故障现象。</div>
           <article v-for="message in chatMessages" :key="message.id" :class="['chat-message', message.role]">
-            <span class="chat-avatar">{{ message.role === 'user' ? '我' : 'AI' }}</span>
+            <span class="chat-avatar">{{ message.role === 'user' ? '我' : '智' }}</span>
             <div>
               <small v-if="message.role === 'user'">{{ currentDevice.name }} / {{ currentDevice.model }}</small>
               <p>{{ message.content }}</p>
@@ -306,7 +306,7 @@
                   <small>图片</small>{{ imageLabel(image) }}
                 </button>
               </div>
-              <div v-if="message.role === 'assistant' && !message.content.startsWith('AI 问答接口调用失败')" class="message-actions">
+              <div v-if="message.role === 'assistant' && !message.content.startsWith('智能问答接口调用失败')" class="message-actions">
                 <button type="button" @click="copyAssistantMessage(message)">
                   {{ feedbackState(message.id).copied ? '已复制' : '复制' }}
                 </button>
@@ -336,14 +336,14 @@
               </div>
             </div>
           </article>
-          <div v-if="streaming" class="system-message">AI 正在整理检修建议<span class="typing-cursor">...</span></div>
+          <div v-if="streaming" class="system-message">智能助手正在整理检修建议<span class="typing-cursor">...</span></div>
         </section>
 
         <section id="chat-input-area" :class="['chat-input-area', { 'section-highlight': highlightedSectionId === 'chat-input-area' }]">
           <div v-if="selectedFiles.length" id="attachment-area" :class="['attachment-list', { 'section-highlight': highlightedSectionId === 'attachment-area' }]">
             <span v-for="(file, index) in selectedFiles" :key="`${file.name}-${index}`">
               <el-icon><Paperclip /></el-icon>{{ file.name }}
-              <button title="移除附件" @click="removeFile(index)">x</button>
+              <button title="移除附件" aria-label="移除附件" @click="removeFile(index)">×</button>
             </span>
           </div>
           <textarea v-model="chatDraft" rows="3" placeholder="请输入设备问题、故障现象或检修需求..." @keydown.enter.exact.prevent="sendQuestion"></textarea>
@@ -473,7 +473,7 @@ const navItems = [
   { label: '首页', to: '/user/dashboard', page: 'home' },
   { label: '工作台', to: '/user/dashboard', page: 'dashboard' },
   { label: '任务中心', to: '/user/tasks', page: 'tasks' },
-  { label: 'AI知识库', to: '/user/knowledge', page: 'knowledge' },
+  { label: '智能知识库', to: '/user/knowledge', page: 'knowledge' },
   { label: '设备台账', to: '/user/devices', page: 'devices' }
 ] 
 
@@ -906,14 +906,14 @@ async function sendQuestion() {
         if (!assistantMessage.content && event.answer) assistantMessage.content = event.answer
       }
     })
-    assistantMessage.content = assistantMessage.content || result.reply || 'AI 已返回证据，但未返回可展示的回答正文。请检查 /api/ai/chat 的 done 事件。'
+    assistantMessage.content = assistantMessage.content || result.reply || '智能服务已返回证据，但未返回可展示的回答正文。请检查 /api/ai/chat 的 结束事件。'
     assistantMessage.conversationId = result.conversationId || assistantMessage.conversationId
     assistantMessage.messageId = result.messageId || assistantMessage.messageId
     assistantMessage.references = normalizeReferences(result.references || assistantMessage.references || [])
     assistantMessage.images = result.images || assistantMessage.images || []
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'AI 问答接口调用失败'
-    assistantMessage.content = `AI 问答接口调用失败，未生成本地替代回答。\n\n错误信息：${message}\n\n请先确认后端 /api/ai/chat、模型 Key、知识库检索和 SSE 返回状态。`
+    const message = error instanceof Error ? error.message : '智能问答接口调用失败'
+    assistantMessage.content = `智能问答接口调用失败，未生成本地替代回答。\n\n错误信息：${message}\n\n请先确认后端 /api/ai/chat、模型密钥、知识库检索和 SSE 返回状态。`
     ElMessage.error(message)
   } finally {
     streaming.value = false

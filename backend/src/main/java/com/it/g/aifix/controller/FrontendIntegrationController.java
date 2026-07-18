@@ -45,7 +45,7 @@ public class FrontendIntegrationController {
     }
 
     @GetMapping("/admin/overview")
-    @RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "管理员总览")
     public ApiResponse<Map<String, Object>> adminOverview() {
         return ApiResponse.success(integrationService.adminOverview());
@@ -64,17 +64,24 @@ public class FrontendIntegrationController {
     }
 
     @PostMapping("/knowledge/libraries")
-    @RequireRoles({RoleCodes.USER, RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
     @Operation(summary = "创建知识库目录")
     public ApiResponse<Map<String, Object>> createKnowledgeLibrary(@RequestBody Map<String, Object> body) {
         return ApiResponse.success(integrationService.createLibrary(body));
     }
 
     @PutMapping("/knowledge/libraries/{id}")
-    @RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "更新知识库目录")
     public ApiResponse<Map<String, Object>> updateKnowledgeLibrary(@PathVariable Long id, @RequestBody Map<String, Object> body) {
         return ApiResponse.success(integrationService.updateLibrary(id, body));
+    }
+
+    @DeleteMapping("/knowledge/libraries/{id}")
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
+    @Operation(summary = "删除知识库目录", description = "仅允许删除不包含有效知识条目的空知识库，采用逻辑删除保留历史记录。")
+    public ApiResponse<Map<String, Object>> deleteKnowledgeLibrary(@PathVariable Long id) {
+        return ApiResponse.success(integrationService.deleteLibrary(id));
     }
 
     @GetMapping("/knowledge/{id}")
@@ -141,14 +148,14 @@ public class FrontendIntegrationController {
     }
 
     @PostMapping("/experiences/{id}/approve")
-    @RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "审核通过个人经验")
     public ApiResponse<Map<String, Object>> approveExperience(@PathVariable Long id) {
         return ApiResponse.success(integrationService.reviewExperience(id, true, null));
     }
 
     @PostMapping("/experiences/{id}/reject")
-    @RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "驳回个人经验")
     public ApiResponse<Map<String, Object>> rejectExperience(
             @PathVariable Long id,
@@ -159,7 +166,7 @@ public class FrontendIntegrationController {
     }
 
     @DeleteMapping("/experiences/{id}")
-    @RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "删除个人经验")
     public ApiResponse<Map<String, Object>> deleteExperience(@PathVariable Long id) {
         return ApiResponse.success(integrationService.deleteExperience(id));
@@ -195,14 +202,14 @@ public class FrontendIntegrationController {
     }
 
     @GetMapping("/admin/logs")
-    @RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "查询管理员操作日志")
     public ApiResponse<List<Map<String, Object>>> adminLogs(@RequestParam(required = false) String keyword) {
         return ApiResponse.success(integrationService.listAdminLogs(keyword));
     }
 
     @PostMapping("/admin/logs")
-    @RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "记录管理员操作日志")
     public ApiResponse<Map<String, Object>> createAdminLog(@RequestBody Map<String, Object> body) {
         return ApiResponse.success(integrationService.createLog(
@@ -211,7 +218,7 @@ public class FrontendIntegrationController {
     }
 
     @PostMapping("/admin/export")
-    @RequireRoles({RoleCodes.REVIEWER, RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "生成数据导出摘要")
     public ApiResponse<Map<String, Object>> exportData(@RequestBody(required = false) Map<String, Object> body) {
         return ApiResponse.success(integrationService.exportData(body == null ? Map.of() : body));

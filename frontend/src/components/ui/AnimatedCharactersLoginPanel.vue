@@ -37,9 +37,9 @@
     </div>
 
     <div class="status-strip" aria-hidden="true">
-      <span>SHIFT</span>
+      <span>轮班</span>
       <strong>02</strong>
-      <span>ONLINE</span>
+      <span>在线</span>
     </div>
   </div>
 </template>

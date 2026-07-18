@@ -1,5 +1,8 @@
 package com.it.g.aifix.service;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.config.StorageProperties;
 import com.it.g.aifix.entity.TaskAlert;
@@ -11,6 +14,7 @@ import com.it.g.aifix.mapper.TaskAlertMapper;
 import com.it.g.aifix.mapper.VectorIndexTaskMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 
 import java.util.List;
 
@@ -34,7 +38,16 @@ class DocumentIndexTaskServiceTest {
         when(fixture.alertMapper.selectOne(any())).thenReturn(null);
         fixture.indexingService.failureMessage = "Authorization: Bearer abc.def token=raw-token api_key=sk-1234567890abcdef";
 
-        fixture.service.processOne(1L);
+        Logger logger = (Logger) LoggerFactory.getLogger(DocumentIndexTaskService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            fixture.service.processOne(1L);
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
 
         assertThat(runningTask.getTaskStatus()).isEqualTo(DocumentIndexTaskService.STATUS_FAILED);
         assertThat(runningTask.getErrorMessage()).contains("Authorization=***");
@@ -53,6 +66,14 @@ class DocumentIndexTaskServiceTest {
         assertThat(alert.getMessage()).contains("max_retry=3");
         assertThat(alert.getMessage()).doesNotContain("raw-token");
         assertThat(alert.getMessage().length()).isLessThanOrEqualTo(500);
+
+        String logs = appender.list.stream()
+                .map(ILoggingEvent::getFormattedMessage)
+                .reduce("", (left, right) -> left + "\n" + right);
+        assertThat(logs).contains("Authorization=***");
+        assertThat(logs).contains("token=***");
+        assertThat(logs).doesNotContain("raw-token");
+        assertThat(logs).doesNotContain("sk-1234567890abcdef");
     }
 
     @Test

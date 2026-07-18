@@ -19,7 +19,7 @@
 | 当前用户 | `GET /api/auth/me` | 无 | 前端预留 | 非 P0，保留标记 |
 | 设备列表 | `GET /api/devices` | `GET /api/devices` | 真实可用 | 保持并验证 |
 | 设备详情 | `GET /api/devices/{id}` | `GET /api/devices/{id}` | 真实可用 | 保持并验证 |
-| 设备创建 | `POST /api/devices` | `POST /api/devices` | 真实可用，需管理员/审核员 | 保持并验证管理端 |
+| 设备创建 | `POST /api/devices` | `POST /api/devices` | 真实可用，仅管理员 | 保持并验证管理端 |
 | 设备更新 | `PUT /api/devices/{id}` | 无 | 前端预留 | 非 P0 |
 | 设备健康 | `GET /api/devices/{id}/health` | 无 | 前端预留 | 非 P0 |
 | 知识库列表 | `GET /api/knowledge` / `GET /api/knowledge/documents` | 两者均存在 | 真实可用 | 保持并验证 |

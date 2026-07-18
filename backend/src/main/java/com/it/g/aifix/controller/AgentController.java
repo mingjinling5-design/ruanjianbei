@@ -77,7 +77,7 @@ public class AgentController {
     }
 
     @GetMapping("/tool-confirmations/pending")
-    @Operation(summary = "查询待确认工具记录", description = "普通用户只能查看自己的待确认记录，管理员和审核员可查看全部。")
+    @Operation(summary = "查询待确认工具记录", description = "普通用户只能查看自己的待确认记录，管理员可查看全部。")
     public ApiResponse<List<AgentToolConfirmationResponse>> pendingConfirmations(
             @RequestParam(required = false) String runId
     ) {

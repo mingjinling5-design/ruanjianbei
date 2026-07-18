@@ -69,6 +69,7 @@ export const apiRoutes = {
     getKnowledgeLibraries: { method: 'GET', path: '/knowledge/libraries' },
     createKnowledgeLibrary: { method: 'POST', path: '/knowledge/libraries' },
     updateKnowledgeLibrary: { method: 'PUT', path: '/knowledge/libraries/{id}' },
+    deleteKnowledgeLibrary: { method: 'DELETE', path: '/knowledge/libraries/{id}' },
     createKnowledgeItem: { method: 'POST', path: '/knowledge/items' },
     updateKnowledgeItem: { method: 'PUT', path: '/knowledge/items/{id}' },
     deleteKnowledgeItem: { method: 'DELETE', path: '/knowledge/items/{id}' },
@@ -840,6 +841,9 @@ export const api = {
 
   updateKnowledgeLibrary: (id: string, data: Record<string, unknown>) =>
     routeRequest(apiRoutes.knowledge.updateKnowledgeLibrary, { pathParams: { id }, data }),
+
+  deleteKnowledgeLibrary: (id: string) =>
+    request(() => mockKnowledgeMutations.deleteKnowledgeLibrary(id), () => http.delete(`/knowledge/libraries/${encodeURIComponent(id)}`)),
 
   createKnowledgeItem: (data: Record<string, unknown>) =>
     request(() => mockKnowledgeMutations.createKnowledgeItem(data), () => http.post('/knowledge/items', data)),

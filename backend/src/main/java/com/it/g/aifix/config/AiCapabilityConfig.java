@@ -13,11 +13,13 @@ import com.it.g.aifix.service.ai.ocr.OcrService;
 import com.it.g.aifix.service.ai.ocr.OcrSpaceService;
 import com.it.g.aifix.service.ai.ocr.QwenOcrService;
 import com.it.g.aifix.service.ai.rerank.NoopRerankService;
+import com.it.g.aifix.service.ai.rerank.LocalLexicalRerankService;
 import com.it.g.aifix.service.ai.rerank.QwenRerankService;
 import com.it.g.aifix.service.ai.rerank.RerankService;
 import com.it.g.aifix.service.model.ConversationContextService;
 import com.it.g.aifix.service.model.EmbeddingModelService;
 import com.it.g.aifix.service.model.LanguageModelService;
+import com.it.g.aifix.service.model.LocalHashEmbeddingModelService;
 import com.it.g.aifix.service.model.OpenAiCompatibleModelService;
 import com.it.g.aifix.service.model.QwenModelService;
 import com.it.g.aifix.service.model.VisionModelService;
@@ -70,6 +72,10 @@ public class AiCapabilityConfig {
             AiProperties aiProperties
     ) {
         String provider = embeddingProvider(aiProperties);
+        if ("local".equalsIgnoreCase(provider) || "local-hash".equalsIgnoreCase(provider)) {
+            AiProperties.Capability capability = aiProperties == null ? null : aiProperties.embedding();
+            return new LocalHashEmbeddingModelService(capability == null ? null : capability.dimensions());
+        }
         if ("mimo".equalsIgnoreCase(provider)) {
             return openAiCompatibleModelService;
         }
@@ -115,11 +121,17 @@ public class AiCapabilityConfig {
 
     @Bean
     public RerankService rerankService(AiProperties aiProperties, QwenProperties qwenProperties, ObjectMapper objectMapper) {
-        if (isQwenEnabled(aiProperties, aiProperties.rerank(), qwenProperties)) {
+        AiProperties.Capability capability = aiProperties == null ? null : aiProperties.rerank();
+        String provider = firstNonBlank(provider(capability), "local");
+        if ("local".equalsIgnoreCase(provider) || "local-lexical".equalsIgnoreCase(provider)) {
+            AiProperties.Capability embedding = aiProperties == null ? null : aiProperties.embedding();
+            return new LocalLexicalRerankService(embedding == null ? null : embedding.dimensions());
+        }
+        if (isQwenEnabled(aiProperties, capability, qwenProperties)) {
             AiProperties.QwenProvider qwenProvider = aiProperties.providers() == null ? null : aiProperties.providers().qwen();
             return new QwenRerankService(
                     firstNonBlank(qwenProvider == null ? null : qwenProvider.apiKey(), qwenProperties.apiKey()),
-                    firstNonBlank(model(aiProperties.rerank()), qwenProperties.rerankModel()),
+                    firstNonBlank(model(capability), qwenProperties.rerankModel()),
                     qwenProperties.rerankEndpoint(),
                     firstNonNull(qwenProvider == null ? null : qwenProvider.timeout(), qwenProperties.timeoutSeconds()),
                     firstNonNull(qwenProvider == null ? null : qwenProvider.maxRetries(), qwenProperties.maxRetries()),
@@ -206,8 +218,7 @@ public class AiCapabilityConfig {
     private String embeddingProvider(AiProperties aiProperties) {
         return firstNonBlank(
                 aiProperties == null ? null : provider(aiProperties.embedding()),
-                aiProperties == null ? null : aiProperties.defaultProvider(),
-                "qwen"
+                "local"
         );
     }
 
