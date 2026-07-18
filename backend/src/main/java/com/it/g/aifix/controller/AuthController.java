@@ -1,6 +1,7 @@
 package com.it.g.aifix.controller;
 
 import com.it.g.aifix.common.ApiResponse;
+import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.domain.RoleCodes;
 import com.it.g.aifix.dto.LoginRequest;
 import com.it.g.aifix.dto.LoginResponse;
@@ -61,13 +62,9 @@ public class AuthController {
     }
 
     @PostMapping("/reset-password")
-    @Operation(summary = "Reset password compatibility", description = "Compatibility response for the migrated frontend forgot-password flow.")
+    @Operation(summary = "Reset password", description = "Password reset requires a verified recovery flow and is not enabled in this deployment.")
     public ApiResponse<Map<String, Object>> resetPassword(@RequestBody(required = false) Map<String, Object> body) {
-        return ApiResponse.success(Map.of(
-                "accepted", true,
-                "phone", body == null ? "" : String.valueOf(body.getOrDefault("phone", "")),
-                "message", "Password reset flow is reserved for demo integration."
-        ));
+        throw BusinessException.badRequest("Password reset is not enabled; contact an administrator or use the authenticated password change flow.");
     }
 
     @PostMapping("/logout")

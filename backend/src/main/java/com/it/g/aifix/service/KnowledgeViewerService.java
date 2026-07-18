@@ -75,7 +75,7 @@ public class KnowledgeViewerService {
                 document.getFileType(),
                 document.getParseStatus(),
                 document.getVectorStatus(),
-                document.getFileUrl(),
+                documentSourceUrl(document.getId()),
                 documentSourceUrl(document.getId()),
                 viewerUrl(document.getId(), defaultPage, defaultChunkId, null, firstChunk == null ? null : firstChunk.getAnchor()),
                 defaultPage,

@@ -195,6 +195,7 @@ class AuthServiceTokenSessionTest {
 
         assertEquals("encoded-temp-password", target.getPasswordHash());
         verify(userMapper).updateById(target);
+        assertEquals(2L, tokenSessionService.invalidatedUserId);
     }
 
     @Test
@@ -231,6 +232,7 @@ class AuthServiceTokenSessionTest {
         private String createdUsername;
         private List<String> createdRoles;
         private AuthPrincipal revokedPrincipal;
+        private Long invalidatedUserId;
 
         CapturingTokenSessionService() {
             super(null, null);
@@ -247,6 +249,11 @@ class AuthServiceTokenSessionTest {
         @Override
         public void revoke(AuthPrincipal principal) {
             this.revokedPrincipal = principal;
+        }
+
+        @Override
+        public void invalidateUserSessions(Long userId) {
+            this.invalidatedUserId = userId;
         }
     }
 }

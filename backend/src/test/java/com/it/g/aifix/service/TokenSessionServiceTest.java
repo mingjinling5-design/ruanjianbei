@@ -71,6 +71,20 @@ class TokenSessionServiceTest {
     }
 
     @Test
+    void invalidatingUserSessionsRejectsExistingTokens() {
+        InMemoryRedisCacheService redis = new InMemoryRedisCacheService();
+        TokenSessionService tokenSessionService = new TokenSessionService(redis, new ObjectMapper());
+        JwtTokenProvider.TokenDetails tokenDetails = new JwtTokenProvider.TokenDetails(
+                "token", "jti-version", Instant.now().plus(Duration.ofHours(24)), Duration.ofHours(24));
+        AuthPrincipal principal = new AuthPrincipal(1L, "alice", List.of("USER"), "jti-version", tokenDetails.expiresAt().getEpochSecond());
+
+        tokenSessionService.createSession(tokenDetails, 1L, "alice", List.of("USER"));
+        tokenSessionService.invalidateUserSessions(1L);
+
+        assertThrows(BusinessException.class, () -> tokenSessionService.validate(principal));
+    }
+
+    @Test
     void interceptorRejectsOldTokenAfterLogout() {
         InMemoryRedisCacheService redis = new InMemoryRedisCacheService();
         ObjectMapper objectMapper = new ObjectMapper();
@@ -130,6 +144,13 @@ class TokenSessionServiceTest {
         @Override
         public boolean hasKey(String key) {
             return get(key).isPresent();
+        }
+
+        @Override
+        public long increment(String key) {
+            long value = Long.parseLong(values.getOrDefault(key, "0")) + 1L;
+            values.put(key, String.valueOf(value));
+            return value;
         }
 
         private boolean isExpired(String key) {

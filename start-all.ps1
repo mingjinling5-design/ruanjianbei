@@ -128,8 +128,14 @@ function Stop-BackendJarProcesses {
 }
 
 function Test-DockerReady {
-    docker info *> $null
-    return $LASTEXITCODE -eq 0
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        docker info *> $null
+        return $LASTEXITCODE -eq 0
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
 }
 
 function Start-DockerDesktopIfNeeded {
@@ -600,6 +606,10 @@ Write-Host ("Knife4j docs:  {0}/doc.html" -f $backendBaseUrl)
 Write-Host ("MySQL:         localhost:{0} / database={1} / user={2}" -f $mysqlPort, $mysqlDatabase, $mysqlUser)
 Write-Host ("Redis:         localhost:{0}" -f $redisPort)
 Write-Host ""
-Write-Host "Default demo accounts: admin / 123456, worker / 123456"
+if ((Get-ConfigValue -EnvMap $envMap -Name "AIFIX_DEMO_DATA_ENABLED" -DefaultValue "false") -eq "true") {
+    Write-Host "Demo accounts enabled by configuration. Change demo passwords before deployment." -ForegroundColor Yellow
+} else {
+    Write-Host "Demo accounts: disabled"
+}
 
 Stop-Transcript | Out-Null

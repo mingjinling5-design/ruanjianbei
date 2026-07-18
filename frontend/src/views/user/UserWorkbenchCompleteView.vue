@@ -295,6 +295,7 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { installLegacyNavigation, runLegacyScripts } from '@/legacy/legacyRuntime'
+import { createAuthenticatedAssetLoader, isProtectedAssetUrl } from '@/utils/authenticatedAsset'
 import UserTopbarActions from '@/components/user/UserTopbarActions.vue'
 import legacy_cdn_compat_js from '@/legacy/scripts/cdn-compat.js?raw'
 import legacy_chart_data_js from '@/legacy/scripts/chart-data.js?raw'
@@ -306,6 +307,24 @@ import legacy_interactive_js from '@/legacy/scripts/interactive.js?raw'
 
 const router = useRouter()
 let cleanupLegacyNavigation: (() => void) | undefined
+let protectedImageObserver: MutationObserver | undefined
+const authenticatedAssets = createAuthenticatedAssetLoader()
+
+function hydrateProtectedImages(root: ParentNode) {
+  root.querySelectorAll<HTMLImageElement>('img[data-role="reference-image"]').forEach((image) => {
+    if ((image.getAttribute('src') || '').startsWith('blob:')) return
+    const sourceUrl = image.dataset.authenticatedSource || image.getAttribute('src') || ''
+    if (!isProtectedAssetUrl(sourceUrl) || image.dataset.authenticatedPending === 'true') return
+
+    image.dataset.authenticatedSource = sourceUrl
+    image.dataset.authenticatedPending = 'true'
+    void authenticatedAssets.load(sourceUrl).then((objectUrl) => {
+      if (objectUrl && image.isConnected) image.src = objectUrl
+    }).finally(() => {
+      delete image.dataset.authenticatedPending
+    })
+  })
+}
 
 const workbenchChartLayoutScript = `
 document.addEventListener('DOMContentLoaded', async function() {
@@ -387,9 +406,17 @@ const legacyScripts = [
 onMounted(() => {
   cleanupLegacyNavigation = installLegacyNavigation(router)
   runLegacyScripts(legacyScripts)
+  const root = document.querySelector<HTMLElement>('.legacy-static-page')
+  if (root) {
+    hydrateProtectedImages(root)
+    protectedImageObserver = new MutationObserver(() => hydrateProtectedImages(root))
+    protectedImageObserver.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] })
+  }
 })
 
 onBeforeUnmount(() => {
+  protectedImageObserver?.disconnect()
+  authenticatedAssets.revokeAll()
   cleanupLegacyNavigation?.()
 })
 </script>

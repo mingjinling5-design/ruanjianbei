@@ -196,6 +196,15 @@ MILVUS_URI=your-cloud-vector-uri
 MILVUS_TOKEN=your-cloud-vector-token
 AIFIX_DEMO_DATA_ENABLED=false
 AIFIX_DEV_AUTH_ENABLED=false
+AIFIX_API_DOCS_ENABLED=false
+AIFIX_CORS_ALLOWED_ORIGINS=https://your-frontend.example.com
+```
+
+Docker Compose production deployments must include the hardened override so
+the production startup checks cannot be skipped:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.prod up -d --build
 ```
 
 ---

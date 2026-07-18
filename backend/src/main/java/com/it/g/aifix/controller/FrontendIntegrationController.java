@@ -7,6 +7,7 @@ import com.it.g.aifix.security.RequireRoles;
 import com.it.g.aifix.service.DashboardService;
 import com.it.g.aifix.service.FrontendIntegrationService;
 import com.it.g.aifix.service.NotificationService;
+import com.it.g.aifix.service.FileStorageService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -22,6 +23,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.core.io.Resource;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 
 import java.util.List;
 import java.util.Map;
@@ -124,6 +128,15 @@ public class FrontendIntegrationController {
     @Operation(summary = "查询附件详情")
     public ApiResponse<Map<String, Object>> attachmentDetail(@PathVariable Long id) {
         return ApiResponse.success(integrationService.getAttachment(id));
+    }
+
+    @GetMapping("/attachments/{id}/file")
+    @Operation(summary = "下载附件")
+    public ResponseEntity<Resource> attachmentFile(@PathVariable Long id) {
+        FileStorageService.StoredFile file = integrationService.downloadAttachment(id);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(file.contentType()))
+                .body(file.resource());
     }
 
     @DeleteMapping("/attachments/{id}")

@@ -30,8 +30,8 @@
 
 param(
     [string]$BaseUrl,
-    [string]$Username = "admin",
-    [string]$Password = "123456",
+    [string]$Username = $env:AIFIX_VERIFY_USERNAME,
+    [string]$Password = $env:AIFIX_VERIFY_PASSWORD,
     [switch]$RequireModelSuccess
 )
 
@@ -183,6 +183,13 @@ if ([string]::IsNullOrWhiteSpace($BaseUrl)) {
     $BaseUrl = "http://localhost:$port"
 }
 $BaseUrl = $BaseUrl.TrimEnd("/")
+
+if ([string]::IsNullOrWhiteSpace($Username) -or [string]::IsNullOrWhiteSpace($Password)) {
+    throw "Set AIFIX_VERIFY_USERNAME and AIFIX_VERIFY_PASSWORD, or pass -Username and -Password explicitly."
+}
+if ($Password -in @("123456", "password", "admin", "aifix123")) {
+    throw "Production verification refuses a known default password."
+}
 
 Write-Host "========================================"
 Write-Host " Production Verification"

@@ -4,10 +4,15 @@ dist
 .DS_Store
 *.local
 *.log
+backend/quality-reports/*.json
+backend/quality-reports/*.md
+frontend/src/api/output/*.exe
+tools/out/*.class
 .env.local
 .env
 backend/.env
 .idea/
+.codex-docker-config/
 frontend/.tmp-5173-check/
 e2e-browser-test/playwright-report/
 e2e-browser-test/test-results/

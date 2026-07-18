@@ -71,6 +71,8 @@ public class StartupSafetyCheck implements ApplicationRunner {
         validateDatabasePassword(failures);
         validateDemoData(failures);
         validateDevAuth(failures);
+        validateApiDocs(failures);
+        validateCors(failures);
         validateQwenApiKey(failures);
         validateMilvus(failures);
 
@@ -121,6 +123,25 @@ public class StartupSafetyCheck implements ApplicationRunner {
         boolean devAuthEnabled = environment.getProperty("aifix.dev-auth.enabled", Boolean.class, false);
         if (devAuthEnabled) {
             failures.add("AIFIX_DEV_AUTH_ENABLED must be false");
+        }
+    }
+
+    private void validateApiDocs(List<String> failures) {
+        boolean apiDocsEnabled = environment.getProperty("springdoc.api-docs.enabled", Boolean.class, false);
+        if (apiDocsEnabled) {
+            failures.add("AIFIX_API_DOCS_ENABLED must be false");
+        }
+    }
+
+    private void validateCors(List<String> failures) {
+        String allowedOrigins = firstNonBlank(
+                environment.getProperty("aifix.cors.allowed-origins"),
+                environment.getProperty("AIFIX_CORS_ALLOWED_ORIGINS")
+        );
+        if (allowedOrigins != null && Arrays.stream(allowedOrigins.split(","))
+                .map(String::strip)
+                .anyMatch("*"::equals)) {
+            failures.add("AIFIX_CORS_ALLOWED_ORIGINS must not contain wildcard origins");
         }
     }
 

@@ -18,6 +18,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.core.io.Resource;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 
 import java.util.List;
 
@@ -65,6 +68,16 @@ public class MultimodalRagController {
             @PathVariable Long imageId
     ) {
         return ApiResponse.success(imageService.getResponseById(imageId));
+    }
+
+    @GetMapping("/images/{imageId}/file")
+    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
+    @Operation(summary = "Download document image", description = "Returns an authenticated image asset stream.")
+    public ResponseEntity<Resource> imageFile(@PathVariable Long imageId) {
+        var file = imageService.loadImage(imageId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(file.contentType()))
+                .body(file.resource());
     }
 
     /**

@@ -7,6 +7,7 @@ public class RateLimitProperties {
 
     private boolean enabled = true;
     private boolean failOpen = false;
+    private boolean trustProxy = false;
     private String keyPrefix = "aifix:rate_limit";
     private Rule defaultRule = new Rule(120, 60);
     private Rule auth = new Rule(5, 60);
@@ -29,6 +30,14 @@ public class RateLimitProperties {
 
     public void setFailOpen(boolean failOpen) {
         this.failOpen = failOpen;
+    }
+
+    public boolean isTrustProxy() {
+        return trustProxy;
+    }
+
+    public void setTrustProxy(boolean trustProxy) {
+        this.trustProxy = trustProxy;
     }
 
     public String getKeyPrefix() {

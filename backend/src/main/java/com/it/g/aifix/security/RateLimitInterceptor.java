@@ -181,6 +181,10 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     }
 
     private String clientIp(HttpServletRequest request) {
+        if (!properties.isTrustProxy()) {
+            String remoteAddr = request.getRemoteAddr();
+            return remoteAddr == null || remoteAddr.isBlank() ? "unknown" : remoteAddr;
+        }
         String forwardedFor = request.getHeader("X-Forwarded-For");
         if (forwardedFor != null && !forwardedFor.isBlank()) {
             return forwardedFor.split(",")[0].trim();

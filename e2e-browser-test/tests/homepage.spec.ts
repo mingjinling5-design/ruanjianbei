@@ -280,9 +280,33 @@ test.describe('前端质量治理 E2E 测试', () => {
     await injectAuthBeforeLoad(page);
     await mockAllApiRoutes(page);
 
+    const protectedImageHeaders: string[] = [];
+    await page.route('**/api/knowledge/images/42/file', async route => {
+      protectedImageHeaders.push(route.request().headers().authorization || '');
+      await route.fulfill({
+        status: 200,
+        contentType: 'image/png',
+        body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+      });
+    });
+
     for (const url of ['/user/home', '/user/tasks', '/user/workbench']) {
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+      if (url === '/user/workbench') {
+        await page.evaluate(() => {
+          const image = document.createElement('img');
+          image.id = 'authenticated-image-probe';
+          image.dataset.role = 'reference-image';
+          image.src = '/api/knowledge/images/42/file';
+          document.querySelector('.legacy-static-page')?.appendChild(image);
+        });
+        await expect.poll(
+          () => page.locator('#authenticated-image-probe').getAttribute('src'),
+          { message: 'Protected image should be replaced with an authenticated Blob URL.' }
+        ).toMatch(/^blob:/);
+        expect(protectedImageHeaders.some(header => header.startsWith('Bearer '))).toBeTruthy();
+      }
       expectNoForbiddenRuntimeIssues(runtimeIssues, url);
       runtimeIssues.length = 0;
     }

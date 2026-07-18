@@ -221,6 +221,7 @@ public class AuthService {
         }
         user.setPasswordHash(passwordEncoder.encode(normalizedPassword));
         userMapper.updateById(user);
+        tokenSessionService.invalidateUserSessions(userId);
     }
 
     private LoginResponse buildLoginResponse(User user, List<String> roles) {

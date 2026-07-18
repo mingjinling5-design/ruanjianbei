@@ -6,10 +6,10 @@ services:
     container_name: aifix-mysql
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in the environment file}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-aifix}
       MYSQL_USER: ${MYSQL_USER:-aifix}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-aifix123}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in the environment file}
       TZ: Asia/Shanghai
     ports:
       - "${MYSQL_PORT:-3307}:3306"
@@ -31,10 +31,10 @@ services:
       mysql:
         condition: service_healthy
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in the environment file}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-aifix}
       MYSQL_USER: ${MYSQL_USER:-aifix}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-aifix123}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in the environment file}
       TZ: Asia/Shanghai
     command: ["sh", "-c", "tr -d '\r' < /docker/mysql/init-user.sh | sh"]
     volumes:
@@ -69,13 +69,16 @@ services:
       SERVER_PORT: 8080
       MYSQL_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-aifix}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
       MYSQL_USERNAME: ${MYSQL_USER:-aifix}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-aifix123}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in the environment file}
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       REDIS_DATABASE: ${REDIS_DATABASE:-0}
-      AIFIX_JWT_SECRET: ${AIFIX_JWT_SECRET:-please-change-this-jwt-secret}
-      AIFIX_DEV_AUTH_ENABLED: ${AIFIX_DEV_AUTH_ENABLED:-true}
+      AIFIX_JWT_SECRET: ${AIFIX_JWT_SECRET:?Set AIFIX_JWT_SECRET in the environment file}
+      AIFIX_DEV_AUTH_ENABLED: ${AIFIX_DEV_AUTH_ENABLED:-false}
+      AIFIX_API_DOCS_ENABLED: ${AIFIX_API_DOCS_ENABLED:-false}
+      AIFIX_CORS_ALLOWED_ORIGINS: ${AIFIX_CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+      AIFIX_RATE_LIMIT_TRUST_PROXY: ${AIFIX_RATE_LIMIT_TRUST_PROXY:-false}
       AIFIX_DEV_AUTH_USER_USERNAME: ${AIFIX_DEV_AUTH_USER_USERNAME:-worker}
       AIFIX_DEV_AUTH_USER_PASSWORD: ${AIFIX_DEV_AUTH_USER_PASSWORD:-123456}
       AIFIX_DEV_AUTH_ADMIN_USERNAME: ${AIFIX_DEV_AUTH_ADMIN_USERNAME:-admin}

@@ -115,6 +115,26 @@ class StartupSafetyCheckTest {
     }
 
     @Test
+    void prodRejectsPublicApiDocsAndWildcardCors() {
+        StartupSafetyCheck check = new StartupSafetyCheck(
+                prodEnvironment()
+                        .withProperty("spring.datasource.password", "prod-db-password")
+                        .withProperty("aifix.demo-data.enabled", "false")
+                        .withProperty("springdoc.api-docs.enabled", "true")
+                        .withProperty("aifix.cors.allowed-origins", "*"),
+                new JwtProperties("safe-jwt-secret-for-prod-tests", 24L),
+                qwenAiProperties("dashscope-test-key"),
+                safeQwenProperties(),
+                safeMilvusProperties()
+        );
+
+        assertThatThrownBy(check::validate)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("AIFIX_API_DOCS_ENABLED")
+                .hasMessageContaining("AIFIX_CORS_ALLOWED_ORIGINS");
+    }
+
+    @Test
     void prodAllowsMissingAiKeysWhenCapabilitiesAreDisabled() {
         StartupSafetyCheck check = new StartupSafetyCheck(
                 prodEnvironment()

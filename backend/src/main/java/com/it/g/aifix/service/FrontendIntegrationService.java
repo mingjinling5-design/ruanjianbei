@@ -283,6 +283,15 @@ public class FrontendIntegrationService {
         return attachmentRow(record);
     }
 
+    public FileStorageService.StoredFile downloadAttachment(Long id) {
+        AttachmentRecord record = attachmentMapper.selectById(id);
+        if (record == null || Integer.valueOf(1).equals(record.getDeleted())) {
+            throw new BusinessException("闄勪欢涓嶅瓨鍦?");
+        }
+        ensureAttachmentOwnerOrManager(record);
+        return fileStorageService.load(record.getFileUrl());
+    }
+
     @Transactional
     public Map<String, Object> deleteAttachment(Long id) {
         AttachmentRecord record = attachmentMapper.selectById(id);
@@ -476,7 +485,7 @@ public class FrontendIntegrationService {
         row.put("parseStatus", item.getParseStatus());
         row.put("vectorStatus", item.getVectorStatus());
         row.put("fileName", item.getFileName());
-        row.put("fileUrl", item.getFileUrl());
+        row.put("fileUrl", "/api/knowledge/documents/" + item.getId() + "/file");
         row.put("deviceId", item.getDeviceId());
         Map<String, Object> metadata = readMetadata(item.getMetadataJson());
         row.put("metadata", metadata);
@@ -527,7 +536,7 @@ public class FrontendIntegrationService {
         row.put("name", item.getFileName());
         row.put("type", item.getContentType());
         row.put("size", item.getFileSize());
-        row.put("url", item.getFileUrl());
+        row.put("url", "/api/attachments/" + item.getId() + "/file");
         row.put("status", item.getStatus());
         row.put("createdAt", item.getCreatedAt());
         return row;

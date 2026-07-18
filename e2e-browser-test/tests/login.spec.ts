@@ -43,19 +43,18 @@ test.describe('Login Tests', () => {
     expect(body.data?.token).toBeTruthy();
   });
 
-  test('should issue development tokens for user and admin roles', async ({ request }) => {
+  test('should keep development token issuance disabled', async ({ request }) => {
     const roles = ['admin', 'user'];
     
     for (const role of roles) {
       const response = await request.post(`${BACKEND_URL}/api/dev/auth/token?role=${role}`);
-      
-      expect(response.ok()).toBeTruthy();
+
+      expect(response.status()).toBe(404);
       const body = await response.json();
-      
-      console.log(`Role ${role}: code=${body.code}, token=${body.data?.token ? 'Yes' : 'No'}`);
-      expect(body.code).toBe(200);
-      expect(body.data?.token).toBeTruthy();
-      expect(body.data?.role).toBe(role);
+
+      console.log(`Role ${role}: status=${response.status()}, code=${body.code}`);
+      expect(body.code).toBe(404);
+      expect(body.data?.token).toBeFalsy();
     }
   });
 });

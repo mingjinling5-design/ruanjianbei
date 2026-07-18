@@ -15,9 +15,11 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.List;
 
@@ -44,19 +46,19 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    @ResponseStatus(HttpStatus.OK)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ApiResponse<Void> handleMethodArgumentNotValidException(MethodArgumentNotValidException exception) {
         return ApiResponse.error(ApiErrorCode.BAD_REQUEST, resolveBindingMessage(exception.getBindingResult().getFieldErrors()));
     }
 
     @ExceptionHandler(BindException.class)
-    @ResponseStatus(HttpStatus.OK)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ApiResponse<Void> handleBindException(BindException exception) {
         return ApiResponse.error(ApiErrorCode.BAD_REQUEST, resolveBindingMessage(exception.getBindingResult().getFieldErrors()));
     }
 
     @ExceptionHandler(ConstraintViolationException.class)
-    @ResponseStatus(HttpStatus.OK)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ApiResponse<Void> handleConstraintViolationException(ConstraintViolationException exception) {
         String message = exception.getConstraintViolations().stream()
                 .findFirst()
@@ -66,37 +68,50 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    @ResponseStatus(HttpStatus.OK)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ApiResponse<Void> handleHttpMessageNotReadableException(HttpMessageNotReadableException exception) {
         return ApiResponse.error(ApiErrorCode.BAD_REQUEST, "请求体格式错误，请检查 JSON 字段类型和结构");
     }
 
     @ExceptionHandler(MissingServletRequestParameterException.class)
-    @ResponseStatus(HttpStatus.OK)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ApiResponse<Void> handleMissingServletRequestParameterException(MissingServletRequestParameterException exception) {
         return ApiResponse.error(ApiErrorCode.BAD_REQUEST, "缺少请求参数: " + exception.getParameterName());
     }
 
     @ExceptionHandler(MissingServletRequestPartException.class)
-    @ResponseStatus(HttpStatus.OK)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ApiResponse<Void> handleMissingServletRequestPartException(MissingServletRequestPartException exception) {
         return ApiResponse.error(ApiErrorCode.BAD_REQUEST, "缺少上传字段: " + exception.getRequestPartName());
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    @ResponseStatus(HttpStatus.OK)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ApiResponse<Void> handleMethodArgumentTypeMismatchException(MethodArgumentTypeMismatchException exception) {
         return ApiResponse.error(ApiErrorCode.BAD_REQUEST, "参数类型错误: " + exception.getName());
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
-    @ResponseStatus(HttpStatus.OK)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ApiResponse<Void> handleMaxUploadSizeExceededException(MaxUploadSizeExceededException exception) {
         return ApiResponse.error(ApiErrorCode.BAD_REQUEST, "上传文件超过大小限制");
     }
 
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNoResourceFoundException(NoResourceFoundException exception) {
+        return ResponseEntity
+                .status(HttpStatus.NOT_FOUND)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(ApiResponse.error(404, "Resource not found"));
+    }
+
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    public void handleAsyncRequestNotUsableException(AsyncRequestNotUsableException exception) {
+        log.debug("Client disconnected before the response completed: {}", exception.getMessage());
+    }
+
     @ExceptionHandler(Exception.class)
-    @ResponseStatus(HttpStatus.OK)
+    @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public ApiResponse<Void> handleException(Exception exception) {
         log.error("Unhandled exception captured by GlobalExceptionHandler", exception);
         return ApiResponse.error(ApiErrorCode.INTERNAL_SERVER_ERROR);
@@ -110,8 +125,9 @@ public class GlobalExceptionHandler {
     }
 
     private HttpStatus resolveHttpStatus(Integer code) {
-        if (code != null && (code == ApiErrorCode.UNAUTHORIZED.getCode() || code == ApiErrorCode.FORBIDDEN.getCode())) {
-            return HttpStatus.valueOf(code);
+        if (code != null && code >= 400 && code <= 599) {
+            HttpStatus status = HttpStatus.resolve(code);
+            return status != null ? status : (code >= 500 ? HttpStatus.INTERNAL_SERVER_ERROR : HttpStatus.BAD_REQUEST);
         }
         return HttpStatus.OK;
     }

@@ -37,19 +37,22 @@ public class UserService {
     private final RoleMapper roleMapper;
     private final FileStorageService fileStorageService;
     private final MaintenanceTeamService maintenanceTeamService;
+    private final TokenSessionService tokenSessionService;
 
     public UserService(
             UserMapper userMapper,
             UserRoleMapper userRoleMapper,
             RoleMapper roleMapper,
             FileStorageService fileStorageService,
-            MaintenanceTeamService maintenanceTeamService
+            MaintenanceTeamService maintenanceTeamService,
+            TokenSessionService tokenSessionService
     ) {
         this.userMapper = userMapper;
         this.userRoleMapper = userRoleMapper;
         this.roleMapper = roleMapper;
         this.fileStorageService = fileStorageService;
         this.maintenanceTeamService = maintenanceTeamService;
+        this.tokenSessionService = tokenSessionService;
     }
 
     public List<Map<String, Object>> listUsers() {
@@ -152,6 +155,11 @@ public class UserService {
 
         Long previousTeamId = user.getTeamId();
         String previousGroupName = text(user.getGroupName(), "");
+        Integer previousStatus = user.getStatus();
+        String previousRoleCode = rolesForUser(user.getId()).stream()
+                .map(Role::getRoleCode)
+                .findFirst()
+                .orElse(RoleCodes.USER);
         String username = text(firstValue(body, "username", "account"), null);
         if (username != null && !username.isBlank() && !username.equals(user.getUsername())) {
             if (username.length() > 64) {
@@ -196,6 +204,10 @@ public class UserService {
 
         if (roleCode != null && !roleCode.isBlank()) {
             replaceRoles(user.getId(), normalizeRoleCode(roleCode));
+        }
+        String currentRoleCode = normalizeRoleCode(effectiveRoleCode);
+        if (!Objects.equals(previousStatus, user.getStatus()) || !Objects.equals(previousRoleCode, currentRoleCode)) {
+            tokenSessionService.invalidateUserSessions(user.getId());
         }
         return toUserRow(user, rolesForUser(user.getId()));
     }

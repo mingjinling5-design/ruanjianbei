@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.springframework.core.io.UrlResource;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
@@ -107,6 +108,29 @@ public class KnowledgeDocumentImageService {
 
     public KnowledgeDocumentImageResponse getResponseById(Long imageId) {
         return toResponse(getById(imageId));
+    }
+
+    public FileStorageService.StoredFile loadImage(Long imageId) {
+        KnowledgeDocumentImage image = getById(imageId);
+        Path path = resolveStoredPath(image.getImageUrl());
+        try {
+            Path uploadDir = Path.of(storageProperties.uploadDir()).toAbsolutePath().normalize();
+            if (!path.startsWith(uploadDir)) {
+                throw BusinessException.badRequest("Illegal image file path");
+            }
+            if (!Files.isRegularFile(path)) {
+                throw BusinessException.badRequest("Image file does not exist");
+            }
+            String contentType = Files.probeContentType(path);
+            return new FileStorageService.StoredFile(
+                    new UrlResource(path.toUri()),
+                    contentType == null ? "application/octet-stream" : contentType
+            );
+        } catch (BusinessException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw BusinessException.badRequest("Image file does not exist");
+        }
     }
 
     @Transactional
@@ -210,7 +234,7 @@ public class KnowledgeDocumentImageService {
                 image.getDocumentId(),
                 image.getChunkId(),
                 image.getImageKey(),
-                image.getImageUrl(),
+                "/api/knowledge/images/" + image.getId() + "/file",
                 image.getFileName(),
                 image.getPageNo(),
                 image.getImageIndex(),

@@ -22,6 +22,13 @@ export interface TourModule {
   steps: TourStep[]
 }
 
+export interface TourCurriculum {
+  title: string
+  summary: string
+  outcome: string
+  moduleIds: string[]
+}
+
 const userModules: TourModule[] = [
   {
     id: 'user-home', title: '首页与全局导航', summary: '认识系统入口、业务概览、通知和个人中心。', route: '/user/home', icon: 'fa-house',
@@ -88,7 +95,7 @@ const userModules: TourModule[] = [
     id: 'user-account', title: '公告、个人资料与设置', summary: '维护联系方式、查看公告、设置通知并保护账号。', route: '/user/profile', icon: 'fa-user-gear',
     steps: [
       { selector: 'main', route: '/user/profile', title: '个人资料', purpose: '确保管理员和班组能通过正确姓名、电话和邮箱联系到你。', action: '核对姓名、手机号、邮箱和头像，修改后保存。班组信息由管理员维护。', success: '刷新页面后资料仍保持最新。' },
-      { selector: 'form, main', route: '/user/settings', title: '账号与通知设置', purpose: '控制工单、公告和审核结果的提醒方式。', action: '进入设置页选择需要的通知类型；修改密码时使用独立且足够强的密码。', success: '设置保存成功，新密码可正常登录。' },
+      { selector: 'form, main', route: '/user/settings', title: '账号与通知设置', purpose: '控制工单、公告和审核结果的提醒方式。', action: '进入设置页选择需要的通知类型；修改密码时使用独立且足够强的密码。保存后系统会撤销旧登录会话，请使用新密码重新登录。', success: '设置保存成功，旧令牌失效且新密码可正常登录。', caution: '系统不提供未经身份核验的“忘记密码”自助重置；无法登录时应联系管理员。' },
       { selector: 'main', route: '/user/announcements', title: '系统公告', purpose: '查看停机维护、安全要求和管理通知。', action: '进入公告页阅读最新发布内容，重要公告按要求执行。', success: '能够找到最新公告的发布时间和正文。' }
     ]
   }
@@ -182,7 +189,15 @@ const adminModules: TourModule[] = [
     steps: [
       { selector: '#users', title: '用户权限表', purpose: '查看账号、姓名、角色、班组、联系方式和启停状态。', action: '使用真实人员账号，不要多人共享同一维修账号。', success: '每名维修人员都有独立账号和正确角色。' },
       { selector: '#users [data-admin-user-edit], #users', title: '编辑角色与班组', purpose: '让管理员功能和维修人员任务范围保持一致。', action: '维修人员必须加入真实班组；管理员不应被错误分派维修任务。', success: '保存后班组页面和工单分派显示一致。' },
-      { selector: '#users [data-user-toggle], #users', title: '停用与密码重置', purpose: '安全处理离岗、账号异常或忘记密码。', action: '停用前先转派开放工单并更换维护计划责任人；重置后通知本人及时修改。', success: '系统阻止带有开放任务的人员被直接停用。' }
+      { selector: '#users [data-user-toggle], #users', title: '停用与密码重置', purpose: '安全处理离岗、账号异常或忘记密码。', action: '停用前先转派开放工单并更换维护计划责任人；需要重置密码时由管理员在用户管理中执行，并通知本人及时修改。', success: '停用、角色变更或密码重置后，该用户的旧登录会话立即失效。', caution: '系统仅支持管理员和维修人员两种正式角色，不使用审核员或共享账号。' }
+    ]
+  },
+  {
+    id: 'admin-quality', title: '检索质量回归', summary: '查看固定用例的通过率、关键词覆盖、来源覆盖和失败明细。', route: '/admin/quality', icon: 'fa-flask-vial',
+    steps: [
+      { selector: '.latest-strip, .quality-main', title: '最新质量结论', purpose: '确认当前知识检索在固定用例集上是否达到验收门槛。', action: '先看最新结果、通过用例数、通过率和完成时间；未通过时不要只刷新页面，应进入失败明细定位。', success: '能够说清本次回归是否通过以及采用的验收门槛。' },
+      { selector: '.runs-panel, .quality-main', title: '比较回归历史', purpose: '识别模型、知识或检索配置变化带来的质量波动。', action: '选择不同运行记录，比较通过率和失败数量；运行记录由后端脚本生成，页面不手工修改结果。', success: '能够找到最近一次质量下降发生在哪次运行。' },
+      { selector: '.detail-panel, .quality-main', title: '定位失败用例', purpose: '用具体 caseId、失败原因和耗时定位问题，而不是只看汇总数字。', action: '切换“仅失败”，检查关键词、来源和禁用文本等失败原因，再回到知识或检索配置修复。', success: '每个改进结论都有具体失败用例支持。' }
     ]
   },
   {
@@ -212,6 +227,21 @@ const adminModules: TourModule[] = [
 ]
 
 export const tourModules: Record<TourRole, TourModule[]> = { user: userModules, admin: adminModules }
+
+export const tourCurricula: Record<TourRole, TourCurriculum> = {
+  user: {
+    title: '从发现问题到获得可信建议',
+    summary: '先认识业务入口，再完成一次带设备上下文和知识来源的检索诊断。',
+    outcome: '你将能够找到设备资料、核对知识原文，并在工作台获得有依据的检修建议。',
+    moduleIds: ['user-home', 'user-knowledge', 'user-workbench']
+  },
+  admin: {
+    title: '从识别风险到完成工单治理',
+    summary: '先判断优先事项，再把真实工单分派给班组人员并监督闭环。',
+    outcome: '你将能够定位最高风险任务、完成真实分派，并核对工单闭环条件。',
+    moduleIds: ['admin-overview', 'admin-dispatch', 'admin-orders']
+  }
+}
 
 export function roleLabel(role: TourRole) {
   return role === 'admin' ? '管理员' : '维修人员'
