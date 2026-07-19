@@ -93,7 +93,15 @@ public class WorkOrderService {
         }
 
         final String summaryPrompt = prompt;
-        CompletableFuture<String> summaryFuture = CompletableFuture.supplyAsync(() -> languageModelService.chat(null, summaryPrompt));
+        AuthPrincipal principal = UserContextHolder.get();
+        CompletableFuture<String> summaryFuture = CompletableFuture.supplyAsync(() -> {
+            UserContextHolder.set(principal);
+            try {
+                return languageModelService.chat(null, summaryPrompt);
+            } finally {
+                UserContextHolder.clear();
+            }
+        });
         try {
             String llmResult = summaryFuture.get(SUMMARY_MODEL_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             Map<String, String> parsed = parseSummaryFromLlm(llmResult);

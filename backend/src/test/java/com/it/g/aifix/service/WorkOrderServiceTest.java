@@ -134,6 +134,37 @@ class WorkOrderServiceTest {
     }
 
     @Test
+    void summaryPropagatesAuthenticationContextToAsyncModelCall() {
+        LanguageModelService modelService = mock(LanguageModelService.class);
+        when(modelService.chat(any(), any())).thenAnswer(invocation -> {
+            assertThat(UserContextHolder.get().userId()).isEqualTo(7L);
+            return "{\"aiJudgement\":\"spark plug gap is out of range\","
+                    + "\"finalResult\":\"replace and torque the spark plug\","
+                    + "\"riskReminder\":\"allow the engine to cool\","
+                    + "\"maintenanceAdvice\":\"record the measured gap\"}";
+        });
+        UserContextHolder.set(new AuthPrincipal(7L, "worker", List.of("USER")));
+        WorkOrderService service = new WorkOrderService(
+                mock(WorkOrderMapper.class),
+                mock(DeviceMapper.class),
+                mock(UserMapper.class),
+                new ObjectMapper(),
+                modelService,
+                mock(PromptTemplateService.class),
+                mock(JdbcTemplate.class)
+        );
+
+        Map<String, Object> summary = service.summary(Map.of(
+                "deviceName", "motorcycle engine",
+                "deviceModel", "MOTO-ENGINE-001",
+                "faultPhenomenon", "spark plug gap is out of range"
+        ));
+
+        assertThat(summary).containsEntry("generationMode", "LLM");
+        assertThat(summary.get("aiJudgement")).isEqualTo("spark plug gap is out of range");
+    }
+
+    @Test
     void myWorkOrdersCombinesAssignedAndLegacyContactOrders() {
         WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
         DeviceMapper deviceMapper = mock(DeviceMapper.class);
