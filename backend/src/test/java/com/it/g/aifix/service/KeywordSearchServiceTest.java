@@ -127,6 +127,32 @@ class KeywordSearchServiceTest {
         assertThat(results.get(0).sourceLocation().viewerUrl()).isEqualTo("/knowledge/viewer?documentId=10&page=9&chunkId=101&anchor=page-9%3Atext-0-46");
     }
 
+    @Test
+    void searchTextChunksPrioritizesMotorcycleEngineMaintenanceTerms() {
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+        KnowledgeDocument document = document();
+        document.setTitle("摩托车发动机维修手册");
+        KnowledgeDocumentChunk chunk = new KnowledgeDocumentChunk();
+        chunk.setId(102L);
+        chunk.setDocumentId(10L);
+        chunk.setChunkIndex(14);
+        chunk.setPageNumber(15);
+        chunk.setChunkText("气门间隙标准值：进气门 0.13～0.20 mm，排气门 0.20～0.30 mm。");
+
+        when(documentMapper.selectList(any())).thenReturn(List.of(document));
+        when(chunkMapper.selectList(any())).thenReturn(List.of(chunk));
+
+        KeywordSearchService service = new KeywordSearchService(documentMapper, chunkMapper, imageMapper);
+        var results = service.searchTextChunks("摩托车发动机进气门和排气门的间隙标准值分别是多少？", (Long) null, 5);
+
+        assertThat(results).hasSize(1);
+        assertThat(results.get(0).pageNo()).isEqualTo(15);
+        assertThat(String.valueOf(results.get(0).metadata().get("matchedKeywords")))
+                .contains("进气门", "排气门", "间隙", "标准值");
+    }
+
     private KnowledgeDocument document() {
         KnowledgeDocument document = new KnowledgeDocument();
         document.setId(10L);

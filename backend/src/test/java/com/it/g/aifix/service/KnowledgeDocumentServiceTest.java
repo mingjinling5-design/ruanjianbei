@@ -21,6 +21,7 @@ import org.springframework.mock.web.MockMultipartFile;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -149,6 +150,26 @@ class KnowledgeDocumentServiceTest {
         verify(fixture.documentIndexTaskService, never()).createDocumentParseTask(any());
     }
 
+    @Test
+    void batchDeleteRemovesCloudIndexesBeforeSoftDeletingDocument() {
+        Fixture fixture = new Fixture(uploadDir);
+        KnowledgeDocument document = new KnowledgeDocument();
+        document.setId(77L);
+        document.setDeleted(0);
+        document.setVectorStatus(VectorStatus.INDEXED);
+        document.setChunkCount(3);
+        when(fixture.documentMapper.selectById(77L)).thenReturn(document);
+
+        Map<String, Object> result = fixture.service.batch(Map.of("action", "delete", "ids", List.of(77L)));
+
+        assertThat(result).containsEntry("affected", 1);
+        assertThat(document.getDeleted()).isEqualTo(1);
+        assertThat(document.getVectorStatus()).isEqualTo(VectorStatus.NOT_INDEXED);
+        assertThat(document.getChunkCount()).isZero();
+        verify(fixture.documentIndexingService).deleteDocumentIndexes(77L);
+        verify(fixture.documentMapper).updateById(document);
+    }
+
     private MockMultipartFile file() {
         return new MockMultipartFile(
                 "file",
@@ -161,6 +182,7 @@ class KnowledgeDocumentServiceTest {
     private static class Fixture {
         private final KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
         private final DocumentIndexTaskService documentIndexTaskService = mock(DocumentIndexTaskService.class);
+        private final DocumentIndexingService documentIndexingService = mock(DocumentIndexingService.class);
         private final KnowledgeDocumentService service;
 
         private Fixture(Path uploadDir) {
@@ -183,6 +205,7 @@ class KnowledgeDocumentServiceTest {
                             1_000L
                     ),
                     documentIndexTaskService,
+                    documentIndexingService,
                     List.of(new TxtDocumentTextExtractor())
             );
         }

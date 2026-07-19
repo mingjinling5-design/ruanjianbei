@@ -30,7 +30,7 @@ public class IntentClassificationService {
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern DEVICE_KEYWORD_PATTERN = Pattern.compile(
-            "(设备|机器|机组|装置|生产线|故障|异常|报警|维修|检修|维护|保养|振动|温度|压力|电压|电流|泄漏|噪音|异响|磨损|更换|拆装|安装|参数|规格|扭矩|间隙|校准|设置|调整|检查|排查|处理|解决|诊断|原因|分析|步骤|流程|方案|工单|SOP|手册|电机|泵|阀门|传感器|轴承|齿轮|皮带|密封件|变压器|motor|pump|valve|sensor|bearing|gear|belt|seal|alarm|maintenance|repair|vibration|temperature|pressure|leak)",
+            "(设备|机器|机组|装置|生产线|故障|异常|报警|维修|检修|维护|保养|振动|温度|压力|电压|电流|泄漏|噪音|异响|磨损|更换|拆装|安装|参数|规格|扭矩|间隙|校准|设置|调整|检查|排查|处理|解决|诊断|原因|分析|步骤|流程|方案|工单|SOP|手册|电机|发动机|摩托车|火花塞|气门|气缸|活塞|凸轮轴|曲轴|平衡轴|离合器|机油泵|水泵|变速鼓|拨叉|泵|阀门|传感器|轴承|齿轮|皮带|密封件|变压器|motor|engine|motorcycle|spark plug|pump|valve|sensor|bearing|gear|belt|seal|alarm|maintenance|repair|vibration|temperature|pressure|leak)",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern IRRELEVANT_KEYWORD_PATTERN = Pattern.compile(

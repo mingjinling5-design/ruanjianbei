@@ -92,6 +92,10 @@ const legacyScripts = [
 onMounted(() => {
   cleanupLegacyNavigation = installLegacyNavigation(router)
   runLegacyScripts(legacyScripts)
+  window.setTimeout(() => {
+    const backButton = document.getElementById('backPrevious')
+    if (backButton) backButton.onclick = () => { void router.push('/user/knowledge') }
+  }, 0)
 })
 
 onBeforeUnmount(() => {

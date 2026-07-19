@@ -41,7 +41,7 @@ public class WorkOrderService {
     private static final Logger log = LoggerFactory.getLogger(WorkOrderService.class);
     private static final DateTimeFormatter WORK_ORDER_NO_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-    private static final long SUMMARY_MODEL_TIMEOUT_SECONDS = 6L;
+    private static final long SUMMARY_MODEL_TIMEOUT_SECONDS = 30L;
     private static final int MAX_BATCH_SIZE = 500;
 
     private final WorkOrderMapper workOrderMapper;

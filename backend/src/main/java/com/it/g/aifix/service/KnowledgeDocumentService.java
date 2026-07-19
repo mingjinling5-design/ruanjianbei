@@ -54,6 +54,7 @@ public class KnowledgeDocumentService {
     private final StorageProperties storageProperties;
     private final MilvusProperties milvusProperties;
     private final DocumentIndexTaskService documentIndexTaskService;
+    private final DocumentIndexingService documentIndexingService;
     private final List<DocumentTextExtractor> textExtractors;
 
     public KnowledgeDocumentService(
@@ -64,6 +65,7 @@ public class KnowledgeDocumentService {
             StorageProperties storageProperties,
             MilvusProperties milvusProperties,
             DocumentIndexTaskService documentIndexTaskService,
+            DocumentIndexingService documentIndexingService,
             List<DocumentTextExtractor> textExtractors
     ) {
         this.documentMapper = documentMapper;
@@ -73,6 +75,7 @@ public class KnowledgeDocumentService {
         this.storageProperties = storageProperties;
         this.milvusProperties = milvusProperties;
         this.documentIndexTaskService = documentIndexTaskService;
+        this.documentIndexingService = documentIndexingService;
         this.textExtractors = textExtractors == null ? List.of() : List.copyOf(textExtractors);
     }
 
@@ -194,7 +197,10 @@ public class KnowledgeDocumentService {
         for (Long id : ids) {
             if ("delete".equals(action)) {
                 KnowledgeDocument document = getDocument(id);
+                documentIndexingService.deleteDocumentIndexes(id);
                 document.setDeleted(1);
+                document.setVectorStatus(VectorStatus.NOT_INDEXED);
+                document.setChunkCount(0);
                 document.setUpdatedAt(LocalDateTime.now());
                 documentMapper.updateById(document);
             } else if ("approve".equals(action)) {

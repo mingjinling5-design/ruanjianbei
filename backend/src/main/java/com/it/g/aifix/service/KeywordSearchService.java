@@ -41,6 +41,12 @@ public class KeywordSearchService {
             "(?i)(\\d+(?:\\.\\d+)?\\s*(?:mm|cm|m|n\\s*[\\u00b7.]?\\s*m|nm|v|a|kw|w|mpa|bar|psi|rpm|r/min|%|\\u6beb\\u7c73|\\u5398\\u7c73|\\u4f0f|\\u5b89|\\u5343\\u74e6|\\u725b\\u7c73|\\u8f6c/\\u5206|\\u2103))"
     );
     private static final Pattern CHINESE_SEQUENCE_PATTERN = Pattern.compile("[\\u4E00-\\u9FFF]{2,}");
+    private static final List<String> MOTORCYCLE_ENGINE_TERMS = List.of(
+            "火花塞间隙", "火花塞", "安装扭矩", "拧紧力矩", "扭矩", "进气门", "排气门",
+            "气门间隙", "间隙标准值", "标准值", "间隙", "机油加注量", "加注机油", "机油",
+            "凸轮轴", "涨紧器", "气缸头", "气缸", "活塞环", "活塞", "曲轴", "平衡轴",
+            "离合器", "机油泵", "水泵", "变速鼓", "拨叉"
+    );
 
     private final KnowledgeDocumentMapper documentMapper;
     private final KnowledgeDocumentChunkMapper chunkMapper;
@@ -497,6 +503,13 @@ public class KeywordSearchService {
         Set<String> numericUnitTokens = new LinkedHashSet<>();
         Set<String> commonTokens = new LinkedHashSet<>();
         Set<String> exactTokens = new LinkedHashSet<>();
+
+        for (String term : MOTORCYCLE_ENGINE_TERMS) {
+            if (normalizedRawQuery.contains(normalize(term))) {
+                technicalTokens.add(term);
+                exactTokens.add(term);
+            }
+        }
 
         Matcher technicalMatcher = TECHNICAL_TOKEN_PATTERN.matcher(rawQuery);
         while (technicalMatcher.find()) {

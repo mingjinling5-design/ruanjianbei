@@ -167,6 +167,19 @@ public class DocumentIndexingService {
         }
     }
 
+    @Transactional
+    public void deleteDocumentIndexes(Long documentId) {
+        vectorStoreService.deleteByDocumentId(documentId);
+        imageVectorIndexService.deleteByDocumentId(documentId);
+        if (knowledgeGraphService != null) {
+            knowledgeGraphService.deleteByDocumentId(documentId);
+        }
+        imageMapper.delete(new LambdaQueryWrapper<KnowledgeDocumentImage>()
+                .eq(KnowledgeDocumentImage::getDocumentId, documentId));
+        chunkMapper.delete(new LambdaQueryWrapper<KnowledgeDocumentChunk>()
+                .eq(KnowledgeDocumentChunk::getDocumentId, documentId));
+    }
+
     private KnowledgeDocument approvedDocument(Long documentId) {
         KnowledgeDocument document = documentMapper.selectById(documentId);
         if (document == null || Integer.valueOf(1).equals(document.getDeleted())) {

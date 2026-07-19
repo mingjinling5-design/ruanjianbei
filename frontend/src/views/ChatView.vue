@@ -53,7 +53,7 @@
           :rows="3"
           maxlength="1000"
           show-word-limit
-          placeholder="例如：DX-2025 电机控制柜运行时异响，温度升高，报警 E03"
+          placeholder="例如：摩托车发动机火花塞标准间隙和安装扭矩是多少？"
         />
         <div class="input-actions chat-actions">
           <el-button :icon="Upload">上传图片</el-button>
@@ -114,9 +114,9 @@ const previewImage = ref<ChatImageEvidence | null>(null)
 const authenticatedAssets = createAuthenticatedAssetLoader()
 const authenticatedAssetVersion = ref(0)
 const prompts = [
-  'DX-2025 电机控制柜运行时异响，温度升高，报警 E03',
-  'VF-800 变频器输出频率不稳定，如何排查？',
-  'RB-410 机器人关节运动卡顿，需要停机吗？'
+  '摩托车发动机火花塞标准间隙和安装扭矩是多少？请依据手册标明页码。',
+  '摩托车发动机进气门和排气门的间隙标准值分别是多少？请标明页码。',
+  '摩托车发动机安装完成后应加注多少机油？请区分是否更换精滤芯并标明页码。'
 ]
 const chatMessages = ref<ChatUiMessage[]>([
   { id: messageId++, role: 'assistant', content: '请描述设备型号、故障现象、报警码或上传图片，我将结合知识库给出检修建议。' }

@@ -108,6 +108,11 @@
                                     <button id="knowledgeSearchBtn" class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-6 py-2 rounded-md transition">智能检索</button>
                                 </div>
                                 <div id="searchFeedback" class="hidden text-xs text-red-500"></div>
+                                <div class="flex flex-wrap gap-2 text-[11px]">
+                                    <button type="button" data-knowledge-example="火花塞标准间隙和安装扭矩是多少？" class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1.5 text-blue-700 hover:bg-blue-100">火花塞间隙与扭矩</button>
+                                    <button type="button" data-knowledge-example="进气门和排气门的间隙标准值分别是多少？" class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1.5 text-blue-700 hover:bg-blue-100">进排气门间隙</button>
+                                    <button type="button" data-knowledge-example="发动机机油加注量是多少？" class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1.5 text-blue-700 hover:bg-blue-100">机油加注量</button>
+                                </div>
                                 <div id="semanticSuggestionPanel" class="hidden rounded-xl border border-blue-100 bg-blue-50/70 p-3">
                                     <div class="text-xs font-bold text-blue-700 mb-2">推荐关键词</div>
                                     <div id="semanticSuggestionList" class="flex flex-wrap gap-2"></div>
@@ -368,8 +373,8 @@
                                 <p class="font-bold text-gray-900 mb-1">你好，我可以读取知识库内容并辅助排查问题。</p>
                                 <p class="text-xs leading-5 text-gray-600">请输入设备名称、故障现象、工单编号，或直接描述现场情况。我会先检索知识库，再给出原因判断、排查步骤和可引用的知识原文。</p>
                                 <div class="mt-3 grid grid-cols-1 gap-2 text-[11px] text-blue-700">
-                                    <button data-kb-chat-action="quick" class="text-left bg-white/70 border border-blue-100 rounded-lg px-3 py-2 hover:bg-blue-50 transition"><i class="fa-solid fa-magnifying-glass mr-1"></i> 主变压器油温过高先排查什么？</button>
-                                    <button data-kb-chat-action="recommend" class="text-left bg-white/70 border border-blue-100 rounded-lg px-3 py-2 hover:bg-blue-50 transition"><i class="fa-solid fa-lightbulb mr-1"></i> 推荐水泵振动异常相关知识</button>
+                                    <button data-kb-chat-action="quick" class="text-left bg-white/70 border border-blue-100 rounded-lg px-3 py-2 hover:bg-blue-50 transition"><i class="fa-solid fa-magnifying-glass mr-1"></i> 摩托车发动机火花塞间隙和安装扭矩是多少？</button>
+                                    <button data-kb-chat-action="recommend" class="text-left bg-white/70 border border-blue-100 rounded-lg px-3 py-2 hover:bg-blue-50 transition"><i class="fa-solid fa-lightbulb mr-1"></i> 摩托车发动机进排气门间隙标准是多少？</button>
                                 </div>
                             </div>
                         </div>
@@ -416,6 +421,96 @@ import legacy_knowledge_graph_controller_js from '@/legacy/scripts/knowledge-gra
 
 const router = useRouter()
 let cleanupLegacyNavigation: (() => void) | undefined
+
+function unwrapApiResponse(response: any) {
+  return response && typeof response === 'object' && 'data' in response ? response.data : response
+}
+
+function parseDocumentMetadata(document: any) {
+  if (document?.metadata && typeof document.metadata === 'object') return document.metadata
+  try {
+    return document?.metadataJson ? JSON.parse(document.metadataJson) : {}
+  } catch {
+    return {}
+  }
+}
+
+async function refreshKnowledgeClassification() {
+  const api = (window as any).MaintenanceApi
+  if (!api?.listKnowledge || !api?.listKnowledgeLibraries) return
+  try {
+    const [documentResponse, libraryResponse] = await Promise.all([
+      api.listKnowledge(),
+      api.listKnowledgeLibraries()
+    ])
+    const documents = Array.isArray(unwrapApiResponse(documentResponse)) ? unwrapApiResponse(documentResponse) : []
+    const libraries = Array.isArray(unwrapApiResponse(libraryResponse)) ? unwrapApiResponse(libraryResponse) : []
+    const categoryCounts = new Map<string, number>()
+    documents.forEach((document: any) => {
+      const metadata = parseDocumentMetadata(document)
+      const category = String(metadata.category || (String(document.fileType || document.type).toUpperCase() === 'PDF' ? '检修手册' : '其他知识'))
+      categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1)
+    })
+
+    const setText = (id: string, value: string) => {
+      const element = document.getElementById(id)
+      if (element) element.textContent = value
+    }
+    setText('kb-total', String(documents.length))
+    setText('kb-case-count', String(documents.filter((item: any) => item.reviewStatus === 'APPROVED' || item.status === 'APPROVED').length))
+    setText('kb-guide-count', String(documents.filter((item: any) => item.vectorStatus === 'INDEXED').length))
+    setText('kb-total-basis', `真实接口 /api/knowledge/documents 返回 ${documents.length} 条`)
+    setText('kb-hit-basis', `覆盖 ${categoryCounts.size} 类真实知识文档`)
+
+    const categoryList = document.getElementById('knowledge-category-list')
+    if (categoryList) {
+      categoryList.innerHTML = ''
+      categoryCounts.forEach((count, name) => {
+        const row = document.createElement('li')
+        row.className = 'flex justify-between items-center rounded bg-blue-50 p-2 font-medium text-blue-600'
+        const label = document.createElement('span')
+        label.textContent = name
+        const value = document.createElement('span')
+        value.className = 'text-xs text-blue-400'
+        value.textContent = String(count)
+        row.append(label, value)
+        categoryList.appendChild(row)
+      })
+    }
+
+    const spaceList = document.getElementById('knowledge-space-list')
+    if (spaceList) {
+      spaceList.innerHTML = ''
+      libraries.forEach((library: any) => {
+        const row = document.createElement('li')
+        row.className = 'rounded-lg border border-blue-100 bg-blue-50/70 p-2'
+        const title = document.createElement('div')
+        title.className = 'flex items-center justify-between gap-2 font-medium text-blue-700'
+        const name = document.createElement('span')
+        name.textContent = String(library.name || '未命名知识库')
+        const count = document.createElement('span')
+        count.className = 'text-xs text-blue-500'
+        count.textContent = String(library.itemCount || 0)
+        title.append(name, count)
+        row.appendChild(title)
+        spaceList.appendChild(row)
+      })
+    }
+  } catch (error) {
+    console.warn('[knowledge] failed to refresh real classification:', error)
+  }
+}
+
+function handleKnowledgeExampleClick(event: Event) {
+  const target = event.target as HTMLElement | null
+  const example = target?.closest<HTMLElement>('[data-knowledge-example]')
+  if (!example) return
+  const input = document.getElementById('knowledgeSearchInput') as HTMLInputElement | null
+  if (!input) return
+  input.value = example.dataset.knowledgeExample || ''
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  document.getElementById('knowledgeSearchBtn')?.click()
+}
 
 const userKnowledgeGovernanceScript = `
 (function() {
@@ -531,10 +626,14 @@ const legacyScripts = [
 
 onMounted(() => {
   cleanupLegacyNavigation = installLegacyNavigation(router)
-  runLegacyScripts(legacyScripts)
+  runLegacyScripts(legacyScripts.filter(({ name }) => name !== "UserKnowledgeCompleteView-inline-4.js"))
+  const root = document.querySelector<HTMLElement>('.legacy-static-page')
+  root?.addEventListener('click', handleKnowledgeExampleClick)
+  window.setTimeout(refreshKnowledgeClassification, 400)
 })
 
 onBeforeUnmount(() => {
+  document.querySelector<HTMLElement>('.legacy-static-page')?.removeEventListener('click', handleKnowledgeExampleClick)
   cleanupLegacyNavigation?.()
 })
 </script>

@@ -59,7 +59,7 @@ const searched = ref(true)
 const loading = ref(false)
 const equipmentModels = ref<EquipmentModel[]>([])
 const results = ref<SearchResultItem[]>([])
-const searchForm = reactive({ model: 'DX-2025', level: '二级', text: '运行时异响，设备温度升高，疑似轴承故障' })
+const searchForm = reactive({ model: '摩托车发动机', level: '二级', text: '火花塞标准间隙和安装扭矩是多少？' })
 
 async function handleSearch() {
   if (loading.value) return

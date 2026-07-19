@@ -111,6 +111,14 @@ public class KnowledgeGraphService {
         return Map.of("documentId", documentId, "entityCount", entities.size(), "relationCount", relationMapper.selectCount(new LambdaQueryWrapper<KnowledgeGraphRelation>().eq(KnowledgeGraphRelation::getDocumentId, documentId)));
     }
 
+    @Transactional
+    public void deleteByDocumentId(Long documentId) {
+        relationMapper.delete(new LambdaQueryWrapper<KnowledgeGraphRelation>()
+                .eq(KnowledgeGraphRelation::getDocumentId, documentId));
+        entityMapper.delete(new LambdaQueryWrapper<KnowledgeGraphEntity>()
+                .eq(KnowledgeGraphEntity::getDocumentId, documentId));
+    }
+
     public Map<String, Object> graph(Long documentId, String keyword, Integer limit) {
         int max = limit == null || limit < 1 ? 100 : Math.min(limit, 500);
         LambdaQueryWrapper<KnowledgeGraphEntity> wrapper = new LambdaQueryWrapper<KnowledgeGraphEntity>()

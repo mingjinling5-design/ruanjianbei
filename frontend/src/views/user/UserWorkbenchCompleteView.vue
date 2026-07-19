@@ -273,6 +273,11 @@
 
                 <div id="chat-input-area" class="p-4 bg-white border-t border-gray-100">
                     <div id="attachment-area" class="hidden flex flex-wrap gap-2 mb-3"></div>
+                    <div class="mb-2 flex flex-wrap gap-2 text-[11px]">
+                        <button type="button" data-workbench-example="摩托车发动机火花塞标准间隙和安装扭矩是多少？请依据维修手册标明页码。" class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1.5 text-blue-700 hover:bg-blue-100">火花塞间隙与扭矩</button>
+                        <button type="button" data-workbench-example="摩托车发动机进气门和排气门的间隙标准值分别是多少？请标明手册页码。" class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1.5 text-blue-700 hover:bg-blue-100">进排气门间隙</button>
+                        <button type="button" data-workbench-example="摩托车发动机安装完成后应加注多少机油？请区分是否更换精滤芯并标明页码。" class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1.5 text-blue-700 hover:bg-blue-100">机油加注量</button>
+                    </div>
                     <textarea id="chatInput" rows="3" class="w-full resize-none rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100" placeholder="请输入设备问题、故障现象或检修需求..."></textarea>
                     <div class="flex items-center justify-between mt-3">
                         <div class="flex items-center gap-2">
@@ -281,9 +286,11 @@
                             <button id="quoteOrderBtn" class="h-9 rounded-lg border border-blue-100 bg-blue-50 px-3 text-xs font-medium text-blue-700 hover:bg-blue-100 transition"><i class="fa-solid fa-file-lines mr-1"></i>引用当前工单</button>
                         </div>
                         <div class="flex items-center gap-2">
+                            <button id="smartWorkOrderBtn" type="button" class="h-9 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-700 hover:bg-emerald-100"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>生成并提交智能工单</button>
                             <button id="sendBtn" class="h-9 rounded-lg bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700 transition shadow-sm"><i class="fa-solid fa-paper-plane mr-1"></i>发送</button>
                         </div>
                     </div>
+                    <div id="smartWorkOrderStatus" class="mt-2 hidden text-xs"></div>
                 </div>
             </aside>
 
@@ -309,6 +316,88 @@ const router = useRouter()
 let cleanupLegacyNavigation: (() => void) | undefined
 let protectedImageObserver: MutationObserver | undefined
 const authenticatedAssets = createAuthenticatedAssetLoader()
+
+function selectMotorcycleEngineByDefault(force = false) {
+  const select = document.getElementById('deviceSelect') as HTMLSelectElement | null
+  if (!select || (!force && localStorage.getItem('workbench-chat-device-id'))) return
+  const option = Array.from(select.options).find(item => item.textContent?.includes('摩托车发动机'))
+  if (!option) return
+  select.value = option.value
+  select.dispatchEvent(new Event('change', { bubbles: true }))
+}
+
+function setSmartWorkOrderStatus(message: string, success: boolean) {
+  const status = document.getElementById('smartWorkOrderStatus')
+  if (!status) return
+  status.textContent = message
+  status.className = `mt-2 text-xs ${success ? 'text-emerald-600' : 'text-red-600'}`
+}
+
+async function submitSmartWorkOrderFromWorkbench() {
+  const api = (window as any).MaintenanceApi
+  const input = document.getElementById('chatInput') as HTMLTextAreaElement | null
+  const select = document.getElementById('deviceSelect') as HTMLSelectElement | null
+  const button = document.getElementById('smartWorkOrderBtn') as HTMLButtonElement | null
+  const faultPhenomenon = input?.value.trim() || ''
+  if (!api?.generateWorkOrderSummary || !api?.submitSmartWorkOrder) {
+    setSmartWorkOrderStatus('真实智能工单接口尚未加载，请刷新页面后重试。', false)
+    return
+  }
+  if (!faultPhenomenon) {
+    setSmartWorkOrderStatus('请先输入故障现象或点击一个经典示例。', false)
+    input?.focus()
+    return
+  }
+  const deviceId = Number(select?.value || 0) || undefined
+  const deviceName = select?.selectedOptions[0]?.textContent?.trim() || '摩托车发动机'
+  button?.setAttribute('disabled', 'true')
+  setSmartWorkOrderStatus('正在调用真实千问生成工单总结...', true)
+  try {
+    const summaryResponse = await api.generateWorkOrderSummary({
+      deviceId,
+      deviceName,
+      deviceModel: deviceName,
+      faultPhenomenon,
+      knowledgeSources: [],
+      completedSteps: []
+    })
+    const summary = summaryResponse?.data ?? summaryResponse
+    if (summary?.generationMode !== 'LLM') {
+      throw new Error('千问未成功生成工单总结，本次未提交，避免规则文本冒充 AI 工单。')
+    }
+    const orderResponse = await api.submitSmartWorkOrder({
+      ...summary,
+      deviceId,
+      deviceName,
+      deviceModel: deviceName,
+      faultPhenomenon,
+      title: `${deviceName} 智能检修工单`,
+      source: '真实千问 + 云端知识库'
+    })
+    const order = orderResponse?.data ?? orderResponse
+    setSmartWorkOrderStatus(`智能工单已真实入库：${order?.workOrderNo || order?.code || order?.id || '已创建'}`, true)
+  } catch (error) {
+    setSmartWorkOrderStatus(error instanceof Error ? error.message : '智能工单创建失败', false)
+  } finally {
+    button?.removeAttribute('disabled')
+  }
+}
+
+function handleWorkbenchEnhancementClick(event: Event) {
+  const target = event.target as HTMLElement | null
+  const example = target?.closest<HTMLElement>('[data-workbench-example]')
+  if (example) {
+    selectMotorcycleEngineByDefault(true)
+    const input = document.getElementById('chatInput') as HTMLTextAreaElement | null
+    if (input) {
+      input.value = example.dataset.workbenchExample || ''
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.focus()
+    }
+    return
+  }
+  if (target?.closest('#smartWorkOrderBtn')) void submitSmartWorkOrderFromWorkbench()
+}
 
 function hydrateProtectedImages(root: ParentNode) {
   root.querySelectorAll<HTMLImageElement>('img[data-role="reference-image"]').forEach((image) => {
@@ -407,6 +496,8 @@ onMounted(() => {
   cleanupLegacyNavigation = installLegacyNavigation(router)
   runLegacyScripts(legacyScripts)
   const root = document.querySelector<HTMLElement>('.legacy-static-page')
+  root?.addEventListener('click', handleWorkbenchEnhancementClick)
+  window.setTimeout(selectMotorcycleEngineByDefault, 350)
   if (root) {
     hydrateProtectedImages(root)
     protectedImageObserver = new MutationObserver(() => hydrateProtectedImages(root))
@@ -415,6 +506,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  document.querySelector<HTMLElement>('.legacy-static-page')?.removeEventListener('click', handleWorkbenchEnhancementClick)
   protectedImageObserver?.disconnect()
   authenticatedAssets.revokeAll()
   cleanupLegacyNavigation?.()
