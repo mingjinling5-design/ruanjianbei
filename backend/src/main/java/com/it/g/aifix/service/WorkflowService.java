@@ -5,8 +5,6 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.entity.SopTemplate;
 import com.it.g.aifix.mapper.SopTemplateMapper;
-import com.it.g.aifix.security.AuthPrincipal;
-import com.it.g.aifix.security.UserContextHolder;
 import com.it.g.aifix.service.model.LanguageModelService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -92,15 +90,7 @@ public class WorkflowService {
         }
 
         final String guidePrompt = prompt;
-        AuthPrincipal principal = UserContextHolder.get();
-        CompletableFuture<String> guideFuture = CompletableFuture.supplyAsync(() -> {
-            UserContextHolder.set(principal);
-            try {
-                return languageModelService.chat(null, guidePrompt);
-            } finally {
-                UserContextHolder.clear();
-            }
-        });
+        CompletableFuture<String> guideFuture = CompletableFuture.supplyAsync(() -> languageModelService.chat(null, guidePrompt));
         try {
             String llmResult = guideFuture.get(GUIDE_MODEL_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             List<Map<String, Object>> steps = parseGuideSteps(llmResult, basis);
@@ -125,6 +115,8 @@ public class WorkflowService {
         step1.put("risk", "\u9ad8");
         step1.put("content", "\u5148\u6267\u884c\u505c\u673a\u65ad\u7535\u5e76\u6302\u724c\u4e0a\u9501\u3002\u4f9d\u636e\uff1a" + basis);
         step1.put("tip", "\u7981\u6b62\u5e26\u7535\u5f00\u76d6\u3002");
+        step1.put("required", true);
+        step1.put("safetyChecks", List.of("\u8bbe\u5907\u5df2\u505c\u673a", "\u4e3b\u7535\u6e90\u5df2\u65ad\u5f00", "\u6302\u724c\u4e0a\u9501\u5df2\u5b8c\u6210"));
         step1.put("status", "current");
         fallback.add(step1);
 
@@ -135,6 +127,8 @@ public class WorkflowService {
         step2.put("risk", "\u4e2d");
         step2.put("content", "\u590d\u6838\u62a5\u8b66\u8bb0\u5f55\u4e0e\u8bbe\u5907\u8fd0\u884c\u53c2\u6570\u3002");
         step2.put("tip", "\u4fdd\u7559\u539f\u59cb\u65e5\u5fd7\u3002");
+        step2.put("required", true);
+        step2.put("measurementFields", List.of(Map.of("name", "\u62a5\u8b66\u7801/\u5173\u952e\u53c2\u6570", "unit", "", "required", true)));
         step2.put("status", "locked");
         fallback.add(step2);
 
@@ -145,6 +139,7 @@ public class WorkflowService {
         step3.put("risk", "\u4e2d");
         step3.put("content", "\u68c0\u67e5\u98ce\u6247\u3001\u6ee4\u7f51\u3001\u8f74\u627f\u548c\u6e29\u5ea6\u4f20\u611f\u5668\u3002");
         step3.put("tip", "\u5148\u5916\u89c2\u540e\u6d4b\u91cf\u3002");
+        step3.put("required", true);
         step3.put("status", "locked");
         fallback.add(step3);
 
@@ -155,6 +150,8 @@ public class WorkflowService {
         step4.put("risk", "\u4f4e");
         step4.put("content", "\u590d\u4f4d\u540e\u8bd5\u8fd0\u884c\u5e76\u8bb0\u5f55\u7ed3\u679c\u3002");
         step4.put("tip", "\u8fde\u7eed\u89c2\u5bdf\u4e0d\u5c11\u4e8e 10 \u5206\u949f\u3002");
+        step4.put("required", true);
+        step4.put("measurementFields", List.of(Map.of("name", "\u590d\u6d4b\u7ed3\u8bba", "unit", "", "required", true)));
         step4.put("status", "locked");
         fallback.add(step4);
 
@@ -190,6 +187,9 @@ public class WorkflowService {
                 step.put("risk", String.valueOf(raw.getOrDefault("risk", "\u4e2d")));
                 step.put("content", String.valueOf(raw.getOrDefault("content", "")));
                 step.put("tip", String.valueOf(raw.getOrDefault("tip", "")));
+                step.put("required", raw.getOrDefault("required", Boolean.TRUE));
+                step.put("safetyChecks", raw.getOrDefault("safetyChecks", List.of()));
+                step.put("measurementFields", raw.getOrDefault("measurementFields", List.of()));
                 step.put("status", i == 0 ? "current" : "locked");
                 steps.add(step);
             }

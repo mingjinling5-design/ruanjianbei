@@ -6,6 +6,8 @@ import com.it.g.aifix.dto.RegisterRequest;
 import com.it.g.aifix.security.RequireRoles;
 import com.it.g.aifix.service.DashboardService;
 import com.it.g.aifix.service.FrontendIntegrationService;
+import com.it.g.aifix.service.NotificationService;
+import com.it.g.aifix.service.FileStorageService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -21,6 +23,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.core.io.Resource;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 
 import java.util.List;
 import java.util.Map;
@@ -31,10 +36,16 @@ import java.util.Map;
 public class FrontendIntegrationController {
     private final FrontendIntegrationService integrationService;
     private final DashboardService dashboardService;
+    private final NotificationService notificationService;
 
-    public FrontendIntegrationController(FrontendIntegrationService integrationService, DashboardService dashboardService) {
+    public FrontendIntegrationController(
+            FrontendIntegrationService integrationService,
+            DashboardService dashboardService,
+            NotificationService notificationService
+    ) {
         this.integrationService = integrationService;
         this.dashboardService = dashboardService;
+        this.notificationService = notificationService;
     }
 
     @GetMapping("/admin/overview")
@@ -57,7 +68,7 @@ public class FrontendIntegrationController {
     }
 
     @PostMapping("/knowledge/libraries")
-    @RequireRoles({RoleCodes.ADMINISTRATOR})
+    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
     @Operation(summary = "创建知识库目录")
     public ApiResponse<Map<String, Object>> createKnowledgeLibrary(@RequestBody Map<String, Object> body) {
         return ApiResponse.success(integrationService.createLibrary(body));
@@ -70,6 +81,13 @@ public class FrontendIntegrationController {
         return ApiResponse.success(integrationService.updateLibrary(id, body));
     }
 
+    @DeleteMapping("/knowledge/libraries/{id}")
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
+    @Operation(summary = "删除知识库目录", description = "仅允许删除不包含有效知识条目的空知识库，采用逻辑删除保留历史记录。")
+    public ApiResponse<Map<String, Object>> deleteKnowledgeLibrary(@PathVariable Long id) {
+        return ApiResponse.success(integrationService.deleteLibrary(id));
+    }
+
     @GetMapping("/knowledge/{id}")
     @Operation(summary = "查询知识条目详情")
     public ApiResponse<Map<String, Object>> knowledgeDetail(@PathVariable Long id) {
@@ -77,21 +95,18 @@ public class FrontendIntegrationController {
     }
 
     @PostMapping("/knowledge/items")
-    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "新增文本知识条目")
     public ApiResponse<Map<String, Object>> createKnowledgeItem(@RequestBody Map<String, Object> body) {
         return ApiResponse.success(integrationService.createKnowledgeItem(body));
     }
 
     @PutMapping("/knowledge/items/{id}")
-    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "更新知识条目")
     public ApiResponse<Map<String, Object>> updateKnowledgeItem(@PathVariable Long id, @RequestBody Map<String, Object> body) {
         return ApiResponse.success(integrationService.updateKnowledgeItem(id, body));
     }
 
     @DeleteMapping("/knowledge/items/{id}")
-    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "删除知识条目")
     public ApiResponse<Map<String, Object>> deleteKnowledgeItem(@PathVariable Long id) {
         return ApiResponse.success(integrationService.deleteKnowledgeItem(id));
@@ -113,6 +128,15 @@ public class FrontendIntegrationController {
     @Operation(summary = "查询附件详情")
     public ApiResponse<Map<String, Object>> attachmentDetail(@PathVariable Long id) {
         return ApiResponse.success(integrationService.getAttachment(id));
+    }
+
+    @GetMapping("/attachments/{id}/file")
+    @Operation(summary = "下载附件")
+    public ResponseEntity<Resource> attachmentFile(@PathVariable Long id) {
+        FileStorageService.StoredFile file = integrationService.downloadAttachment(id);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(file.contentType()))
+                .body(file.resource());
     }
 
     @DeleteMapping("/attachments/{id}")
@@ -175,6 +199,21 @@ public class FrontendIntegrationController {
         return ApiResponse.success(integrationService.createUser(request));
     }
 
+    @PatchMapping("/admin/users/{id}")
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
+    @Operation(summary = "更新用户权限档案")
+    public ApiResponse<Map<String, Object>> updateUser(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {
+        return ApiResponse.success(integrationService.updateUser(id, body));
+    }
+
+    @PostMapping("/admin/users/{id}/reset-password")
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
+    @Operation(summary = "管理员重置用户密码")
+    public ApiResponse<Void> resetUserPassword(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        integrationService.resetUserPassword(id, String.valueOf(body.getOrDefault("newPassword", "")));
+        return ApiResponse.success();
+    }
+
     @GetMapping("/admin/logs")
     @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "查询管理员操作日志")
@@ -199,16 +238,14 @@ public class FrontendIntegrationController {
     }
 
     @GetMapping("/notifications")
-    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "查询通知")
     public ApiResponse<List<Map<String, Object>>> notifications(@RequestParam(required = false) String status) {
-        return ApiResponse.success(integrationService.listNotifications(status));
+        return ApiResponse.success(notificationService.listNotifications(status));
     }
 
     @PostMapping("/notifications/{id}/read")
-    @RequireRoles({RoleCodes.ADMINISTRATOR})
     @Operation(summary = "标记通知已读")
-    public ApiResponse<Map<String, Object>> markNotificationRead(@PathVariable Long id) {
-        return ApiResponse.success(integrationService.markNotificationRead(id));
+    public ApiResponse<Map<String, Object>> markNotificationRead(@PathVariable String id) {
+        return ApiResponse.success(notificationService.markNotificationRead(id));
     }
 }

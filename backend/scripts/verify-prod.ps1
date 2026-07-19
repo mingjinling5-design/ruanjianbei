@@ -30,8 +30,8 @@
 
 param(
     [string]$BaseUrl,
-    [string]$Username = "admin",
-    [string]$Password = "123456",
+    [string]$Username = $env:AIFIX_VERIFY_USERNAME,
+    [string]$Password = $env:AIFIX_VERIFY_PASSWORD,
     [switch]$RequireModelSuccess
 )
 
@@ -94,49 +94,6 @@ function Invoke-SafeRest {
     }
 
     return Invoke-RestMethod @params
-}
-
-function Read-Utf8ResponseText {
-    param([object]$Response)
-    $stream = $Response.GetResponseStream()
-    if ($null -eq $stream) {
-        return ""
-    }
-    $memory = New-Object System.IO.MemoryStream
-    try {
-        $stream.CopyTo($memory)
-        return [System.Text.Encoding]::UTF8.GetString($memory.ToArray())
-    } finally {
-        $memory.Dispose()
-        $stream.Dispose()
-    }
-}
-
-function Invoke-SafeJsonRest {
-    param(
-        [string]$Uri,
-        [string]$Method = "Get",
-        [hashtable]$Headers = @{},
-        [string]$Body,
-        [int]$TimeoutSec = 15
-    )
-
-    try {
-        return Invoke-SafeRest -Uri $Uri -Method $Method -Headers $Headers -Body $Body -TimeoutSec $TimeoutSec
-    } catch [System.Net.WebException] {
-        $errorResponse = $_.Exception.Response
-        if ($null -ne $errorResponse) {
-            $errorText = Read-Utf8ResponseText -Response $errorResponse
-            if (-not [string]::IsNullOrWhiteSpace($errorText)) {
-                try {
-                    return $errorText | ConvertFrom-Json
-                } catch {
-                    throw "HTTP $([int]$errorResponse.StatusCode) $($errorResponse.StatusDescription): $errorText"
-                }
-            }
-        }
-        throw
-    }
 }
 
 function Is-ExternalModelFailure {
@@ -226,6 +183,13 @@ if ([string]::IsNullOrWhiteSpace($BaseUrl)) {
     $BaseUrl = "http://localhost:$port"
 }
 $BaseUrl = $BaseUrl.TrimEnd("/")
+
+if ([string]::IsNullOrWhiteSpace($Username) -or [string]::IsNullOrWhiteSpace($Password)) {
+    throw "Set AIFIX_VERIFY_USERNAME and AIFIX_VERIFY_PASSWORD, or pass -Username and -Password explicitly."
+}
+if ($Password -in @("123456", "password", "admin", "aifix123")) {
+    throw "Production verification refuses a known default password."
+}
 
 Write-Host "========================================"
 Write-Host " Production Verification"
@@ -448,7 +412,7 @@ if (-not [string]::IsNullOrWhiteSpace($jwtToken)) {
             useKnowledge   = "false"
         } | ConvertTo-Json -Depth 8
 
-        $chat = Invoke-SafeJsonRest `
+        $chat = Invoke-SafeRest `
             -Uri "$BaseUrl/api/chat" `
             -Method Post `
             -Headers $headers `

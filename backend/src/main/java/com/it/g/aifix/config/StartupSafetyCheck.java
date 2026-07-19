@@ -71,8 +71,9 @@ public class StartupSafetyCheck implements ApplicationRunner {
         validateDatabasePassword(failures);
         validateDemoData(failures);
         validateDevAuth(failures);
+        validateApiDocs(failures);
+        validateCors(failures);
         validateQwenApiKey(failures);
-        validateMimo(failures);
         validateMilvus(failures);
 
         if (!failures.isEmpty()) {
@@ -125,6 +126,25 @@ public class StartupSafetyCheck implements ApplicationRunner {
         }
     }
 
+    private void validateApiDocs(List<String> failures) {
+        boolean apiDocsEnabled = environment.getProperty("springdoc.api-docs.enabled", Boolean.class, false);
+        if (apiDocsEnabled) {
+            failures.add("AIFIX_API_DOCS_ENABLED must be false");
+        }
+    }
+
+    private void validateCors(List<String> failures) {
+        String allowedOrigins = firstNonBlank(
+                environment.getProperty("aifix.cors.allowed-origins"),
+                environment.getProperty("AIFIX_CORS_ALLOWED_ORIGINS")
+        );
+        if (allowedOrigins != null && Arrays.stream(allowedOrigins.split(","))
+                .map(String::strip)
+                .anyMatch("*"::equals)) {
+            failures.add("AIFIX_CORS_ALLOWED_ORIGINS must not contain wildcard origins");
+        }
+    }
+
     private void validateQwenApiKey(List<String> failures) {
         if (!isQwenRequired()) {
             return;
@@ -137,21 +157,6 @@ public class StartupSafetyCheck implements ApplicationRunner {
         );
         if (isBlank(apiKey)) {
             failures.add("DASHSCOPE_API_KEY must be configured when qwen capabilities are enabled");
-        }
-    }
-
-    private void validateMimo(List<String> failures) {
-        if (!isMimoRequired()) {
-            return;
-        }
-        AiProperties.MimoProvider mimo = aiProperties == null || aiProperties.providers() == null
-                ? null
-                : aiProperties.providers().mimo();
-        if (mimo == null || isBlank(mimo.apiKey())) {
-            failures.add("MIMO_API_KEY must be configured when mimo chat provider is enabled");
-        }
-        if (mimo == null || isBlank(mimo.baseUrl())) {
-            failures.add("MIMO_BASE_URL must be configured when mimo chat provider is enabled");
         }
     }
 
@@ -176,10 +181,6 @@ public class StartupSafetyCheck implements ApplicationRunner {
                 || isProvider(aiProperties == null ? null : aiProperties.imageDescription(), "qwen")
                 || isProvider(aiProperties == null ? null : aiProperties.imageEdit(), "qwen")
                 || isProvider(aiProperties == null ? null : aiProperties.rerank(), "qwen");
-    }
-
-    private boolean isMimoRequired() {
-        return isProvider(aiProperties == null ? null : aiProperties.chat(), "mimo");
     }
 
     private boolean isVectorRetrievalRequired() {

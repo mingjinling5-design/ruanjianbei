@@ -458,6 +458,49 @@ select {
     padding: 12px 12px 88px;
   }
 
+  .user-primary-nav {
+    display: flex;
+    height: auto !important;
+    min-width: 0;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 12px;
+    padding: 12px !important;
+  }
+
+  .user-primary-nav > :first-child {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .user-primary-nav > :first-child > span {
+    overflow: hidden;
+    font-size: 16px !important;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .user-primary-nav > :nth-child(2) {
+    order: 3;
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .user-primary-nav > :nth-child(2)::-webkit-scrollbar {
+    display: none;
+  }
+
+  .user-primary-nav > :nth-child(2) > a {
+    flex: 0 0 auto;
+    padding: 8px 12px !important;
+    white-space: nowrap;
+  }
+
   .el-button {
     min-height: 42px;
   }

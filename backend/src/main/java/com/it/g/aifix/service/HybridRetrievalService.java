@@ -16,6 +16,7 @@ import com.it.g.aifix.mapper.KnowledgeDocumentMapper;
 import com.it.g.aifix.service.ai.rerank.RerankCandidate;
 import com.it.g.aifix.service.ai.rerank.RerankResult;
 import com.it.g.aifix.service.ai.rerank.RerankService;
+import com.it.g.aifix.service.ai.rerank.LocalLexicalRerankService;
 import com.it.g.aifix.service.model.EmbeddingModelService;
 import com.it.g.aifix.service.vector.ImageVectorSearchResult;
 import com.it.g.aifix.service.vector.ImageVectorStoreService;
@@ -24,6 +25,7 @@ import com.it.g.aifix.service.vector.VectorSearchResult;
 import com.it.g.aifix.service.vector.VectorStoreService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.net.URLEncoder;
@@ -49,7 +51,8 @@ public class HybridRetrievalService {
     private static final int DEFAULT_IMAGE_TOP_K = 3;
     private static final int MAX_TOP_K = 20;
     private static final int MAX_RERANK_CANDIDATES = 20;
-    private static final double MIN_RELEVANCE_SCORE = 0.35;
+    private static final double HOSTED_MIN_RELEVANCE_SCORE = 0.35;
+    private static final double LOCAL_MIN_RELEVANCE_SCORE = 0.08;
     private static final int RRF_K = 60;
     private static final double EXACT_SIGNAL_BOOST = 1.3;
     private static final Pattern TECHNICAL_CONSTRAINT_PATTERN = Pattern.compile(
@@ -66,6 +69,7 @@ public class HybridRetrievalService {
     private final KnowledgeDocumentImageMapper imageMapper;
     private final ObjectMapper objectMapper;
     private final RagSourceLocationFactory sourceLocationFactory;
+    private KnowledgeGraphService knowledgeGraphService;
 
     public HybridRetrievalService(
             EmbeddingModelService embeddingModelService,
@@ -89,6 +93,11 @@ public class HybridRetrievalService {
         this.imageMapper = imageMapper;
         this.objectMapper = objectMapper;
         this.sourceLocationFactory = sourceLocationFactory;
+    }
+
+    @Autowired(required = false)
+    void setKnowledgeGraphService(KnowledgeGraphService knowledgeGraphService) {
+        this.knowledgeGraphService = knowledgeGraphService;
     }
 
     public HybridRetrievalResponse retrieve(String queryText, Long deviceId, Integer textTopK, Integer imageTopK) {
@@ -163,6 +172,14 @@ public class HybridRetrievalService {
         List<RagEvidence> keywordTextEvidences = recallOptions.keyword()
                 ? safeKeywordTextSearch(query, filter, textLimit)
                 : List.of();
+        List<RagEvidence> graphTextEvidences = recallOptions.keyword()
+                ? safeKnowledgeGraphSearch(query, filter, textLimit)
+                : List.of();
+        if (!graphTextEvidences.isEmpty()) {
+            List<RagEvidence> combined = new ArrayList<>(keywordTextEvidences);
+            combined.addAll(graphTextEvidences);
+            keywordTextEvidences = combined;
+        }
         List<RagEvidence> keywordImageEvidences = recallOptions.keyword()
                 ? safeKeywordImageSearch(query, filter, imageLimit)
                 : List.of();
@@ -203,8 +220,11 @@ public class HybridRetrievalService {
         merged = filterMergedByTechnicalConstraints(query, merged, fusedTextEvidences);
         double confidence = extractConfidence(merged);
         boolean hasGenuineRerank = hasGenuineRerankScore(merged);
-        if (hasGenuineRerank && confidence < MIN_RELEVANCE_SCORE && !hasDeterministicRecallEvidence(merged)) {
-            log.info("Retrieval confidence {} below threshold {}, returning empty evidences", confidence, MIN_RELEVANCE_SCORE);
+        double minRelevanceScore = rerankService instanceof LocalLexicalRerankService
+                ? LOCAL_MIN_RELEVANCE_SCORE
+                : HOSTED_MIN_RELEVANCE_SCORE;
+        if (hasGenuineRerank && confidence < minRelevanceScore && !hasDeterministicRecallEvidence(merged)) {
+            log.info("Retrieval confidence {} below threshold {}, returning empty evidences", confidence, minRelevanceScore);
             return new HybridRetrievalResponse(query, List.of(), List.of(), List.of(), confidence);
         }
         if (!supportsTechnicalConstraints(query, merged)) {
@@ -266,6 +286,17 @@ public class HybridRetrievalService {
             return results == null ? List.of() : results;
         } catch (Exception exception) {
             log.warn("关键词图片检索失败，已降级返回空结果: {}", exception.getMessage());
+            return List.of();
+        }
+    }
+
+    private List<RagEvidence> safeKnowledgeGraphSearch(String query, VectorSearchFilter filter, int topK) {
+        if (knowledgeGraphService == null) return List.of();
+        try {
+            List<RagEvidence> results = knowledgeGraphService.searchEvidence(query, filter == null ? null : filter.deviceId(), topK);
+            return results == null ? List.of() : results;
+        } catch (Exception exception) {
+            log.warn("知识图谱检索失败，已降级返回空结果: {}", exception.getMessage());
             return List.of();
         }
     }
@@ -534,14 +565,14 @@ public class HybridRetrievalService {
                             "fusionMethod", "RRF"
                     ));
                 })
-                .sorted(evidenceScoreComparator())
+                .sorted(Comparator.comparing((RagEvidence evidence) -> safeScore(evidence.score())).reversed())
                 .limit(Math.max(0, limit))
                 .toList();
     }
 
     private List<RagEvidence> sortDesc(List<RagEvidence> evidences) {
         return evidences.stream()
-                .sorted(evidenceScoreComparator())
+                .sorted(Comparator.comparing((RagEvidence e) -> safeScore(e.score())).reversed())
                 .toList();
     }
 
@@ -765,7 +796,7 @@ public class HybridRetrievalService {
             return evidences == null ? List.of() : evidences;
         }
         return evidences.stream()
-                .filter(evidence -> evidenceSupportsTechnicalConstraints(evidence, constraints))
+                .filter(evidence -> evidenceSupportsTechnicalConstraintScope(evidence, constraints))
                 .toList();
     }
 
@@ -779,7 +810,7 @@ public class HybridRetrievalService {
             return imageEvidences == null ? List.of() : imageEvidences;
         }
         return imageEvidences.stream()
-                .filter(image -> evidenceSupportsTechnicalConstraints(image, constraints)
+                .filter(image -> evidenceSupportsTechnicalConstraintScope(image, constraints)
                         || isRelatedToAnyTextEvidence(image, supportedTextEvidences))
                 .toList();
     }
@@ -794,7 +825,7 @@ public class HybridRetrievalService {
             return merged == null ? List.of() : merged;
         }
         return merged.stream()
-                .filter(evidence -> evidenceSupportsTechnicalConstraints(evidence, constraints)
+                .filter(evidence -> evidenceSupportsTechnicalConstraintScope(evidence, constraints)
                         || (evidence.evidenceType() == RagEvidenceType.IMAGE
                         && isRelatedToAnyTextEvidence(evidence, supportedTextEvidences)))
                 .toList();
@@ -818,6 +849,26 @@ public class HybridRetrievalService {
             }
         }
         return true;
+    }
+
+    private boolean evidenceSupportsTechnicalConstraintScope(RagEvidence evidence, Set<String> constraints) {
+        if (constraints == null || constraints.size() <= 1) {
+            return evidenceSupportsTechnicalConstraints(evidence, constraints);
+        }
+        String evidenceText = normalizeForKey(joinEvidenceSearchText(List.of(evidence)));
+        if (evidenceText.isBlank()) {
+            return false;
+        }
+        String compactEvidenceText = evidenceText.replace(" ", "");
+        for (String token : constraints) {
+            String normalizedToken = normalizeForKey(token);
+            if (!normalizedToken.isBlank()
+                    && (evidenceText.contains(normalizedToken)
+                    || compactEvidenceText.contains(normalizedToken.replace(" ", "")))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean isRelatedToAnyTextEvidence(RagEvidence image, List<RagEvidence> textEvidences) {
@@ -929,7 +980,9 @@ public class HybridRetrievalService {
             }
             return ordered.values().stream().limit(Math.max(0, topK)).toList();
         } catch (Exception exception) {
-            log.warn("Rerank 重排序失败，已降级返回原始排序结果", exception);
+            String message = exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
+            log.warn("Rerank 重排序失败，已降级返回原始排序结果: {}", message);
+            log.debug("Rerank failure details", exception);
             return sortAndLimit(evidences, topK);
         }
     }
@@ -1008,7 +1061,7 @@ public class HybridRetrievalService {
 
     private List<RagEvidence> sortAndLimit(List<RagEvidence> evidences, int limit) {
         return evidences.stream()
-                .sorted(evidenceScoreComparator())
+                .sorted(Comparator.comparing((RagEvidence evidence) -> safeScore(evidence.score())).reversed())
                 .limit(Math.max(0, limit))
                 .toList();
     }
@@ -1158,29 +1211,6 @@ public class HybridRetrievalService {
 
     private double safeScore(Double score) {
         return score == null ? 0.0D : score;
-    }
-
-    private Comparator<RagEvidence> evidenceScoreComparator() {
-        return Comparator.comparingDouble((RagEvidence evidence) -> safeScore(evidence.score())).reversed()
-                .thenComparing(Comparator.comparingDouble((RagEvidence evidence) -> metadataScore(evidence, "rawExactScore")).reversed());
-    }
-
-    private double metadataScore(RagEvidence evidence, String key) {
-        if (evidence == null || evidence.metadata() == null) {
-            return 0.0D;
-        }
-        Object value = evidence.metadata().get(key);
-        if (value instanceof Number number) {
-            return number.doubleValue();
-        }
-        if (value instanceof String text) {
-            try {
-                return Double.parseDouble(text);
-            } catch (NumberFormatException ignored) {
-                return 0.0D;
-            }
-        }
-        return 0.0D;
     }
 
     private double normalizedScore(Double score) {

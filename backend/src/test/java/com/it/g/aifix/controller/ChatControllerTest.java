@@ -1,8 +1,8 @@
 package com.it.g.aifix.controller;
 
 import com.it.g.aifix.common.BusinessException;
-import com.it.g.aifix.common.GlobalExceptionHandler;
 import com.it.g.aifix.dto.HybridRetrievalResponse;
+import com.it.g.aifix.dto.LegacyChatRequest;
 import com.it.g.aifix.dto.RagChatResult;
 import com.it.g.aifix.dto.RagEvidence;
 import com.it.g.aifix.dto.RagEvidenceType;
@@ -18,9 +18,11 @@ import java.util.Map;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -101,32 +103,21 @@ class ChatControllerTest {
     }
 
     @Test
-    void chatRethrowsAuthorizationBusinessExceptionInsteadOfDegrading() throws Exception {
+    void chatPreservesBusinessErrorsInsteadOfReturningFakeDegradedAnswer() {
         RagOrchestratorService service = mock(RagOrchestratorService.class);
-        when(service.chat(eq("conv-forbidden"), eq("DX-2025 E03"), any(), eq(true), eq(3), eq(2), eq(List.of())))
-                .thenThrow(BusinessException.forbidden("Permission denied"));
+        when(service.chat(eq(null), eq("invalid request"), eq(null), eq(null), eq(null), eq(null), eq(List.of())))
+                .thenThrow(new BusinessException(400, "invalid request"));
+        LegacyChatRequest request = new LegacyChatRequest();
+        request.setQuestion("invalid request");
 
-        MockMvc mockMvc = MockMvcBuilders
-                .standaloneSetup(new ChatController(service))
-                .setControllerAdvice(new GlobalExceptionHandler())
-                .build();
+        BusinessException exception = assertThrows(
+                BusinessException.class,
+                () -> new ChatController(service).chat(request)
+        );
 
-        mockMvc.perform(post("/api/chat")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "conversationId": "conv-forbidden",
-                                  "question": "DX-2025 E03",
-                                  "useKnowledge": true,
-                                  "topK": 3,
-                                  "imageTopK": 2
-                                }
-                                """))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value(403))
-                .andExpect(jsonPath("$.message").value("Permission denied"));
-
-        verify(service, never()).retrieveOnly(any(), any(), any(), any(), any());
+        assertEquals(400, exception.getCode());
+        verify(service).chat(eq(null), eq("invalid request"), eq(null), eq(null), eq(null), eq(null), eq(List.of()));
+        verifyNoMoreInteractions(service);
     }
 
     private RagEvidence evidence() {

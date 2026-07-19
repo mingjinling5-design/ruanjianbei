@@ -6,6 +6,7 @@ import com.it.g.aifix.config.MilvusProperties;
 import com.it.g.aifix.config.StorageProperties;
 import com.it.g.aifix.dto.response.KnowledgeListItemResponse;
 import com.it.g.aifix.dto.response.AuditListItemResponse;
+import com.it.g.aifix.domain.RoleCodes;
 import com.it.g.aifix.domain.ReviewStatus;
 import com.it.g.aifix.domain.VectorStatus;
 import com.it.g.aifix.entity.AuditRecord;
@@ -15,6 +16,7 @@ import com.it.g.aifix.mapper.DeviceMapper;
 import com.it.g.aifix.mapper.KnowledgeDocumentMapper;
 import com.it.g.aifix.mapper.UserMapper;
 import com.it.g.aifix.security.UserContextHolder;
+import com.it.g.aifix.service.document.DocumentTextExtractor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -26,9 +28,12 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -36,6 +41,11 @@ import java.util.UUID;
 public class KnowledgeDocumentService {
 
     private static final DateTimeFormatter AUDIT_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final String SOURCE_FRONTEND_UPLOAD = "FRONTEND_UPLOAD";
+    private static final String SOURCE_LOCAL_FILE = "local_file";
+    private static final long LOCAL_FILE_MAX_BYTES = 20L * 1024L * 1024L;
+    private static final int MAX_BATCH_SIZE = 500;
+    private static final List<String> LOCAL_FILE_EXTENSIONS = List.of(".txt", ".md", ".pdf", ".docx");
 
     private final KnowledgeDocumentMapper documentMapper;
     private final AuditRecordMapper auditRecordMapper;
@@ -44,6 +54,7 @@ public class KnowledgeDocumentService {
     private final StorageProperties storageProperties;
     private final MilvusProperties milvusProperties;
     private final DocumentIndexTaskService documentIndexTaskService;
+    private final List<DocumentTextExtractor> textExtractors;
 
     public KnowledgeDocumentService(
             KnowledgeDocumentMapper documentMapper,
@@ -52,7 +63,8 @@ public class KnowledgeDocumentService {
             UserMapper userMapper,
             StorageProperties storageProperties,
             MilvusProperties milvusProperties,
-            DocumentIndexTaskService documentIndexTaskService
+            DocumentIndexTaskService documentIndexTaskService,
+            List<DocumentTextExtractor> textExtractors
     ) {
         this.documentMapper = documentMapper;
         this.auditRecordMapper = auditRecordMapper;
@@ -61,6 +73,7 @@ public class KnowledgeDocumentService {
         this.storageProperties = storageProperties;
         this.milvusProperties = milvusProperties;
         this.documentIndexTaskService = documentIndexTaskService;
+        this.textExtractors = textExtractors == null ? List.of() : List.copyOf(textExtractors);
     }
 
     @Transactional
@@ -71,7 +84,7 @@ public class KnowledgeDocumentService {
         try {
             byte[] content = file.getBytes();
             String contentHash = sha256(content);
-            KnowledgeDocument duplicate = findReadableDuplicate(contentHash, deviceId);
+            KnowledgeDocument duplicate = findActiveDuplicate(contentHash, deviceId);
             if (duplicate != null) {
                 return duplicate;
             }
@@ -79,6 +92,9 @@ public class KnowledgeDocumentService {
             String extension = resolveExtension(originalName);
             String storedName = UUID.randomUUID() + extension;
             String normalizedSourceType = sourceType == null || sourceType.isBlank() ? "UPLOAD" : sourceType.strip();
+            var principal = UserContextHolder.get();
+            boolean autoApprove = SOURCE_FRONTEND_UPLOAD.equalsIgnoreCase(normalizedSourceType)
+                    && principal.roles().contains(RoleCodes.ADMINISTRATOR);
             Path uploadDir = Path.of(storageProperties.uploadDir()).toAbsolutePath().normalize();
             Files.createDirectories(uploadDir);
             Path target = uploadDir.resolve(storedName);
@@ -94,15 +110,21 @@ public class KnowledgeDocumentService {
             document.setFileUrl(storageProperties.publicPrefix() + "/" + storedName);
             document.setFileSize(file.getSize());
             document.setContentHash(contentHash);
-            document.setUploaderId(UserContextHolder.get().userId());
+            document.setUploaderId(principal.userId());
             document.setDeviceId(deviceId);
-            document.setReviewStatus(ReviewStatus.PENDING);
+            document.setReviewStatus(autoApprove ? ReviewStatus.APPROVED : ReviewStatus.PENDING);
             document.setParseStatus("UPLOADED");
             document.setVectorStatus(VectorStatus.NOT_INDEXED);
             document.setVectorCollection(milvusProperties.collection());
             document.setChunkCount(0);
+            if (autoApprove) {
+                document.setApprovedAt(LocalDateTime.now());
+            }
             document.setDeleted(0);
             documentMapper.insert(document);
+            if (autoApprove) {
+                documentIndexTaskService.createDocumentParseTask(document.getId());
+            }
             return document;
         } catch (Exception exception) {
             throw new BusinessException(500, "文件上传失败");
@@ -113,27 +135,86 @@ public class KnowledgeDocumentService {
         LambdaQueryWrapper<KnowledgeDocument> wrapper = new LambdaQueryWrapper<KnowledgeDocument>()
                 .eq(KnowledgeDocument::getDeleted, 0)
                 .orderByDesc(KnowledgeDocument::getId);
-        if (!isAdmin()) {
-            if (reviewStatus != null && !reviewStatus.isBlank() && !ReviewStatus.APPROVED.equalsIgnoreCase(reviewStatus.strip())) {
-                throw BusinessException.forbidden("Permission denied");
-            }
-            wrapper.eq(KnowledgeDocument::getReviewStatus, ReviewStatus.APPROVED);
-        } else if (reviewStatus != null && !reviewStatus.isBlank()) {
+        if (reviewStatus != null && !reviewStatus.isBlank()) {
             wrapper.eq(KnowledgeDocument::getReviewStatus, reviewStatus);
         }
         return documentMapper.selectList(wrapper);
     }
 
     public KnowledgeDocument detail(Long documentId) {
+        return getDocument(documentId);
+    }
+
+    @Transactional
+    public KnowledgeDocument reindex(Long documentId) {
         KnowledgeDocument document = getDocument(documentId);
-        assertCanRead(document);
+        if (!ReviewStatus.APPROVED.equals(document.getReviewStatus())) {
+            throw BusinessException.badRequest("Only approved knowledge documents can be reindexed");
+        }
+
+        document.setVectorStatus(VectorStatus.NOT_INDEXED);
+        document.setVectorCollection(milvusProperties.collection());
+        document.setUpdatedAt(LocalDateTime.now());
+        documentMapper.updateById(document);
+
+        if ("PARSED".equalsIgnoreCase(document.getParseStatus())
+                && document.getChunkCount() != null
+                && document.getChunkCount() > 0) {
+            documentIndexTaskService.createTask(
+                    documentId,
+                    null,
+                    DocumentIndexTaskService.TYPE_TEXT_CHUNK_INDEX
+            );
+        } else {
+            document.setParseStatus("UPLOADED");
+            documentMapper.updateById(document);
+            documentIndexTaskService.createDocumentParseTask(documentId);
+        }
         return document;
+    }
+
+    @Transactional
+    public Map<String, Object> batch(Map<String, Object> body) {
+        Map<String, Object> request = body == null ? Map.of() : body;
+        String action = text(request, "action", "").toLowerCase(Locale.ROOT);
+        if (action.isBlank()) {
+            throw new BusinessException("Batch action is required");
+        }
+        List<Long> ids = sanitizeLongIds(request.get("ids"));
+        if (ids.isEmpty()) {
+            throw new BusinessException("Please select knowledge documents first");
+        }
+        if (ids.size() > MAX_BATCH_SIZE) {
+            throw new BusinessException("Batch size cannot exceed " + MAX_BATCH_SIZE);
+        }
+
+        Map<String, Object> payload = mapValue(request.get("payload"));
+        int affected = 0;
+        List<Long> handledIds = new ArrayList<>();
+        for (Long id : ids) {
+            if ("delete".equals(action)) {
+                KnowledgeDocument document = getDocument(id);
+                document.setDeleted(1);
+                document.setUpdatedAt(LocalDateTime.now());
+                documentMapper.updateById(document);
+            } else if ("approve".equals(action)) {
+                approve(id, text(payload, "remark", "Admin batch approved"));
+            } else if ("reject".equals(action)) {
+                reject(id, text(payload, "reason", "Admin batch rejected"), text(payload, "remark", "Admin batch rejected"));
+            } else if ("status".equals(action) || "review_status".equals(action) || "update_status".equals(action)) {
+                applyReviewStatus(id, payload);
+            } else {
+                throw new BusinessException("Unsupported knowledge batch action: " + action);
+            }
+            affected++;
+            handledIds.add(id);
+        }
+        return Map.of("action", action, "affected", affected, "ids", handledIds);
     }
 
     public List<KnowledgeListItemResponse> listForMvp(String keyword) {
         LambdaQueryWrapper<KnowledgeDocument> wrapper = new LambdaQueryWrapper<KnowledgeDocument>()
                 .eq(KnowledgeDocument::getDeleted, 0)
-                .eq(KnowledgeDocument::getReviewStatus, ReviewStatus.APPROVED)
                 .orderByDesc(KnowledgeDocument::getId);
         if (keyword != null && !keyword.isBlank()) {
             wrapper.and(condition -> condition
@@ -166,18 +247,24 @@ public class KnowledgeDocumentService {
                 .toList();
     }
 
-    public void assertCanRead(KnowledgeDocument document) {
-        if (document == null || Integer.valueOf(1).equals(document.getDeleted())) {
-            throw new BusinessException("知识文档不存在");
+    @Transactional
+    public KnowledgeDocument uploadLocalFile(MultipartFile file, String title, Long deviceId) {
+        validateLocalFile(file);
+        String originalName = normalizeOriginalName(file.getOriginalFilename());
+        String extension = resolveExtension(originalName);
+        String parsedText = extractLocalFileText(file, originalName, extension);
+        if (parsedText.isBlank()) {
+            throw new BusinessException("文件未解析出有效文本内容");
         }
-        if (isAdmin() || ReviewStatus.APPROVED.equals(document.getReviewStatus())) {
-            return;
-        }
-        throw BusinessException.forbidden("Permission denied");
-    }
-
-    private boolean isAdmin() {
-        return UserContextHolder.get().isAdministrator();
+        String documentTitle = title == null || title.isBlank() ? stripExtension(originalName) : title.strip();
+        return createPendingTextDocument(
+                documentTitle,
+                SOURCE_LOCAL_FILE,
+                UserContextHolder.get().userId(),
+                deviceId,
+                parsedText,
+                originalName
+        );
     }
 
     public List<AuditListItemResponse> listPendingForAudit(String type) {
@@ -305,11 +392,39 @@ public class KnowledgeDocumentService {
         return document;
     }
 
+    public void replaceTextContent(KnowledgeDocument document, String content, String originalFileName) {
+        if (document == null || document.getId() == null) {
+            throw new BusinessException("知识文档不存在");
+        }
+        if (content == null || content.isBlank()) {
+            throw new BusinessException("知识正文不能为空");
+        }
+        try {
+            byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+            String storedName = UUID.randomUUID() + ".txt";
+            Path uploadDir = Path.of(storageProperties.uploadDir()).toAbsolutePath().normalize();
+            Files.createDirectories(uploadDir);
+            Files.write(uploadDir.resolve(storedName), bytes);
+            document.setFileType("TXT");
+            document.setFileName(originalFileName == null || originalFileName.isBlank() ? storedName : originalFileName);
+            document.setFileUrl(storageProperties.publicPrefix() + "/" + storedName);
+            document.setFileSize((long) bytes.length);
+            document.setContentHash(sha256(bytes));
+            document.setParseStatus("UPLOADED");
+            document.setVectorStatus(VectorStatus.NOT_INDEXED);
+            document.setChunkCount(0);
+        } catch (Exception exception) {
+            throw new BusinessException(500, "知识正文保存失败");
+        }
+    }
+
     @Transactional
     public KnowledgeDocument approve(Long documentId, String remark) {
         KnowledgeDocument document = getDocument(documentId);
         String fromStatus = document.getReviewStatus();
-        assertPendingAuditStatus(fromStatus);
+        if (ReviewStatus.APPROVED.equals(fromStatus)) {
+            return document;
+        }
 
         document.setReviewStatus(ReviewStatus.APPROVED);
         document.setRejectReason(null);
@@ -326,7 +441,6 @@ public class KnowledgeDocumentService {
     public KnowledgeDocument reject(Long documentId, String reason, String remark) {
         KnowledgeDocument document = getDocument(documentId);
         String fromStatus = document.getReviewStatus();
-        assertPendingAuditStatus(fromStatus);
         document.setReviewStatus(ReviewStatus.REJECTED);
         document.setRejectReason(reason);
         document.setVectorStatus(VectorStatus.NOT_INDEXED);
@@ -336,10 +450,95 @@ public class KnowledgeDocumentService {
         return document;
     }
 
-    private void assertPendingAuditStatus(String reviewStatus) {
-        if (!ReviewStatus.PENDING.equals(reviewStatus)) {
-            throw BusinessException.badRequest("Only pending knowledge documents can be audited");
+    private void applyReviewStatus(Long documentId, Map<String, Object> payload) {
+        String status = normalizeReviewStatus(text(payload, "reviewStatus", text(payload, "status", "")));
+        if (ReviewStatus.APPROVED.equals(status)) {
+            approve(documentId, text(payload, "remark", "Admin batch approved"));
+            return;
         }
+        if (ReviewStatus.REJECTED.equals(status)) {
+            reject(documentId, text(payload, "reason", "Admin batch rejected"), text(payload, "remark", "Admin batch rejected"));
+            return;
+        }
+        if (ReviewStatus.PENDING.equals(status)) {
+            KnowledgeDocument document = getDocument(documentId);
+            String fromStatus = document.getReviewStatus();
+            document.setReviewStatus(ReviewStatus.PENDING);
+            document.setRejectReason(null);
+            document.setApprovedAt(null);
+            document.setVectorStatus(VectorStatus.NOT_INDEXED);
+            document.setUpdatedAt(LocalDateTime.now());
+            documentMapper.updateById(document);
+            insertAuditRecord(documentId, "RESET", fromStatus, ReviewStatus.PENDING, null, text(payload, "remark", "Admin batch reset"));
+            return;
+        }
+        throw new BusinessException("Unsupported review status: " + status);
+    }
+
+    private String normalizeReviewStatus(String value) {
+        String text = value == null ? "" : value.strip();
+        String upper = text.toUpperCase(Locale.ROOT);
+        if (ReviewStatus.APPROVED.equals(upper) || text.contains("通过")) {
+            return ReviewStatus.APPROVED;
+        }
+        if (ReviewStatus.REJECTED.equals(upper) || text.contains("驳回") || text.contains("拒绝")) {
+            return ReviewStatus.REJECTED;
+        }
+        if (ReviewStatus.PENDING.equals(upper) || text.contains("待审核")) {
+            return ReviewStatus.PENDING;
+        }
+        return upper;
+    }
+
+    private Map<String, Object> mapValue(Object value) {
+        if (!(value instanceof Map<?, ?> rawMap)) {
+            return Map.of();
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        rawMap.forEach((key, item) -> {
+            if (key != null) {
+                result.put(String.valueOf(key), item);
+            }
+        });
+        return result;
+    }
+
+    private List<Long> sanitizeLongIds(Object value) {
+        if (!(value instanceof List<?> rawIds)) {
+            return List.of();
+        }
+        List<Long> result = new ArrayList<>();
+        for (Object item : rawIds) {
+            Long id = longValue(item);
+            if (id != null && id > 0 && !result.contains(id)) {
+                result.add(id);
+            }
+        }
+        return result;
+    }
+
+    private Long longValue(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        try {
+            String text = String.valueOf(value).strip();
+            return text.isBlank() ? null : Long.valueOf(text);
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private String text(Map<String, Object> body, String key, String defaultValue) {
+        Object value = body == null ? null : body.get(key);
+        if (value == null) {
+            return defaultValue;
+        }
+        String text = String.valueOf(value).strip();
+        return text.isBlank() ? defaultValue : text;
     }
 
     private KnowledgeDocument getDocument(Long documentId) {
@@ -351,23 +550,8 @@ public class KnowledgeDocumentService {
     }
 
     private KnowledgeDocument findActiveDuplicate(String contentHash, Long deviceId) {
-        return findActiveDuplicates(contentHash, deviceId)
-                .stream()
-                .findFirst()
-                .orElse(null);
-    }
-
-    private KnowledgeDocument findReadableDuplicate(String contentHash, Long deviceId) {
-        return findActiveDuplicates(contentHash, deviceId)
-                .stream()
-                .filter(this::canRead)
-                .findFirst()
-                .orElse(null);
-    }
-
-    private List<KnowledgeDocument> findActiveDuplicates(String contentHash, Long deviceId) {
         if (contentHash == null || contentHash.isBlank()) {
-            return List.of();
+            return null;
         }
         LambdaQueryWrapper<KnowledgeDocument> wrapper = new LambdaQueryWrapper<KnowledgeDocument>()
                 .eq(KnowledgeDocument::getDeleted, 0)
@@ -380,13 +564,88 @@ public class KnowledgeDocumentService {
                     .or()
                     .isNull(KnowledgeDocument::getDeviceId));
         }
-        return documentMapper.selectList(wrapper.orderByAsc(KnowledgeDocument::getId));
+        List<KnowledgeDocument> matches = documentMapper.selectList(wrapper
+                        .orderByAsc(KnowledgeDocument::getId)
+                        .last("LIMIT 1"));
+        if (matches == null) {
+            return null;
+        }
+        return matches.stream()
+                .findFirst()
+                .orElse(null);
     }
 
-    private boolean canRead(KnowledgeDocument document) {
-        return document != null
-                && !Integer.valueOf(1).equals(document.getDeleted())
-                && (isAdmin() || ReviewStatus.APPROVED.equals(document.getReviewStatus()));
+    private void validateLocalFile(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("上传文件不能为空");
+        }
+        if (file.getSize() > LOCAL_FILE_MAX_BYTES) {
+            throw new BusinessException("上传文件不能超过 20MB");
+        }
+        String originalName = normalizeOriginalName(file.getOriginalFilename());
+        String extension = resolveExtension(originalName);
+        if (!LOCAL_FILE_EXTENSIONS.contains(extension)) {
+            throw new BusinessException("仅支持上传 .txt、.md、.pdf、.docx 文件");
+        }
+    }
+
+    private String extractLocalFileText(MultipartFile file, String originalName, String extension) {
+        if (".txt".equals(extension) || ".md".equals(extension)) {
+            try {
+                return new String(file.getBytes(), StandardCharsets.UTF_8).strip();
+            } catch (Exception exception) {
+                throw new BusinessException("文本文件读取失败，请确认文件为 UTF-8 编码");
+            }
+        }
+
+        Path tempFile = null;
+        try {
+            tempFile = Files.createTempFile("aifix-knowledge-upload-", extension);
+            try (InputStream inputStream = file.getInputStream()) {
+                Files.copy(inputStream, tempFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            KnowledgeDocument probe = new KnowledgeDocument();
+            probe.setFileName(originalName);
+            probe.setFileType(resolveFileType(extension));
+            List<String> errors = new ArrayList<>();
+            for (DocumentTextExtractor extractor : textExtractors) {
+                if (!extractor.supports(probe, tempFile)) {
+                    continue;
+                }
+                try {
+                    return extractor.extractDocumentText(probe, tempFile).fullText().strip();
+                } catch (Exception exception) {
+                    errors.add(exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage());
+                }
+            }
+            if (errors.isEmpty()) {
+                throw new BusinessException("当前文件类型暂无可用解析器");
+            }
+            throw new BusinessException("文件解析失败：" + String.join("；", errors));
+        } catch (BusinessException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new BusinessException("文件解析失败");
+        } finally {
+            if (tempFile != null) {
+                try {
+                    Files.deleteIfExists(tempFile);
+                } catch (Exception ignored) {
+                    // Temporary parse files are best-effort cleanup.
+                }
+            }
+        }
+    }
+
+    private String normalizeOriginalName(String originalName) {
+        String value = originalName == null ? "" : Path.of(originalName).getFileName().toString().strip();
+        return value.isBlank() ? "local-file.txt" : value;
+    }
+
+    private String stripExtension(String fileName) {
+        int index = fileName.lastIndexOf(".");
+        String title = index > 0 ? fileName.substring(0, index) : fileName;
+        return trimTitle(title);
     }
 
     private void insertAuditRecord(Long documentId, String action, String fromStatus, String toStatus, String reason, String remark) {
@@ -410,7 +669,7 @@ public class KnowledgeDocumentService {
         return switch (extension) {
             case ".pdf" -> "PDF";
             case ".doc", ".docx" -> "WORD";
-            case ".txt" -> "TXT";
+            case ".txt", ".md" -> "TXT";
             case ".jpg", ".jpeg", ".png", ".bmp", ".webp" -> "IMAGE";
             default -> "UNKNOWN";
         };

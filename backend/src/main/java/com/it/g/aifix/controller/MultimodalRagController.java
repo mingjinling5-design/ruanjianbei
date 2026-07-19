@@ -18,6 +18,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.core.io.Resource;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 
 import java.util.List;
 
@@ -44,7 +47,6 @@ public class MultimodalRagController {
      * @return image asset list wrapped by the unified API response
      */
     @GetMapping("/documents/{documentId}/images")
-    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
     @Operation(summary = "List document images", description = "Returns image assets extracted from a knowledge document.")
     public ApiResponse<List<KnowledgeDocumentImageResponse>> listDocumentImages(
             @Parameter(description = "Knowledge document id", example = "12")
@@ -60,13 +62,22 @@ public class MultimodalRagController {
      * @return image asset detail wrapped by the unified API response
      */
     @GetMapping("/images/{imageId}")
-    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
     @Operation(summary = "Get image detail", description = "Returns one document image asset with description and vector status.")
     public ApiResponse<KnowledgeDocumentImageResponse> getImage(
             @Parameter(description = "Image asset id", example = "1")
             @PathVariable Long imageId
     ) {
         return ApiResponse.success(imageService.getResponseById(imageId));
+    }
+
+    @GetMapping("/images/{imageId}/file")
+    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
+    @Operation(summary = "Download document image", description = "Returns an authenticated image asset stream.")
+    public ResponseEntity<Resource> imageFile(@PathVariable Long imageId) {
+        var file = imageService.loadImage(imageId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(file.contentType()))
+                .body(file.resource());
     }
 
     /**

@@ -143,6 +143,7 @@
       if (window.MaintenanceApi && window.MaintenanceApi.searchKnowledge) {
         const result = await window.MaintenanceApi.searchKnowledge({
           query: queryText,
+          deviceModel: filters.deviceModel || filters.deviceType || undefined,
           mode: 'hybrid',
           topK: 10,
           withHighlights: true

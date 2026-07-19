@@ -18,6 +18,7 @@ public class TokenSessionService {
 
     static final String SESSION_PREFIX = "aifix:auth:session:";
     static final String BLACKLIST_PREFIX = "aifix:auth:blacklist:";
+    static final String USER_VERSION_PREFIX = "aifix:auth:user-version:";
 
     private final RedisCacheService redisCacheService;
     private final ObjectMapper objectMapper;
@@ -34,6 +35,7 @@ public class TokenSessionService {
             session.put("userId", userId);
             session.put("username", username);
             session.put("roles", roles);
+            session.put("userVersion", redisCacheService.get(userVersionKey(userId)).orElse("0"));
             session.put("expiresAtEpochSecond", tokenDetails.expiresAt().getEpochSecond());
             redisCacheService.set(sessionKey(tokenDetails.jti()), objectMapper.writeValueAsString(session), tokenDetails.ttl());
         } catch (Exception exception) {
@@ -56,6 +58,11 @@ public class TokenSessionService {
             if (sessionUserId == null || !principal.userId().equals(sessionUserId.longValue())) {
                 throw new BusinessException(401, "Token session mismatch");
             }
+            String sessionVersion = String.valueOf(session.getOrDefault("userVersion", "0"));
+            String currentVersion = redisCacheService.get(userVersionKey(principal.userId())).orElse("0");
+            if (!sessionVersion.equals(currentVersion)) {
+                throw new BusinessException(401, "Token no longer valid");
+            }
         } catch (BusinessException exception) {
             throw exception;
         } catch (Exception exception) {
@@ -67,6 +74,13 @@ public class TokenSessionService {
         String jti = requireJti(principal);
         redisCacheService.delete(sessionKey(jti));
         redisCacheService.set(blacklistKey(jti), "revoked", remainingTtl(principal));
+    }
+
+    public void invalidateUserSessions(Long userId) {
+        if (userId == null) {
+            return;
+        }
+        redisCacheService.increment(userVersionKey(userId));
     }
 
     private String requireJti(AuthPrincipal principal) {
@@ -91,5 +105,9 @@ public class TokenSessionService {
 
     private String blacklistKey(String jti) {
         return BLACKLIST_PREFIX + jti;
+    }
+
+    private String userVersionKey(Long userId) {
+        return USER_VERSION_PREFIX + userId;
     }
 }

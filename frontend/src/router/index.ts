@@ -3,6 +3,14 @@ import { createRouter, createWebHistory } from 'vue-router'
 import type { Role } from '@/types'
 
 const AuthSiteView = () => import('@/views/AuthSiteView.vue')
+const AdminCompleteView = () => import('@/views/admin/AdminCompleteView.vue')
+const AdminOperationsView = () => import('@/views/admin/AdminOperationsView.vue')
+const AdminWorkDispatchView = () => import('@/views/admin/AdminWorkDispatchView.vue')
+const AdminTeamsView = () => import('@/views/admin/AdminTeamsView.vue')
+const AdminSafetyPermitsView = () => import('@/views/admin/AdminSafetyPermitsView.vue')
+const AdminSparePartsView = () => import('@/views/admin/AdminSparePartsView.vue')
+const AdminMaintenancePlansView = () => import('@/views/admin/AdminMaintenancePlansView.vue')
+const AdminQualityRunsView = () => import('@/views/admin/AdminQualityRunsView.vue')
 const UserHomeCompleteView = () => import('@/views/user/UserHomeCompleteView.vue')
 const UserWorkbenchCompleteView = () => import('@/views/user/UserWorkbenchCompleteView.vue')
 const UserTasksCompleteView = () => import('@/views/user/UserTasksCompleteView.vue')
@@ -15,7 +23,7 @@ const KnowledgeCategoryCompleteView = () => import('@/views/user/KnowledgeCatego
 const KnowledgeItemCreateCompleteView = () => import('@/views/user/KnowledgeItemCreateCompleteView.vue')
 const KnowledgeLibraryCreateCompleteView = () => import('@/views/user/KnowledgeLibraryCreateCompleteView.vue')
 const AttachmentDetailCompleteView = () => import('@/views/user/AttachmentDetailCompleteView.vue')
-const AdminCompleteView = () => import('@/views/admin/AdminCompleteView.vue')
+const UserAccountCenterView = () => import('@/views/user/UserAccountCenterView.vue')
 
 const useMockAuth = import.meta.env.VITE_USE_MOCK === 'true'
 
@@ -75,6 +83,9 @@ const router = createRouter({
     { path: '/user/knowledge-item-create', name: 'KnowledgeItemCreate', component: KnowledgeItemCreateCompleteView, meta: { role: 'user' } },
     { path: '/user/knowledge-library-create', name: 'KnowledgeLibraryCreate', component: KnowledgeLibraryCreateCompleteView, meta: { role: 'user' } },
     { path: '/user/attachment-detail', name: 'AttachmentDetail', component: AttachmentDetailCompleteView, meta: { role: 'user' } },
+    { path: '/user/announcements', name: 'UserAnnouncements', component: UserAccountCenterView, meta: { role: 'user', userAccountView: 'announcements' } },
+    { path: '/user/profile', name: 'UserProfile', component: UserAccountCenterView, meta: { role: 'user', userAccountView: 'profile' } },
+    { path: '/user/settings', name: 'UserSettings', component: UserAccountCenterView, meta: { role: 'user', userAccountView: 'settings' } },
     { path: '/admin/login', name: 'AdminLogin', component: AuthSiteView, meta: { mode: 'login', public: true, portal: 'admin' } },
     { path: '/admin', redirect: '/admin/overview' },
     { path: '/admin/overview', name: 'AdminOverview', component: AdminCompleteView, meta: { role: 'admin', adminView: 'overview' } },
@@ -83,7 +94,17 @@ const router = createRouter({
     { path: '/admin/knowledge', name: 'AdminKnowledge', component: AdminCompleteView, meta: { role: 'admin', adminView: 'knowledge' } },
     { path: '/admin/devices', name: 'AdminDevices', component: AdminCompleteView, meta: { role: 'admin', adminView: 'devices' } },
     { path: '/admin/users', name: 'AdminUsers', component: AdminCompleteView, meta: { role: 'admin', adminView: 'users' } },
+    { path: '/admin/announcements', name: 'AdminAnnouncements', component: AdminCompleteView, meta: { role: 'admin', adminView: 'announcements' } },
+    { path: '/admin/profile', name: 'AdminProfile', component: AdminCompleteView, meta: { role: 'admin', adminView: 'profile' } },
+    { path: '/admin/settings', name: 'AdminSettings', component: AdminCompleteView, meta: { role: 'admin', adminView: 'settings' } },
     { path: '/admin/logs', name: 'AdminLogs', component: AdminCompleteView, meta: { role: 'admin', adminView: 'logs' } },
+    { path: '/admin/quality', name: 'AdminQualityRuns', component: AdminQualityRunsView, meta: { role: 'admin' } },
+    { path: '/admin/operations', name: 'AdminOperations', component: AdminOperationsView, meta: { role: 'admin' } },
+    { path: '/admin/orders/dispatch', name: 'AdminWorkDispatch', component: AdminWorkDispatchView, meta: { role: 'admin' } },
+    { path: '/admin/users/teams', name: 'AdminTeams', component: AdminTeamsView, meta: { role: 'admin' } },
+    { path: '/admin/audit/permits', name: 'AdminSafetyPermits', component: AdminSafetyPermitsView, meta: { role: 'admin' } },
+    { path: '/admin/spare-parts', name: 'AdminSpareParts', component: AdminSparePartsView, meta: { role: 'admin' } },
+    { path: '/admin/devices/maintenance', name: 'AdminMaintenancePlans', component: AdminMaintenancePlansView, meta: { role: 'admin' } },
     { path: '/admin/index.html', redirect: '/admin/overview' },
     { path: '/not-found', name: 'NotFound', component: NotFoundView, meta: { public: true } },
     { path: '/:pathMatch(.*)*', redirect: '/not-found' }

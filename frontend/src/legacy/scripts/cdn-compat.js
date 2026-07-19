@@ -6,6 +6,8 @@
  * 必须在 Tailwind CDN 脚本之前加载。
  */
 (function () {
+  window.tailwind = window.tailwind || {};
+
   /* ---- 1. 抑制 Tailwind CDN production warning ---- */
   var originalWarn = console.warn;
   console.warn = function () {

@@ -1,6 +1,5 @@
 import axios from 'axios'
 import type { InternalAxiosRequestConfig } from 'axios'
-import { ElMessage } from 'element-plus'
 
 const http = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
@@ -32,7 +31,6 @@ http.interceptors.response.use(
           clearAuthSession()
         }
         const message = payload.message || '接口请求失败，请稍后重试'
-        ElMessage.error(message)
         return Promise.reject(new Error(message))
       }
       return payload.data ?? payload
@@ -44,7 +42,6 @@ http.interceptors.response.use(
       clearAuthSession()
     }
     const message = error?.response?.data?.message || error?.message || '系统繁忙，请稍后重试'
-    ElMessage.error(message)
     return Promise.reject(new Error(message))
   }
 )

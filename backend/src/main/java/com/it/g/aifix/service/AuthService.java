@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class AuthService {
@@ -67,6 +68,9 @@ public class AuthService {
         user.setRealName(request.realName());
         user.setPhone(request.phone());
         user.setEmail(request.email());
+        if (request.groupName() != null && !request.groupName().isBlank()) {
+            user.setGroupName(request.groupName());
+        }
         user.setStatus(1);
         user.setDeleted(0);
         userMapper.updateById(user);
@@ -86,19 +90,38 @@ public class AuthService {
 
     @Transactional
     public User createUser(RegisterRequest request) {
+        String username = normalizeRequired(request.username(), "请输入登录账号");
+        String realName = normalizeOptional(request.realName());
+        String phone = normalizeOptional(request.phone());
+        String email = normalizeOptional(request.email());
+        String groupName = normalizeOptional(request.groupName());
+
         User exists = userMapper.selectOne(new LambdaQueryWrapper<User>()
-                .eq(User::getUsername, request.username())
+                .eq(User::getUsername, username)
                 .eq(User::getDeleted, 0));
         if (exists != null) {
-            throw new BusinessException("Username already exists");
+            throw new BusinessException("该登录账号已被注册");
+        }
+
+        if (phone != null && userMapper.selectOne(new LambdaQueryWrapper<User>()
+                .eq(User::getPhone, phone)
+                .eq(User::getDeleted, 0)) != null) {
+            throw new BusinessException("该手机号已被注册");
+        }
+
+        if (email != null && userMapper.selectOne(new LambdaQueryWrapper<User>()
+                .eq(User::getEmail, email)
+                .eq(User::getDeleted, 0)) != null) {
+            throw new BusinessException("该邮箱已被注册");
         }
 
         User user = new User();
-        user.setUsername(request.username());
+        user.setUsername(username);
         user.setPasswordHash(passwordEncoder.encode(request.password()));
-        user.setRealName(request.realName());
-        user.setPhone(request.phone());
-        user.setEmail(request.email());
+        user.setRealName(realName);
+        user.setPhone(phone);
+        user.setEmail(email);
+        user.setGroupName(groupName);
         user.setStatus(1);
         user.setDeleted(0);
         userMapper.insert(user);
@@ -110,6 +133,22 @@ public class AuthService {
         userRoleMapper.insert(relation);
 
         return user;
+    }
+
+    private String normalizeRequired(String value, String message) {
+        String normalized = normalizeOptional(value);
+        if (normalized == null) {
+            throw new BusinessException(message);
+        }
+        return normalized;
+    }
+
+    private String normalizeOptional(String value) {
+        if (value == null) {
+            return null;
+        }
+        String normalized = value.trim();
+        return normalized.isEmpty() ? null : normalized;
     }
 
     public LoginResponse login(LoginRequest request) {
@@ -145,6 +184,44 @@ public class AuthService {
 
     public void logout() {
         tokenSessionService.revoke(UserContextHolder.get());
+    }
+
+    @Transactional
+    public void changeCurrentPassword(Map<String, Object> body) {
+        String currentPassword = String.valueOf(body.getOrDefault("currentPassword", ""));
+        String newPassword = String.valueOf(body.getOrDefault("newPassword", ""));
+        if (currentPassword.isBlank() || newPassword.isBlank()) throw new BusinessException("请填写当前密码和新密码");
+        if (newPassword.length() < 6 || newPassword.length() > 72) throw new BusinessException("新密码长度需为 6 到 72 位");
+        AuthPrincipal principal = UserContextHolder.get();
+        User user = userMapper.selectById(principal.userId());
+        if (user == null || Integer.valueOf(1).equals(user.getDeleted())) throw new BusinessException("用户不存在");
+        if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) throw new BusinessException("当前密码不正确");
+        if (passwordEncoder.matches(newPassword, user.getPasswordHash())) throw new BusinessException("新密码不能与当前密码相同");
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        userMapper.updateById(user);
+        tokenSessionService.revoke(principal);
+    }
+
+    @Transactional
+    public void resetUserPassword(Long userId, String newPassword) {
+        if (userId == null) {
+            throw new BusinessException("用户不存在");
+        }
+        String normalizedPassword = newPassword == null ? "" : newPassword;
+        if (normalizedPassword.length() < 6 || normalizedPassword.length() > 72) {
+            throw new BusinessException("新密码长度需为 6 到 72 位");
+        }
+        AuthPrincipal principal = UserContextHolder.get();
+        if (userId.equals(principal.userId())) {
+            throw new BusinessException("请在个人中心修改自己的密码");
+        }
+        User user = userMapper.selectById(userId);
+        if (user == null || Integer.valueOf(1).equals(user.getDeleted())) {
+            throw new BusinessException("用户不存在");
+        }
+        user.setPasswordHash(passwordEncoder.encode(normalizedPassword));
+        userMapper.updateById(user);
+        tokenSessionService.invalidateUserSessions(userId);
     }
 
     private LoginResponse buildLoginResponse(User user, List<String> roles) {

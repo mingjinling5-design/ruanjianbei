@@ -6,8 +6,7 @@ public record ChatGenerationOptions(
         String modelPrompt,
         List<RagEvidence> imageEvidences,
         HybridRetrievalResponse retrievalResponse,
-        List<String> imageUrls,
-        String systemPrompt
+        List<String> imageUrls
 ) {
     public ChatGenerationOptions(String modelPrompt, List<RagEvidence> imageEvidences) {
         this(modelPrompt, imageEvidences, null, List.of());
@@ -17,20 +16,12 @@ public record ChatGenerationOptions(
         this(modelPrompt, imageEvidences, retrievalResponse, List.of());
     }
 
-    public ChatGenerationOptions(String modelPrompt, List<RagEvidence> imageEvidences, HybridRetrievalResponse retrievalResponse, List<String> imageUrls) {
-        this(modelPrompt, imageEvidences, retrievalResponse, imageUrls, null);
-    }
-
     public static ChatGenerationOptions none() {
-        return new ChatGenerationOptions(null, List.of(), null, List.of(), null);
+        return new ChatGenerationOptions(null, List.of(), null, List.of());
     }
 
     public String effectivePrompt(String fallbackPrompt) {
         return modelPrompt == null || modelPrompt.isBlank() ? fallbackPrompt : modelPrompt;
-    }
-
-    public String effectiveSystemPrompt() {
-        return systemPrompt == null || systemPrompt.isBlank() ? null : systemPrompt.strip();
     }
 
     public List<RagEvidence> safeImageEvidences() {

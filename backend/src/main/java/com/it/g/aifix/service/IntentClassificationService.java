@@ -158,7 +158,9 @@ public class IntentClassificationService {
         ObjectNode body = objectMapper.createObjectNode();
         body.put("model", resolveModel());
         body.put("temperature", 0);
-        body.put("max_tokens", 8);
+        body.put("max_tokens", 16);
+        // qwen3-32b 等思考模型非流式调用必须显式关闭思考，否则返回 HTTP 400 Required body invalid。
+        body.put("enable_thinking", false);
         body.set("messages", messages);
 
         String response = postJson(resolveBaseUrl() + "/chat/completions", resolveApiKey(), body.toString());

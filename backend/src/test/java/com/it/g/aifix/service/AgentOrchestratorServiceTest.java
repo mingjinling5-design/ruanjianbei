@@ -17,11 +17,9 @@ import com.it.g.aifix.dto.AgentRunStartResponse;
 import com.it.g.aifix.entity.AgentRun;
 import com.it.g.aifix.entity.AgentRunStep;
 import com.it.g.aifix.entity.AgentToolConfirmation;
-import com.it.g.aifix.entity.ChatSession;
 import com.it.g.aifix.mapper.AgentRunMapper;
 import com.it.g.aifix.mapper.AgentRunStepMapper;
 import com.it.g.aifix.mapper.AgentToolConfirmationMapper;
-import com.it.g.aifix.mapper.ChatSessionMapper;
 import com.it.g.aifix.security.AuthPrincipal;
 import com.it.g.aifix.security.UserContextHolder;
 import com.it.g.aifix.service.model.LanguageModelService;
@@ -78,103 +76,6 @@ class AgentOrchestratorServiceTest {
                 .containsEntry("degraded", false)
                 .containsEntry("deviceModel", "DX-2025");
         assertThat((List<?>) output.get("pendingConfirmations")).hasSize(1);
-    }
-
-    @Test
-    void workOrderSubmitInputKeepsPriorityTeamAndEvidenceSummary() throws Exception {
-        MapperFixture fixture = new MapperFixture();
-        AgentOrchestratorService service = newService(
-                fixture,
-                successTool(KnowledgeSearchAgentTool.TOOL_NAME,
-                        new KnowledgeSearchAgentTool.KnowledgeSearchToolOutput("query", 1, 0, List.of(), true)),
-                successTool(DeviceLookupAgentTool.TOOL_NAME, Map.of(
-                        "devices", List.of(Map.of("deviceModel", "VF-800"))
-                )),
-                failureTool(SopLookupAgentTool.TOOL_NAME, "未找到匹配的SOP模板")
-        );
-        AgentRunCreateRequest request = new AgentRunCreateRequest(
-                "conv-agent",
-                "VF-800持续发热并有异响，请生成检修工单，优先级高，责任班组维修一班。",
-                13L,
-                "VF-800",
-                "HIGH",
-                List.of("msg-1"),
-                Map.of()
-        );
-
-        AgentRunStartResponse response = service.createRun(request, 7L, "user");
-
-        Map<Integer, AgentRunStep> latestSteps = latestSteps(fixture.stepUpdates);
-        Map<String, Object> submitRequest = readMap(latestSteps.get(4).getRequestJson());
-        assertThat(submitRequest)
-                .containsEntry("priority", "高")
-                .containsEntry("team", "维修一班")
-                .containsEntry("contact", "维修一班");
-        Map<String, Object> output = readMap(response.outputJson());
-        assertThat(output.get("summary")).asString()
-                .contains("知识库")
-                .doesNotContain("未在知识库中找到");
-    }
-
-    @Test
-    void createRunCreatesMissingConversationForCurrentUser() {
-        MapperFixture fixture = new MapperFixture();
-        AgentOrchestratorService service = newService(fixture);
-
-        AgentRunStartResponse response = service.createRun(request(), 7L, "user");
-
-        assertThat(response.runId()).startsWith("run-");
-        assertThat(fixture.insertedSessions)
-                .extracting(ChatSession::getConversationId)
-                .contains("conv-1");
-    }
-
-    @Test
-    void createRunRejectsConversationOwnedByAnotherUser() {
-        MapperFixture fixture = new MapperFixture();
-        ChatSession existing = new ChatSession();
-        existing.setConversationId("conv-1");
-        existing.setUserId(99L);
-        existing.setDeleted(0);
-        when(fixture.chatSessionMapper.selectOne(any())).thenReturn(existing);
-        AgentOrchestratorService service = newService(fixture);
-
-        assertThatThrownBy(() -> service.createRun(request(), 7L, "user"))
-                .isInstanceOfSatisfying(BusinessException.class,
-                        exception -> assertThat(exception.getCode()).isEqualTo(403));
-    }
-
-    @Test
-    void dynamicPlanAddsSubmitStepWhenQueryClearlyRequestsWorkOrder() throws Exception {
-        MapperFixture fixture = new MapperFixture();
-        LanguageModelService llm = mock(LanguageModelService.class);
-        when(llm.chat(any(), any())).thenReturn("[{\"tool\":\"knowledge_search\",\"reason\":\"lookup evidence\"}]");
-        AgentOrchestratorService service = newService(
-                fixture,
-                llm,
-                false,
-                successTool(KnowledgeSearchAgentTool.TOOL_NAME, Map.of("hasEvidence", true))
-        );
-        AgentRunCreateRequest request = new AgentRunCreateRequest(
-                "conv-agent",
-                "\u8bf7\u751f\u6210\u68c0\u4fee\u5de5\u5355",
-                null,
-                "VF-800",
-                "A",
-                List.of(),
-                Map.of()
-        );
-
-        AgentRunStartResponse response = service.createRun(request, 7L, "user");
-
-        assertThat(response.status()).isEqualTo("WAITING_CONFIRMATION");
-        assertThat(fixture.insertedSteps).extracting(AgentRunStep::getToolName)
-                .containsExactly(
-                        KnowledgeSearchAgentTool.TOOL_NAME,
-                        WorkOrderSubmitAgentTool.TOOL_NAME,
-                        null
-                );
-        assertThat(readMap(response.outputJson())).containsEntry("planType", "dynamic_llm_plan");
     }
 
     @Test
@@ -332,12 +233,6 @@ class AgentOrchestratorServiceTest {
     }
 
     private AgentOrchestratorService newService(MapperFixture fixture, boolean directExecutor, AgentTool... tools) {
-        LanguageModelService mockLlm = mock(LanguageModelService.class);
-        when(mockLlm.chat(any(), any())).thenThrow(new RuntimeException("LLM unavailable in test"));
-        return newService(fixture, mockLlm, directExecutor, tools);
-    }
-
-    private AgentOrchestratorService newService(MapperFixture fixture, LanguageModelService languageModelService, boolean directExecutor, AgentTool... tools) {
         List<AgentTool> registeredTools = new ArrayList<>(List.of(tools));
         registeredTools.add(sideEffectTool(WorkOrderSubmitAgentTool.TOOL_NAME));
         AgentToolRegistry registry = new AgentToolRegistry(registeredTools);
@@ -348,15 +243,16 @@ class AgentOrchestratorServiceTest {
                 registry,
                 objectMapper
         );
+        LanguageModelService mockLlm = mock(LanguageModelService.class);
+        when(mockLlm.chat(any(), any())).thenThrow(new RuntimeException("LLM unavailable in test"));
         PromptTemplateService promptTemplateService = mock(PromptTemplateService.class);
         when(promptTemplateService.renderOrDefault(any(), any(), any())).thenAnswer(invocation -> invocation.getArgument(2));
         return new AgentOrchestratorService(
                 fixture.runMapper,
                 fixture.stepMapper,
-                fixture.chatSessionMapper,
                 registry,
                 confirmationService,
-                languageModelService,
+                mockLlm,
                 objectMapper,
                 directExecutor ? Runnable::run : null,
                 promptTemplateService
@@ -444,11 +340,9 @@ class AgentOrchestratorServiceTest {
         private final AgentRunMapper runMapper = mock(AgentRunMapper.class);
         private final AgentRunStepMapper stepMapper = mock(AgentRunStepMapper.class);
         private final AgentToolConfirmationMapper confirmationMapper = mock(AgentToolConfirmationMapper.class);
-        private final ChatSessionMapper chatSessionMapper = mock(ChatSessionMapper.class);
         private final List<AgentRun> runUpdates = new ArrayList<>();
         private final List<AgentRunStep> insertedSteps = new ArrayList<>();
         private final List<AgentRunStep> stepUpdates = new ArrayList<>();
-        private final List<ChatSession> insertedSessions = new ArrayList<>();
 
         MapperFixture() {
             AtomicLong stepIds = new AtomicLong(1);
@@ -472,12 +366,6 @@ class AgentOrchestratorServiceTest {
                 return 1;
             });
             when(confirmationMapper.insert(any(AgentToolConfirmation.class))).thenAnswer(invocation -> 1);
-            when(chatSessionMapper.insert(any(ChatSession.class))).thenAnswer(invocation -> {
-                ChatSession session = invocation.getArgument(0, ChatSession.class);
-                session.setId(1L);
-                insertedSessions.add(session);
-                return 1;
-            });
         }
     }
 

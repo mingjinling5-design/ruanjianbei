@@ -1,5 +1,5 @@
 import http from './http'
-import { mockApi } from './mock'
+import { mockApi, mockKnowledgeMutations } from './mock'
 import type {
   ChatRequest,
   ChatImageEvidence,
@@ -16,6 +16,10 @@ import type {
   GuideStep,
   KnowledgeRow,
   LoginResult,
+  NotificationRow,
+  AnnouncementRow,
+  CurrentUserProfile,
+  UserNotificationPreferences,
   RegisterRequest,
   RepairStep,
   SearchResultItem,
@@ -65,6 +69,7 @@ export const apiRoutes = {
     getKnowledgeLibraries: { method: 'GET', path: '/knowledge/libraries' },
     createKnowledgeLibrary: { method: 'POST', path: '/knowledge/libraries' },
     updateKnowledgeLibrary: { method: 'PUT', path: '/knowledge/libraries/{id}' },
+    deleteKnowledgeLibrary: { method: 'DELETE', path: '/knowledge/libraries/{id}' },
     createKnowledgeItem: { method: 'POST', path: '/knowledge/items' },
     updateKnowledgeItem: { method: 'PUT', path: '/knowledge/items/{id}' },
     deleteKnowledgeItem: { method: 'DELETE', path: '/knowledge/items/{id}' },
@@ -72,7 +77,9 @@ export const apiRoutes = {
     getKnowledgeDocumentViewer: { method: 'GET', path: '/knowledge/documents/{id}/viewer' },
     getKnowledgeDocumentFile: { method: 'GET', path: '/knowledge/documents/{id}/file' },
     getKnowledgeChunkContext: { method: 'GET', path: '/knowledge/documents/{documentId}/chunks/{chunkId}/context' },
-    getKnowledgeImage: { method: 'GET', path: '/knowledge/images/{imageId}' }
+    getKnowledgeImage: { method: 'GET', path: '/knowledge/images/{imageId}' },
+    getKnowledgeGraph: { method: 'GET', path: '/knowledge/graph' },
+    rebuildKnowledgeGraph: { method: 'POST', path: '/knowledge/graph/{documentId}/rebuild' }
   },
   ai: {
     chat: { method: 'POST', path: '/ai/chat' },
@@ -94,7 +101,48 @@ export const apiRoutes = {
     createDevice: { method: 'POST', path: '/devices' },
     updateDevice: { method: 'PUT', path: '/devices/{id}' },
     getEquipmentModels: { method: 'GET', path: '/equipment/models' },
-    getDeviceHealth: { method: 'GET', path: '/devices/{id}/health' }
+    getDeviceHealth: { method: 'GET', path: '/devices/{id}/health' },
+    getDeviceMeasurements: { method: 'GET', path: '/devices/{id}/measurements' },
+    addDeviceMeasurement: { method: 'POST', path: '/devices/{id}/measurements' },
+    getDeviceHealthOverview: { method: 'GET', path: '/devices/health/overview' },
+    getDeviceReliability: { method: 'GET', path: '/devices/{id}/reliability' },
+    getDeviceBom: { method: 'GET', path: '/devices/{id}/bom' }
+  },
+  operations: {
+    createSafetyPermit: { method: 'POST', path: '/safety/permits' },
+    listSafetyPermits: { method: 'GET', path: '/safety/permits' },
+    submitSafetyPermit: { method: 'POST', path: '/safety/permits/{id}/submit' },
+    updateSafetyPermit: { method: 'PUT', path: '/safety/permits/{id}' },
+    approveSafetyPermit: { method: 'POST', path: '/safety/permits/{id}/approve' },
+    rejectSafetyPermit: { method: 'POST', path: '/safety/permits/{id}/reject' },
+    closeSafetyPermit: { method: 'POST', path: '/safety/permits/{id}/close' },
+    assignWorkOrder: { method: 'POST', path: '/work-orders/{id}/assign' },
+    acceptWorkOrder: { method: 'POST', path: '/work-orders/{id}/accept' },
+    pauseWorkOrder: { method: 'POST', path: '/work-orders/{id}/pause' },
+    resumeWorkOrder: { method: 'POST', path: '/work-orders/{id}/resume' },
+    getAssignmentHistory: { method: 'GET', path: '/work-orders/{id}/assignment-history' },
+    listMaintenanceTeams: { method: 'GET', path: '/maintenance-teams' },
+    createMaintenanceTeam: { method: 'POST', path: '/maintenance-teams' },
+    updateMaintenanceTeam: { method: 'PUT', path: '/maintenance-teams/{id}' },
+    deleteMaintenanceTeam: { method: 'DELETE', path: '/maintenance-teams/{id}' },
+    saveMaintenanceEvent: { method: 'POST', path: '/work-orders/{id}/maintenance-event' },
+    getReliabilityOverview: { method: 'GET', path: '/reliability/overview' },
+    listSpareParts: { method: 'GET', path: '/spare-parts' },
+    createSparePart: { method: 'POST', path: '/spare-parts' },
+    updateSparePart: { method: 'PUT', path: '/spare-parts/{id}' },
+    deleteSparePart: { method: 'DELETE', path: '/spare-parts/{id}' },
+    inventoryTransaction: { method: 'POST', path: '/spare-parts/{id}/transactions' },
+    inventoryTransactions: { method: 'GET', path: '/spare-parts/{id}/transactions' },
+    addDeviceBom: { method: 'POST', path: '/devices/{deviceId}/bom' },
+    removeDeviceBom: { method: 'DELETE', path: '/devices/{deviceId}/bom/{bomId}' },
+    listPreventivePlans: { method: 'GET', path: '/preventive-plans' },
+    createPreventivePlan: { method: 'POST', path: '/preventive-plans' },
+    updatePreventivePlan: { method: 'PUT', path: '/preventive-plans/{id}' },
+    deletePreventivePlan: { method: 'DELETE', path: '/preventive-plans/{id}' },
+    runDuePreventivePlans: { method: 'POST', path: '/preventive-plans/run-due' },
+    evaluateAiTrust: { method: 'POST', path: '/ai/trust/evaluate' },
+    getLocalInferenceHealth: { method: 'GET', path: '/local-inference/health' },
+    localClassify: { method: 'POST', path: '/local-inference/classify' }
   },
   attachments: {
     createAttachmentRecord: { method: 'POST', path: '/attachments' },
@@ -112,14 +160,37 @@ export const apiRoutes = {
   admin: {
     getUsers: { method: 'GET', path: '/users' },
     createUser: { method: 'POST', path: '/admin/users' },
+    updateUser: { method: 'PATCH', path: '/admin/users/{id}' },
+    resetUserPassword: { method: 'POST', path: '/admin/users/{id}/reset-password' },
     updateUserStatus: { method: 'PATCH', path: '/users/{id}/status' },
     getAdminLogs: { method: 'GET', path: '/admin/logs' },
     createAdminLog: { method: 'POST', path: '/admin/logs' },
-    exportData: { method: 'POST', path: '/admin/export' }
+    exportData: { method: 'POST', path: '/admin/export' },
+    getAnnouncements: { method: 'GET', path: '/admin/announcements' },
+    createAnnouncement: { method: 'POST', path: '/admin/announcements' },
+    updateAnnouncement: { method: 'PUT', path: '/admin/announcements/{id}' },
+    publishAnnouncement: { method: 'POST', path: '/admin/announcements/{id}/publish' },
+    withdrawAnnouncement: { method: 'POST', path: '/admin/announcements/{id}/withdraw' },
+    deleteAnnouncement: { method: 'DELETE', path: '/admin/announcements/{id}' },
+    getSystemSettings: { method: 'GET', path: '/admin/system-settings' },
+    updateSystemSettings: { method: 'PUT', path: '/admin/system-settings' }
   },
   notifications: {
     getNotifications: { method: 'GET', path: '/notifications' },
     markNotificationRead: { method: 'POST', path: '/notifications/{id}/read' }
+  },
+  sop: {
+    getSopTemplate: { method: 'GET', path: '/sop/template' },
+    submitSopRecord: { method: 'POST', path: '/sop/record' }
+  },
+  account: {
+    getCurrentProfile: { method: 'GET', path: '/users/me' },
+    updateCurrentProfile: { method: 'PUT', path: '/users/me' },
+    currentAvatar: { method: 'GET', path: '/users/me/avatar' },
+    uploadCurrentAvatar: { method: 'POST', path: '/users/me/avatar' },
+    getNotificationPreferences: { method: 'GET', path: '/users/me/preferences' },
+    updateNotificationPreferences: { method: 'PUT', path: '/users/me/preferences' },
+    changePassword: { method: 'POST', path: '/users/me/password' }
   },
   agent: {
     createAgentRun: { method: 'POST', path: '/agent/work-orders/draft' },
@@ -170,6 +241,80 @@ function routeRequest<T>(
       return http.post(path, options.data)
     }
   )
+}
+
+function firstText(...values: unknown[]) {
+  const found = values.find(value => value !== undefined && value !== null && String(value).trim() !== '')
+  return found === undefined ? '' : String(found).trim()
+}
+
+function normalizeDeviceStatus(value: unknown) {
+  if (value === 0 || value === '0') return '停用'
+  if (value === 2 || value === '2') return '检修中'
+  if (value === 3 || value === '3') return '异常'
+  const text = firstText(value, '运行中')
+  const upper = text.toUpperCase()
+  const map: Record<string, string> = {
+    ENABLED: '运行中',
+    ENABLE: '运行中',
+    RUNNING: '运行中',
+    NORMAL: '运行中',
+    DISABLED: '停用',
+    STOPPED: '停用',
+    REPAIRING: '检修中',
+    MAINTENANCE: '检修中',
+    FAULT: '异常',
+    ABNORMAL: '异常',
+    ERROR: '异常'
+  }
+  if (map[upper]) return map[upper]
+  if (/停用/.test(text)) return '停用'
+  if (/检修|维修|维护/.test(text)) return '检修中'
+  if (/异常|故障|告警/.test(text)) return '异常'
+  if (/启用|正常|运行/.test(text)) return '运行中'
+  return text
+}
+
+function normalizeDeviceRow(item: Record<string, unknown>): DeviceRow {
+  const status = normalizeDeviceStatus(item.runningStatus ?? item.statusText ?? item.deviceStatus ?? item.status)
+  return {
+    id: String(item.id ?? item.deviceId ?? item.deviceCode ?? item.code ?? ''),
+    code: firstText(item.deviceCode, item.code, item.id),
+    name: firstText(item.deviceName, item.name, item.model, item.deviceCode, '未命名设备'),
+    model: firstText(item.deviceModel, item.model, item.specification, '--'),
+    type: firstText(item.type, item.category, item.deviceType, '设备'),
+    area: firstText(item.area, item.region, item.manufacturer),
+    status,
+    level: firstText(item.level, status === '停用' ? 'B' : 'A'),
+    dept: firstText(item.department, item.dept, item.useDepartment),
+    manufacturer: firstText(item.manufacturer),
+    lastRepair: firstText(item.lastRepair, item.lastInspectionAt, item.lastMaintenanceDate),
+    nextMaintenance: firstText(item.nextMaintenance, item.nextMaintenanceAt, item.nextMaintenanceDate),
+    updatedAt: firstText(item.updatedAt, item.updateTime, item.modifiedAt),
+    description: firstText(item.description, item.deviceDesc, item.remark),
+    documents: item.attachmentOriginalName ? [String(item.attachmentOriginalName)] : [],
+    lifecycle: [
+      { time: firstText(item.createdAt), title: '设备登记', desc: '设备已纳入台账。' },
+      { time: firstText(item.lastInspectionAt, item.lastRepair), title: '最近检修', desc: '最近一次维护记录。' },
+      { time: firstText(item.nextMaintenanceAt, item.nextMaintenance), title: '下次保养', desc: '按计划进行巡检或保养。' }
+    ].filter(item => item.time)
+  }
+}
+
+function normalizeDevicePayload(data: Record<string, unknown>) {
+  return {
+    deviceCode: firstText(data.deviceCode, data.code),
+    deviceName: firstText(data.deviceName, data.name),
+    deviceModel: firstText(data.deviceModel, data.model),
+    category: firstText(data.category, data.type),
+    manufacturer: firstText(data.manufacturer, data.area),
+    area: firstText(data.area, data.manufacturer),
+    department: firstText(data.department, data.dept),
+    runningStatus: firstText(data.runningStatus, data.status, '运行中'),
+    lastInspectionAt: firstText(data.lastInspectionAt, data.lastRepair),
+    nextMaintenanceAt: firstText(data.nextMaintenanceAt, data.nextMaintenance),
+    description: firstText(data.description)
+  }
 }
 
 function authHeaders() {
@@ -619,7 +764,7 @@ export const api = {
   register: (data: RegisterRequest) =>
     request<LoginResult>(() => mockApi.register(data), () => http.post('/auth/register', data)),
 
-  resetPassword: (data: { phone: string }) =>
+  resetPassword: (data: { username?: string; phone: string }) =>
     request(() => mockApi.resetPassword(data), () => http.post('/auth/reset-password', data)),
 
   logout: () =>
@@ -659,7 +804,7 @@ export const api = {
     routeRequest<WorkOrderDetail>(apiRoutes.workOrders.updateWorkOrder, { pathParams: { id }, data }),
 
   closeWorkOrder: (id: string, data?: Record<string, unknown>) =>
-    routeRequest<WorkOrderDetail>(apiRoutes.workOrders.closeWorkOrder, { pathParams: { id }, data }),
+    request<WorkOrderDetail>(() => mockApi.closeWorkOrder(id, data), () => http.post(`/work-orders/${encodeURIComponent(id)}/close`, data)),
 
   chat: (data: ChatRequest) =>
     request<ChatResult>(
@@ -677,28 +822,31 @@ export const api = {
     streamChatRequest(data, callbacks),
 
   getKnowledgeList: (params?: Record<string, unknown>) =>
-    request<KnowledgeRow[]>(() => mockApi.getKnowledgeList(params), () => http.get('/knowledge', { params })),
+    request<KnowledgeRow[]>(() => mockKnowledgeMutations.getKnowledgeList(params), () => http.get('/knowledge', { params })),
 
   listKnowledge: (params?: Record<string, unknown>) =>
-    routeRequest<KnowledgeRow[]>(apiRoutes.knowledge.listKnowledge, { params }),
+    request<KnowledgeRow[]>(() => mockKnowledgeMutations.getKnowledgeList(params), () => http.get('/knowledge/documents', { params })),
 
   getKnowledgeDetail: (id: string) =>
-    routeRequest<KnowledgeRow>(apiRoutes.knowledge.getKnowledgeDetail, { pathParams: { id } }),
+    request<KnowledgeRow>(() => mockApi.getKnowledgeDetail(id) as Promise<KnowledgeRow>, () => http.get(`/knowledge/${encodeURIComponent(id)}`)),
 
   getKnowledgeLibraries: (params?: Record<string, unknown>) =>
-    routeRequest(apiRoutes.knowledge.getKnowledgeLibraries, { params }),
+    request(() => mockKnowledgeMutations.getKnowledgeLibraries(), () => http.get('/knowledge/libraries', { params })),
 
   listKnowledgeLibraries: (params?: Record<string, unknown>) =>
-    routeRequest(apiRoutes.knowledge.getKnowledgeLibraries, { params }),
+    request(() => mockKnowledgeMutations.getKnowledgeLibraries(), () => http.get('/knowledge/libraries', { params })),
 
   createKnowledgeLibrary: (data: Record<string, unknown>) =>
-    routeRequest(apiRoutes.knowledge.createKnowledgeLibrary, { data }),
+    request(() => mockKnowledgeMutations.createKnowledgeLibrary(data), () => http.post('/knowledge/libraries', data)),
 
   updateKnowledgeLibrary: (id: string, data: Record<string, unknown>) =>
     routeRequest(apiRoutes.knowledge.updateKnowledgeLibrary, { pathParams: { id }, data }),
 
+  deleteKnowledgeLibrary: (id: string) =>
+    request(() => mockKnowledgeMutations.deleteKnowledgeLibrary(id), () => http.delete(`/knowledge/libraries/${encodeURIComponent(id)}`)),
+
   createKnowledgeItem: (data: Record<string, unknown>) =>
-    routeRequest(apiRoutes.knowledge.createKnowledgeItem, { data }),
+    request(() => mockKnowledgeMutations.createKnowledgeItem(data), () => http.post('/knowledge/items', data)),
 
   updateKnowledgeItem: (id: string, data: Record<string, unknown>) =>
     routeRequest(apiRoutes.knowledge.updateKnowledgeItem, { pathParams: { id }, data }),
@@ -763,6 +911,12 @@ export const api = {
   createUser: (data: Record<string, unknown>) =>
     routeRequest(apiRoutes.admin.createUser, { data }),
 
+  updateUser: (id: string | number, data: Record<string, unknown>) =>
+    routeRequest<CurrentUserProfile>(apiRoutes.admin.updateUser, { pathParams: { id }, data }),
+
+  resetUserPassword: (id: string | number, newPassword: string) =>
+    routeRequest<void>(apiRoutes.admin.resetUserPassword, { pathParams: { id }, data: { newPassword } }),
+
   updateUserStatus: (id: string, status: string) =>
     routeRequest(apiRoutes.admin.updateUserStatus, { pathParams: { id }, data: { status } }),
 
@@ -770,16 +924,7 @@ export const api = {
     request<DeviceRow[]>(() => mockApi.getDevices(), async () => {
       const rows = await http.get('/devices')
       return Array.isArray(rows)
-        ? rows.map((item: Record<string, unknown>) => ({
-            id: String(item.id ?? ''),
-            code: String(item.deviceCode ?? ''),
-            name: String(item.deviceName ?? ''),
-            model: String(item.model ?? item.deviceModel ?? ''),
-            type: String(item.type ?? item.deviceType ?? ''),
-            area: String(item.manufacturer ?? ''),
-            status: Number(item.status) === 1 ? '启用' : '停用',
-            level: String(item.level ?? '')
-          }))
+        ? rows.map((item: Record<string, unknown>) => normalizeDeviceRow(item))
         : []
     }),
 
@@ -787,16 +932,142 @@ export const api = {
     routeRequest<DeviceRow[]>(apiRoutes.devices.getDevices, { params }),
 
   getDeviceDetail: (id: string) =>
-    routeRequest<DeviceRow>(apiRoutes.devices.getDeviceDetail, { pathParams: { id } }),
+    request<DeviceRow>(() => mockApi.getDevices().then(rows => rows.find(row => row.id === id) as DeviceRow), async () => {
+      const row = await http.get(`/devices/${encodeURIComponent(id)}`)
+      return normalizeDeviceRow(row as unknown as Record<string, unknown>)
+    }),
 
   createDevice: (data: Record<string, unknown>) =>
-    routeRequest(apiRoutes.devices.createDevice, { data }),
+    request<DeviceRow>(() => reservedPayload<DeviceRow>('POST /devices', data), async () => {
+      const row = await http.post('/devices', normalizeDevicePayload(data))
+      return normalizeDeviceRow(row as unknown as Record<string, unknown>)
+    }),
 
   updateDevice: (id: string, data: Record<string, unknown>) =>
-    routeRequest(apiRoutes.devices.updateDevice, { pathParams: { id }, data }),
+    request<DeviceRow>(() => reservedPayload<DeviceRow>(`PUT /devices/${id}`, data), async () => {
+      const row = await http.put(`/devices/${encodeURIComponent(id)}`, normalizeDevicePayload(data))
+      return normalizeDeviceRow(row as unknown as Record<string, unknown>)
+    }),
 
   getDeviceHealth: (id: string, params?: Record<string, unknown>) =>
     routeRequest(apiRoutes.devices.getDeviceHealth, { pathParams: { id }, params }),
+
+  getDeviceMeasurements: (id: string | number, params?: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>[]>(apiRoutes.devices.getDeviceMeasurements, { pathParams: { id }, params }),
+
+  addDeviceMeasurement: (id: string | number, data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.devices.addDeviceMeasurement, { pathParams: { id }, data }),
+
+  getDeviceHealthOverview: () =>
+    routeRequest<Record<string, unknown>>(apiRoutes.devices.getDeviceHealthOverview),
+
+  getDeviceReliability: (id: string | number) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.devices.getDeviceReliability, { pathParams: { id } }),
+
+  getDeviceBom: (id: string | number) =>
+    routeRequest<Record<string, unknown>[]>(apiRoutes.devices.getDeviceBom, { pathParams: { id } }),
+
+  createSafetyPermit: (data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.createSafetyPermit, { data }),
+
+  listSafetyPermits: (params?: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>[]>(apiRoutes.operations.listSafetyPermits, { params }),
+
+  submitSafetyPermit: (id: string | number, data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.submitSafetyPermit, { pathParams: { id }, data }),
+
+  updateSafetyPermit: (id: string | number, data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.updateSafetyPermit, { pathParams: { id }, data }),
+
+  approveSafetyPermit: (id: string | number, data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.approveSafetyPermit, { pathParams: { id }, data }),
+
+  rejectSafetyPermit: (id: string | number, data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.rejectSafetyPermit, { pathParams: { id }, data }),
+
+  closeSafetyPermit: (id: string | number, data?: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.closeSafetyPermit, { pathParams: { id }, data }),
+
+  assignWorkOrder: (id: string | number, data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.assignWorkOrder, { pathParams: { id }, data }),
+
+  acceptWorkOrder: (id: string | number) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.acceptWorkOrder, { pathParams: { id } }),
+
+  pauseWorkOrder: (id: string | number, reason: string) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.pauseWorkOrder, { pathParams: { id }, data: { reason } }),
+
+  resumeWorkOrder: (id: string | number) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.resumeWorkOrder, { pathParams: { id } }),
+
+  getAssignmentHistory: (id: string | number) =>
+    routeRequest<Record<string, unknown>[]>(apiRoutes.operations.getAssignmentHistory, { pathParams: { id } }),
+
+  listMaintenanceTeams: (params?: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>[]>(apiRoutes.operations.listMaintenanceTeams, { params }),
+
+  createMaintenanceTeam: (data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.createMaintenanceTeam, { data }),
+
+  updateMaintenanceTeam: (id: string | number, data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.updateMaintenanceTeam, { pathParams: { id }, data }),
+
+  deleteMaintenanceTeam: (id: string | number) =>
+    routeRequest<void>(apiRoutes.operations.deleteMaintenanceTeam, { pathParams: { id } }),
+
+  saveMaintenanceEvent: (id: string | number, data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.saveMaintenanceEvent, { pathParams: { id }, data }),
+
+  getReliabilityOverview: () =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.getReliabilityOverview),
+
+  listSpareParts: (params?: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>[]>(apiRoutes.operations.listSpareParts, { params }),
+
+  createSparePart: (data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.createSparePart, { data }),
+
+  updateSparePart: (id: string | number, data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.updateSparePart, { pathParams: { id }, data }),
+
+  deleteSparePart: (id: string | number) =>
+    routeRequest<void>(apiRoutes.operations.deleteSparePart, { pathParams: { id } }),
+
+  inventoryTransaction: (id: string | number, data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.inventoryTransaction, { pathParams: { id }, data }),
+
+  inventoryTransactions: (id: string | number, params?: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>[]>(apiRoutes.operations.inventoryTransactions, { pathParams: { id }, params }),
+
+  addDeviceBom: (deviceId: string | number, data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.addDeviceBom, { pathParams: { deviceId }, data }),
+
+  removeDeviceBom: (deviceId: string | number, bomId: string | number) =>
+    routeRequest<void>(apiRoutes.operations.removeDeviceBom, { pathParams: { deviceId, bomId } }),
+
+  listPreventivePlans: (params?: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>[]>(apiRoutes.operations.listPreventivePlans, { params }),
+
+  createPreventivePlan: (data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.createPreventivePlan, { data }),
+
+  updatePreventivePlan: (id: string | number, data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.updatePreventivePlan, { pathParams: { id }, data }),
+
+  deletePreventivePlan: (id: string | number) =>
+    routeRequest<void>(apiRoutes.operations.deletePreventivePlan, { pathParams: { id } }),
+
+  runDuePreventivePlans: () =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.runDuePreventivePlans),
+
+  evaluateAiTrust: (data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.evaluateAiTrust, { data }),
+
+  getLocalInferenceHealth: () =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.getLocalInferenceHealth),
+
+  localClassify: (text: string) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.localClassify, { data: { text } }),
 
   getEquipmentModels: () =>
     request<EquipmentModel[]>(() => mockApi.getEquipmentModels(), () => http.get('/equipment/models')),
@@ -809,6 +1080,18 @@ export const api = {
 
   generateGuideFromSearch: (data?: Record<string, unknown>) =>
     request<GuideStep[]>(() => mockApi.generateGuideFromSearch(data), () => http.post('/workflow/generate-guide', data)),
+
+  getSopTemplate: (deviceModel: string, inspectionLevel: string) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.sop.getSopTemplate, { params: { deviceModel, inspectionLevel } }),
+
+  submitSopRecord: (data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.sop.submitSopRecord, { data }),
+
+  getKnowledgeGraph: (params?: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.knowledge.getKnowledgeGraph, { params }),
+
+  rebuildKnowledgeGraph: (documentId: string | number) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.knowledge.rebuildKnowledgeGraph, { pathParams: { documentId } }),
 
   generateWorkOrderSummary: (data: SmartWorkOrderRequest) =>
     request<WorkOrderSummary>(() => mockApi.generateWorkOrderSummary(data), () => http.post('/work-orders/summary', data)),
@@ -826,19 +1109,19 @@ export const api = {
     routeRequest(apiRoutes.attachments.createAttachmentRecord, { data }),
 
   getAttachmentDetail: (id: string) =>
-    routeRequest(apiRoutes.attachments.getAttachmentDetail, { pathParams: { id } }),
+    request(() => mockApi.getAttachmentDetail(id), () => http.get(`/attachments/${encodeURIComponent(id)}`)),
 
   uploadAttachment: (data: FormData | Record<string, unknown>) =>
     routeRequest(apiRoutes.attachments.uploadAttachment, { data }),
 
   deleteAttachment: (id: string) =>
-    routeRequest(apiRoutes.attachments.deleteAttachment, { pathParams: { id } }),
+    request(() => mockApi.deleteAttachment(id), () => http.delete(`/attachments/${encodeURIComponent(id)}`)),
 
   getAdminLogs: (params?: Record<string, unknown>) =>
-    routeRequest(apiRoutes.admin.getAdminLogs, { params }),
+    request(() => mockApi.getAdminLogs(params), () => http.get('/admin/logs', { params })),
 
   listAdminLogs: (params?: Record<string, unknown>) =>
-    routeRequest(apiRoutes.admin.getAdminLogs, { params }),
+    request(() => mockApi.getAdminLogs(params), () => http.get('/admin/logs', { params })),
 
   createAdminLog: (data: Record<string, unknown>) =>
     routeRequest(apiRoutes.admin.createAdminLog, { data }),
@@ -846,14 +1129,62 @@ export const api = {
   exportData: (data: Record<string, unknown>) =>
     routeRequest(apiRoutes.admin.exportData, { data }),
 
+  listAnnouncements: (params?: Record<string, unknown>) =>
+    routeRequest<AnnouncementRow[]>(apiRoutes.admin.getAnnouncements, { params }),
+
+  createAnnouncement: (data: Record<string, unknown>) =>
+    routeRequest<AnnouncementRow>(apiRoutes.admin.createAnnouncement, { data }),
+
+  updateAnnouncement: (id: string | number, data: Record<string, unknown>) =>
+    routeRequest<AnnouncementRow>(apiRoutes.admin.updateAnnouncement, { pathParams: { id }, data }),
+
+  publishAnnouncement: (id: string | number) =>
+    routeRequest<AnnouncementRow>(apiRoutes.admin.publishAnnouncement, { pathParams: { id } }),
+
+  withdrawAnnouncement: (id: string | number) =>
+    routeRequest<AnnouncementRow>(apiRoutes.admin.withdrawAnnouncement, { pathParams: { id } }),
+
+  deleteAnnouncement: (id: string | number) =>
+    routeRequest<void>(apiRoutes.admin.deleteAnnouncement, { pathParams: { id } }),
+
+  getSystemSettings: () =>
+    routeRequest<Record<string, unknown>>(apiRoutes.admin.getSystemSettings),
+
+  updateSystemSettings: (data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.admin.updateSystemSettings, { data }),
+
   getNotifications: (params?: Record<string, unknown>) =>
-    routeRequest(apiRoutes.notifications.getNotifications, { params }),
+    routeRequest<NotificationRow[]>(apiRoutes.notifications.getNotifications, { params }),
 
   listNotifications: (params?: Record<string, unknown>) =>
-    routeRequest(apiRoutes.notifications.getNotifications, { params }),
+    routeRequest<NotificationRow[]>(apiRoutes.notifications.getNotifications, { params }),
 
   markNotificationRead: (id: string) =>
-    routeRequest(apiRoutes.notifications.markNotificationRead, { pathParams: { id } }),
+    routeRequest<NotificationRow>(apiRoutes.notifications.markNotificationRead, { pathParams: { id } }),
+
+  getCurrentProfile: () =>
+    routeRequest<CurrentUserProfile>(apiRoutes.account.getCurrentProfile),
+
+  updateCurrentProfile: (data: Record<string, unknown>) =>
+    routeRequest<CurrentUserProfile>(apiRoutes.account.updateCurrentProfile, { data }),
+
+  getCurrentAvatar: () =>
+    request<Blob>(() => Promise.reject(new Error('模拟模式不提供头像文件')), () => http.get('/users/me/avatar', { responseType: 'blob' })),
+
+  uploadCurrentAvatar: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return routeRequest<CurrentUserProfile>(apiRoutes.account.uploadCurrentAvatar, { data: form })
+  },
+
+  getNotificationPreferences: () =>
+    routeRequest<UserNotificationPreferences>(apiRoutes.account.getNotificationPreferences),
+
+  updateNotificationPreferences: (data: Record<string, unknown>) =>
+    routeRequest<UserNotificationPreferences>(apiRoutes.account.updateNotificationPreferences, { data }),
+
+  changeCurrentPassword: (data: Record<string, unknown>) =>
+    routeRequest<void>(apiRoutes.account.changePassword, { data }),
 
   createAgentRun: (data: Record<string, unknown>) =>
     routeRequest(apiRoutes.agent.createAgentRun, { data }),

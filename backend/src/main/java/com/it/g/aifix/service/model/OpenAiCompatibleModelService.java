@@ -81,10 +81,8 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
     public String chat(String conversationId, String prompt, ChatGenerationOptions options) {
         ChatGenerationOptions safeOptions = options == null ? ChatGenerationOptions.none() : options;
         String model = resolveModel();
-        String systemPrompt = safeOptions.effectiveSystemPrompt();
-        String turnPrompt = systemPrompt == null ? safeOptions.effectivePrompt(prompt) : prompt;
         ConversationContextService.ChatTurnContext context = conversationContextService.startTurn(
-                conversationId, prompt, model, turnPrompt, systemPrompt
+                conversationId, prompt, model, safeOptions.effectivePrompt(prompt)
         );
         String answer = executeChat(context.prompt(), context.messages(), safeOptions.safeImageUrls());
         conversationContextService.completeTurn(context, answer, model, false, safeOptions.retrievalResponse());
@@ -199,9 +197,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         ConversationContextService.ChatTurnContext context = null;
         try {
             String model = resolveModel();
-            String systemPrompt = options.effectiveSystemPrompt();
-            String turnPrompt = systemPrompt == null ? options.effectivePrompt(prompt) : prompt;
-            context = conversationContextService.startTurn(conversationId, prompt, model, turnPrompt, systemPrompt);
+            context = conversationContextService.startTurn(conversationId, prompt, model, options.effectivePrompt(prompt));
             ConversationContextService.ChatTurnContext currentContext = context;
 
             sendEvent(emitter, currentContext.conversationId(), "session", new SessionEvent(
@@ -255,15 +251,9 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
     }
 
     private boolean hasRetrievalEvidence(ChatGenerationOptions options) {
-        return isEvidenceModeEnabled()
-                && options != null
+        return options != null
                 && options.retrievalResponse() != null
                 && options.retrievalResponse().hasEvidence();
-    }
-
-    private boolean isEvidenceModeEnabled() {
-        AiProperties.MimoProvider mimo = mimoProvider();
-        return mimo != null && Boolean.TRUE.equals(mimo.evidenceModeEnabled());
     }
 
     String buildEvidenceModeAnswer(String prompt, ChatGenerationOptions options) {

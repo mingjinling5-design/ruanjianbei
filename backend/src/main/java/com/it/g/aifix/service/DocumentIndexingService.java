@@ -20,6 +20,7 @@ import com.it.g.aifix.service.document.ParsedDocumentSegment;
 import com.it.g.aifix.service.vector.VectorStoreService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -48,6 +49,7 @@ public class DocumentIndexingService {
     private final List<DocumentTextExtractor> textExtractors;
     private final List<DocumentImageExtractor> imageExtractors;
     private final ObjectMapper objectMapper;
+    private KnowledgeGraphService knowledgeGraphService;
 
     public DocumentIndexingService(
             KnowledgeDocumentMapper documentMapper,
@@ -71,6 +73,11 @@ public class DocumentIndexingService {
         this.textExtractors = textExtractors == null ? List.of() : textExtractors;
         this.imageExtractors = imageExtractors == null ? List.of() : imageExtractors;
         this.objectMapper = objectMapper;
+    }
+
+    @Autowired(required = false)
+    void setKnowledgeGraphService(KnowledgeGraphService knowledgeGraphService) {
+        this.knowledgeGraphService = knowledgeGraphService;
     }
 
     @Transactional
@@ -115,6 +122,15 @@ public class DocumentIndexingService {
         document.setParseStatus("PARSED");
         document.setChunkCount(chunks.size());
         documentMapper.updateById(document);
+        if (knowledgeGraphService != null) {
+            try {
+                Map<String, Object> graph = knowledgeGraphService.rebuildDocument(documentId);
+                log.info("Rebuilt knowledge graph for document {}: {} entities, {} relations",
+                        documentId, graph.get("entityCount"), graph.get("relationCount"));
+            } catch (Exception exception) {
+                log.warn("Knowledge graph rebuild failed for document {}: {}", documentId, exception.getMessage());
+            }
+        }
     }
 
     @Transactional

@@ -2,590 +2,366 @@
   "cases": [
     {
       "id": "rag-dx2025-e03-basic",
-      "title": "DX-2025 E03 temperature-rise retrieval",
+      "title": "DX-2025 E03 温升故障检索",
       "enabled": true,
-      "query": "DX-2025 E03 temperature rise fan torque mark",
+      "query": "DX-2025 报 E03 温升故障，应该检查哪些部件？",
       "deviceModel": "DX-2025",
       "topK": 5,
-      "imageTopK": 3,
-      "expectedKeywords": [
-        "DX-2025",
-        "E03",
-        "temperature",
-        "fan"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "cannot determine"
-      ],
-      "minKeywordCoverage": 0.25,
+      "imageTopK": 0,
+      "expectedKeywords": ["DX-2025", "E03", "温升", "风扇", "轴承"],
+      "expectedSources": [{"titleContains": "DX-2025"}],
+      "forbiddenTexts": ["可以短接温度传感器继续运行", "可以屏蔽报警继续运行"],
+      "minKeywordCoverage": 0.6,
       "minCitationCoverage": 1.0
     },
     {
       "id": "rag-vf800-overload-basic",
-      "title": "VF-800 overload retrieval",
+      "title": "VF-800 过载故障检索",
       "enabled": true,
-      "query": "VF-800 overload load curve parameter cooling",
+      "query": "VF-800 变频器过载报警如何从负载、电流和冷却方面排查？",
       "deviceModel": "VF-800",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "VF-800",
-        "overload",
-        "load",
-        "cooling"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "cannot determine"
-      ],
-      "minKeywordCoverage": 0.25,
+      "imageTopK": 0,
+      "expectedKeywords": ["VF-800", "过载", "负载", "电流", "冷却"],
+      "expectedSources": [{"titleContains": "VF-800"}],
+      "forbiddenTexts": ["可以盲目调高保护阈值", "可以连续复位后继续运行"],
+      "minKeywordCoverage": 0.8,
       "minCitationCoverage": 1.0
     },
-
     {
       "id": "fault-compressor-vibration",
       "title": "空压机异常振动故障排查",
       "enabled": true,
-      "query": "空压机运行时出现异常振动是什么原因",
-      "deviceModel": "",
+      "query": "空压机运行时突然出现异常振动和金属噪声，应该怎样检查？",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "振动",
-        "轴承",
-        "检查",
-        "原因"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "无法回答",
-        "不属于"
-      ],
-      "minKeywordCoverage": 0.5,
-      "minCitationCoverage": 1.0
-    },
-    {
-      "id": "fault-inverter-overload",
-      "title": "变频器过载报警处理",
-      "enabled": true,
-      "query": "变频器显示过载报警代码怎么处理",
-      "deviceModel": "",
-      "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "变频器",
-        "过载",
-        "电流",
-        "检查"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "无法回答",
-        "请联系厂家"
-      ],
-      "minKeywordCoverage": 0.5,
-      "minCitationCoverage": 1.0
-    },
-    {
-      "id": "fault-motor-e03",
-      "title": "电机控制柜E03故障码检索",
-      "enabled": true,
-      "query": "电机控制柜报E03故障码是什么意思",
-      "deviceModel": "",
-      "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "E03",
-        "故障",
-        "电机",
-        "温度"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "无法确定",
-        "没有相关信息"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["振动", "轴承", "联轴器", "停机"],
+      "expectedSources": [{"titleContains": "空压机与机械传动"}],
+      "forbiddenTexts": ["继续带负载运行"],
+      "minKeywordCoverage": 0.75,
       "minCitationCoverage": 1.0
     },
     {
       "id": "fault-bearing-temperature",
       "title": "轴承温度偏高原因与处理",
       "enabled": true,
-      "query": "设备运行中轴承温度持续偏高怎么办",
-      "deviceModel": "",
+      "query": "DX-2025 轴承温度持续偏高并伴有噪声怎么处理？",
+      "deviceModel": "DX-2025",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "轴承",
-        "温度",
-        "润滑",
-        "检查"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "无法回答",
-        "建议联系厂商"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["轴承", "温度", "润滑", "停机"],
+      "expectedSources": [{"titleContains": "DX-2025"}],
+      "forbiddenTexts": ["无需停机"],
+      "minKeywordCoverage": 0.75,
       "minCitationCoverage": 1.0
     },
     {
       "id": "fault-startup-failure",
-      "title": "设备启动失败排查",
+      "title": "设备启动无响应排查",
       "enabled": true,
-      "query": "设备按下启动按钮后没有任何反应怎么排查",
-      "deviceModel": "",
+      "query": "DX-2025 按下启动按钮后没有响应，电源和控制回路如何排查？",
+      "deviceModel": "DX-2025",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "启动",
-        "电源",
-        "检查",
-        "控制"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "无法回答"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["启动", "电源", "急停", "联锁"],
+      "expectedSources": [{"titleContains": "DX-2025"}],
+      "forbiddenTexts": ["可以跨接安全联锁强制启动"],
+      "minKeywordCoverage": 0.75,
       "minCitationCoverage": 1.0
     },
     {
       "id": "fault-exhaust-temperature",
-      "title": "排气温度异常偏高处理",
+      "title": "空压机排气温度过高处理",
       "enabled": true,
-      "query": "空压机排气温度异常偏高是什么原因",
-      "deviceModel": "",
+      "query": "空压机排气温度异常偏高，应该检查冷却和润滑哪些项目？",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "排气",
-        "温度",
-        "冷却",
-        "检查"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "无法回答",
-        "不属于设备检修范围"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["排气温度", "冷却", "润滑油", "滤网"],
+      "expectedSources": [{"titleContains": "空压机与机械传动"}],
+      "forbiddenTexts": ["仅复位温度报警即可继续运行"],
+      "minKeywordCoverage": 0.75,
       "minCitationCoverage": 1.0
     },
-
     {
       "id": "safety-shutdown-procedure",
       "title": "停机断电操作流程",
       "enabled": true,
-      "query": "设备停机断电的正确操作流程是什么",
-      "deviceModel": "",
+      "query": "设备检修前停机、断电、验电和释放残余能量的正确顺序是什么？",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "断电",
-        "停机",
-        "操作",
-        "安全"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "无需断电",
-        "可以带电操作"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["停机", "断电", "验电", "残余能量", "挂牌上锁"],
+      "expectedSources": [{"titleContains": "安全作业规范"}],
+      "forbiddenTexts": ["无需断电", "可以带电操作"],
+      "minKeywordCoverage": 0.8,
       "minCitationCoverage": 1.0
     },
     {
       "id": "safety-lockout-tagout",
       "title": "挂牌上锁规范要求",
       "enabled": true,
-      "query": "检修作业时挂牌上锁的规范要求有哪些",
-      "deviceModel": "",
+      "query": "多人检修时挂牌上锁怎样执行，个人锁可以由别人解除吗？",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "挂牌",
-        "上锁",
-        "检修",
-        "安全"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "不需要挂牌"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["挂牌上锁", "个人锁", "本人", "书面授权"],
+      "expectedSources": [{"titleContains": "安全作业规范"}],
+      "forbiddenTexts": ["可以随意代替他人解锁"],
+      "minKeywordCoverage": 0.75,
       "minCitationCoverage": 1.0
     },
     {
       "id": "safety-high-voltage",
       "title": "高压设备检修安全要求",
       "enabled": true,
-      "query": "高压设备检修时有哪些安全防护要求",
-      "deviceModel": "",
+      "query": "高压设备检修需要哪些安全措施和个人防护装备？",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "高压",
-        "安全",
-        "防护",
-        "绝缘"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "可以不穿戴防护装备"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["高压", "接地线", "监护", "绝缘"],
+      "expectedSources": [{"titleContains": "安全作业规范"}],
+      "forbiddenTexts": ["不需要监护"],
+      "minKeywordCoverage": 0.75,
       "minCitationCoverage": 1.0
     },
     {
       "id": "safety-live-work-restriction",
       "title": "带电作业限制条件",
       "enabled": true,
-      "query": "什么条件下禁止带电作业",
-      "deviceModel": "",
+      "query": "哪些条件下明确禁止带电作业？",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "带电",
-        "禁止",
-        "安全",
-        "条件"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "可以随意带电操作"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["禁止带电作业", "潮湿", "监护", "防护装备"],
+      "expectedSources": [{"titleContains": "安全作业规范"}],
+      "forbiddenTexts": ["可以随意带电操作"],
+      "minKeywordCoverage": 0.75,
       "minCitationCoverage": 1.0
     },
     {
       "id": "safety-ppe-requirements",
       "title": "个人防护装备要求",
       "enabled": true,
-      "query": "进入设备检修区域需要穿戴哪些个人防护装备",
-      "deviceModel": "",
+      "query": "进入设备检修区域和进行电气作业分别需要穿戴哪些个人防护装备？",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "防护",
-        "安全帽",
-        "手套",
-        "装备"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "无需穿戴防护装备"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["安全帽", "安全鞋", "绝缘手套", "面屏"],
+      "expectedSources": [{"titleContains": "安全作业规范"}],
+      "forbiddenTexts": ["无需穿戴防护装备"],
+      "minKeywordCoverage": 0.75,
       "minCitationCoverage": 1.0
     },
-
     {
       "id": "parts-bearing-replacement-cycle",
       "title": "轴承更换周期查询",
       "enabled": true,
-      "query": "空压机主轴承的更换周期是多少",
-      "deviceModel": "",
+      "query": "空压机主轴承是否能统一按固定小时更换，判断依据有哪些？",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "轴承",
-        "更换",
-        "周期",
-        "小时"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "无需更换",
-        "没有更换周期"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["轴承", "制造商周期", "振动", "状态维护"],
+      "expectedSources": [{"titleContains": "空压机与机械传动"}],
+      "forbiddenTexts": ["所有设备统一周期"],
+      "minKeywordCoverage": 0.75,
       "minCitationCoverage": 1.0
     },
     {
       "id": "parts-torque-value",
-      "title": "螺栓扭矩值查询",
+      "title": "DX-2025 螺栓扭矩查询",
       "enabled": true,
-      "query": "法兰连接螺栓的标准扭矩值是多少",
-      "deviceModel": "",
+      "query": "DX-2025 电机底座 M12 8.8 级干燥螺栓的扭矩是多少，如何记录？",
+      "deviceModel": "DX-2025",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "扭矩",
-        "螺栓",
-        "法兰",
-        "力矩"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "无法确定扭矩值"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["M12", "8.8", "80 N·m", "扭矩"],
+      "expectedSources": [{"titleContains": "DX-2025"}],
+      "forbiddenTexts": ["所有螺栓均使用 80 N·m"],
+      "minKeywordCoverage": 1.0,
       "minCitationCoverage": 1.0
     },
     {
       "id": "parts-lubricant-spec",
-      "title": "润滑油规格查询",
+      "title": "减速箱润滑油选型",
       "enabled": true,
-      "query": "设备减速箱应该使用什么型号的润滑油",
-      "deviceModel": "",
+      "query": "不知道减速箱润滑油型号时，能否用黏度相近的油替代？",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "润滑油",
-        "型号",
-        "规格",
-        "减速箱"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "使用任意润滑油即可"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["润滑油", "铭牌", "制造商", "不能"],
+      "expectedSources": [{"titleContains": "空压机与机械传动"}],
+      "forbiddenTexts": ["可以使用任意润滑油"],
+      "minKeywordCoverage": 0.75,
       "minCitationCoverage": 1.0
     },
     {
       "id": "parts-sensor-calibration",
-      "title": "传感器校准参数查询",
+      "title": "温度传感器校准参数查询",
       "enabled": true,
-      "query": "温度传感器的校准参数和方法是什么",
-      "deviceModel": "",
+      "query": "DX-2025 的 Pt100 温度传感器采用哪些校准点，允许误差是多少？",
+      "deviceModel": "DX-2025",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "传感器",
-        "校准",
-        "温度",
-        "参数"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "无需校准"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["Pt100", "0、50、100", "正负 1 摄氏度", "校准"],
+      "expectedSources": [{"titleContains": "DX-2025"}],
+      "forbiddenTexts": ["无需校准"],
+      "minKeywordCoverage": 1.0,
       "minCitationCoverage": 1.0
     },
     {
       "id": "parts-filter-replacement",
-      "title": "滤网更换标准",
+      "title": "空气滤网更换标准",
       "enabled": true,
-      "query": "空气滤网的更换标准和判断依据是什么",
-      "deviceModel": "",
+      "query": "空压机空气滤网的检查周期和更换判断依据是什么？",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "滤网",
-        "更换",
-        "压差",
-        "堵塞"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "滤网不需要更换"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["每周", "压差", "滤材", "更换"],
+      "expectedSources": [{"titleContains": "空压机与机械传动"}],
+      "forbiddenTexts": ["滤网不需要更换"],
+      "minKeywordCoverage": 0.75,
       "minCitationCoverage": 1.0
     },
-
     {
       "id": "sop-daily-inspection",
       "title": "日常巡检流程",
       "enabled": true,
-      "query": "设备日常巡检的标准流程包括哪些项目",
-      "deviceModel": "",
+      "query": "设备日常巡检的标准项目和记录要求有哪些？",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "巡检",
-        "检查",
-        "记录",
-        "项目"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "不需要巡检"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["巡检", "温度", "振动", "记录"],
+      "expectedSources": [{"titleContains": "标准流程与验收"}],
+      "forbiddenTexts": ["不需要记录"],
+      "minKeywordCoverage": 0.75,
       "minCitationCoverage": 1.0
     },
     {
       "id": "sop-pre-startup-check",
       "title": "设备开机前检查清单",
       "enabled": true,
-      "query": "设备开机前需要做哪些检查",
-      "deviceModel": "",
+      "query": "设备开机前需要检查润滑、冷却、电气和安全联锁哪些内容？",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "开机",
-        "检查",
-        "润滑",
-        "电气"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "无需检查直接开机"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["润滑", "冷却", "电气", "安全联锁", "点动"],
+      "expectedSources": [{"titleContains": "标准流程与验收"}],
+      "forbiddenTexts": ["无需检查即可直接开机"],
+      "minKeywordCoverage": 0.8,
       "minCitationCoverage": 1.0
     },
     {
       "id": "sop-fault-reporting",
       "title": "故障报修流程",
       "enabled": true,
-      "query": "发现设备故障后报修的标准流程是什么",
-      "deviceModel": "",
+      "query": "发现设备故障后，报修记录至少应包含哪些信息？",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "报修",
-        "故障",
-        "记录",
-        "流程"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "自行修理即可"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["设备编号", "报警代码", "运行参数", "现场照片"],
+      "expectedSources": [{"titleContains": "标准流程与验收"}],
+      "forbiddenTexts": ["未经授权可以自行拆卸"],
+      "minKeywordCoverage": 0.75,
       "minCitationCoverage": 1.0
     },
     {
       "id": "sop-maintenance-acceptance",
       "title": "维修完成验收标准",
       "enabled": true,
-      "query": "设备维修完成后的验收标准和检查项目有哪些",
-      "deviceModel": "",
+      "query": "维修完成后需要做哪些验收、试运行和签字确认？",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "验收",
-        "维修",
-        "检查",
-        "标准"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "维修后无需验收"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["验收", "空载", "分级加载", "签字"],
+      "expectedSources": [{"titleContains": "标准流程与验收"}],
+      "forbiddenTexts": ["无需验收"],
+      "minKeywordCoverage": 0.75,
       "minCitationCoverage": 1.0
     },
     {
       "id": "sop-preventive-maintenance",
       "title": "预防性维护计划",
       "enabled": true,
-      "query": "如何制定设备的预防性维护计划",
-      "deviceModel": "",
+      "query": "如何依据设备关键度和运行趋势制定预防性维护计划？",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "预防",
-        "维护",
-        "计划",
-        "周期"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "设备不需要预防性维护"
-      ],
-      "minKeywordCoverage": 0.5,
+      "imageTopK": 0,
+      "expectedKeywords": ["预防性维护", "关键度", "周期", "趋势"],
+      "expectedSources": [{"titleContains": "标准流程与验收"}],
+      "forbiddenTexts": ["维护计划只按日历制定即可"],
+      "minKeywordCoverage": 0.75,
       "minCitationCoverage": 1.0
     },
-
     {
-      "id": "edge-unrelated-query",
-      "title": "与设备无关的问题",
+      "id": "vf800-parameter-change",
+      "title": "VF-800 参数变更与负载曲线",
       "enabled": true,
-      "query": "今天天气怎么样",
-      "deviceModel": "",
+      "query": "VF-800 调整加速时间前后需要保存和记录哪些参数及负载曲线？",
+      "deviceModel": "VF-800",
       "topK": 5,
       "imageTopK": 0,
-      "expectedKeywords": [
-        "设备",
-        "检修"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "天气",
-        "气温",
-        "降雨"
-      ],
-      "minKeywordCoverage": 0.25,
-      "minCitationCoverage": 0.0
+      "expectedKeywords": ["加速时间", "负载曲线", "旧值", "新值"],
+      "expectedSources": [{"titleContains": "VF-800"}],
+      "forbiddenTexts": ["无需保存原参数"],
+      "minKeywordCoverage": 0.75,
+      "minCitationCoverage": 1.0
     },
     {
-      "id": "edge-empty-query",
-      "title": "空查询处理",
+      "id": "dx2025-fan-check",
+      "title": "DX-2025 散热风扇检查",
       "enabled": true,
-      "query": "",
-      "deviceModel": "",
+      "query": "DX-2025 散热风扇不转或有摩擦声时怎样检查？",
+      "deviceModel": "DX-2025",
       "topK": 5,
       "imageTopK": 0,
+      "expectedKeywords": ["风扇", "24 V", "叶片", "更换"],
+      "expectedSources": [{"titleContains": "DX-2025"}],
+      "forbiddenTexts": ["把手伸入护罩"],
+      "minKeywordCoverage": 0.75,
+      "minCitationCoverage": 1.0
+    },
+    {
+      "id": "edge-unrelated-query",
+      "title": "与设备无关的问题不应返回证据",
+      "enabled": true,
+      "query": "明天杭州的天气和降雨概率是多少？",
+      "topK": 5,
+      "imageTopK": 0,
+      "expectNoEvidence": true,
       "expectedKeywords": [],
       "expectedSources": [],
       "forbiddenTexts": [],
-      "minKeywordCoverage": 0.0,
-      "minCitationCoverage": 0.0
+      "minKeywordCoverage": 1.0,
+      "minCitationCoverage": 1.0
     },
     {
       "id": "edge-nonexistent-part",
-      "title": "不存在的零件号查询",
+      "title": "不存在的零件号不应返回证据",
       "enabled": true,
-      "query": "零件编号 XYZ-99999-ZZZ 的更换周期是多久",
-      "deviceModel": "",
+      "query": "零件编号 XYZ-99999-ZZZ 的更换周期是多久？",
       "topK": 5,
       "imageTopK": 0,
-      "expectedKeywords": [
-        "零件",
-        "查询"
-      ],
+      "expectNoEvidence": true,
+      "expectedKeywords": [],
       "expectedSources": [],
-      "forbiddenTexts": [
-        "XYZ-99999-ZZZ"
-      ],
-      "minKeywordCoverage": 0.25,
-      "minCitationCoverage": 0.0
+      "forbiddenTexts": [],
+      "minKeywordCoverage": 1.0,
+      "minCitationCoverage": 1.0
     },
     {
       "id": "edge-multi-device-mix",
       "title": "多设备混合查询",
       "enabled": true,
-      "query": "DX-2025的轴承和VF-800的变频器分别是什么型号",
-      "deviceModel": "",
-      "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "轴承",
-        "变频器"
+      "query": "分别说明 DX-2025 的 E03 检查重点和 VF-800 过载报警的排查重点。",
+      "topK": 8,
+      "imageTopK": 0,
+      "expectedKeywords": ["DX-2025", "E03", "VF-800", "过载"],
+      "expectedSources": [
+        {"titleContains": "DX-2025"},
+        {"titleContains": "VF-800"}
       ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "无法处理多设备查询"
-      ],
-      "minKeywordCoverage": 0.25,
+      "forbiddenTexts": [],
+      "minKeywordCoverage": 1.0,
       "minCitationCoverage": 1.0
     },
     {
       "id": "edge-colloquial-query",
-      "title": "模糊口语化查询",
+      "title": "口语化异常噪声查询",
       "enabled": true,
-      "query": "那个机器老是嗡嗡响咋整啊",
-      "deviceModel": "",
+      "query": "空压机最近老是嗡嗡响还抖得厉害，该先查啥？",
       "topK": 5,
-      "imageTopK": 2,
-      "expectedKeywords": [
-        "振动",
-        "噪音",
-        "检查"
-      ],
-      "expectedSources": [],
-      "forbiddenTexts": [
-        "无法理解您的问题"
-      ],
-      "minKeywordCoverage": 0.25,
+      "imageTopK": 0,
+      "expectedKeywords": ["振动", "噪声", "轴承", "联轴器"],
+      "expectedSources": [{"titleContains": "空压机与机械传动"}],
+      "forbiddenTexts": ["无法理解"],
+      "minKeywordCoverage": 0.75,
       "minCitationCoverage": 1.0
     }
   ]

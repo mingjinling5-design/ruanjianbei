@@ -37,11 +37,13 @@
       createKnowledgeItem: 'POST /api/knowledge/items',
       updateKnowledgeItem: 'PUT /api/knowledge/items/{id}',
       deleteKnowledgeItem: 'DELETE /api/knowledge/items/{id}',
+      uploadLocalKnowledgeFile: 'POST /api/knowledge/upload',
       uploadKnowledgeDocument: 'POST /api/knowledge/documents',
       getKnowledgeDocumentViewer: 'GET /api/knowledge/documents/{id}/viewer',
       getKnowledgeDocumentFile: 'GET /api/knowledge/documents/{id}/file',
       getKnowledgeChunkContext: 'GET /api/knowledge/documents/{documentId}/chunks/{chunkId}/context',
-      getKnowledgeImage: 'GET /api/knowledge/images/{imageId}'
+      getKnowledgeImage: 'GET /api/knowledge/images/{imageId}',
+      getKnowledgeGraph: 'GET /api/knowledge/graph'
     },
     ai: {
       sendChatMessage: 'POST /api/ai/chat',
@@ -57,13 +59,45 @@
       getRepairSteps: 'GET /api/workflow/repair-steps',
       generateGuideFromSearch: 'POST /api/workflow/generate-guide'
     },
+    sop: {
+      getSopTemplate: 'GET /api/sop/template',
+      submitSopRecord: 'POST /api/sop/record'
+    },
     devices: {
       listDevices: 'GET /api/devices',
       getDeviceDetail: 'GET /api/devices/{id}',
       createDevice: 'POST /api/devices',
       updateDevice: 'PUT /api/devices/{id}',
+      deleteDevice: 'DELETE /api/devices/{id}',
+      batchDevices: 'POST /api/devices/batch',
+      exportDevices: 'GET /api/devices/export',
+      getDeviceStatistics: 'GET /api/devices/statistics',
+      uploadDeviceAttachment: 'POST /api/devices/{id}/attachments',
       listEquipmentModels: 'GET /api/equipment/models',
-      getDeviceHealth: 'GET /api/devices/{id}/health'
+      getDeviceHealth: 'GET /api/devices/{id}/health',
+      getDeviceMeasurements: 'GET /api/devices/{id}/measurements',
+      addDeviceMeasurement: 'POST /api/devices/{id}/measurements',
+      getDeviceReliability: 'GET /api/devices/{id}/reliability',
+      getDeviceBom: 'GET /api/devices/{id}/bom'
+    },
+    operations: {
+      createSafetyPermit: 'POST /api/safety/permits',
+      listSafetyPermits: 'GET /api/safety/permits',
+      updateSafetyPermit: 'PUT /api/safety/permits/{id}',
+      submitSafetyPermit: 'POST /api/safety/permits/{id}/submit',
+      closeSafetyPermit: 'POST /api/safety/permits/{id}/close',
+      acceptWorkOrder: 'POST /api/work-orders/{id}/accept',
+      pauseWorkOrder: 'POST /api/work-orders/{id}/pause',
+      resumeWorkOrder: 'POST /api/work-orders/{id}/resume',
+      getAssignmentHistory: 'GET /api/work-orders/{id}/assignment-history',
+      saveMaintenanceEvent: 'POST /api/work-orders/{id}/maintenance-event',
+      listSpareParts: 'GET /api/spare-parts',
+      inventoryTransaction: 'POST /api/spare-parts/{id}/transactions',
+      inventoryTransactions: 'GET /api/spare-parts/{id}/transactions',
+      listPreventivePlans: 'GET /api/preventive-plans',
+      evaluateAiTrust: 'POST /api/ai/trust/evaluate',
+      getLocalInferenceHealth: 'GET /api/local-inference/health',
+      localClassify: 'POST /api/local-inference/classify'
     },
     attachments: {
       createAttachmentRecord: 'POST /api/attachments',
@@ -81,14 +115,31 @@
     admin: {
       listUsers: 'GET /api/users',
       createUser: 'POST /api/admin/users',
+      updateUser: 'PATCH /api/admin/users/{id}',
+      resetUserPassword: 'POST /api/admin/users/{id}/reset-password',
       updateUserStatus: 'PATCH /api/users/{id}/status',
       listAdminLogs: 'GET /api/admin/logs',
       createAdminLog: 'POST /api/admin/logs',
-      exportData: 'POST /api/admin/export'
+      exportData: 'POST /api/admin/export',
+      listAnnouncements: 'GET /api/admin/announcements',
+      createAnnouncement: 'POST /api/admin/announcements',
+      updateAnnouncement: 'PUT /api/admin/announcements/{id}',
+      publishAnnouncement: 'POST /api/admin/announcements/{id}/publish',
+      withdrawAnnouncement: 'POST /api/admin/announcements/{id}/withdraw',
+      deleteAnnouncement: 'DELETE /api/admin/announcements/{id}',
+      getSystemSettings: 'GET /api/admin/system-settings',
+      updateSystemSettings: 'PUT /api/admin/system-settings'
     },
     notifications: {
       listNotifications: 'GET /api/notifications',
       markNotificationRead: 'POST /api/notifications/{id}/read'
+    },
+    account: {
+      getCurrentProfile: 'GET /api/users/me',
+      updateCurrentProfile: 'PUT /api/users/me',
+      getCurrentAvatar: 'GET /api/users/me/avatar',
+      uploadCurrentAvatar: 'POST /api/users/me/avatar',
+      changeCurrentPassword: 'POST /api/users/me/password'
     },
     agent: {
       createAgentRun: 'POST /api/agent/work-orders/draft',
@@ -275,6 +326,44 @@
     return String(value || '').trim().toUpperCase();
   }
 
+  function dateOnly(value) {
+    if (value === undefined || value === null || value === '') return value;
+    return String(value).trim().slice(0, 10);
+  }
+
+  function compactObject(object) {
+    return Object.fromEntries(
+      Object.entries(object).filter(([, value]) => value !== undefined && value !== null)
+    );
+  }
+
+  function sanitizeDevicePayload(payload = {}, includeStatus = false) {
+    if (!payload || typeof payload !== 'object' || payload instanceof FormData) return payload;
+    const area = payload.area || payload.region || payload.manufacturer || '';
+    const runningStatus = payload.runningStatus || payload.deviceStatus || payload.status || '';
+    const sanitized = compactObject({
+      deviceCode: payload.deviceCode || payload.code,
+      deviceName: payload.deviceName || payload.name,
+      deviceModel: payload.deviceModel || payload.model,
+      category: payload.category || payload.type,
+      manufacturer: payload.manufacturer || area,
+      area,
+      department: payload.department || payload.dept,
+      runningStatus,
+      lastInspectionAt: dateOnly(payload.lastInspectionAt || payload.lastRepair),
+      nextMaintenanceAt: dateOnly(payload.nextMaintenanceAt || payload.nextMaintenance),
+      description: payload.description
+    });
+    if (includeStatus && runningStatus) sanitized.status = runningStatus;
+    return sanitized;
+  }
+
+  function shouldSanitizeDeviceBody(method, path) {
+    if (method === 'POST') return path === '/devices';
+    if (method === 'PUT' || method === 'PATCH') return /^\/devices\/[^/]+$/.test(path);
+    return false;
+  }
+
   let deviceLookupPromise = null;
 
   async function getDeviceLookupRows() {
@@ -330,10 +419,13 @@
     const body = options.body ?? options.data ?? {};
     const path = fillPath(route.path.replace(/^\/api/, ''), pathParams);
     const url = method === 'GET' ? `${path}${queryString(params)}` : path;
+    const requestBody = shouldSanitizeDeviceBody(method, path)
+      ? sanitizeDevicePayload(body, method !== 'POST')
+      : body;
     try {
       if (method === 'GET') return toApiResponse(await fetchJson(url));
-      const headers = body instanceof FormData ? {} : { 'Content-Type': 'application/json' };
-      const payload = body instanceof FormData ? body : JSON.stringify(body);
+      const headers = requestBody instanceof FormData ? {} : { 'Content-Type': 'application/json' };
+      const payload = requestBody instanceof FormData ? requestBody : JSON.stringify(requestBody);
       return toApiResponse(await fetchJson(url, { method, headers, body: payload }));
     } catch (error) {
       console.warn(`[MaintenanceApi] ${name} failed:`, error);
@@ -641,6 +733,10 @@
       return requestEndpoint('getKnowledgeDetail', { pathParams: { id } });
     },
 
+    getKnowledgeGraph(params = {}) {
+      return requestEndpoint('getKnowledgeGraph', { params });
+    },
+
     async searchKnowledge(payload = {}) {
       const keyword = payload.keyword || payload.text || payload.query || payload.deviceModel || '';
       if (payload instanceof FormData) {
@@ -679,6 +775,14 @@
       const payload = await response.json().catch(() => null);
       if (!response.ok) throw new Error((payload && payload.message) || `上传失败：HTTP ${response.status}`);
       return toApiResponse(unwrapPayload(payload), 'uploaded');
+    },
+
+    async uploadLocalKnowledgeFile({ title, deviceId, file }) {
+      const form = new FormData();
+      if (title) form.append('title', title);
+      if (deviceId) form.append('deviceId', deviceId);
+      if (file) form.append('file', file);
+      return requestEndpoint('uploadLocalKnowledgeFile', { data: form });
     },
 
     listKnowledgeLibraries() {
@@ -736,6 +840,16 @@
 
     generateGuideFromSearch(payload = {}) {
       return requestEndpoint('generateGuideFromSearch', { data: payload });
+    },
+
+    getSopTemplate(deviceModel, inspectionLevel) {
+      return requestEndpoint('getSopTemplate', {
+        params: { deviceModel, inspectionLevel }
+      });
+    },
+
+    submitSopRecord(payload = {}) {
+      return requestEndpoint('submitSopRecord', { data: payload });
     },
 
     async sendChatMessage(payload, handlers) {
@@ -818,12 +932,70 @@
       return requestEndpoint('updateUserStatus', { pathParams: { id }, data: { status } });
     },
 
+    updateUser(id, payload = {}) {
+      return requestEndpoint('updateUser', { pathParams: { id }, data: payload });
+    },
+
+    resetUserPassword(id, newPassword) {
+      return requestEndpoint('resetUserPassword', { pathParams: { id }, data: { newPassword } });
+    },
+
+    getCurrentProfile() {
+      return requestEndpoint('getCurrentProfile');
+    },
+
+    updateCurrentProfile(payload = {}) {
+      return requestEndpoint('updateCurrentProfile', { data: payload });
+    },
+
+    async getCurrentAvatarBlob() {
+      const token = await ensureAuthToken();
+      const response = await fetch(apiUrl('/users/me/avatar'), {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+      if (!response.ok) throw new Error(`头像读取失败：HTTP ${response.status}`);
+      return response.blob();
+    },
+
+    uploadCurrentAvatar(file) {
+      const form = new FormData();
+      if (file) form.append('file', file);
+      return requestEndpoint('uploadCurrentAvatar', { data: form });
+    },
+
+    changeCurrentPassword(payload = {}) {
+      return requestEndpoint('changeCurrentPassword', { data: payload });
+    },
+
     createDevice(payload = {}) {
-      return requestEndpoint('createDevice', { data: payload });
+      return requestEndpoint('createDevice', { data: sanitizeDevicePayload(payload) });
     },
 
     updateDevice(id, payload = {}) {
-      return requestEndpoint('updateDevice', { pathParams: { id }, data: payload });
+      return requestEndpoint('updateDevice', { pathParams: { id }, data: sanitizeDevicePayload(payload, true) });
+    },
+
+    deleteDevice(id) {
+      return requestEndpoint('deleteDevice', { pathParams: { id } });
+    },
+
+    batchDevices(payload = {}) {
+      return requestEndpoint('batchDevices', { data: payload });
+    },
+
+    getDeviceStatistics(params = {}) {
+      return requestEndpoint('getDeviceStatistics', { params });
+    },
+
+    async uploadDeviceAttachment(id, file) {
+      const form = new FormData();
+      if (file) form.append('file', file);
+      return requestEndpoint('uploadDeviceAttachment', { pathParams: { id }, data: form });
+    },
+
+    getDeviceExportUrl(params = {}) {
+      const query = new URLSearchParams(params).toString();
+      return apiUrl(`/devices/export${query ? `?${query}` : ''}`);
     },
 
     listEquipmentModels(params = {}) {
@@ -836,6 +1008,90 @@
 
     getDeviceHealth(id, params = {}) {
       return requestEndpoint('getDeviceHealth', { pathParams: { id }, params });
+    },
+
+    getDeviceMeasurements(id, params = {}) {
+      return requestEndpoint('getDeviceMeasurements', { pathParams: { id }, params });
+    },
+
+    addDeviceMeasurement(id, payload = {}) {
+      return requestEndpoint('addDeviceMeasurement', { pathParams: { id }, data: payload });
+    },
+
+    getDeviceReliability(id) {
+      return requestEndpoint('getDeviceReliability', { pathParams: { id } });
+    },
+
+    getDeviceBom(id) {
+      return requestEndpoint('getDeviceBom', { pathParams: { id } });
+    },
+
+    createSafetyPermit(payload = {}) {
+      return requestEndpoint('createSafetyPermit', { data: payload });
+    },
+
+    listSafetyPermits(params = {}) {
+      return requestEndpoint('listSafetyPermits', { params });
+    },
+
+    submitSafetyPermit(id, payload = {}) {
+      return requestEndpoint('submitSafetyPermit', { pathParams: { id }, data: payload });
+    },
+
+    updateSafetyPermit(id, payload = {}) {
+      return requestEndpoint('updateSafetyPermit', { pathParams: { id }, data: payload });
+    },
+
+    closeSafetyPermit(id, payload = {}) {
+      return requestEndpoint('closeSafetyPermit', { pathParams: { id }, data: payload });
+    },
+
+    acceptWorkOrder(id) {
+      return requestEndpoint('acceptWorkOrder', { pathParams: { id } });
+    },
+
+    pauseWorkOrder(id, reason) {
+      return requestEndpoint('pauseWorkOrder', { pathParams: { id }, data: { reason } });
+    },
+
+    resumeWorkOrder(id) {
+      return requestEndpoint('resumeWorkOrder', { pathParams: { id } });
+    },
+
+    getAssignmentHistory(id) {
+      return requestEndpoint('getAssignmentHistory', { pathParams: { id } });
+    },
+
+    saveMaintenanceEvent(id, payload = {}) {
+      return requestEndpoint('saveMaintenanceEvent', { pathParams: { id }, data: payload });
+    },
+
+    listSpareParts(params = {}) {
+      return requestEndpoint('listSpareParts', { params });
+    },
+
+    inventoryTransaction(id, payload = {}) {
+      return requestEndpoint('inventoryTransaction', { pathParams: { id }, data: payload });
+    },
+
+    inventoryTransactions(id, params = {}) {
+      return requestEndpoint('inventoryTransactions', { pathParams: { id }, params });
+    },
+
+    listPreventivePlans(params = {}) {
+      return requestEndpoint('listPreventivePlans', { params });
+    },
+
+    evaluateAiTrust(payload = {}) {
+      return requestEndpoint('evaluateAiTrust', { data: payload });
+    },
+
+    getLocalInferenceHealth() {
+      return requestEndpoint('getLocalInferenceHealth');
+    },
+
+    localClassify(text) {
+      return requestEndpoint('localClassify', { data: { text } });
     },
 
     listAdminLogs(params = {}) {
@@ -864,6 +1120,38 @@
 
     markNotificationRead(id) {
       return requestEndpoint('markNotificationRead', { pathParams: { id } });
+    },
+
+    listAnnouncements(params = {}) {
+      return requestEndpoint('listAnnouncements', { params });
+    },
+
+    createAnnouncement(payload) {
+      return requestEndpoint('createAnnouncement', { data: payload });
+    },
+
+    updateAnnouncement(id, payload) {
+      return requestEndpoint('updateAnnouncement', { pathParams: { id }, data: payload });
+    },
+
+    publishAnnouncement(id) {
+      return requestEndpoint('publishAnnouncement', { pathParams: { id } });
+    },
+
+    withdrawAnnouncement(id) {
+      return requestEndpoint('withdrawAnnouncement', { pathParams: { id } });
+    },
+
+    deleteAnnouncement(id) {
+      return requestEndpoint('deleteAnnouncement', { pathParams: { id } });
+    },
+
+    getSystemSettings() {
+      return requestEndpoint('getSystemSettings');
+    },
+
+    updateSystemSettings(payload) {
+      return requestEndpoint('updateSystemSettings', { data: payload });
     },
 
     async startAgentRun(payload = {}, handlers = {}) {

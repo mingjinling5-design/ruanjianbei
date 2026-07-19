@@ -6,22 +6,29 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.entity.Device;
+import com.it.g.aifix.entity.User;
 import com.it.g.aifix.entity.WorkOrder;
 import com.it.g.aifix.mapper.DeviceMapper;
+import com.it.g.aifix.mapper.UserMapper;
 import com.it.g.aifix.mapper.WorkOrderMapper;
 import com.it.g.aifix.security.AuthPrincipal;
 import com.it.g.aifix.security.UserContextHolder;
 import com.it.g.aifix.service.model.LanguageModelService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -35,29 +42,31 @@ public class WorkOrderService {
     private static final DateTimeFormatter WORK_ORDER_NO_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final long SUMMARY_MODEL_TIMEOUT_SECONDS = 6L;
-    private static final String STATUS_PENDING = "待处理";
-    private static final String STATUS_IN_PROGRESS = "处理中";
-    private static final String STATUS_CONFIRMING = "待确认";
-    private static final String STATUS_CLOSED = "已关闭";
+    private static final int MAX_BATCH_SIZE = 500;
 
     private final WorkOrderMapper workOrderMapper;
     private final DeviceMapper deviceMapper;
+    private final UserMapper userMapper;
     private final ObjectMapper objectMapper;
     private final LanguageModelService languageModelService;
     private final PromptTemplateService promptTemplateService;
+    private final JdbcTemplate jdbcTemplate;
 
-    public WorkOrderService(WorkOrderMapper workOrderMapper, DeviceMapper deviceMapper, ObjectMapper objectMapper,
-                            LanguageModelService languageModelService, PromptTemplateService promptTemplateService) {
+    public WorkOrderService(WorkOrderMapper workOrderMapper, DeviceMapper deviceMapper, UserMapper userMapper, ObjectMapper objectMapper,
+                            LanguageModelService languageModelService, PromptTemplateService promptTemplateService,
+                            JdbcTemplate jdbcTemplate) {
         this.workOrderMapper = workOrderMapper;
         this.deviceMapper = deviceMapper;
+        this.userMapper = userMapper;
         this.objectMapper = objectMapper;
         this.languageModelService = languageModelService;
         this.promptTemplateService = promptTemplateService;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     public List<Map<String, Object>> myWorkOrders(String status, String keyword) {
         AuthPrincipal principal = UserContextHolder.get();
-        return listByUser(principal, status, keyword);
+        return listByAssignedUser(principal.userId(), principal.username(), status, keyword);
     }
 
     public Map<String, Object> summary(Map<String, Object> body) {
@@ -84,15 +93,7 @@ public class WorkOrderService {
         }
 
         final String summaryPrompt = prompt;
-        AuthPrincipal principal = UserContextHolder.get();
-        CompletableFuture<String> summaryFuture = CompletableFuture.supplyAsync(() -> {
-            UserContextHolder.set(principal);
-            try {
-                return languageModelService.chat(null, summaryPrompt);
-            } finally {
-                UserContextHolder.clear();
-            }
-        });
+        CompletableFuture<String> summaryFuture = CompletableFuture.supplyAsync(() -> languageModelService.chat(null, summaryPrompt));
         try {
             String llmResult = summaryFuture.get(SUMMARY_MODEL_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             Map<String, String> parsed = parseSummaryFromLlm(llmResult);
@@ -130,23 +131,20 @@ public class WorkOrderService {
         Map<String, Object> request = normalizeBody(body);
         WorkOrder workOrder = new WorkOrder();
         fillCommonFields(workOrder, request, false);
-        bindSubmitter(workOrder);
+        assignCreatorIfMaintenanceUser(workOrder);
+        normalizeInitialAssignee(workOrder);
         workOrder.setWorkOrderNo(generateWorkOrderNo());
         workOrder.setTitle(text(request, "title", workOrder.getDeviceName() + " \u6545\u969c\u5de5\u5355"));
-        workOrder.setStatus(text(request, "status", "\u5904\u7406\u4e2d"));
+        workOrder.setStatus(workOrder.getAssignedUserId() == null ? "待分派" : "待接单");
         workOrder.setSource(text(request, "source", "\u4eba\u5de5\u521b\u5efa"));
         workOrder.setRecord(text(request, "record", "\u65b0\u5efa\u5de5\u5355\uff0c\u7b49\u5f85\u5904\u7406\u3002"));
         workOrder.setDeleted(0);
-        workOrder.setStatus(normalizeStatus(workOrder.getStatus(), STATUS_PENDING));
+        workOrder.setStatus(normalizeStatus(workOrder.getStatus(), "待处理"));
         workOrderMapper.insert(workOrder);
         return toDetailMap(workOrder);
     }
 
     public List<Map<String, Object>> list(String status, String keyword) {
-        AuthPrincipal principal = UserContextHolder.get();
-        if (!principal.isAdministrator()) {
-            return listByUser(principal, status, keyword);
-        }
         LambdaQueryWrapper<WorkOrder> wrapper = new LambdaQueryWrapper<WorkOrder>()
                 .eq(WorkOrder::getDeleted, 0)
                 .orderByDesc(WorkOrder::getSubmitTime)
@@ -172,16 +170,12 @@ public class WorkOrderService {
                 .toList();
     }
 
-    public List<Map<String, Object>> listByUser(AuthPrincipal principal, String status, String keyword) {
+    public List<Map<String, Object>> listByUser(String userDisplayName, String status, String keyword) {
         LambdaQueryWrapper<WorkOrder> wrapper = new LambdaQueryWrapper<WorkOrder>()
                 .eq(WorkOrder::getDeleted, 0)
+                .eq(WorkOrder::getContact, userDisplayName)
                 .orderByDesc(WorkOrder::getSubmitTime)
                 .orderByDesc(WorkOrder::getId);
-        wrapper.and(condition -> condition
-                .eq(WorkOrder::getSubmitterId, principal.userId())
-                .or(nested -> nested
-                        .isNull(WorkOrder::getSubmitterId)
-                        .eq(WorkOrder::getContact, principal.username())));
         if (status != null && !status.isBlank() && !"\u5168\u90e8".equals(status) && !"all".equalsIgnoreCase(status)) {
             wrapper.eq(WorkOrder::getStatus, status.strip());
         }
@@ -201,11 +195,51 @@ public class WorkOrderService {
         return workOrderMapper.selectList(wrapper).stream()
                 .map(this::toListMap)
                 .toList();
+    }
+
+    private List<Map<String, Object>> listByAssignedUser(Long userId, String username, String status, String keyword) {
+        List<WorkOrder> rows = new ArrayList<>(workOrderMapper.selectList(
+                applyWorkOrderFilters(new LambdaQueryWrapper<WorkOrder>()
+                        .eq(WorkOrder::getDeleted, 0)
+                        .eq(WorkOrder::getAssignedUserId, userId), status, keyword)
+        ));
+        if (username != null && !username.isBlank()) {
+            rows.addAll(workOrderMapper.selectList(
+                    applyWorkOrderFilters(new LambdaQueryWrapper<WorkOrder>()
+                            .eq(WorkOrder::getDeleted, 0)
+                            .isNull(WorkOrder::getAssignedUserId)
+                            .eq(WorkOrder::getContact, username), status, keyword)
+            ));
+        }
+        Map<Long, WorkOrder> deduplicated = new LinkedHashMap<>();
+        rows.forEach(row -> deduplicated.putIfAbsent(row.getId(), row));
+        return deduplicated.values().stream()
+                .sorted(Comparator.comparing(WorkOrder::getSubmitTime,
+                                Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(WorkOrder::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                .map(this::toListMap)
+                .toList();
+    }
+
+    private LambdaQueryWrapper<WorkOrder> applyWorkOrderFilters(LambdaQueryWrapper<WorkOrder> wrapper,
+                                                                 String status, String keyword) {
+        if (status != null && !status.isBlank() && !"全部".equals(status) && !"all".equalsIgnoreCase(status)) {
+            wrapper.eq(WorkOrder::getStatus, status.strip());
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            String normalizedKeyword = keyword.strip();
+            wrapper.and(condition -> condition
+                    .like(WorkOrder::getWorkOrderNo, normalizedKeyword)
+                    .or().like(WorkOrder::getTitle, normalizedKeyword)
+                    .or().like(WorkOrder::getDeviceName, normalizedKeyword)
+                    .or().like(WorkOrder::getProblemDesc, normalizedKeyword));
+        }
+        return wrapper;
     }
 
     public Map<String, Object> detail(String idOrNo) {
         WorkOrder workOrder = findByIdOrNo(idOrNo);
-        assertCanAccess(workOrder);
+        ensureCanView(workOrder);
         return toDetailMap(workOrder);
     }
 
@@ -213,25 +247,109 @@ public class WorkOrderService {
     public Map<String, Object> update(String idOrNo, Map<String, Object> body) {
         Map<String, Object> request = normalizeBody(body);
         WorkOrder workOrder = findByIdOrNo(idOrNo);
-        assertCanManage(workOrder);
-        assertNotClosed(workOrder);
-        applyMutableFields(workOrder, request);
-        if (request.containsKey("status")) workOrder.setStatus(normalizeStatus(text(request, "status", workOrder.getStatus()), workOrder.getStatus()));
+        ensureCanModify(workOrder, request);
+        if (request.containsKey("assignedUserId") || request.containsKey("assignedTeam")) {
+            throw BusinessException.badRequest("工单分派或转派必须使用专用分派接口");
+        }
+        boolean closing = request.containsKey("status")
+                && "已关闭".equals(normalizeStatus(text(request, "status", workOrder.getStatus()), workOrder.getStatus()))
+                && !"已关闭".equals(workOrder.getStatus());
+        if (closing) validateCloseTransition(workOrder);
+        if (request.containsKey("deviceId")) workOrder.setDeviceId(parseLong(request.get("deviceId")));
+        if (request.containsKey("deviceName")) workOrder.setDeviceName(text(request, "deviceName", workOrder.getDeviceName()));
+        if (request.containsKey("deviceModel")) workOrder.setDeviceModel(text(request, "deviceModel", workOrder.getDeviceModel()));
+        if (request.containsKey("title")) workOrder.setTitle(text(request, "title", workOrder.getTitle()));
+        if (request.containsKey("status")) {
+            String nextStatus = normalizeStatus(text(request, "status", workOrder.getStatus()), workOrder.getStatus());
+            workOrder.setStatus(nextStatus);
+            if ("已关闭".equals(nextStatus) && workOrder.getFinishTime() == null) {
+                workOrder.setFinishTime(LocalDateTime.now());
+            }
+            if (!"已关闭".equals(nextStatus) && !request.containsKey("finishTime")) {
+                workOrder.setFinishTime(null);
+            }
+        }
+        if (request.containsKey("priority")) workOrder.setPriority(text(request, "priority", workOrder.getPriority()));
+        if (request.containsKey("source")) workOrder.setSource(text(request, "source", workOrder.getSource()));
+        if (request.containsKey("problemDesc")) workOrder.setProblemDesc(text(request, "problemDesc", workOrder.getProblemDesc()));
+        if (request.containsKey("description")) workOrder.setProblemDesc(text(request, "description", workOrder.getProblemDesc()));
+        if (request.containsKey("contact")) workOrder.setContact(text(request, "contact", workOrder.getContact()));
+        if (request.containsKey("team")) workOrder.setContact(text(request, "team", workOrder.getContact()));
+        if (request.containsKey("contactPhone")) workOrder.setContactPhone(text(request, "contactPhone", workOrder.getContactPhone()));
+        if (request.containsKey("contactEmail")) workOrder.setContactEmail(text(request, "contactEmail", workOrder.getContactEmail()));
+        if (request.containsKey("plannedStartAt")) workOrder.setPlannedStartAt(parseDateTime(request.get("plannedStartAt"), workOrder.getPlannedStartAt()));
+        if (request.containsKey("dueAt")) workOrder.setDueAt(parseDateTime(request.get("dueAt"), workOrder.getDueAt()));
+        if (request.containsKey("faultPath")) workOrder.setFaultPath(text(request, "faultPath", workOrder.getFaultPath()));
+        if (request.containsKey("faultPhenomenon")) workOrder.setFaultPhenomenon(text(request, "faultPhenomenon", workOrder.getFaultPhenomenon()));
+        if (request.containsKey("fault")) workOrder.setFaultPhenomenon(text(request, "fault", workOrder.getFaultPhenomenon()));
+        if (request.containsKey("aiFaultCause")) workOrder.setAiFaultCause(text(request, "aiFaultCause", workOrder.getAiFaultCause()));
+        if (request.containsKey("aiJudgement")) workOrder.setAiFaultCause(text(request, "aiJudgement", workOrder.getAiFaultCause()));
+        if (request.containsKey("manualFaultCause")) workOrder.setManualFaultCause(text(request, "manualFaultCause", workOrder.getManualFaultCause()));
+        if (request.containsKey("diagnosisSource")) workOrder.setDiagnosisSource(text(request, "diagnosisSource", workOrder.getDiagnosisSource()));
+        if (request.containsKey("replaceMaterials")) workOrder.setReplaceMaterials(text(request, "replaceMaterials", workOrder.getReplaceMaterials()));
+        if (request.containsKey("record")) workOrder.setRecord(text(request, "record", workOrder.getRecord()));
+        if (request.containsKey("finishTime")) workOrder.setFinishTime(parseDateTime(request.get("finishTime"), workOrder.getFinishTime()));
+        if (request.containsKey("resultImages")) workOrder.setResultImagesJson(writeJson(valueOrDefault(request, "resultImages", List.of())));
+        if (request.containsKey("knowledgeSources")) workOrder.setKnowledgeSourcesJson(writeJson(valueOrDefault(request, "knowledgeSources", List.of())));
+        if (request.containsKey("aiSteps")) workOrder.setAiStepsJson(writeJson(valueOrDefault(request, "aiSteps", List.of())));
+        if (request.containsKey("completedSteps")) workOrder.setAiStepsJson(writeJson(valueOrDefault(request, "completedSteps", List.of())));
+        if (request.containsKey("finalResult")) workOrder.setFinalResult(text(request, "finalResult", workOrder.getFinalResult()));
+        if (request.containsKey("riskReminder")) workOrder.setRiskReminder(text(request, "riskReminder", workOrder.getRiskReminder()));
+        if (request.containsKey("maintenanceAdvice")) workOrder.setMaintenanceAdvice(text(request, "maintenanceAdvice", workOrder.getMaintenanceAdvice()));
+        if (request.containsKey("metadata")) workOrder.setMetadataJson(writeJson(valueOrDefault(request, "metadata", Map.of())));
         workOrderMapper.updateById(workOrder);
+        if (closing) restoreDeviceAfterMaintenance(workOrder.getDeviceId());
         return toDetailMap(workOrder);
     }
 
     @Transactional
+    public Map<String, Object> batch(Map<String, Object> body) {
+        Map<String, Object> request = normalizeBody(body);
+        String action = text(request, "action", "").toLowerCase(Locale.ROOT);
+        if (action.isBlank()) {
+            throw new BusinessException("Batch action is required");
+        }
+        List<String> ids = sanitizeIdStrings(request.get("ids"));
+        if (ids.isEmpty()) {
+            throw new BusinessException("Please select work orders first");
+        }
+        if (ids.size() > MAX_BATCH_SIZE) {
+            throw new BusinessException("Batch size cannot exceed " + MAX_BATCH_SIZE);
+        }
+
+        Map<String, Object> payload = mapValue(request.get("payload"));
+        int affected = 0;
+        List<String> handledIds = new ArrayList<>();
+        for (String id : ids) {
+            WorkOrder workOrder = findByIdOrNo(id);
+            if ("delete".equals(action)) {
+                workOrder.setDeleted(1);
+                workOrderMapper.updateById(workOrder);
+            } else if ("close".equals(action)) {
+                close(id, payload);
+            } else if ("status".equals(action) || "update_status".equals(action)) {
+                Map<String, Object> updatePayload = new LinkedHashMap<>(payload);
+                if (!updatePayload.containsKey("status") && request.containsKey("status")) {
+                    updatePayload.put("status", request.get("status"));
+                }
+                update(id, updatePayload);
+            } else if ("assign".equals(action) || "edit".equals(action) || "update".equals(action)) {
+                update(id, payload);
+            } else {
+                throw new BusinessException("Unsupported work-order batch action: " + action);
+            }
+            affected++;
+            handledIds.add(String.valueOf(workOrder.getId()));
+        }
+        return Map.of("action", action, "affected", affected, "ids", handledIds);
+    }
+
+    @Transactional
     public Map<String, Object> close(String idOrNo, Map<String, Object> body) {
+        ensureAdministratorOrReviewer();
         Map<String, Object> request = new LinkedHashMap<>(normalizeBody(body));
-        WorkOrder workOrder = findByIdOrNo(idOrNo);
-        assertCanManage(workOrder);
-        assertNotClosed(workOrder);
-        applyMutableFields(workOrder, request);
-        workOrder.setStatus(STATUS_CLOSED);
-        workOrder.setFinishTime(LocalDateTime.now());
-        workOrderMapper.updateById(workOrder);
-        return toDetailMap(workOrder);
+        request.put("status", "已关闭");
+        return update(idOrNo, request);
     }
 
     @Transactional
@@ -239,7 +357,7 @@ public class WorkOrderService {
         Map<String, Object> request = normalizeBody(body);
         WorkOrder workOrder = new WorkOrder();
         fillCommonFields(workOrder, request, true);
-        bindSubmitter(workOrder);
+        assignCreatorIfMaintenanceUser(workOrder);
         workOrder.setWorkOrderNo(generateWorkOrderNo());
         workOrder.setTitle(text(request, "title", text(request, "deviceModel", workOrder.getDeviceName()) + " \u667a\u80fd\u5904\u7406\u5de5\u5355"));
         workOrder.setStatus(text(request, "status", "\u5f85\u786e\u8ba4"));
@@ -248,7 +366,7 @@ public class WorkOrderService {
         workOrder.setRecord(text(request, "record", text(request, "finalResult", "\u5df2\u751f\u6210\u667a\u80fd\u5de5\u5355")));
         workOrder.setDiagnosisSource(text(request, "diagnosisSource", "\u5927\u6a21\u578b\u77e5\u8bc6\u5e93\u67e5\u8be2"));
         workOrder.setDeleted(0);
-        workOrder.setStatus(normalizeStatus(workOrder.getStatus(), STATUS_CONFIRMING));
+        workOrder.setStatus(normalizeStatus(workOrder.getStatus(), "待确认"));
         workOrderMapper.insert(workOrder);
         return toDetailMap(workOrder);
     }
@@ -263,6 +381,10 @@ public class WorkOrderService {
         workOrder.setContact(text(request, "contact", text(request, "handler", "\u5f53\u524d\u7528\u6237")));
         workOrder.setContactPhone(text(request, "contactPhone", ""));
         workOrder.setContactEmail(text(request, "contactEmail", ""));
+        workOrder.setAssignedUserId(parseLong(request.get("assignedUserId")));
+        workOrder.setAssignedTeam(text(request, "assignedTeam", ""));
+        workOrder.setPlannedStartAt(parseDateTime(request.get("plannedStartAt"), null));
+        workOrder.setDueAt(parseDateTime(request.get("dueAt"), null));
         workOrder.setFaultPath(text(request, "faultPath", workOrder.getDeviceModel()));
         workOrder.setFaultPhenomenon(text(request, "faultPhenomenon", workOrder.getProblemDesc()));
         workOrder.setAiFaultCause(text(request, "aiFaultCause", text(request, "aiJudgement", "AI \u521d\u6b65\u5224\u65ad\u9700\u7ed3\u5408\u8bbe\u5907\u624b\u518c\u4e0e\u73b0\u573a\u7ee7\u7eed\u5206\u6790\u3002")));
@@ -278,59 +400,6 @@ public class WorkOrderService {
         workOrder.setMetadataJson(writeJson(valueOrDefault(request, "metadata", Map.of())));
         workOrder.setSubmitTime(parseDateTime(request.get("submitTime"), LocalDateTime.now()));
         workOrder.setFinishTime(parseDateTime(request.get("finishTime"), null));
-    }
-
-    private void bindSubmitter(WorkOrder workOrder) {
-        AuthPrincipal principal = UserContextHolder.get();
-        workOrder.setSubmitterId(principal.userId());
-        if (workOrder.getContact() == null || workOrder.getContact().isBlank() || "当前用户".equals(workOrder.getContact())) {
-            workOrder.setContact(principal.username());
-        }
-    }
-
-    private void applyMutableFields(WorkOrder workOrder, Map<String, Object> request) {
-        if (request.containsKey("title")) workOrder.setTitle(text(request, "title", workOrder.getTitle()));
-        if (request.containsKey("priority")) workOrder.setPriority(text(request, "priority", workOrder.getPriority()));
-        if (request.containsKey("problemDesc")) workOrder.setProblemDesc(text(request, "problemDesc", workOrder.getProblemDesc()));
-        if (request.containsKey("description")) workOrder.setProblemDesc(text(request, "description", workOrder.getProblemDesc()));
-        if (request.containsKey("contact")) workOrder.setContact(text(request, "contact", workOrder.getContact()));
-        if (request.containsKey("team")) workOrder.setContact(text(request, "team", workOrder.getContact()));
-        if (request.containsKey("record")) workOrder.setRecord(text(request, "record", workOrder.getRecord()));
-        if (request.containsKey("finalResult")) workOrder.setFinalResult(text(request, "finalResult", workOrder.getFinalResult()));
-        if (request.containsKey("riskReminder")) workOrder.setRiskReminder(text(request, "riskReminder", workOrder.getRiskReminder()));
-        if (request.containsKey("maintenanceAdvice")) workOrder.setMaintenanceAdvice(text(request, "maintenanceAdvice", workOrder.getMaintenanceAdvice()));
-    }
-
-    private void assertCanAccess(WorkOrder workOrder) {
-        AuthPrincipal principal = UserContextHolder.get();
-        if (principal.isAdministrator() || isOwnedBy(workOrder, principal)) {
-            return;
-        }
-        throw BusinessException.forbidden("Permission denied");
-    }
-
-    private void assertCanManage(WorkOrder workOrder) {
-        assertCanAccess(workOrder);
-    }
-
-    private void assertNotClosed(WorkOrder workOrder) {
-        if (workOrder != null && isClosedStatus(workOrder.getStatus())) {
-            throw BusinessException.badRequest("Closed work orders cannot be updated");
-        }
-    }
-
-    private boolean isClosedStatus(String status) {
-        return status != null && (STATUS_CLOSED.equals(status.strip()) || "CLOSED".equalsIgnoreCase(status.strip()));
-    }
-
-    private boolean isOwnedBy(WorkOrder workOrder, AuthPrincipal principal) {
-        if (workOrder == null || principal == null) {
-            return false;
-        }
-        if (workOrder.getSubmitterId() != null) {
-            return workOrder.getSubmitterId().equals(principal.userId());
-        }
-        return workOrder.getContact() != null && workOrder.getContact().equals(principal.username());
     }
 
     private Device resolveDevice(Map<String, Object> request) {
@@ -370,45 +439,55 @@ public class WorkOrderService {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", String.valueOf(workOrder.getId()));
         result.put("code", workOrder.getWorkOrderNo());
-        result.put("title", cleanDisplayText(workOrder.getTitle(), "未命名工单"));
-        result.put("deviceName", cleanDisplayText(workOrder.getDeviceName(), "未知设备"));
-        result.put("deviceModel", cleanDisplayText(workOrder.getDeviceModel(), ""));
-        result.put("problemDesc", cleanDisplayText(workOrder.getProblemDesc(), "待补充问题描述"));
+        result.put("title", workOrder.getTitle());
+        result.put("deviceId", workOrder.getDeviceId());
+        result.put("deviceName", workOrder.getDeviceName());
+        result.put("deviceModel", emptyIfNull(workOrder.getDeviceModel()));
+        result.put("problemDesc", workOrder.getProblemDesc());
         result.put("submitTime", formatDateTime(workOrder.getSubmitTime()));
-        result.put("status", normalizeStatusForDisplay(workOrder.getStatus()));
-        result.put("priority", normalizePriorityForDisplay(workOrder.getPriority()));
-        result.put("source", cleanDisplayText(workOrder.getSource(), ""));
-        result.put("submitterId", workOrder.getSubmitterId());
-        result.put("contact", cleanDisplayText(workOrder.getContact(), "未分配"));
-        result.put("record", cleanDisplayText(workOrder.getRecord(), ""));
+        result.put("status", workOrder.getStatus());
+        result.put("priority", workOrder.getPriority());
+        result.put("source", workOrder.getSource());
+        result.put("contact", emptyIfNull(workOrder.getContact()));
+        result.put("assignedUserId", workOrder.getAssignedUserId());
+        result.put("assignedTeam", emptyIfNull(workOrder.getAssignedTeam()));
+        result.put("assigneeName", assigneeName(workOrder.getAssignedUserId()));
+        result.put("acceptedAt", formatDateTime(workOrder.getAcceptedAt()));
+        result.put("plannedStartAt", formatDateTime(workOrder.getPlannedStartAt()));
+        result.put("dueAt", formatDateTime(workOrder.getDueAt()));
+        result.put("pausedAt", formatDateTime(workOrder.getPausedAt()));
+        result.put("pauseReason", emptyIfNull(workOrder.getPauseReason()));
+        result.put("overdue", workOrder.getDueAt() != null && LocalDateTime.now().isAfter(workOrder.getDueAt())
+                && !List.of("已关闭", "已完成").contains(workOrder.getStatus()));
+        result.put("record", emptyIfNull(workOrder.getRecord()));
         result.put("finishTime", formatDateTime(workOrder.getFinishTime()));
         return result;
     }
 
     private Map<String, Object> toDetailMap(WorkOrder workOrder) {
         Map<String, Object> result = new LinkedHashMap<>(toListMap(workOrder));
-        result.put("contact", cleanDisplayText(workOrder.getContact(), "未分配"));
-        result.put("contactPhone", cleanDisplayText(workOrder.getContactPhone(), ""));
-        result.put("contactEmail", cleanDisplayText(workOrder.getContactEmail(), ""));
-        result.put("record", cleanDisplayText(workOrder.getRecord(), ""));
+        result.put("contact", emptyIfNull(workOrder.getContact()));
+        result.put("contactPhone", emptyIfNull(workOrder.getContactPhone()));
+        result.put("contactEmail", emptyIfNull(workOrder.getContactEmail()));
+        result.put("record", emptyIfNull(workOrder.getRecord()));
         result.put("finishTime", formatDateTime(workOrder.getFinishTime()));
-        result.put("faultPath", cleanDisplayText(workOrder.getFaultPath(), ""));
-        result.put("faultPhenomenon", cleanDisplayText(workOrder.getFaultPhenomenon(), ""));
-        result.put("aiFaultCause", cleanDisplayText(workOrder.getAiFaultCause(), ""));
-        result.put("manualFaultCause", cleanDisplayText(workOrder.getManualFaultCause(), ""));
-        result.put("diagnosisSource", cleanDisplayText(workOrder.getDiagnosisSource(), ""));
-        result.put("replaceMaterials", cleanDisplayText(workOrder.getReplaceMaterials(), ""));
+        result.put("faultPath", emptyIfNull(workOrder.getFaultPath()));
+        result.put("faultPhenomenon", emptyIfNull(workOrder.getFaultPhenomenon()));
+        result.put("aiFaultCause", emptyIfNull(workOrder.getAiFaultCause()));
+        result.put("manualFaultCause", emptyIfNull(workOrder.getManualFaultCause()));
+        result.put("diagnosisSource", emptyIfNull(workOrder.getDiagnosisSource()));
+        result.put("replaceMaterials", emptyIfNull(workOrder.getReplaceMaterials()));
         result.put("resultImages", readJson(workOrder.getResultImagesJson(), List.of()));
         result.put("knowledgeSources", readJson(workOrder.getKnowledgeSourcesJson(), List.of()));
         result.put("aiSteps", readJson(workOrder.getAiStepsJson(), List.of()));
-        result.put("finalResult", cleanDisplayText(workOrder.getFinalResult(), ""));
-        result.put("riskReminder", cleanDisplayText(workOrder.getRiskReminder(), ""));
-        result.put("maintenanceAdvice", cleanDisplayText(workOrder.getMaintenanceAdvice(), ""));
+        result.put("finalResult", emptyIfNull(workOrder.getFinalResult()));
+        result.put("riskReminder", emptyIfNull(workOrder.getRiskReminder()));
+        result.put("maintenanceAdvice", emptyIfNull(workOrder.getMaintenanceAdvice()));
         result.put("metadata", readJson(workOrder.getMetadataJson(), Map.of()));
         result.put("timeline", List.of(Map.of(
                 "time", workOrder.getSubmitTime() == null ? "\u521a\u521a" : workOrder.getSubmitTime().format(DateTimeFormatter.ofPattern("HH:mm")),
                 "title", "\u521b\u5efa\u5de5\u5355",
-                "desc", cleanDisplayText(workOrder.getSource(), "") + "\uff0c\u5f53\u524d\u72b6\u6001\uff1a" + normalizeStatusForDisplay(workOrder.getStatus())
+                "desc", workOrder.getSource() + "\uff0c\u5f53\u524d\u72b6\u6001\uff1a" + workOrder.getStatus()
         )));
         return result;
     }
@@ -506,36 +585,162 @@ public class WorkOrderService {
         return body == null ? Map.of() : body;
     }
 
+    private void assignCreatorIfMaintenanceUser(WorkOrder workOrder) {
+        AuthPrincipal principal = principalOrNull();
+        if (principal == null || !principal.roles().contains("USER")) return;
+        if (workOrder.getAssignedUserId() != null && !principal.userId().equals(workOrder.getAssignedUserId())) {
+            throw BusinessException.forbidden("维修人员不能把新建工单分派给其他人员");
+        }
+        User user = userMapper.selectById(principal.userId());
+        if (user == null || Integer.valueOf(1).equals(user.getDeleted()) || !Integer.valueOf(1).equals(user.getStatus())) {
+            throw BusinessException.forbidden("当前维修人员账号未启用");
+        }
+        if (user.getTeamId() == null || user.getGroupName() == null || user.getGroupName().isBlank()) {
+            throw BusinessException.badRequest("当前维修人员尚未加入维修班组，不能创建或接收工单");
+        }
+        workOrder.setAssignedUserId(user.getId());
+        workOrder.setAssignedTeam(user.getGroupName());
+        workOrder.setContact(principal.username());
+    }
+
+    private void normalizeInitialAssignee(WorkOrder workOrder) {
+        if (workOrder.getAssignedUserId() == null) {
+            workOrder.setAssignedTeam("");
+            return;
+        }
+        User assignee = userMapper.selectById(workOrder.getAssignedUserId());
+        if (assignee == null || Integer.valueOf(1).equals(assignee.getDeleted()) || !Integer.valueOf(1).equals(assignee.getStatus())) {
+            throw BusinessException.badRequest("责任人不存在或未启用");
+        }
+        if (assignee.getTeamId() == null || assignee.getGroupName() == null || assignee.getGroupName().isBlank()) {
+            throw BusinessException.badRequest("责任人尚未加入维修班组，请先完成班组设置");
+        }
+        workOrder.setAssignedTeam(assignee.getGroupName());
+    }
+
+    private void ensureCanView(WorkOrder workOrder) {
+        AuthPrincipal principal = principalOrNull();
+        if (principal == null || isAdministratorOrReviewer(principal)) return;
+        if (workOrder.getAssignedUserId() != null && workOrder.getAssignedUserId().equals(principal.userId())) return;
+        if (workOrder.getAssignedUserId() == null && principal.username().equals(workOrder.getContact())) return;
+        throw BusinessException.forbidden("只能查看分派给自己的工单");
+    }
+
+    private void ensureCanModify(WorkOrder workOrder, Map<String, Object> request) {
+        AuthPrincipal principal = principalOrNull();
+        if (principal == null || isAdministratorOrReviewer(principal)) return;
+        if (workOrder.getAssignedUserId() == null || !workOrder.getAssignedUserId().equals(principal.userId())) {
+            throw BusinessException.forbidden("只能处理分派给自己的工单");
+        }
+        if (request.containsKey("assignedUserId") || request.containsKey("assignedTeam")
+                || request.containsKey("deviceId") || request.containsKey("priority") || request.containsKey("source")) {
+            throw BusinessException.forbidden("维修人员不能修改工单分派、设备或优先级");
+        }
+        if (request.containsKey("status")) {
+            String nextStatus = normalizeStatus(text(request, "status", workOrder.getStatus()), workOrder.getStatus());
+            if (List.of("已关闭", "已完成").contains(nextStatus)) {
+                throw BusinessException.forbidden("维修人员只能提交待确认，闭环需要管理员确认");
+            }
+        }
+    }
+
+    private void ensureAdministratorOrReviewer() {
+        AuthPrincipal principal = principalOrNull();
+        if (principal != null && !isAdministratorOrReviewer(principal)) {
+            throw BusinessException.forbidden("只有管理员可以确认闭环");
+        }
+    }
+
+    private void validateCloseTransition(WorkOrder workOrder) {
+        ensureAdministratorOrReviewer();
+        Integer activePermits = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM safety_permits
+                WHERE work_order_id=? AND deleted=0 AND permit_status IN ('DRAFT','PENDING_REVIEW','APPROVED')
+                """, Integer.class, workOrder.getId());
+        if (activePermits != null && activePermits > 0) {
+            throw BusinessException.badRequest("该工单仍有未关闭的安全作业许可证，请先完成许可证闭环");
+        }
+        if ("预防性维护".equals(workOrder.getSource()) && !"待确认".equals(workOrder.getStatus())) {
+            throw BusinessException.badRequest("预防性维护工单必须由维修人员提交结果后才能闭环");
+        }
+        if ("预防性维护".equals(workOrder.getSource())
+                && (workOrder.getFinalResult() == null || workOrder.getFinalResult().isBlank())) {
+            throw BusinessException.badRequest("预防性维护工单缺少维修结果，不能闭环");
+        }
+    }
+
+    private boolean isAdministratorOrReviewer(AuthPrincipal principal) {
+        return principal.roles().contains("ADMINISTRATOR");
+    }
+
+    private AuthPrincipal principalOrNull() {
+        try {
+            return UserContextHolder.get();
+        } catch (BusinessException exception) {
+            if (Integer.valueOf(401).equals(exception.getCode())) return null;
+            throw exception;
+        }
+    }
+
+    private void restoreDeviceAfterMaintenance(Long deviceId) {
+        if (deviceId == null) return;
+        Device device = deviceMapper.selectById(deviceId);
+        if (device == null || Integer.valueOf(1).equals(device.getDeleted())) return;
+        device.setLastInspectionAt(LocalDate.now());
+        Long activeMaintenanceOrders = workOrderMapper.selectCount(new LambdaQueryWrapper<WorkOrder>()
+                .eq(WorkOrder::getDeviceId, deviceId)
+                .eq(WorkOrder::getDeleted, 0)
+                .isNotNull(WorkOrder::getAcceptedAt)
+                .notIn(WorkOrder::getStatus, List.of("已完成", "已关闭")));
+        if (activeMaintenanceOrders != null && activeMaintenanceOrders > 0) {
+            device.setRunningStatus("检修中");
+        } else {
+            device.setRunningStatus(Integer.valueOf(0).equals(device.getStatus()) ? "停用" : "运行中");
+        }
+        device.setUpdatedAt(LocalDateTime.now());
+        deviceMapper.updateById(device);
+    }
+
+    private String assigneeName(Long userId) {
+        if (userId == null) return "";
+        User user = userMapper.selectById(userId);
+        if (user == null || Integer.valueOf(1).equals(user.getDeleted())) return "";
+        if (user.getRealName() != null && !user.getRealName().isBlank()) return user.getRealName();
+        return emptyIfNull(user.getUsername());
+    }
+
+    private Map<String, Object> mapValue(Object value) {
+        if (!(value instanceof Map<?, ?> rawMap)) {
+            return Map.of();
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        rawMap.forEach((key, item) -> {
+            if (key != null) {
+                result.put(String.valueOf(key), item);
+            }
+        });
+        return result;
+    }
+
+    private List<String> sanitizeIdStrings(Object value) {
+        if (!(value instanceof List<?> rawIds)) {
+            return List.of();
+        }
+        List<String> result = new ArrayList<>();
+        for (Object item : rawIds) {
+            if (item == null) {
+                continue;
+            }
+            String id = String.valueOf(item).strip();
+            if (!id.isBlank() && !result.contains(id)) {
+                result.add(id);
+            }
+        }
+        return result;
+    }
+
     private String normalizeStatus(String status, String fallback) {
-        if (status == null) {
-            return fallback;
-        }
-        String normalized = status.strip();
-        return List.of(STATUS_PENDING, STATUS_IN_PROGRESS, STATUS_CONFIRMING, STATUS_CLOSED).contains(normalized)
-                ? normalized
-                : fallback;
-    }
-
-    private String normalizeStatusForDisplay(String status) {
-        String cleaned = cleanDisplayText(status, "");
-        if ("CLOSED".equalsIgnoreCase(cleaned)) {
-            return STATUS_CLOSED;
-        }
-        return normalizeStatus(cleaned, STATUS_PENDING);
-    }
-
-    private String normalizePriorityForDisplay(String priority) {
-        String cleaned = cleanDisplayText(priority, "");
-        if (cleaned.isBlank()) {
-            return "中";
-        }
-        String upper = cleaned.toUpperCase();
-        return switch (upper) {
-            case "P0", "HIGH", "URGENT" -> "高";
-            case "MEDIUM", "NORMAL" -> "中";
-            case "LOW" -> "低";
-            default -> cleaned;
-        };
+        return List.of("待分派", "待接单", "待处理", "处理中", "已暂停", "等待备件", "待确认", "已完成", "已关闭").contains(status) ? status : fallback;
     }
 
     private Object valueOrDefault(Map<String, Object> body, String key, Object defaultValue) {
@@ -592,35 +797,5 @@ public class WorkOrderService {
 
     private String emptyIfNull(String value) {
         return value == null ? "" : value;
-    }
-
-    private String cleanDisplayText(String value, String fallback) {
-        if (value == null || value.isBlank()) {
-            return fallback;
-        }
-        String text = value.strip();
-        if (isPlaceholderNoise(text)) {
-            return fallback;
-        }
-        String cleaned = text
-                .replace('\uFFFD', '?')
-                .replaceAll("\\?{2,}", " ")
-                .replaceAll("\\s+", " ")
-                .strip();
-        if (isPlaceholderNoise(cleaned)) {
-            return fallback;
-        }
-        return cleaned;
-    }
-
-    private boolean isPlaceholderNoise(String value) {
-        if (value == null || value.isBlank()) {
-            return true;
-        }
-        String compact = value
-                .replace("?", "")
-                .replace("\uFFFD", "")
-                .replaceAll("\\s+", "");
-        return compact.isBlank();
     }
 }

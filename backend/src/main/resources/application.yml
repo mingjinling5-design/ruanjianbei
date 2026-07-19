@@ -32,21 +32,29 @@ mybatis-plus:
 
 springdoc:
   api-docs:
-    enabled: true
+    enabled: ${AIFIX_API_DOCS_ENABLED:false}
   swagger-ui:
+    enabled: ${AIFIX_API_DOCS_ENABLED:false}
     path: /swagger-ui.html
 
 knife4j:
-  enable: true
+  enable: ${AIFIX_API_DOCS_ENABLED:false}
   setting:
     language: zh_cn
 
 aifix:
+  cors:
+    allowed-origins: ${AIFIX_CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  health:
+    dependency-timeout-ms: ${AIFIX_HEALTH_DEPENDENCY_TIMEOUT_MS:1500}
+  local-inference:
+    enabled: ${AIFIX_LOCAL_INFERENCE_ENABLED:false}
+    endpoint: ${AIFIX_LOCAL_INFERENCE_ENDPOINT:http://127.0.0.1:8091}
+    timeout-seconds: ${AIFIX_LOCAL_INFERENCE_TIMEOUT_SECONDS:3}
   demo-data:
     enabled: ${AIFIX_DEMO_DATA_ENABLED:false}
   dev-auth:
     enabled: ${AIFIX_DEV_AUTH_ENABLED:false}
-    key: ${AIFIX_DEV_AUTH_KEY:}
     user-username: ${AIFIX_DEV_AUTH_USER_USERNAME:worker}
     user-password: ${AIFIX_DEV_AUTH_USER_PASSWORD:123456}
     admin-username: ${AIFIX_DEV_AUTH_ADMIN_USERNAME:admin}
@@ -60,6 +68,7 @@ aifix:
   rate-limit:
     enabled: ${AIFIX_RATE_LIMIT_ENABLED:true}
     fail-open: ${AIFIX_RATE_LIMIT_FAIL_OPEN:false}
+    trust-proxy: ${AIFIX_RATE_LIMIT_TRUST_PROXY:false}
     key-prefix: ${AIFIX_RATE_LIMIT_KEY_PREFIX:aifix:rate_limit}
     default-rule:
       max-requests: ${AIFIX_RATE_LIMIT_DEFAULT_MAX_REQUESTS:120}
@@ -85,7 +94,7 @@ aifix:
       provider: ${AIFIX_AI_CHAT_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
       model: ${QWEN_CHAT_MODEL:qwen3.6-flash}
     embedding:
-      provider: ${AIFIX_AI_EMBEDDING_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
+      provider: ${AIFIX_AI_EMBEDDING_PROVIDER:local}
       model: ${QWEN_EMBEDDING_MODEL:text-embedding-v4}
       dimensions: ${QWEN_EMBEDDING_DIMENSIONS:1024}
     vision:
@@ -103,7 +112,7 @@ aifix:
       provider: ${AIFIX_AI_IMAGE_EDIT_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
       model: ${QWEN_IMAGE_EDIT_MODEL:qwen-image-edit-plus}
     rerank:
-      provider: ${AIFIX_AI_RERANK_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
+      provider: ${AIFIX_AI_RERANK_PROVIDER:local}
       model: ${QWEN_RERANK_MODEL:qwen3-rerank}
     providers:
       qwen:
@@ -117,7 +126,6 @@ aifix:
         base-url: ${MIMO_BASE_URL:http://localhost:8317/v1}
         model: ${MIMO_MODEL:mimo-v5.5-pro}
         timeout: ${MIMO_TIMEOUT_SECONDS:120}
-        evidence-mode-enabled: ${MIMO_EVIDENCE_MODE_ENABLED:false}
       baidu-ocr:
         api-key: ${BAIDU_OCR_API_KEY:}
         secret-key: ${BAIDU_OCR_SECRET_KEY:}
@@ -158,8 +166,8 @@ aifix:
     port: ${MILVUS_PORT:19530}
     token: ${MILVUS_TOKEN:}
     database: ${MILVUS_DATABASE:default}
-    collection: ${MILVUS_COLLECTION:aifix_knowledge_chunks_text_embedding_v4_1024}
-    image-collection: ${MILVUS_IMAGE_COLLECTION:aifix_knowledge_images_text_embedding_v4_1024}
+    collection: ${MILVUS_COLLECTION:aifix_knowledge_chunks_local_hash_v1_1024}
+    image-collection: ${MILVUS_IMAGE_COLLECTION:aifix_knowledge_images_local_hash_v1_1024}
     auto-create-collection: ${MILVUS_AUTO_CREATE_COLLECTION:true}
     connect-timeout-ms: ${MILVUS_CONNECT_TIMEOUT_MS:10000}
     rpc-deadline-ms: ${MILVUS_RPC_DEADLINE_MS:60000}

@@ -10,15 +10,36 @@ public record DeviceListItemResponse(
         String deviceCode,
         @Schema(description = "设备名称", example = "DX-2025 电机控制柜")
         String deviceName,
-        @Schema(description = "设备型号", example = "DX-2025")
+        @Schema(description = "规格型号", example = "DX-2025")
         String model,
-        @Schema(description = "设备分类", example = "电气控制柜")
+        @Schema(description = "设备类型", example = "电气控制柜")
         String type,
         @Schema(description = "生产厂商或站点", example = "东线一号")
         String manufacturer,
-        @Schema(description = "设备状态等级", example = "A")
+        @Schema(description = "设备等级", example = "A")
         String level,
-        @Schema(description = "状态码：1启用，0停用", example = "1")
-        Integer status
+        @Schema(description = "设备状态码：1启用，0停用", example = "1")
+        Integer status,
+        String area,
+        String department,
+        String runningStatus,
+        String lastInspectionAt,
+        String nextMaintenanceAt,
+        String attachmentOriginalName,
+        String attachmentUrl
 ) {
+    public DeviceListItemResponse(
+            Long id,
+            String deviceCode,
+            String deviceName,
+            String model,
+            String type,
+            String manufacturer,
+            String level,
+            Integer status
+    ) {
+        this(id, deviceCode, deviceName, model, type, manufacturer, level, status,
+                manufacturer, "", Integer.valueOf(1).equals(status) ? "运行中" : "停用",
+                "", "", "", "");
+    }
 }

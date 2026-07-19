@@ -100,10 +100,75 @@ $MAVEN_HOME_PARENT = "$MAVEN_WRAPPER_DISTS/$distributionUrlNameMain"
 $MAVEN_HOME_NAME = ([System.Security.Cryptography.SHA256]::Create().ComputeHash([byte[]][char[]]$distributionUrl) | ForEach-Object {$_.ToString("x2")}) -join ''
 $MAVEN_HOME = "$MAVEN_HOME_PARENT/$MAVEN_HOME_NAME"
 
-if (Test-Path -Path "$MAVEN_HOME" -PathType Container) {
+function Test-MavenHome {
+  param([string]$HomePath)
+
+  $launcher = Join-Path $HomePath "bin/$MVN_CMD"
+  $classworlds = Get-ChildItem -Path (Join-Path $HomePath "boot") -Filter "plexus-classworlds-*.jar" -File -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (!(Test-Path -Path $launcher -PathType Leaf) -or !$classworlds) {
+    return $false
+  }
+
+  try {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($classworlds.FullName)
+    $launcherEntry = $archive.Entries | Where-Object FullName -eq "org/codehaus/plexus/classworlds/launcher/Launcher.class" | Select-Object -First 1
+    if (!$launcherEntry) {
+      $archive.Dispose()
+      return $false
+    }
+    $launcherStream = $launcherEntry.Open()
+    $firstByte = $launcherStream.ReadByte()
+    $launcherStream.Dispose()
+    $archive.Dispose()
+    return $firstByte -ge 0
+  } catch {
+    return $false
+  }
+}
+
+if (Test-MavenHome $MAVEN_HOME) {
   Write-Verbose "found existing MAVEN_HOME at $MAVEN_HOME"
   Write-Output "MVN_CMD=$MAVEN_HOME/bin/$MVN_CMD"
   exit $?
+}
+
+# A partially downloaded or corrupted wrapper distribution used to be accepted
+# solely because its directory existed. Prefer an already installed Maven before
+# attempting another download, which also keeps the wrapper usable offline.
+$wrapperCacheCorrupt = Test-Path -Path "$MAVEN_HOME" -PathType Container
+if ($wrapperCacheCorrupt) {
+  Write-Warning "Ignoring corrupted Maven wrapper distribution at $MAVEN_HOME"
+
+  $fallbackHomes = @()
+  if ($env:MAVEN_HOME) {
+    $fallbackHomes += $env:MAVEN_HOME
+  }
+
+  $pathMaven = Get-Command $MVN_CMD -ErrorAction SilentlyContinue
+  if ($pathMaven) {
+    $fallbackHomes += (Split-Path -Parent (Split-Path -Parent $pathMaven.Source))
+  }
+
+  $jetBrainsRoot = Join-Path $env:ProgramFiles "JetBrains"
+  if (Test-Path -Path $jetBrainsRoot -PathType Container) {
+    $fallbackHomes += Get-ChildItem -Path $jetBrainsRoot -Filter $MVN_CMD -File -Recurse -ErrorAction SilentlyContinue |
+      Where-Object FullName -Like "*\plugins\maven\lib\maven3\bin\$MVN_CMD" |
+      Sort-Object LastWriteTime -Descending |
+      ForEach-Object { Split-Path -Parent (Split-Path -Parent $_.FullName) }
+  }
+
+  foreach ($fallbackHome in $fallbackHomes | Select-Object -Unique) {
+    if (Test-MavenHome $fallbackHome) {
+      Write-Verbose "using installed Maven at $fallbackHome"
+      Write-Output "MVN_CMD=$fallbackHome/bin/$MVN_CMD"
+      exit $?
+    }
+  }
+
+  # Keep the damaged cache for diagnosis and install the replacement alongside it.
+  $MAVEN_HOME_NAME = "$MAVEN_HOME_NAME-repaired"
+  $MAVEN_HOME = "$MAVEN_HOME_PARENT/$MAVEN_HOME_NAME"
 }
 
 if (! $distributionUrlNameMain -or ($distributionUrlName -eq $distributionUrlNameMain)) {

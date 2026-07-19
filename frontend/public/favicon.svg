@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="智能设备检修系统">
+  <rect width="64" height="64" rx="14" fill="#16428c"/>
+  <path d="M18 20h28v8H18zM18 34h28v10H18z" fill="#ffffff" opacity=".96"/>
+  <path d="M22 16h20v6H22zM24 28h16v6H24zM26 44h12v4H26z" fill="#7dd3fc"/>
+  <circle cx="45" cy="45" r="7" fill="#f59e0b"/>
+  <path d="M42 45h6M45 42v6" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+</svg>

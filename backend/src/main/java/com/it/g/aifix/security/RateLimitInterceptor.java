@@ -34,7 +34,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     private static final String DEFAULT = "default";
 
     private static final List<String> EXCLUDED_PATTERNS = List.of(
-            "/api/health",
+            "/api/health/**",
             "/doc.html",
             "/swagger-ui/**",
             "/swagger-ui.html",
@@ -181,6 +181,10 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     }
 
     private String clientIp(HttpServletRequest request) {
+        if (!properties.isTrustProxy()) {
+            String remoteAddr = request.getRemoteAddr();
+            return remoteAddr == null || remoteAddr.isBlank() ? "unknown" : remoteAddr;
+        }
         String forwardedFor = request.getHeader("X-Forwarded-For");
         if (forwardedFor != null && !forwardedFor.isBlank()) {
             return forwardedFor.split(",")[0].trim();
@@ -200,7 +204,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
         response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(Math.max(1, retryAfterSeconds)));
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE + ";charset=UTF-8");
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         objectMapper.writeValue(response.getWriter(), ApiResponse.error(429, "Requests are too frequent, please try again later"));
     }
 }

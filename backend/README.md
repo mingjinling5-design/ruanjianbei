@@ -55,12 +55,12 @@ DASHSCOPE_API_KEY=sk-your-dashscope-key
 AIFIX_JWT_SECRET=replace-with-a-strong-random-secret
 ```
 
-生产配置、数据库迁移和验证脚本见 [doc/文档索引.md](doc/文档索引.md)。
+生产配置、数据库迁移和验证脚本见 [doc/README.md](doc/README.md)。
 
 ## 接口
 
 - 健康检查：`GET /api/health`
 - Knife4j：`http://localhost:8080/doc.html`
-- 核心接口摘要：[doc/后端核心API契约.md](doc/后端核心API契约.md)
+- 核心接口摘要：[doc/ai_core_api_contract.md](doc/ai_core_api_contract.md)
 
 在线 Knife4j 和当前 Controller 实现优先级高于 Markdown 文档。

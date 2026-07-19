@@ -4,6 +4,7 @@ import com.it.g.aifix.security.JwtAuthInterceptor;
 import com.it.g.aifix.security.RateLimitInterceptor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.filter.CorsFilter;
@@ -17,6 +18,9 @@ public class WebConfig implements WebMvcConfigurer {
 
     private final JwtAuthInterceptor jwtAuthInterceptor;
     private final RateLimitInterceptor rateLimitInterceptor;
+
+    @Value("${aifix.cors.allowed-origins:http://localhost:5173}")
+    private String allowedOrigins;
 
     public WebConfig(
             JwtAuthInterceptor jwtAuthInterceptor,
@@ -34,7 +38,12 @@ public class WebConfig implements WebMvcConfigurer {
     @Bean
     public CorsFilter corsFilter() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOriginPatterns(List.of("*"));
+        List<String> origins = List.of(allowedOrigins.split(","))
+                .stream()
+                .map(String::trim)
+                .filter(origin -> !origin.isBlank())
+                .toList();
+        config.setAllowedOrigins(origins);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         config.setExposedHeaders(List.of("Authorization"));
@@ -54,7 +63,7 @@ public class WebConfig implements WebMvcConfigurer {
                         "/api/auth/register",
                         "/api/auth/reset-password",
                         "/api/dev/auth/**",
-                        "/api/health",
+                        "/api/health/**",
                         "/doc.html",
                         "/swagger-ui/**",
                         "/swagger-ui.html",
@@ -65,7 +74,7 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addInterceptor(rateLimitInterceptor)
                 .addPathPatterns("/api/**")
                 .excludePathPatterns(
-                        "/api/health",
+                        "/api/health/**",
                         "/doc.html",
                         "/swagger-ui/**",
                         "/swagger-ui.html",
@@ -74,4 +83,5 @@ public class WebConfig implements WebMvcConfigurer {
                         "/error"
                 );
     }
+
 }

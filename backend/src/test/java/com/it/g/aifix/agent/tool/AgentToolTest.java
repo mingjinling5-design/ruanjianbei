@@ -238,7 +238,7 @@ class AgentToolTest {
         private String listCalledWith;
 
         StubDeviceService(Device device, List<DeviceListItemResponse> devices) {
-            super(null);
+            super(null, null);
             this.device = device;
             this.devices = devices;
         }

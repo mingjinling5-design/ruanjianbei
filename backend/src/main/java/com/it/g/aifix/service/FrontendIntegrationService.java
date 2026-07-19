@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.domain.ReviewStatus;
+import com.it.g.aifix.domain.RoleCodes;
 import com.it.g.aifix.dto.RegisterRequest;
 import com.it.g.aifix.entity.AdminOperationLog;
 import com.it.g.aifix.entity.AttachmentRecord;
@@ -51,6 +52,7 @@ public class FrontendIntegrationService {
     private final KnowledgeDocumentService knowledgeDocumentService;
     private final FileStorageService fileStorageService;
     private final AuthService authService;
+    private final UserService userService;
     private final ObjectMapper objectMapper;
 
     public FrontendIntegrationService(
@@ -65,6 +67,7 @@ public class FrontendIntegrationService {
             KnowledgeDocumentService knowledgeDocumentService,
             FileStorageService fileStorageService,
             AuthService authService,
+            UserService userService,
             ObjectMapper objectMapper
     ) {
         this.libraryMapper = libraryMapper;
@@ -78,6 +81,7 @@ public class FrontendIntegrationService {
         this.knowledgeDocumentService = knowledgeDocumentService;
         this.fileStorageService = fileStorageService;
         this.authService = authService;
+        this.userService = userService;
         this.objectMapper = objectMapper;
     }
 
@@ -145,9 +149,26 @@ public class FrontendIntegrationService {
         return libraryRow(library);
     }
 
+    @Transactional
+    public Map<String, Object> deleteLibrary(Long id) {
+        KnowledgeLibrary library = requireLibrary(id);
+        long activeDocumentCount = documentMapper.selectCount(new LambdaQueryWrapper<KnowledgeDocument>()
+                .eq(KnowledgeDocument::getDeleted, 0)
+                .eq(KnowledgeDocument::getSourceType, "LIBRARY:" + id));
+        if (activeDocumentCount > 0) {
+            throw BusinessException.badRequest("知识库中仍有 " + activeDocumentCount + " 条有效知识，请先迁移或删除知识条目");
+        }
+        library.setStatus("ARCHIVED");
+        library.setDeleted(1);
+        library.setUpdatedAt(LocalDateTime.now());
+        libraryMapper.updateById(library);
+        createLog("删除知识库", library.getName());
+        return Map.of("id", id, "deleted", true);
+    }
+
     public Map<String, Object> knowledgeDetail(Long id) {
         KnowledgeDocument document = requireDocument(id);
-        knowledgeDocumentService.assertCanRead(document);
+        ensureCanViewDocument(document);
         return documentRow(document);
     }
 
@@ -156,7 +177,7 @@ public class FrontendIntegrationService {
         String title = requiredText(body, "title", "知识标题不能为空");
         String content = text(body, "content", text(body, "summary", ""));
         Long libraryId = longValue(body.get("libraryId"));
-        Long deviceId = longValue(body.get("deviceId"));
+        Long deviceId = activeDeviceId(body.get("deviceId"));
         String knowledgeType = resolveKnowledgeType(body, libraryId);
         String sourceType = libraryId == null ? knowledgeType : "LIBRARY:" + libraryId;
         KnowledgeDocument document = knowledgeDocumentService.createPendingTextDocument(
@@ -170,12 +191,46 @@ public class FrontendIntegrationService {
     @Transactional
     public Map<String, Object> updateKnowledgeItem(Long id, Map<String, Object> body) {
         KnowledgeDocument document = requireDocument(id);
+        ensureCanModifyDocument(document);
         if (body.containsKey("title")) document.setTitle(requiredText(body, "title", "知识标题不能为空"));
-        if (body.containsKey("deviceId")) document.setDeviceId(longValue(body.get("deviceId")));
-        if (body.containsKey("libraryId")) {
-            Long libraryId = longValue(body.get("libraryId"));
-            document.setSourceType(libraryId == null ? "TEXT" : "LIBRARY:" + libraryId);
+        if (body.containsKey("deviceId")) document.setDeviceId(activeDeviceId(body.get("deviceId")));
+        Long libraryId = body.containsKey("libraryId")
+                ? longValue(body.get("libraryId"))
+                : sourceLibraryId(document.getSourceType());
+        String knowledgeType = (body.containsKey("knowledgeType") || body.containsKey("category") || body.containsKey("libraryId"))
+                ? resolveKnowledgeType(body, libraryId)
+                : normalizeKnowledgeType(text(readMetadata(document.getMetadataJson()), "knowledgeType", document.getSourceType()));
+        if (body.containsKey("libraryId") || body.containsKey("knowledgeType") || body.containsKey("category")) {
+            document.setSourceType(libraryId == null ? knowledgeType : "LIBRARY:" + libraryId);
         }
+
+        Map<String, Object> metadata = new LinkedHashMap<>(readMetadata(document.getMetadataJson()));
+        metadata.put("title", document.getTitle());
+        metadata.put("knowledgeType", knowledgeTypeLabel(knowledgeType));
+        if (libraryId == null) metadata.remove("libraryId");
+        else metadata.put("libraryId", libraryId);
+        if (document.getDeviceId() == null) metadata.remove("deviceId");
+        else metadata.put("deviceId", document.getDeviceId());
+        if (body.containsKey("summary")) {
+            metadata.put("summary", text(body, "summary", ""));
+        }
+        if (body.containsKey("content")) {
+            String content = requiredText(body, "content", "知识正文不能为空");
+            knowledgeDocumentService.replaceTextContent(document, content, document.getTitle() + ".txt");
+            metadata.put("content", content);
+            metadata.putIfAbsent("summary", content.length() > 180 ? content.substring(0, 180) : content);
+        }
+        if (body.containsKey("keywords")) {
+            metadata.put("keywords", keywordList(body.get("keywords")));
+        }
+        if (body.containsKey("riskLevel") || body.containsKey("risk")) {
+            metadata.put("riskLevel", text(body, "riskLevel", text(body, "risk", "")));
+        }
+        if (text(metadata, "knowledgeCode", "").isBlank()) {
+            metadata.put("knowledgeCode", buildKnowledgeCode(knowledgeType, id));
+            metadata.put("knowledgeCodeGenerated", true);
+        }
+        document.setMetadataJson(writeMetadata(metadata));
         documentMapper.updateById(document);
         createLog("更新知识条目", String.valueOf(id));
         return documentRow(document);
@@ -184,6 +239,7 @@ public class FrontendIntegrationService {
     @Transactional
     public Map<String, Object> deleteKnowledgeItem(Long id) {
         KnowledgeDocument document = requireDocument(id);
+        ensureCanModifyDocument(document);
         document.setDeleted(1);
         documentMapper.updateById(document);
         createLog("删除知识条目", String.valueOf(id));
@@ -223,8 +279,17 @@ public class FrontendIntegrationService {
         if (record == null || Integer.valueOf(1).equals(record.getDeleted())) {
             throw new BusinessException("附件不存在");
         }
-        assertCanAccessAttachment(record);
+        ensureAttachmentOwnerOrManager(record);
         return attachmentRow(record);
+    }
+
+    public FileStorageService.StoredFile downloadAttachment(Long id) {
+        AttachmentRecord record = attachmentMapper.selectById(id);
+        if (record == null || Integer.valueOf(1).equals(record.getDeleted())) {
+            throw new BusinessException("闄勪欢涓嶅瓨鍦?");
+        }
+        ensureAttachmentOwnerOrManager(record);
+        return fileStorageService.load(record.getFileUrl());
     }
 
     @Transactional
@@ -233,7 +298,7 @@ public class FrontendIntegrationService {
         if (record == null || Integer.valueOf(1).equals(record.getDeleted())) {
             throw new BusinessException("附件不存在");
         }
-        assertCanAccessAttachment(record);
+        ensureAttachmentOwnerOrManager(record);
         record.setStatus("DELETED");
         record.setDeleted(1);
         attachmentMapper.updateById(record);
@@ -245,7 +310,7 @@ public class FrontendIntegrationService {
         String title = requiredText(body, "title", "经验标题不能为空");
         String content = experienceContent(body);
         KnowledgeDocument document = knowledgeDocumentService.createPendingTextDocument(
-                title, "CASE", UserContextHolder.get().userId(), longValue(body.get("deviceId")), content, title + ".txt");
+                title, "CASE", UserContextHolder.get().userId(), activeDeviceId(body.get("deviceId")), content, title + ".txt");
         document.setMetadataJson(writeMetadata(withKnowledgeCode(body, document.getId(), "CASE")));
         documentMapper.updateById(document);
         return experienceRow(document);
@@ -257,9 +322,7 @@ public class FrontendIntegrationService {
                 .eq(KnowledgeDocument::getSourceType, "CASE")
                 .orderByDesc(KnowledgeDocument::getId);
         AuthPrincipal principal = UserContextHolder.get();
-        if (!principal.isAdministrator()) {
-            query.eq(KnowledgeDocument::getUploaderId, principal.userId());
-        }
+        if (!isAdministratorOrReviewer(principal)) query.eq(KnowledgeDocument::getUploaderId, principal.userId());
         if (status != null && !status.isBlank() && !"全部".equals(status)) query.eq(KnowledgeDocument::getReviewStatus, status);
         if (keyword != null && !keyword.isBlank()) {
             query.and(wrapper -> wrapper
@@ -272,6 +335,10 @@ public class FrontendIntegrationService {
 
     @Transactional
     public Map<String, Object> reviewExperience(Long id, boolean approved, String reason) {
+        KnowledgeDocument candidate = requireDocument(id);
+        if (!"CASE".equals(candidate.getSourceType())) {
+            throw BusinessException.badRequest("只能审核维修经验记录");
+        }
         KnowledgeDocument document = approved
                 ? knowledgeDocumentService.approve(id, "经验审核通过")
                 : knowledgeDocumentService.reject(id, reason == null || reason.isBlank() ? "经验审核未通过" : reason, "经验审核驳回");
@@ -285,9 +352,6 @@ public class FrontendIntegrationService {
         if (!"CASE".equals(document.getSourceType())) {
             throw new BusinessException("只能删除经验审核记录");
         }
-        if (ReviewStatus.APPROVED.equals(document.getReviewStatus())) {
-            throw BusinessException.badRequest("Approved experiences cannot be deleted");
-        }
         document.setDeleted(1);
         documentMapper.updateById(document);
         createLog("删除经验审核", String.valueOf(id));
@@ -296,13 +360,10 @@ public class FrontendIntegrationService {
 
     @Transactional
     public Map<String, Object> updateUserStatus(Long id, String status) {
-        User user = userMapper.selectById(id);
-        if (user == null || Integer.valueOf(1).equals(user.getDeleted())) throw new BusinessException("用户不存在");
         boolean enabled = "启用".equals(status) || "ACTIVE".equalsIgnoreCase(status) || "1".equals(status);
-        user.setStatus(enabled ? 1 : 0);
-        userMapper.updateById(user);
+        Map<String, Object> updated = userService.updateUser(id, Map.of("status", enabled ? "启用" : "停用"));
         createLog("更新用户状态", id + " -> " + (enabled ? "启用" : "停用"));
-        return Map.of("id", id, "status", enabled ? "启用" : "停用");
+        return updated;
     }
 
     public List<Map<String, Object>> listAdminLogs(String keyword) {
@@ -319,13 +380,27 @@ public class FrontendIntegrationService {
     @Transactional
     public Map<String, Object> createUser(RegisterRequest request) {
         User user = authService.createUser(request);
+        Map<String, Object> profile = new LinkedHashMap<>();
+        profile.put("groupName", request.groupName());
+        if (request.teamId() != null) profile.put("teamId", request.teamId());
+        profile.put("roleCode", request.roleCode() == null || request.roleCode().isBlank() ? RoleCodes.USER : request.roleCode());
+        Map<String, Object> row = userService.updateUser(user.getId(), profile);
         createLog("新增用户", user.getUsername());
-        return Map.of(
-                "id", user.getId(),
-                "name", user.getRealName() == null || user.getRealName().isBlank() ? user.getUsername() : user.getRealName(),
-                "username", user.getUsername(),
-                "role", "普通用户",
-                "status", "启用");
+        return row;
+    }
+
+    @Transactional
+    public Map<String, Object> updateUser(Long id, Map<String, Object> body) {
+        Map<String, Object> row = userService.updateUser(id, body == null ? Map.of() : body);
+        createLog("更新用户权限", String.valueOf(row.getOrDefault("username", id)));
+        return row;
+    }
+
+    @Transactional
+    public void resetUserPassword(Long id, String newPassword) {
+        authService.resetUserPassword(id, newPassword);
+        User user = userMapper.selectById(id);
+        createLog("重置用户密码", user == null ? String.valueOf(id) : user.getUsername());
     }
 
     @Transactional
@@ -372,17 +447,6 @@ public class FrontendIntegrationService {
     private long countDocuments() { return documentMapper.selectCount(new LambdaQueryWrapper<KnowledgeDocument>().eq(KnowledgeDocument::getDeleted, 0)); }
     private long countWorkOrders() { return workOrderMapper.selectCount(new LambdaQueryWrapper<WorkOrder>().eq(WorkOrder::getDeleted, 0)); }
 
-    private void assertCanAccessAttachment(AttachmentRecord record) {
-        AuthPrincipal principal = UserContextHolder.get();
-        if (principal.isAdministrator()) {
-            return;
-        }
-        if (record.getUploaderId() != null && record.getUploaderId().equals(principal.userId())) {
-            return;
-        }
-        throw BusinessException.forbidden("Permission denied");
-    }
-
     private KnowledgeLibrary requireLibrary(Long id) {
         KnowledgeLibrary library = libraryMapper.selectById(id);
         if (library == null || Integer.valueOf(1).equals(library.getDeleted())) throw new BusinessException("知识库不存在");
@@ -421,15 +485,49 @@ public class FrontendIntegrationService {
         row.put("parseStatus", item.getParseStatus());
         row.put("vectorStatus", item.getVectorStatus());
         row.put("fileName", item.getFileName());
-        row.put("fileUrl", item.getFileUrl());
+        row.put("fileUrl", "/api/knowledge/documents/" + item.getId() + "/file");
         row.put("deviceId", item.getDeviceId());
         Map<String, Object> metadata = readMetadata(item.getMetadataJson());
         row.put("metadata", metadata);
         row.put("knowledgeCode", text(metadata, "knowledgeCode", ""));
         row.put("businessId", text(metadata, "knowledgeCode", ""));
         row.put("knowledgeType", knowledgeTypeLabel(text(metadata, "knowledgeType", item.getSourceType())));
+        row.put("libraryId", sourceLibraryId(item.getSourceType()));
+        row.put("summary", text(metadata, "summary", ""));
+        row.put("content", text(metadata, "content", text(metadata, "summary", "")));
+        row.put("keywords", metadata.getOrDefault("keywords", List.of()));
+        row.put("riskLevel", text(metadata, "riskLevel", text(metadata, "risk", "")));
         row.put("createdAt", item.getCreatedAt());
+        row.put("updatedAt", item.getUpdatedAt());
         return row;
+    }
+
+    private void ensureCanViewDocument(KnowledgeDocument document) {
+        AuthPrincipal principal = UserContextHolder.get();
+        if (isAdministratorOrReviewer(principal) || ReviewStatus.APPROVED.equals(document.getReviewStatus())
+                || principal.userId().equals(document.getUploaderId())) return;
+        throw BusinessException.forbidden("只能查看已审核知识或本人提交的待审核内容");
+    }
+
+    private void ensureCanModifyDocument(KnowledgeDocument document) {
+        AuthPrincipal principal = UserContextHolder.get();
+        if (isAdministratorOrReviewer(principal)) return;
+        if (!principal.userId().equals(document.getUploaderId())) {
+            throw BusinessException.forbidden("只能修改或删除本人提交的知识内容");
+        }
+        if (ReviewStatus.APPROVED.equals(document.getReviewStatus())) {
+            throw BusinessException.badRequest("已审核入库的知识不能直接修改或删除，请提交修正反馈重新审核");
+        }
+    }
+
+    private void ensureAttachmentOwnerOrManager(AttachmentRecord record) {
+        AuthPrincipal principal = UserContextHolder.get();
+        if (isAdministratorOrReviewer(principal) || principal.userId().equals(record.getUploaderId())) return;
+        throw BusinessException.forbidden("只能查看或删除本人上传的附件");
+    }
+
+    private boolean isAdministratorOrReviewer(AuthPrincipal principal) {
+        return principal.roles().contains(RoleCodes.ADMINISTRATOR);
     }
 
     private Map<String, Object> attachmentRow(AttachmentRecord item) {
@@ -438,7 +536,7 @@ public class FrontendIntegrationService {
         row.put("name", item.getFileName());
         row.put("type", item.getContentType());
         row.put("size", item.getFileSize());
-        row.put("url", item.getFileUrl());
+        row.put("url", "/api/attachments/" + item.getId() + "/file");
         row.put("status", item.getStatus());
         row.put("createdAt", item.getCreatedAt());
         return row;
@@ -455,6 +553,7 @@ public class FrontendIntegrationService {
         row.put("aiOriginal", text(metadata, "aiOriginal", ""));
         row.put("manualCorrection", text(metadata, "manualCorrection", ""));
         row.put("relatedOrder", text(metadata, "relatedOrder", ""));
+        row.put("source", text(metadata, "source", text(metadata, "relatedOrder", "").isBlank() ? "知识" : "工单"));
         row.put("submitter", uploaderName(item.getUploaderId()));
         row.put("submitTime", item.getCreatedAt() == null ? "" : item.getCreatedAt().format(DATE_TIME));
         row.put("status", resolveExperienceStatus(item.getReviewStatus()));
@@ -567,6 +666,32 @@ public class FrontendIntegrationService {
         };
     }
 
+    private Long sourceLibraryId(String sourceType) {
+        if (sourceType == null || !sourceType.startsWith("LIBRARY:")) return null;
+        try {
+            return Long.valueOf(sourceType.substring("LIBRARY:".length()));
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private List<String> keywordList(Object value) {
+        if (value == null) return List.of();
+        List<String> result = new ArrayList<>();
+        if (value instanceof Iterable<?> items) {
+            for (Object item : items) {
+                String keyword = item == null ? "" : String.valueOf(item).strip();
+                if (!keyword.isBlank()) result.add(keyword);
+            }
+            return result;
+        }
+        for (String item : String.valueOf(value).split("[,，;；\\n]+")) {
+            String keyword = item.strip();
+            if (!keyword.isBlank()) result.add(keyword);
+        }
+        return result;
+    }
+
     private Map<String, Object> readMetadata(String value) {
         if (value == null || value.isBlank()) return Map.of();
         try {
@@ -601,11 +726,15 @@ public class FrontendIntegrationService {
     private Map<String, Object> notificationRow(TaskAlert item) {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", item.getId());
+        row.put("taskId", item.getTaskId());
+        row.put("taskStatus", item.getTaskStatus());
         row.put("title", item.getAlertType());
         row.put("message", item.getMessage());
         row.put("severity", item.getSeverity());
         row.put("status", item.getStatus());
         row.put("createdAt", item.getCreatedAt());
+        row.put("handledAt", item.getHandledAt());
+        row.put("updatedAt", item.getUpdatedAt());
         return row;
     }
 
@@ -628,5 +757,15 @@ public class FrontendIntegrationService {
         } catch (NumberFormatException exception) {
             throw new BusinessException("ID 格式不正确");
         }
+    }
+
+    private Long activeDeviceId(Object value) {
+        Long deviceId = longValue(value);
+        if (deviceId == null) return null;
+        Device device = deviceMapper.selectById(deviceId);
+        if (device == null || Integer.valueOf(1).equals(device.getDeleted())) {
+            throw new BusinessException("关联设备不存在，请选择设备台账中的有效设备或留空");
+        }
+        return deviceId;
     }
 }

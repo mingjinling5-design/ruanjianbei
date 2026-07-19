@@ -134,6 +134,14 @@
     return created;
   }
 
+  async function uploadLocalFile(payload = {}) {
+    const response = await window.MaintenanceApi.uploadLocalKnowledgeFile(payload);
+    const created = normalizeKnowledgeItem(unwrap(response) || {});
+    await refreshItems();
+    window.dispatchEvent(new CustomEvent('aifix:knowledge-uploaded', { detail: created }));
+    return created;
+  }
+
   window.KnowledgeBaseData = {
     items,
     baseItems: [],
@@ -143,6 +151,7 @@
     refreshItems,
     refreshLibraries,
     addItem,
+    uploadLocalFile,
     addLibrary
   };
 })();

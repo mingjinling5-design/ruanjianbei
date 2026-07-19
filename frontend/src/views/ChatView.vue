@@ -1,7 +1,7 @@
 <template>
   <section class="page-section chat-layout">
     <aside class="chat-side data-panel">
-      <div class="section-label">CONSULTATION</div>
+      <div class="section-label">智能咨询</div>
       <h2>检修咨询</h2>
       <p>结合设备型号、报警码、历史案例和标准作业流程生成建议，并保留人工复核入口。</p>
       <div class="quick-prompts">
@@ -80,6 +80,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Promotion, Upload } from '@element-plus/icons-vue'
 import { api } from '@/api/modules'
+import { createAuthenticatedAssetLoader, isProtectedAssetUrl } from '@/utils/authenticatedAsset'
 import type { ChatImageEvidence, ChatReferenceEvidence } from '@/types'
 
 let messageId = 1
@@ -110,6 +111,8 @@ const router = useRouter()
 const generating = ref(false)
 const chatInput = ref('')
 const previewImage = ref<ChatImageEvidence | null>(null)
+const authenticatedAssets = createAuthenticatedAssetLoader()
+const authenticatedAssetVersion = ref(0)
 const prompts = [
   'DX-2025 电机控制柜运行时异响，温度升高，报警 E03',
   'VF-800 变频器输出频率不稳定，如何排查？',
@@ -244,6 +247,16 @@ function resolveImageUrl(url: string) {
   const value = String(url || '').trim()
   if (!value || /^\{/.test(value)) return ''
   if (/\/api\/knowledge\/images\/\d+$/i.test(value)) return ''
+  if (isProtectedAssetUrl(value)) {
+    const cached = authenticatedAssets.get(value)
+    if (!cached) {
+      void authenticatedAssets.load(value).then((loadedUrl) => {
+        if (loadedUrl) authenticatedAssetVersion.value += 1
+      })
+    }
+    void authenticatedAssetVersion.value
+    return cached
+  }
   if (/^(https?:|data:|blob:)/i.test(value) || value.startsWith('/')) return value
   return `/${value.replace(/^\/+/, '')}`
 }
@@ -311,7 +324,7 @@ async function sendChat() {
       }
     }, 22)
   } catch (error) {
-    reply.content = error instanceof Error ? error.message : 'AI 对话请求失败'
+    reply.content = error instanceof Error ? error.message : '智能对话请求失败'
     reply.streaming = false
     generating.value = false
   }
@@ -344,6 +357,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handlePreviewKeydown)
+  authenticatedAssets.revokeAll()
 })
 </script>
 

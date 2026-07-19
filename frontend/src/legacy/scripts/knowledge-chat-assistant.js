@@ -253,7 +253,8 @@
               return { item, scorePercent: ref.scorePercent || ref.score || 90, matchedKeywords: item.keywords || [] };
             })
           : localRefs,
-        topic: data.topic || localRefs[0]?.item?.title || ''
+        topic: data.topic || localRefs[0]?.item?.title || '',
+        trust: data.trust || null
       };
     } catch (error) {
       console.warn('[KnowledgeChat] backend unavailable, fallback to local:', error);
@@ -287,9 +288,10 @@
     const node = document.createElement('div');
     node.className = 'flex items-start gap-2';
     node.innerHTML = `
-      <div class="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0 mt-1 shadow-sm">AI</div>
+      <div class="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0 mt-1 shadow-sm">智</div>
       <div class="bg-white border border-gray-100 text-gray-700 px-3 py-3 rounded-2xl rounded-tl-none shadow-sm max-w-[85%] relative">
         <div class="assistant-text whitespace-pre-line text-xs leading-6"></div>
+                    ${options.trust ? `<div class="mt-2 rounded-lg border ${options.trust.requiresHumanConfirmation ? 'border-orange-200 bg-orange-50 text-orange-700' : 'border-green-200 bg-green-50 text-green-700'} px-2 py-1.5 text-[10px]"><b>AI可信度 ${escapeHtml(options.trust.confidence)}%</b> · 风险 ${escapeHtml(options.trust.riskLevel)} · 证据 ${escapeHtml(options.trust.evidenceCount)} 条${options.trust.requiresHumanConfirmation ? '<br><b>执行前需要人工确认</b>' : ''}${Array.isArray(options.trust.warnings) && options.trust.warnings.length ? `<ul class="mt-1 list-disc pl-4">${options.trust.warnings.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : ''}</div>` : ''}
         <div class="mt-3 flex flex-wrap gap-2">
           ${(refs || []).slice(0, 4).map(ref => `
             <button data-kb-ref="${escapeHtml(ref.item.id)}" class="text-[10px] text-blue-600 bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded hover:bg-blue-100">
@@ -339,7 +341,7 @@
     setSending(true);
     const backendReply = await callBackendAssistant(question);
     const reply = backendReply || await buildLocalReply(question);
-    addAssistantMessage(reply.text, reply.refs, { topic: reply.topic });
+    addAssistantMessage(reply.text, reply.refs, { topic: reply.topic, trust: reply.trust });
     setSending(false);
   }
 

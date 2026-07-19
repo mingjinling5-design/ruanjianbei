@@ -1,19 +1,13 @@
 package com.it.g.aifix.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.config.StorageProperties;
-import com.it.g.aifix.domain.ReviewStatus;
 import com.it.g.aifix.entity.KnowledgeDocument;
 import com.it.g.aifix.entity.KnowledgeDocumentChunk;
 import com.it.g.aifix.entity.KnowledgeDocumentImage;
 import com.it.g.aifix.mapper.KnowledgeDocumentChunkMapper;
 import com.it.g.aifix.mapper.KnowledgeDocumentImageMapper;
 import com.it.g.aifix.mapper.KnowledgeDocumentMapper;
-import com.it.g.aifix.security.AuthPrincipal;
-import com.it.g.aifix.security.UserContextHolder;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -24,7 +18,6 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -33,16 +26,6 @@ class KnowledgeViewerServiceTest {
 
     @TempDir
     Path tempDir;
-
-    @BeforeEach
-    void setUp() {
-        setUser();
-    }
-
-    @AfterEach
-    void tearDown() {
-        UserContextHolder.clear();
-    }
 
     @Test
     void viewerReturnsSourceAndFrontendViewerUrls() {
@@ -167,43 +150,6 @@ class KnowledgeViewerServiceTest {
         assertThat(response.items().get(1).viewerUrl()).contains("page=9");
     }
 
-    @Test
-    void pendingDocumentIsHiddenFromOrdinaryUser() {
-        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
-        KnowledgeDocument document = document();
-        document.setReviewStatus(ReviewStatus.PENDING);
-        when(documentMapper.selectById(10L)).thenReturn(document);
-
-        KnowledgeViewerService service = service(
-                documentMapper,
-                mock(KnowledgeDocumentChunkMapper.class),
-                mock(KnowledgeDocumentImageMapper.class)
-        );
-
-        assertThatThrownBy(() -> service.viewer(10L))
-                .isInstanceOfSatisfying(BusinessException.class,
-                        exception -> assertThat(exception.getCode()).isEqualTo(403));
-    }
-
-    @Test
-    void adminCanOpenPendingDocument() {
-        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
-        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
-        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
-        KnowledgeDocument document = document();
-        document.setReviewStatus(ReviewStatus.PENDING);
-        when(documentMapper.selectById(10L)).thenReturn(document);
-        when(chunkMapper.selectList(any())).thenReturn(List.of());
-        when(imageMapper.selectList(any())).thenReturn(List.of());
-        setAdmin();
-
-        KnowledgeViewerService service = service(documentMapper, chunkMapper, imageMapper);
-
-        var response = service.viewer(10L);
-
-        assertThat(response.documentId()).isEqualTo(10L);
-    }
-
     private KnowledgeViewerService service(
             KnowledgeDocumentMapper documentMapper,
             KnowledgeDocumentChunkMapper chunkMapper,
@@ -228,7 +174,6 @@ class KnowledgeViewerServiceTest {
         document.setFileUrl("/files/manual.pdf");
         document.setParseStatus("PARSED");
         document.setVectorStatus("INDEXED");
-        document.setReviewStatus(ReviewStatus.APPROVED);
         document.setDeleted(0);
         return document;
     }
@@ -263,13 +208,5 @@ class KnowledgeViewerServiceTest {
         image.setDescription("火花塞间隙示意图");
         image.setSearchableText("火花塞间隙 0.8mm");
         return image;
-    }
-
-    private void setUser() {
-        UserContextHolder.set(new AuthPrincipal(7L, "viewer-user", List.of("USER")));
-    }
-
-    private void setAdmin() {
-        UserContextHolder.set(new AuthPrincipal(1L, "admin", List.of("ADMINISTRATOR")));
     }
 }

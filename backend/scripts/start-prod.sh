@@ -67,34 +67,6 @@ check_jar() {
     info "jar 文件: $JAR_FILE"
 }
 
-is_default_jwt_secret() {
-    local normalized
-    normalized="$(printf '%s' "$1" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]')"
-
-    case "$normalized" in
-        please-change-this-secret-before-production|please-change-this-jwt-secret|change-this-secret|test-secret|test-secret-for-context-load-only)
-            return 0
-            ;;
-        *)
-            return 1
-            ;;
-    esac
-}
-
-is_default_database_password() {
-    local normalized
-    normalized="$(printf '%s' "$1" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]')"
-
-    case "$normalized" in
-        123456|root|aifix123|password|admin|mysql)
-            return 0
-            ;;
-        *)
-            return 1
-            ;;
-    esac
-}
-
 # ---------------------------------------------------------------------------
 # 校验: 必要环境变量（只检查是否设置，不输出值）
 # ---------------------------------------------------------------------------
@@ -124,15 +96,9 @@ check_required_env() {
         exit 1
     fi
 
-    # 校验 JWT secret 不能是默认开发值
-    if is_default_jwt_secret "$AIFIX_JWT_SECRET"; then
-        error "AIFIX_JWT_SECRET 仍为默认开发值，请更换为强密钥。"
-        exit 1
-    fi
-
-    # 校验数据库密码不能是默认开发值
-    if is_default_database_password "$MYSQL_PASSWORD"; then
-        error "MYSQL_PASSWORD 仍为默认开发值，请更换为强密码。"
+    # 校验 JWT secret 不能是默认值
+    if [ "$AIFIX_JWT_SECRET" = "please-change-this-secret-before-production" ]; then
+        error "AIFIX_JWT_SECRET 仍为默认值，请更换为强密钥。"
         exit 1
     fi
 

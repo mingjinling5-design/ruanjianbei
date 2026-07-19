@@ -461,6 +461,60 @@ class HybridRetrievalServiceTest {
     }
 
     @Test
+    void retrieveAllowsMultipleTechnicalModelsAcrossSeparateEvidence() {
+        EmbeddingModelService embeddingModelService = mock(EmbeddingModelService.class);
+        VectorStoreService vectorStoreService = mock(VectorStoreService.class);
+        ImageVectorStoreService imageVectorStoreService = mock(ImageVectorStoreService.class);
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+        KeywordSearchService keywordSearchService = emptyKeywordSearchService(documentMapper, chunkMapper, imageMapper);
+
+        KnowledgeDocument dxDocument = new KnowledgeDocument();
+        dxDocument.setId(10L);
+        dxDocument.setTitle("DX-2025 maintenance manual");
+        KnowledgeDocument vfDocument = new KnowledgeDocument();
+        vfDocument.setId(20L);
+        vfDocument.setTitle("VF-800 maintenance manual");
+
+        KnowledgeDocumentChunk dxChunk = new KnowledgeDocumentChunk();
+        dxChunk.setId(100L);
+        dxChunk.setDocumentId(10L);
+        dxChunk.setChunkText("DX-2025 fan and bearing inspection procedure.");
+        KnowledgeDocumentChunk vfChunk = new KnowledgeDocumentChunk();
+        vfChunk.setId(200L);
+        vfChunk.setDocumentId(20L);
+        vfChunk.setChunkText("VF-800 overload and cooling inspection procedure.");
+
+        when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(5))).thenReturn(List.of(
+                new VectorSearchResult(10L, 100L, 0.91D, dxChunk.getChunkText()),
+                new VectorSearchResult(20L, 200L, 0.90D, vfChunk.getChunkText())
+        ));
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
+        when(documentMapper.selectById(10L)).thenReturn(dxDocument);
+        when(documentMapper.selectById(20L)).thenReturn(vfDocument);
+        when(chunkMapper.selectById(100L)).thenReturn(dxChunk);
+        when(chunkMapper.selectById(200L)).thenReturn(vfChunk);
+        when(imageMapper.selectList(any())).thenReturn(List.of());
+
+        HybridRetrievalService service = service(
+                embeddingModelService,
+                vectorStoreService,
+                imageVectorStoreService,
+                keywordSearchService,
+                documentMapper,
+                chunkMapper,
+                imageMapper
+        );
+
+        var response = service.retrieve("DX-2025 与 VF-800 的检修重点分别是什么？", (Long) null, 5, 1);
+
+        assertThat(response.hasEvidence()).isTrue();
+        assertThat(response.mergedEvidences()).extracting(RagEvidence::chunkId).containsExactlyInAnyOrder(100L, 200L);
+    }
+
+    @Test
     void retrieveKeepsRetrievalScoreAndStoresRerankScoreSeparately() {
         EmbeddingModelService embeddingModelService = mock(EmbeddingModelService.class);
         VectorStoreService vectorStoreService = mock(VectorStoreService.class);

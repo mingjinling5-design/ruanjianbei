@@ -3,6 +3,8 @@
 > **AI 须知**：这是你在这个项目中的动态记忆库。每次你犯了错被人类开发者纠正，或者人类开发者确立了新的微观契约（如某个特殊的字段命名规则），你**必须自动**更新这个文档。在编写新代码前，请务必先查阅此文档。
 
 ## 🔴 核心避坑指南 (Lessons Learned)
+- [2026-07-18] **面向 Windows PowerShell 5.1 的非 ASCII `.ps1` 必须使用 UTF-8 BOM**。无 BOM 的 UTF-8 中文字符串会按本地代码页读取，可能破坏引号并导致脚本在执行前语法失败；CI 必须同时检查 PowerShell 语法和“非 ASCII 脚本带 BOM”。
+- [2026-07-18] **`Set-StrictMode` 下不能假设管道结果一定有 `.Count`，子脚本参数也不能用成对字符串数组模拟具名参数**。0/1/N 项管道结果必须显式包装为 `@(...)`；调用 PowerShell 子脚本应使用 hashtable splatting，避免参数按位置错绑。
 - [2026-05-18] DashScope 官方 `dashscope-sdk-java` 的 `Generation`/`MultiModalConversation` 调用不要混用 OpenAI 兼容模式 `base-url`；当聊天模型切到 `qwen3.6`/`qwen3.5` 系列时，纯文本对话需要改走多模态接口，否则会稳定触发 `url error`。
 - [2026-05-19] MySQL 8.4 容器不要再通过 `command` 传入 `--default-authentication-plugin`；该参数会直接导致容器启动失败。需要用独立的初始化/修复脚本在数据库健康后统一执行 `CREATE USER` / `ALTER USER`，并显式指定 `caching_sha2_password`。
 - [2026-05-19] 新增或修改实体类字段时，必须同步更新数据库表结构；若修改涉及现有表字段，必须同时提供 `ALTER TABLE` 迁移脚本或启动期补表逻辑，不能只改 Java 实体和业务代码。
@@ -24,11 +26,13 @@
 - [2026-05-30] **修改JS文件后必须检查语法正确性**。在 `multimodal-search-panel.js` 新增搜索结果详情分支后，没有删干净旧模板，留下了一段残余代码，形成 `Unexpected token 'else'` 语法错误，浏览器加载时直接中断执行，导致页面表现成"文件更新了但还是旧UI"。修改JS文件后必须用 `node --check` 或浏览器控制台验证无语法错误。
 - [2026-05-30] **鉴权必须收口到通用请求链路**。只在个别调用点补 `ensureAuthToken()` 是不够的，新浏览器首次访问受保护接口时会先裸请求，稳定触发401。必须把鉴权逻辑统一到 `api-interface.js` 的通用请求函数（如 `fetchJson`）中，确保所有请求都自动携带token。
 - [2026-05-30] **修改静态页面后必须校验所有副本一致性**。前端有两套文件：`frontend/` 根目录和 `frontend/public/` 目录，Docker构建时会从 `public/` 复制到nginx。修改后必须同时更新两处副本，并用 `node --check` 或构建验证确保源码、Docker构建产物、nginx实际加载文件一致。
+- [2026-07-17] **`qwen3.7-plus` 等新模型可能只在 compatible-mode 提供，native SDK 路径会报 `url error`**。聊天主路径 `QwenModelService.executeChat`/`doStreamChat` 走 DashScope 官方 `dashscope-sdk-java` 的 `Generation().call()`，命中的是 native 生成端点（`/api/v1/services/aigc/text-generation/generation`）。用真实 key 实测：`qwen3.7-plus` 在该端点稳定返回 `InvalidParameter: url error`，但在 compatible-mode（`/compatible-mode/v1/chat/completions`）同步+流式都正常；`qwen-max`/`qwen3-max`/`qwen-plus`/`qwen-turbo` 则两个端点都正常。表现是：检索正常、生成失败并降级成"仅证据"模式（"外部模型服务暂时不可用"），而 `/api/health` 仍是绿的（健康检查不触发 native 生成路径）。**选模型前必须确认它在 native 生成端点可用**；若某模型只在 compatible-mode 提供，要么换 native 支持的模型（当前主聊天已定为 `qwen3-max`），要么把聊天路由改走 `OpenAiCompatibleModelService`（provider=mimo 分支，指向 compatible-mode base-url + 同一 DASHSCOPE_API_KEY）。
+- [2026-07-18] **任务异常日志必须先脱敏，不能把原始异常对象直接交给日志框架**。即使数据库错误字段和告警消息已经脱敏，`log.warn(..., exception)` 仍会把 Authorization、Token、API Key 和完整堆栈写入控制台；应只记录异常类型与经过统一规则脱敏、截断后的消息，并用日志捕获测试防止回归。
 *(示例：时间处理必须统一使用 java.time.LocalDateTime，绝对禁止使用 java.util.Date。)*
 *(示例：工单实体类中，AI生成步骤的字段名已统一命名为 `ai_steps_json`，不可擅自改成其他名字。)*
 
 ## 🟡 当前上下文与微观契约 (Current Context)
-- **前后端联调状态**：当前真实可联调 API 文档已输出，联调以 `doc/后端核心API契约.md` 和 `doc/多模态RAG接口文档.md` 为准，不再使用旧 API First 草案路径。
+- **前后端联调状态**：当前真实可联调 API 文档已输出，联调以 `doc/ai_core_api_contract.md` 和 `doc/multimodal_rag_api.md` 为准，不再使用旧 API First 草案路径。
 - **前端改动纪律**：联调阶段修改前端时，只允许调整请求库（axios/fetch）、环境变量和 API 挂载逻辑，严禁修改任何 Vue/React 组件的 UI、样式（CSS/Tailwind/布局）和 DOM 结构。
 - **最小系统启动约定**：最小联调系统统一从仓库根目录执行 `.\start-minimal.ps1`；后端必须通过 Docker Compose 启动，真实模型联调前必须通过 `backend/.env.local` 或进程环境变量提供 `DASHSCOPE_API_KEY`。
 - **AI 反馈分类契约**：`/api/ai/feedback` 新增 `feedbackType`、`severity`、`tags`、`expectedSources` 可选字段；旧请求不传时必须默认 `OTHER`、`MEDIUM`、空数组，数据库字段为 `feedback_type`、`severity`、`tags_json`、`expected_sources_json`。
@@ -37,6 +41,9 @@
 - **生产启动安全契约**：`SPRING_PROFILES_ACTIVE=prod` 或 `AIFIX_ENV=prod` 时必须执行启动强校验；默认弱 JWT、空必要密钥、demo data 开启、默认数据库密码必须拒绝启动，错误信息只允许输出变量名和脱敏原因，不能输出真实密钥值。
 
 ## 🟢 待办与进度记忆 (Task State)
+- [2026-07-16] **SOP 完成记录安全契约**：`POST /api/sop/record` 在 `recordStatus=COMPLETED` 时必须传 `result.steps`，模板中的必填步骤必须 `completed=true`；包含 `safetyChecks` 的步骤必须 `safetyConfirmed=true`。异常记录必须填写 `abnormalDesc`。
+- [2026-07-16] **轻量知识图谱契约**：审核通过且文本解析完成的知识文档通过 `KnowledgeGraphService` 写入 `knowledge_graph_entities` / `knowledge_graph_relations`；图谱生成失败只能降级记录日志，不能阻断原有文本/图片向量索引。数据库结构必须同步 `V32__create_knowledge_graph_tables.sql` 和 `schema.sql`。
+- [2026-07-16] **设备型号检索契约**：前端页面的设备型号筛选统一作为 `deviceModel` 传给 `/api/knowledge/search`；旧版 `KnowledgeSearchService` 也必须保留该字段，不能只在页面 UI 做本地过滤。
 - [x] 任务 1：已输出 Markdown 格式的后端 4 大核心 API 接口文档，并按当前 Controller 真实路由替换旧 API First 草案口径。
 - [x] 任务 2：已根据 API 文档，使用 MyBatis-Plus 补齐 `work_order` 表的 Entity、Mapper、Service、Flyway 迁移和门面真实持久化接入。
 - [x] 任务 3：已接入 Knife4j 在线接口文档，并配置全局 `Authorization` JWT 调试请求头。
@@ -52,3 +59,7 @@
 - [x] 任务 13：Agent run 已新增 MySQL 可查的异步启动与 SSE 输出；事件名固定为 `run`、`step_started`、`step_finished`、`confirmation_required`、`done`、`error`，事件只输出可审计字段，不输出底层堆栈。
 - [x] 任务 14：AI 反馈已扩展分类、严重级别、标签和期望来源字段，并通过 Flyway 增量迁移保持旧库平滑升级。
 - [x] 任务 15：质量回归已补齐 eval run/item 表结构、固定指标统计、run 级 PASS/FAIL 阈值判断和失败明细输出。
+- [2026-07-16] **设备健康监测契约**：`/api/devices/{id}/health` 优先使用 `device_measurements` 最新检测值计算健康度；没有检测值时只能明确标注 `dataMode=STATUS_FALLBACK`，不得把固定状态分冒充真实监测结果。
+- [2026-07-16] **安全许可证契约**：高风险作业许可证提交必须完成停机隔离、挂牌上锁、零能量验证、PPE、操作人签名和现场证据；批准人不得与操作人相同。
+- [2026-07-16] **工单责任人契约**：工单责任人使用 `assigned_user_id` 关联真实用户；`contact` 仅保留兼容展示，分派、转派、接单、暂停和恢复必须写入 `work_order_assignment_events`。
+- [2026-07-16] **离线检修契约**：离线队列只能保存可重放的结构化业务请求，不得保存密码、Token 或密钥；联网同步失败时保留队列并允许重试，不能静默丢失现场记录。

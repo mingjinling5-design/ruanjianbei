@@ -22,14 +22,77 @@ export interface ApiResponse<T> {
 
 export interface LoginResult {
   token: string
+  userId?: number | string
   username: string
   role: Role
+  roles?: string[]
 }
 
 export interface RegisterRequest {
   username: string
-  phone: string
   password: string
+  realName?: string
+  phone?: string
+  email?: string
+  groupName?: string
+}
+
+export interface NotificationRow {
+  id: string | number
+  type?: 'ANNOUNCEMENT' | 'SYSTEM_ALERT' | string
+  announcementId?: string | number
+  taskId?: string | number
+  taskStatus?: string
+  title?: string
+  message?: string
+  category?: string
+  severity?: string
+  audience?: string
+  publisherName?: string
+  status?: string
+  createdAt?: string
+  handledAt?: string
+  updatedAt?: string
+  expiresAt?: string
+}
+
+export interface AnnouncementRow {
+  id: string | number
+  title: string
+  content: string
+  category: 'NOTICE' | 'MAINTENANCE' | 'POLICY' | 'SECURITY' | string
+  priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT' | string
+  audience: 'ALL' | 'USER' | 'ADMIN' | string
+  status: 'DRAFT' | 'PUBLISHED' | 'WITHDRAWN' | string
+  publisherName?: string
+  publishedAt?: string
+  expiresAt?: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface CurrentUserProfile {
+  id: string | number
+  username: string
+  name: string
+  realName?: string
+  phone?: string
+  email?: string
+  groupName?: string
+  avatarUrl?: string
+  role?: string
+  lastLoginAt?: string
+}
+
+export interface UserNotificationPreferences {
+  announcementEnabled: boolean
+  workOrderEnabled: boolean
+  maintenanceEnabled: boolean
+  emailEnabled: boolean
+  quietHoursEnabled: boolean
+  quietStart: string
+  quietEnd: string
+  updatedAt?: string
 }
 
 export interface WorkOrderRow {
@@ -198,6 +261,21 @@ export interface DeviceRow {
   area?: string
   status?: string
   level: string
+  dept?: string
+  manufacturer?: string
+  serialNo?: string
+  location?: string
+  owner?: string
+  installDate?: string
+  lastRepair?: string
+  nextMaintenance?: string
+  updatedAt?: string
+  health?: number
+  risk?: '高' | '中' | '低' | string
+  description?: string
+  maintenancePlan?: string
+  documents?: string[]
+  lifecycle?: Array<{ time: string; title: string; desc: string }>
 }
 
 export interface DeviceInfo extends DeviceRow {

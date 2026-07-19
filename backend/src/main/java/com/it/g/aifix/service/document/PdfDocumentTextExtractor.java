@@ -162,7 +162,8 @@ public class PdfDocumentTextExtractor implements DocumentTextExtractor {
             } catch (Exception exception) {
                 String message = exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
                 errors.add("page " + pageNo + ": " + message);
-                log.warn("OCR failed for PDF page {}", pageNo, exception);
+                log.warn("OCR failed for PDF page {}: {}", pageNo, message);
+                log.debug("OCR failure details for PDF page {}", pageNo, exception);
             }
         }
 

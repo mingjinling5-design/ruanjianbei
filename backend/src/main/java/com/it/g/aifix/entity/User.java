@@ -16,6 +16,9 @@ public class User {
     private String realName;
     private String phone;
     private String email;
+    private String groupName;
+    private Long teamId;
+    private String avatarUrl;
     private Integer status;
     private LocalDateTime lastLoginAt;
     private LocalDateTime createdAt;
@@ -68,6 +71,30 @@ public class User {
 
     public void setEmail(String email) {
         this.email = email;
+    }
+
+    public String getGroupName() {
+        return groupName;
+    }
+
+    public void setGroupName(String groupName) {
+        this.groupName = groupName;
+    }
+
+    public Long getTeamId() {
+        return teamId;
+    }
+
+    public void setTeamId(Long teamId) {
+        this.teamId = teamId;
+    }
+
+    public String getAvatarUrl() {
+        return avatarUrl;
+    }
+
+    public void setAvatarUrl(String avatarUrl) {
+        this.avatarUrl = avatarUrl;
     }
 
     public Integer getStatus() {

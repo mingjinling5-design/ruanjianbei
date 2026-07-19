@@ -14,6 +14,21 @@ CREATE TABLE IF NOT EXISTS roles (
     UNIQUE KEY uk_roles_code (role_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色表';
 
+CREATE TABLE IF NOT EXISTS maintenance_teams (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '维修班组ID',
+    team_code VARCHAR(32) NOT NULL COMMENT '班组编码',
+    team_name VARCHAR(120) NOT NULL COMMENT '班组名称',
+    specialty VARCHAR(120) NULL COMMENT '专业方向',
+    description VARCHAR(500) NULL COMMENT '职责说明',
+    team_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE/DISABLED',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted TINYINT NOT NULL DEFAULT 0,
+    UNIQUE KEY uk_maintenance_team_code (team_code),
+    UNIQUE KEY uk_maintenance_team_name (team_name),
+    KEY idx_maintenance_team_status (team_status, deleted)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='维修班组';
+
 CREATE TABLE IF NOT EXISTS users (
     id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '用户ID',
     username VARCHAR(64) NOT NULL COMMENT '登录用户名',
@@ -21,13 +36,17 @@ CREATE TABLE IF NOT EXISTS users (
     real_name VARCHAR(100) NULL COMMENT '真实姓名',
     phone VARCHAR(30) NULL COMMENT '手机号',
     email VARCHAR(120) NULL COMMENT '邮箱',
+    group_name VARCHAR(120) NULL COMMENT '用户分组',
+    team_id BIGINT NULL COMMENT '所属维修班组ID',
     status TINYINT NOT NULL DEFAULT 1 COMMENT '状态：0禁用，1启用',
     last_login_at DATETIME NULL COMMENT '最后登录时间',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0未删除，1已删除',
     UNIQUE KEY uk_users_username (username),
-    KEY idx_users_status (status)
+    KEY idx_users_status (status),
+    KEY idx_users_team (team_id),
+    CONSTRAINT fk_users_maintenance_team FOREIGN KEY (team_id) REFERENCES maintenance_teams(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户表';
 
 CREATE TABLE IF NOT EXISTS user_roles (
@@ -48,6 +67,13 @@ CREATE TABLE IF NOT EXISTS devices (
     device_model VARCHAR(120) NOT NULL COMMENT '设备型号',
     category VARCHAR(100) NULL COMMENT '设备分类',
     manufacturer VARCHAR(120) NULL COMMENT '生产厂商',
+    area VARCHAR(120) NULL COMMENT '所属区域',
+    department VARCHAR(120) NULL COMMENT '使用部门',
+    running_status VARCHAR(30) NULL COMMENT '运行状态：运行中/检修中/异常/停用',
+    last_inspection_at DATE NULL COMMENT '最近检修日期',
+    next_maintenance_at DATE NULL COMMENT '下次保养日期',
+    attachment_original_name VARCHAR(255) NULL COMMENT '附件原始文件名',
+    attachment_url VARCHAR(500) NULL COMMENT '附件访问URL',
     description TEXT NULL COMMENT '设备描述',
     status TINYINT NOT NULL DEFAULT 1 COMMENT '状态：0停用，1启用',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -55,7 +81,11 @@ CREATE TABLE IF NOT EXISTS devices (
     deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0未删除，1已删除',
     UNIQUE KEY uk_devices_code (device_code),
     KEY idx_devices_model (device_model),
-    KEY idx_devices_status (status)
+    KEY idx_devices_status (status),
+    KEY idx_devices_area (area),
+    KEY idx_devices_department (department),
+    KEY idx_devices_running_status (running_status),
+    KEY idx_devices_next_maintenance_at (next_maintenance_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='设备表';
 
 CREATE TABLE IF NOT EXISTS knowledge_documents (
@@ -371,9 +401,298 @@ CREATE TABLE IF NOT EXISTS eval_run_items (
     CONSTRAINT fk_eval_items_run FOREIGN KEY (run_id) REFERENCES eval_runs(run_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='quality eval run item table';
 
+CREATE TABLE IF NOT EXISTS knowledge_graph_entities (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT 'knowledge graph entity id',
+    document_id BIGINT NOT NULL COMMENT 'source knowledge document id',
+    source_chunk_id BIGINT NULL COMMENT 'source chunk id',
+    entity_type VARCHAR(40) NOT NULL COMMENT 'DOCUMENT/DEVICE/FAULT/COMPONENT/ACTION',
+    entity_name VARCHAR(255) NOT NULL COMMENT 'display entity name',
+    normalized_name VARCHAR(255) NOT NULL COMMENT 'normalized entity name for search',
+    metadata_json JSON NULL COMMENT 'extra extraction metadata',
+    confidence DOUBLE NOT NULL DEFAULT 0.5 COMMENT 'extraction confidence',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted TINYINT NOT NULL DEFAULT 0,
+    KEY idx_graph_entity_document (document_id),
+    KEY idx_graph_entity_name (normalized_name),
+    KEY idx_graph_entity_type_name (entity_type, normalized_name),
+    KEY idx_graph_entity_chunk (source_chunk_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='知识图谱实体';
+
+CREATE TABLE IF NOT EXISTS knowledge_graph_relations (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT 'knowledge graph relation id',
+    document_id BIGINT NOT NULL COMMENT 'source knowledge document id',
+    source_chunk_id BIGINT NULL COMMENT 'source chunk id',
+    subject_entity_id BIGINT NOT NULL COMMENT 'subject entity id',
+    predicate VARCHAR(80) NOT NULL COMMENT 'relation predicate',
+    object_entity_id BIGINT NOT NULL COMMENT 'object entity id',
+    confidence DOUBLE NOT NULL DEFAULT 0.5 COMMENT 'relation confidence',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted TINYINT NOT NULL DEFAULT 0,
+    KEY idx_graph_relation_document (document_id),
+    KEY idx_graph_relation_subject (subject_entity_id),
+    KEY idx_graph_relation_object (object_entity_id),
+    UNIQUE KEY uk_graph_relation (document_id, subject_entity_id, predicate, object_entity_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='知识图谱关系';
+
 INSERT INTO roles (role_code, role_name, description) VALUES
 ('ADMINISTRATOR', '管理员', '拥有用户管理、审核管理、系统配置等最高权限'),
 ('USER', '维修人员', '使用检索、问答、上传知识内容和执行作业流程')
 ON DUPLICATE KEY UPDATE
 role_name = VALUES(role_name),
 description = VALUES(description);
+
+INSERT INTO maintenance_teams (team_code, team_name, specialty, description) VALUES
+('MECHANICAL', '机修班组', '机械设备', '负责泵、风机、轴承和传动机构检修'),
+('ELECTRICAL', '电气班组', '电气设备', '负责配电柜、电机、变压器和电气安全作业'),
+('INSTRUMENT', '仪控班组', '仪表与控制', '负责传感器、仪表、PLC 与控制回路'),
+('GENERAL', '综合检修班组', '综合检修', '负责跨专业协同和综合性检修任务')
+ON DUPLICATE KEY UPDATE
+specialty = VALUES(specialty),
+description = VALUES(description),
+deleted = 0;
+
+-- Maintenance operations extension (V33)
+CREATE TABLE IF NOT EXISTS work_order (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    work_order_no VARCHAR(64) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    device_id BIGINT NULL,
+    device_name VARCHAR(120) NOT NULL,
+    device_model VARCHAR(120) NULL,
+    problem_desc TEXT NOT NULL,
+    status VARCHAR(30) NOT NULL DEFAULT '待处理',
+    priority VARCHAR(30) NOT NULL DEFAULT '中',
+    source VARCHAR(50) NOT NULL DEFAULT '人工创建',
+    contact VARCHAR(100) NULL,
+    contact_phone VARCHAR(30) NULL,
+    contact_email VARCHAR(120) NULL,
+    assigned_user_id BIGINT NULL,
+    assigned_team VARCHAR(120) NULL,
+    accepted_at DATETIME NULL,
+    planned_start_at DATETIME NULL,
+    due_at DATETIME NULL,
+    paused_at DATETIME NULL,
+    pause_reason VARCHAR(500) NULL,
+    record TEXT NULL,
+    finish_time DATETIME NULL,
+    fault_path VARCHAR(500) NULL,
+    fault_phenomenon TEXT NULL,
+    ai_fault_cause TEXT NULL,
+    manual_fault_cause TEXT NULL,
+    diagnosis_source VARCHAR(255) NULL,
+    replace_materials TEXT NULL,
+    result_images_json JSON NULL,
+    knowledge_sources_json JSON NULL,
+    ai_steps_json JSON NULL,
+    final_result TEXT NULL,
+    risk_reminder TEXT NULL,
+    maintenance_advice TEXT NULL,
+    metadata_json JSON NULL,
+    submit_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted TINYINT NOT NULL DEFAULT 0,
+    UNIQUE KEY uk_work_order_no (work_order_no),
+    KEY idx_work_order_device_id (device_id),
+    KEY idx_work_order_status (status),
+    KEY idx_work_order_assigned_user (assigned_user_id),
+    KEY idx_work_order_due_at (due_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工单表';
+CREATE TABLE IF NOT EXISTS device_measurements (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    device_id BIGINT NOT NULL,
+    metric_code VARCHAR(64) NOT NULL,
+    metric_name VARCHAR(120) NOT NULL,
+    metric_value DECIMAL(18,6) NOT NULL,
+    unit VARCHAR(30) NULL,
+    warning_min DECIMAL(18,6) NULL,
+    warning_max DECIMAL(18,6) NULL,
+    measured_at DATETIME NOT NULL,
+    source VARCHAR(30) NOT NULL DEFAULT 'MANUAL',
+    quality VARCHAR(20) NOT NULL DEFAULT 'GOOD',
+    note VARCHAR(500) NULL,
+    created_by BIGINT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted TINYINT NOT NULL DEFAULT 0,
+    KEY idx_measurement_device_time (device_id, measured_at),
+    KEY idx_measurement_metric_time (device_id, metric_code, measured_at),
+    CONSTRAINT fk_measurement_device FOREIGN KEY (device_id) REFERENCES devices(id),
+    CONSTRAINT fk_measurement_user FOREIGN KEY (created_by) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='设备状态检测数据';
+
+CREATE TABLE IF NOT EXISTS safety_permits (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    permit_no VARCHAR(64) NOT NULL,
+    work_order_id BIGINT NOT NULL,
+    work_order_no VARCHAR(64) NOT NULL,
+    device_id BIGINT NULL,
+    operator_id BIGINT NOT NULL,
+    reviewer_id BIGINT NULL,
+    permit_status VARCHAR(30) NOT NULL DEFAULT 'DRAFT',
+    risk_level VARCHAR(20) NOT NULL DEFAULT 'MEDIUM',
+    energy_isolated TINYINT NOT NULL DEFAULT 0,
+    lockout_tagout TINYINT NOT NULL DEFAULT 0,
+    zero_energy_verified TINYINT NOT NULL DEFAULT 0,
+    ppe_confirmed TINYINT NOT NULL DEFAULT 0,
+    isolation_point VARCHAR(255) NULL,
+    lock_tag_no VARCHAR(120) NULL,
+    operator_signature VARCHAR(255) NULL,
+    reviewer_signature VARCHAR(255) NULL,
+    evidence_json JSON NULL,
+    notes VARCHAR(1000) NULL,
+    submitted_at DATETIME NULL,
+    approved_at DATETIME NULL,
+    rejected_at DATETIME NULL,
+    reject_reason VARCHAR(1000) NULL,
+    closed_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted TINYINT NOT NULL DEFAULT 0,
+    UNIQUE KEY uk_safety_permit_no (permit_no),
+    KEY idx_safety_permit_order (work_order_id),
+    KEY idx_safety_permit_status (permit_status),
+    CONSTRAINT fk_safety_permit_order FOREIGN KEY (work_order_id) REFERENCES work_order(id),
+    CONSTRAINT fk_safety_permit_device FOREIGN KEY (device_id) REFERENCES devices(id),
+    CONSTRAINT fk_safety_permit_operator FOREIGN KEY (operator_id) REFERENCES users(id),
+    CONSTRAINT fk_safety_permit_reviewer FOREIGN KEY (reviewer_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='检修安全作业许可证';
+
+CREATE TABLE IF NOT EXISTS work_order_assignment_events (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    work_order_id BIGINT NOT NULL,
+    action VARCHAR(30) NOT NULL,
+    from_user_id BIGINT NULL,
+    to_user_id BIGINT NULL,
+    actor_user_id BIGINT NULL,
+    actor_type VARCHAR(20) NOT NULL DEFAULT 'USER',
+    comment VARCHAR(500) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_assignment_order_time (work_order_id, created_at),
+    CONSTRAINT fk_assignment_order FOREIGN KEY (work_order_id) REFERENCES work_order(id),
+    CONSTRAINT fk_assignment_from_user FOREIGN KEY (from_user_id) REFERENCES users(id),
+    CONSTRAINT fk_assignment_to_user FOREIGN KEY (to_user_id) REFERENCES users(id),
+    CONSTRAINT fk_assignment_actor_user FOREIGN KEY (actor_user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工单分派与流转记录';
+
+CREATE TABLE IF NOT EXISTS maintenance_events (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    work_order_id BIGINT NOT NULL,
+    device_id BIGINT NOT NULL,
+    failure_mode VARCHAR(120) NOT NULL,
+    failure_component VARCHAR(120) NULL,
+    root_cause VARCHAR(500) NULL,
+    repair_action VARCHAR(1000) NOT NULL,
+    downtime_started_at DATETIME NULL,
+    restored_at DATETIME NULL,
+    repair_started_at DATETIME NULL,
+    repair_completed_at DATETIME NULL,
+    downtime_minutes BIGINT NOT NULL DEFAULT 0,
+    repair_minutes BIGINT NOT NULL DEFAULT 0,
+    repeat_failure TINYINT NOT NULL DEFAULT 0,
+    effectiveness VARCHAR(30) NOT NULL DEFAULT 'RESOLVED',
+    created_by BIGINT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_maintenance_event_order (work_order_id),
+    KEY idx_maintenance_device_time (device_id, restored_at),
+    KEY idx_maintenance_failure_mode (failure_mode),
+    CONSTRAINT fk_maintenance_order FOREIGN KEY (work_order_id) REFERENCES work_order(id),
+    CONSTRAINT fk_maintenance_device FOREIGN KEY (device_id) REFERENCES devices(id),
+    CONSTRAINT fk_maintenance_user FOREIGN KEY (created_by) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='标准化故障与维修历史';
+
+CREATE TABLE IF NOT EXISTS spare_parts (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    part_code VARCHAR(64) NOT NULL,
+    part_name VARCHAR(180) NOT NULL,
+    specification VARCHAR(255) NULL,
+    manufacturer VARCHAR(120) NULL,
+    unit VARCHAR(30) NOT NULL DEFAULT '件',
+    stock_quantity DECIMAL(18,3) NOT NULL DEFAULT 0,
+    safety_stock DECIMAL(18,3) NOT NULL DEFAULT 0,
+    storage_location VARCHAR(120) NULL,
+    part_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted TINYINT NOT NULL DEFAULT 0,
+    UNIQUE KEY uk_spare_part_code (part_code),
+    KEY idx_spare_part_stock (stock_quantity, safety_stock)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='备件库存';
+
+CREATE TABLE IF NOT EXISTS device_bom (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    device_id BIGINT NOT NULL,
+    spare_part_id BIGINT NOT NULL,
+    required_quantity DECIMAL(18,3) NOT NULL DEFAULT 1,
+    substitute_part_id BIGINT NULL,
+    note VARCHAR(500) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted TINYINT NOT NULL DEFAULT 0,
+    UNIQUE KEY uk_device_bom_part (device_id, spare_part_id),
+    CONSTRAINT fk_device_bom_device FOREIGN KEY (device_id) REFERENCES devices(id),
+    CONSTRAINT fk_device_bom_part FOREIGN KEY (spare_part_id) REFERENCES spare_parts(id),
+    CONSTRAINT fk_device_bom_substitute FOREIGN KEY (substitute_part_id) REFERENCES spare_parts(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='设备备件BOM';
+
+CREATE TABLE IF NOT EXISTS inventory_transactions (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    spare_part_id BIGINT NOT NULL,
+    work_order_id BIGINT NULL,
+    transaction_type VARCHAR(20) NOT NULL,
+    quantity DECIMAL(18,3) NOT NULL,
+    before_quantity DECIMAL(18,3) NOT NULL,
+    after_quantity DECIMAL(18,3) NOT NULL,
+    operator_id BIGINT NOT NULL,
+    note VARCHAR(500) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_inventory_part_time (spare_part_id, created_at),
+    KEY idx_inventory_order (work_order_id),
+    CONSTRAINT fk_inventory_part FOREIGN KEY (spare_part_id) REFERENCES spare_parts(id),
+    CONSTRAINT fk_inventory_order FOREIGN KEY (work_order_id) REFERENCES work_order(id),
+    CONSTRAINT fk_inventory_operator FOREIGN KEY (operator_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='备件出入库流水';
+
+CREATE TABLE IF NOT EXISTS preventive_maintenance_plans (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    device_id BIGINT NOT NULL,
+    plan_name VARCHAR(180) NOT NULL,
+    inspection_level VARCHAR(50) NOT NULL DEFAULT 'A',
+    cycle_days INT NOT NULL,
+    next_run_at DATETIME NOT NULL,
+    last_generated_at DATETIME NULL,
+    last_work_order_id BIGINT NULL,
+    auto_create_order TINYINT NOT NULL DEFAULT 1,
+    enabled TINYINT NOT NULL DEFAULT 1,
+    priority VARCHAR(20) NOT NULL DEFAULT '中',
+    assignee_user_id BIGINT NULL,
+    instructions VARCHAR(1000) NULL,
+    created_by BIGINT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted TINYINT NOT NULL DEFAULT 0,
+    KEY idx_pm_plan_due (enabled, next_run_at),
+    KEY idx_pm_plan_device (device_id),
+    KEY idx_pm_plan_last_order (last_work_order_id),
+    CONSTRAINT fk_pm_plan_device FOREIGN KEY (device_id) REFERENCES devices(id),
+    CONSTRAINT fk_pm_plan_assignee FOREIGN KEY (assignee_user_id) REFERENCES users(id),
+    CONSTRAINT fk_pm_plan_creator FOREIGN KEY (created_by) REFERENCES users(id),
+    CONSTRAINT fk_pm_plan_last_order FOREIGN KEY (last_work_order_id) REFERENCES work_order(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='预防性维护计划';
+
+CREATE TABLE IF NOT EXISTS preventive_maintenance_runs (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    plan_id BIGINT NOT NULL,
+    scheduled_for DATETIME NOT NULL,
+    work_order_id BIGINT NULL,
+    run_status VARCHAR(20) NOT NULL DEFAULT 'PROCESSING',
+    triggered_by VARCHAR(20) NOT NULL DEFAULT 'SYSTEM',
+    completed_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_pm_run_schedule (plan_id, scheduled_for),
+    KEY idx_pm_run_order (work_order_id),
+    KEY idx_pm_run_status (run_status, created_at),
+    CONSTRAINT fk_pm_run_plan FOREIGN KEY (plan_id) REFERENCES preventive_maintenance_plans(id),
+    CONSTRAINT fk_pm_run_order FOREIGN KEY (work_order_id) REFERENCES work_order(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='预防性维护计划执行与防重复记录';

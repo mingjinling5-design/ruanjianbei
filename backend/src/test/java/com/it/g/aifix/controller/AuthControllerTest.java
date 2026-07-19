@@ -15,7 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AuthControllerTest {
 
     @Test
-    void resetPasswordReturnsNotImplementedUntilRealFlowExists() throws Exception {
+    void passwordResetDoesNotReturnFakeSuccess() throws Exception {
         MockMvc mockMvc = MockMvcBuilders
                 .standaloneSetup(new AuthController(mock(AuthService.class)))
                 .setControllerAdvice(new GlobalExceptionHandler())
@@ -23,13 +23,9 @@ class AuthControllerTest {
 
         mockMvc.perform(post("/api/auth/reset-password")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "username": "ghost"
-                                }
-                                """))
-                .andExpect(status().isNotImplemented())
-                .andExpect(jsonPath("$.code").value(501))
-                .andExpect(jsonPath("$.message").value("Password reset flow is not enabled"));
+                        .content("{\"username\":\"alice\",\"phone\":\"13800000000\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("not enabled")));
     }
 }

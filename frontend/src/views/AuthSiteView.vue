@@ -19,7 +19,7 @@
         <div class="quick-stats">
           <article>
             <span>真实登录</span>
-            <strong>JWT</strong>
+              <strong>安全令牌</strong>
           </article>
           <article>
             <span>入口隔离</span>
@@ -27,7 +27,7 @@
           </article>
           <article>
             <span>页面体系</span>
-            <strong>新版 UI</strong>
+              <strong>新版界面</strong>
           </article>
         </div>
       </section>
@@ -43,18 +43,33 @@
 
         <el-form class="auth-form" label-position="top" @submit.prevent="submit">
           <template v-if="mode === 'register'">
+            <el-form-item label="登录账号">
+              <el-input v-model.trim="form.username" size="large" placeholder="3-64 位字母、数字或下划线" autocomplete="username" />
+            </el-form-item>
             <el-form-item label="姓名">
-              <el-input v-model="form.username" size="large" placeholder="请输入姓名" />
+              <el-input v-model.trim="form.realName" size="large" placeholder="请输入真实姓名" autocomplete="name" />
             </el-form-item>
             <el-form-item label="手机号">
-              <el-input v-model="form.phone" size="large" placeholder="请输入手机号" />
+              <el-input v-model.trim="form.phone" size="large" placeholder="请输入 11 位手机号" autocomplete="tel" />
+            </el-form-item>
+            <el-form-item label="邮箱">
+              <el-input v-model.trim="form.email" size="large" placeholder="可选，用于账号找回" autocomplete="email" />
+            </el-form-item>
+            <el-form-item label="班组/部门">
+              <el-input v-model.trim="form.groupName" size="large" placeholder="例如：设备管理部一组" />
             </el-form-item>
             <el-form-item label="密码">
-              <el-input v-model="form.password" size="large" show-password placeholder="设置登录密码" />
+              <el-input v-model="form.password" size="large" show-password placeholder="至少 6 位，建议包含字母和数字" autocomplete="new-password" />
+            </el-form-item>
+            <el-form-item label="确认密码">
+              <el-input v-model="form.confirmPassword" size="large" show-password placeholder="再次输入密码" autocomplete="new-password" />
             </el-form-item>
           </template>
 
           <template v-else-if="mode === 'forgot'">
+            <el-form-item label="登录账号">
+              <el-input v-model="form.username" size="large" placeholder="请输入登录账号" />
+            </el-form-item>
             <el-form-item label="手机号">
               <el-input v-model="form.phone" size="large" placeholder="请输入注册手机号" />
             </el-form-item>
@@ -98,12 +113,34 @@ const auth = useAuthStore()
 const loading = ref(false)
 const portal = computed<Role>(() => (route.path.startsWith('/admin') ? 'admin' : 'user'))
 const mode = computed(() => String(route.meta.mode || 'login'))
-const form = reactive({ username: 'worker', phone: '13800001111', password: '123456' })
+const form = reactive({
+  username: 'worker',
+  realName: '',
+  phone: '13800001111',
+  email: '',
+  groupName: '',
+  password: '123456',
+  confirmPassword: ''
+})
 
 watch(portal, (nextPortal, previousPortal) => {
   const previousDefault = previousPortal === 'admin' ? 'admin' : 'worker'
   if (!previousPortal || form.username === previousDefault) {
     form.username = nextPortal === 'admin' ? 'admin' : 'worker'
+  }
+}, { immediate: true })
+
+watch(mode, (nextMode) => {
+  if (nextMode === 'register') {
+    form.username = ''
+    form.realName = ''
+    form.phone = ''
+    form.email = ''
+    form.groupName = ''
+    form.password = ''
+    form.confirmPassword = ''
+  } else if (nextMode === 'login') {
+    form.confirmPassword = ''
   }
 }, { immediate: true })
 
@@ -120,21 +157,37 @@ const heroSubtitle = computed(() => portal.value === 'admin'
   : '普通用户端聚焦现场检修、知识检索、智能问答和个人经验沉淀。')
 
 async function submit() {
+  const validationMessage = validateForm()
+  if (validationMessage) {
+    ElMessage.warning(validationMessage)
+    return
+  }
+
   loading.value = true
   try {
     if (mode.value === 'register') {
-      const result = await api.register({ username: form.username, phone: form.phone, password: form.password })
+      const result = await api.register({
+        username: form.username,
+        password: form.password,
+        realName: form.realName,
+        phone: form.phone,
+        email: form.email,
+        groupName: form.groupName
+      })
       auth.token = result.token
       auth.username = result.username
       auth.role = result.role
       localStorage.setItem('token', result.token)
       localStorage.setItem('username', result.username)
       localStorage.setItem('role', result.role)
+      ElMessage.success('注册成功，已进入系统')
       router.push('/user/home')
       return
     }
     if (mode.value === 'forgot') {
-      ElMessage.info('演示模式：找回密码未接入后端，请使用默认账号登录')
+      const result = await api.resetPassword({ username: form.username, phone: form.phone })
+      const response = result as { message?: string; accepted?: boolean }
+      ElMessage.info(response?.message || '找回密码请求已提交，请根据后端返回状态继续处理')
       router.push('/user/login')
       return
     }
@@ -145,6 +198,23 @@ async function submit() {
   } finally {
     loading.value = false
   }
+}
+
+function validateForm() {
+  if (mode.value === 'register') {
+    if (!/^[A-Za-z0-9_@.-]{3,64}$/.test(form.username)) return '请输入 3-64 位登录账号，可包含字母、数字、下划线、点、横线或 @'
+    if (!form.realName.trim()) return '请输入姓名'
+    if (!/^1[3-9]\d{9}$/.test(form.phone)) return '请输入有效的 11 位手机号'
+    if (form.email && !/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(form.email)) return '请输入有效的邮箱地址'
+    if (form.password.length < 6 || form.password.length > 64) return '密码长度需在 6 到 64 位之间'
+    if (form.password !== form.confirmPassword) return '两次输入的密码不一致'
+    return ''
+  }
+
+  if (!form.username.trim()) return '请输入登录账号'
+  if (mode.value !== 'forgot' && !form.password) return '请输入登录密码'
+  if (mode.value === 'forgot' && !/^1[3-9]\d{9}$/.test(form.phone)) return '请输入注册手机号'
+  return ''
 }
 </script>
 

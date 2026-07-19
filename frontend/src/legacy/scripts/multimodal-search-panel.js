@@ -744,7 +744,7 @@
         highlights: item.keywords || []
       }));
     } catch (error) {
-      console.warn('[AI知识库] 缓存知识详情失败:', error);
+      console.warn('[智能知识库] 缓存知识详情失败:', error);
     }
     window.location.href = `knowledge-detail.html?id=${encodeURIComponent(id)}`;
   }

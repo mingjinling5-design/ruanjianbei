@@ -1,0 +1,147 @@
+<template>
+  <div class="min-h-screen bg-[#f0f2f5] text-gray-800">
+    <AdminOperationsNav />
+    <main class="mx-auto max-w-7xl space-y-5 p-6">
+      <header class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 class="text-xl font-black text-slate-900">维修班组设置</h1>
+          <p class="mt-1 text-sm text-slate-500">统一维护真实班组、专业方向和成员归属，工单分派只允许选择同一班组内的启用维修人员。</p>
+        </div>
+        <div class="flex gap-2">
+          <button class="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-bold text-gray-600" @click="load">刷新</button>
+          <router-link to="/admin/users" class="rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-bold text-blue-600">用户权限</router-link>
+        </div>
+      </header>
+
+      <section class="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div v-for="card in metrics" :key="card.label" class="rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
+          <span class="text-xs text-gray-500">{{ card.label }}</span><b class="mt-2 block text-2xl text-slate-900">{{ card.value }}</b>
+        </div>
+      </section>
+
+      <section class="grid gap-5 lg:grid-cols-[360px_1fr]">
+        <article class="rounded-xl border border-gray-100 bg-white shadow-sm">
+          <div class="flex items-center justify-between border-b border-gray-100 p-4">
+            <div><h2 class="font-bold">班组清单</h2><p class="mt-1 text-xs text-gray-500">停用班组不会出现在工单分派中。</p></div>
+            <button class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white" @click="newTeam">新增班组</button>
+          </div>
+          <div class="divide-y divide-gray-100">
+            <button v-for="team in teams" :key="team.id" class="block w-full p-4 text-left transition hover:bg-blue-50/50" :class="selected?.id === team.id ? 'bg-blue-50' : ''" @click="selectTeam(team)">
+              <div class="flex items-center justify-between gap-3"><b>{{ team.teamName }}</b><span class="rounded-full border px-2 py-1 text-[11px] font-bold" :class="team.status === 'ACTIVE' ? 'border-green-200 bg-green-50 text-green-700' : 'border-gray-200 bg-gray-50 text-gray-500'">{{ team.status === 'ACTIVE' ? '启用' : '停用' }}</span></div>
+              <p class="mt-2 text-xs text-gray-500">{{ team.teamCode }} · {{ team.specialty || '综合检修' }}</p>
+              <p class="mt-1 text-xs text-gray-400">{{ team.memberCount || 0 }} 名成员，其中 {{ team.activeMemberCount || 0 }} 名启用</p>
+            </button>
+          </div>
+        </article>
+
+        <div class="space-y-5">
+          <form class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm" @submit.prevent="saveTeam">
+            <div class="flex items-center justify-between"><div><h2 class="font-bold">{{ form.id ? '编辑班组' : '新增班组' }}</h2><p class="mt-1 text-xs text-gray-500">班组名称修改后，成员资料与未闭环工单会同步更新。</p></div><button v-if="form.id" type="button" class="text-xs font-bold text-blue-600" @click="newTeam">新增模式</button></div>
+            <div class="mt-4 grid gap-3 md:grid-cols-2">
+              <label class="text-xs font-bold text-blue-700">班组编码<input v-model.trim="form.teamCode" required maxlength="32" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" placeholder="例如 MECHANICAL"></label>
+              <label class="text-xs font-bold text-blue-700">班组名称<input v-model.trim="form.teamName" required maxlength="120" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" placeholder="例如 机修班组"></label>
+              <label class="text-xs font-bold text-blue-700">专业方向<input v-model.trim="form.specialty" maxlength="120" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" placeholder="机械、电气、仪控等"></label>
+              <label class="text-xs font-bold text-blue-700">状态<select v-model="form.status" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label>
+              <label class="text-xs font-bold text-blue-700 md:col-span-2">职责说明<textarea v-model.trim="form.description" rows="3" maxlength="500" class="mt-1 w-full rounded-lg border border-gray-200 p-3 text-sm" placeholder="说明负责设备、专业范围或值班要求"></textarea></label>
+            </div>
+            <div class="mt-4 flex justify-between gap-3 border-t border-gray-100 pt-4">
+              <button v-if="form.id" type="button" class="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-bold text-red-600" @click="deleteTeam">删除班组</button><span v-else></span>
+              <button :disabled="saving" class="rounded-lg bg-blue-600 px-5 py-2 text-sm font-bold text-white disabled:bg-blue-300">{{ saving ? '保存中...' : '保存班组' }}</button>
+            </div>
+          </form>
+
+          <article class="rounded-xl border border-gray-100 bg-white shadow-sm">
+            <div class="flex flex-wrap items-end justify-between gap-3 border-b border-gray-100 p-4">
+              <div><h2 class="font-bold">班组成员</h2><p class="mt-1 text-xs text-gray-500">一个维修人员只能归属一个班组，转入后会自动从原班组移出。</p></div>
+              <div v-if="selected" class="flex gap-2">
+                <select v-model="memberUserId" class="min-w-56 rounded-lg border border-gray-200 px-3 py-2 text-sm"><option value="">选择待加入维修人员</option><option v-for="user in availableUsers" :key="user.id" :value="user.id">{{ user.realName || user.name || user.username }} · {{ user.groupName || '未分组' }}</option></select>
+                <button :disabled="!memberUserId || selected.status !== 'ACTIVE'" class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:bg-gray-300" @click="addMember">加入班组</button>
+              </div>
+            </div>
+            <div v-if="selected?.members?.length" class="overflow-x-auto">
+              <table class="w-full text-left text-xs"><thead><tr class="bg-slate-50 text-gray-500"><th class="px-4 py-3">维修人员</th><th>账号</th><th>联系方式</th><th>状态</th><th class="text-right">操作</th></tr></thead><tbody><tr v-for="member in selected.members" :key="member.id" class="border-t border-gray-100"><td class="px-4 py-3 font-bold">{{ member.realName || member.username }}</td><td>{{ member.username }}</td><td>{{ member.phone || member.email || '--' }}</td><td :class="member.status === '启用' ? 'text-green-600' : 'text-red-500'">{{ member.status }}</td><td class="text-right"><button class="font-bold text-red-500" @click="removeMember(member)">移出</button></td></tr></tbody></table>
+            </div>
+            <div v-else class="p-10 text-center text-sm text-gray-400">{{ selected ? '该班组暂无成员。' : '请先选择或创建班组。' }}</div>
+          </article>
+        </div>
+      </section>
+      <p v-if="message" class="fixed bottom-6 right-6 rounded-lg border bg-white px-4 py-3 text-sm font-bold shadow-lg" :class="error ? 'border-red-200 text-red-600' : 'border-green-200 text-green-700'">{{ message }}</p>
+    </main>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { api } from '@/api/modules'
+import AdminOperationsNav from '@/components/admin/AdminOperationsNav.vue'
+
+const teams = ref<any[]>([])
+const users = ref<any[]>([])
+const selected = ref<any | null>(null)
+const memberUserId = ref('')
+const saving = ref(false)
+const message = ref('')
+const error = ref(false)
+const form = reactive({ id: '', teamCode: '', teamName: '', specialty: '', description: '', status: 'ACTIVE' })
+
+const metrics = computed(() => [
+  { label: '班组总数', value: teams.value.length },
+  { label: '启用班组', value: teams.value.filter(item => item.status === 'ACTIVE').length },
+  { label: '维修人员', value: teams.value.reduce((sum, item) => sum + Number(item.memberCount || 0), 0) },
+  { label: '未分组人员', value: maintenanceUsers.value.filter(user => !user.teamId).length },
+])
+const maintenanceUsers = computed(() => users.value.filter(user => String(user.roleCode || '').toUpperCase() === 'USER'))
+const availableUsers = computed(() => maintenanceUsers.value.filter(user => String(user.teamId || '') !== String(selected.value?.id || '')))
+
+function normalizeTeam(item: any) {
+  return {
+    ...item,
+    id: Number(item.id),
+    teamCode: item.teamCode || item.team_code || '',
+    teamName: item.teamName || item.team_name || '',
+    status: item.status || item.team_status || 'ACTIVE',
+    memberCount: Number(item.memberCount ?? item.member_count ?? item.members?.length ?? 0),
+    activeMemberCount: Number(item.activeMemberCount ?? item.active_member_count ?? 0),
+    members: Array.isArray(item.members) ? item.members : [],
+  }
+}
+async function load() {
+  const selectedId = selected.value?.id
+  const [teamRows, userRows] = await Promise.all([api.listMaintenanceTeams({ includeDisabled: true }), api.listUsers()])
+  teams.value = (Array.isArray(teamRows) ? teamRows : []).map(normalizeTeam)
+  users.value = Array.isArray(userRows) ? userRows : []
+  selected.value = teams.value.find(item => item.id === selectedId) || teams.value[0] || null
+  if (selected.value) fillForm(selected.value)
+}
+function fillForm(team: any) { Object.assign(form, { id: String(team.id), teamCode: team.teamCode, teamName: team.teamName, specialty: team.specialty || '', description: team.description || '', status: team.status || 'ACTIVE' }) }
+function selectTeam(team: any) { selected.value = team; memberUserId.value = ''; fillForm(team) }
+function newTeam() { selected.value = null; memberUserId.value = ''; Object.assign(form, { id: '', teamCode: '', teamName: '', specialty: '', description: '', status: 'ACTIVE' }) }
+function notify(text: string, failed = false) { message.value = text; error.value = failed; window.setTimeout(() => { if (message.value === text) message.value = '' }, 3000) }
+async function saveTeam() {
+  saving.value = true
+  try {
+    const payload = { teamCode: form.teamCode, teamName: form.teamName, specialty: form.specialty, description: form.description, status: form.status }
+    const saved: any = form.id ? await api.updateMaintenanceTeam(form.id, payload) : await api.createMaintenanceTeam(payload)
+    await load()
+    const savedId = Number(saved?.id || form.id)
+    if (savedId) { const team = teams.value.find(item => item.id === savedId); if (team) selectTeam(team) }
+    notify('班组设置已保存')
+  } catch (err) { notify(err instanceof Error ? err.message : '班组保存失败', true) }
+  finally { saving.value = false }
+}
+async function deleteTeam() {
+  if (!form.id || !window.confirm(`确认删除班组“${form.teamName}”吗？`)) return
+  try { await api.deleteMaintenanceTeam(form.id); newTeam(); await load(); notify('班组已删除') }
+  catch (err) { notify(err instanceof Error ? err.message : '班组删除失败', true) }
+}
+async function addMember() {
+  if (!selected.value || !memberUserId.value) return
+  try { await api.updateUser(memberUserId.value, { teamId: selected.value.id, groupName: selected.value.teamName, roleCode: 'USER' }); memberUserId.value = ''; await load(); notify('维修人员已加入班组') }
+  catch (err) { notify(err instanceof Error ? err.message : '成员加入失败', true) }
+}
+async function removeMember(member: any) {
+  try { await api.updateUser(member.id, { teamId: null, groupName: '未分组', roleCode: 'USER' }); await load(); notify('维修人员已移出班组') }
+  catch (err) { notify(err instanceof Error ? err.message : '成员移出失败', true) }
+}
+onMounted(() => { load().catch(err => notify(err instanceof Error ? err.message : '班组数据加载失败', true)) })
+</script>

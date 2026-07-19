@@ -5,6 +5,7 @@ import com.it.g.aifix.dto.RagEvidence;
 import com.it.g.aifix.dto.RagEvidenceType;
 import com.it.g.aifix.dto.RagSourceLocation;
 import com.it.g.aifix.dto.UnifiedKnowledgeSearchRequest;
+import com.it.g.aifix.entity.Device;
 import com.it.g.aifix.mapper.DeviceMapper;
 import com.it.g.aifix.service.vector.VectorSearchFilter;
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 class UnifiedKnowledgeSearchServiceTest {
 
@@ -124,6 +127,26 @@ class UnifiedKnowledgeSearchServiceTest {
         assertThat(hybridRetrievalService.options.vector()).isFalse();
         assertThat(hybridRetrievalService.options.keyword()).isFalse();
         assertThat(hybridRetrievalService.options.exact()).isTrue();
+    }
+
+    @Test
+    void deviceModelIsResolvedToDeviceIdFilter() {
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        Device device = new Device();
+        device.setId(42L);
+        device.setDeviceModel("DX-2025");
+        when(deviceMapper.selectList(any())).thenReturn(List.of(device));
+        CapturingHybridRetrievalService hybridRetrievalService = new CapturingHybridRetrievalService(
+                new HybridRetrievalResponse("轴承温升", List.of(), List.of(), List.of())
+        );
+        UnifiedKnowledgeSearchService service = new UnifiedKnowledgeSearchService(hybridRetrievalService, deviceMapper);
+
+        service.search(new UnifiedKnowledgeSearchRequest(
+                "轴承温升", "hybrid", null, "DX-2025",
+                null, null, null, null, null, null, 10, null, false
+        ));
+
+        assertThat(hybridRetrievalService.filter.deviceId()).isEqualTo(42L);
     }
 
     private static class CapturingHybridRetrievalService extends HybridRetrievalService {

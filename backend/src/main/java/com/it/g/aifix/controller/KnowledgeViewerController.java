@@ -65,26 +65,13 @@ public class KnowledgeViewerController {
             @PathVariable Long documentId
     ) {
         KnowledgeViewerService.DocumentFilePayload payload = knowledgeViewerService.documentFile(documentId);
-        ContentDisposition contentDisposition = safeInline(payload.contentType())
-                ? ContentDisposition.inline()
-                .filename(payload.fileName(), StandardCharsets.UTF_8)
-                .build()
-                : ContentDisposition.attachment()
-                .filename(payload.fileName(), StandardCharsets.UTF_8)
-                .build();
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(payload.contentType()))
-                .header("X-Content-Type-Options", "nosniff")
-                .header(HttpHeaders.CONTENT_DISPOSITION, contentDisposition.toString())
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
+                        .filename(payload.fileName(), StandardCharsets.UTF_8)
+                        .build()
+                        .toString())
                 .body(payload.resource());
-    }
-
-    private boolean safeInline(String contentType) {
-        if (contentType == null || contentType.isBlank()) {
-            return false;
-        }
-        MediaType mediaType = MediaType.parseMediaType(contentType);
-        return !MediaType.APPLICATION_OCTET_STREAM.includes(mediaType);
     }
 
     /**
