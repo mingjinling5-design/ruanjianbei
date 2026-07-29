@@ -316,6 +316,43 @@
     return unwrapPayload(payload);
   }
 
+  function fileNameFromContentDisposition(value) {
+    const header = String(value || '');
+    const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(header);
+    if (utf8Match && utf8Match[1]) {
+      try {
+        return decodeURIComponent(utf8Match[1]);
+      } catch {
+        return utf8Match[1];
+      }
+    }
+    const quotedMatch = /filename="?([^";]+)"?/i.exec(header);
+    return quotedMatch && quotedMatch[1] ? quotedMatch[1] : '';
+  }
+
+  async function fetchAuthenticatedFile(path, retried = false) {
+    const token = await ensureAuthToken();
+    const response = await fetch(apiUrl(path), {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+
+    if (!response.ok) {
+      const payload = await readResponsePayload(response);
+      if (response.status === 401 && !retried) {
+        clearAuthToken();
+        return fetchAuthenticatedFile(path, true);
+      }
+      if (response.status === 401) clearAuthToken();
+      throw new Error(errorMessageFromPayload(payload, `文件请求失败：HTTP ${response.status}`));
+    }
+
+    return {
+      blob: await response.blob(),
+      contentType: response.headers.get('content-type') || '',
+      fileName: fileNameFromContentDisposition(response.headers.get('content-disposition'))
+    };
+  }
+
   function asPositiveInteger(value) {
     if (typeof value === 'number' && Number.isInteger(value) && value > 0) return value;
     if (typeof value === 'string' && /^\d+$/.test(value.trim())) return Number(value.trim());
@@ -825,6 +862,12 @@
     getKnowledgeDocumentFileUrl(id) {
       const route = routeDefinition('getKnowledgeDocumentFile');
       return apiUrl(fillPath(route.path.replace(/^\/api/, ''), { id }));
+    },
+
+    getKnowledgeDocumentFile(id) {
+      const route = routeDefinition('getKnowledgeDocumentFile');
+      const path = fillPath(route.path.replace(/^\/api/, ''), { id });
+      return fetchAuthenticatedFile(path);
     },
 
     multimodalSearch(payload = {}) {
