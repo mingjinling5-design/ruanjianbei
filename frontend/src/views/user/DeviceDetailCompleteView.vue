@@ -32,7 +32,7 @@
             </div>
             <div class="rounded-2xl bg-white border border-gray-100 shadow-sm p-5">
               <h2 class="font-bold text-lg">关联知识库</h2>
-              <a class="block mt-3 rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-700" href="/user/knowledge-detail?id=KB-001">空压机日常点检规范</a>
+              <a class="block mt-3 rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-700" href="/user/knowledge-category">空压机日常点检规范</a>
             </div>
           </aside>
         </section>

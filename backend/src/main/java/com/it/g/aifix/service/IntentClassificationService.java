@@ -106,7 +106,7 @@ public class IntentClassificationService {
             return ruleIntent;
         }
         if (!enabled || !hasClassifierCredentials()) {
-            return Intent.IRRELEVANT;
+            return fallbackIntent();
         }
         try {
             Intent modelIntent = classifyByModel(normalizedQuery);
@@ -135,9 +135,8 @@ public class IntentClassificationService {
         if (IRRELEVANT_KEYWORD_PATTERN.matcher(trimmed).find()) {
             return Intent.IRRELEVANT;
         }
-        if (trimmed.length() <= 10) {
-            return Intent.IRRELEVANT;
-        }
+        // Keep unknown queries on the model-classification path. The orchestrator adds
+        // device/conversation context for short follow-ups before it calls this service.
         return Intent.UNKNOWN;
     }
 

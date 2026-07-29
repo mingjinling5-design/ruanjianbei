@@ -230,7 +230,7 @@
                 </div>
             </div>
 
-            <aside id="chat-assistant" class="w-[52vw] min-w-[560px] max-w-[780px] bg-white border-l border-gray-200 flex flex-col shrink-0 shadow-[-6px_0_24px_rgba(15,23,42,0.06)] z-10">
+            <aside id="chat-assistant" class="workbench-chat-panel bg-white border-l border-gray-200 flex flex-col shrink-0 shadow-[-6px_0_24px_rgba(15,23,42,0.06)] z-10">
                 <div id="device-info" class="border-b border-gray-100 bg-slate-50 px-5 py-4">
                     <div class="flex flex-wrap items-start justify-between gap-4">
                         <div class="flex items-start gap-3">
@@ -351,7 +351,7 @@ async function submitSmartWorkOrderFromWorkbench() {
   const deviceId = Number(select?.value || 0) || undefined
   const deviceName = select?.selectedOptions[0]?.textContent?.trim() || '摩托车发动机'
   button?.setAttribute('disabled', 'true')
-  setSmartWorkOrderStatus('正在调用真实千问生成工单总结...', true)
+  setSmartWorkOrderStatus('正在生成工单总结...', true)
   try {
     const summaryResponse = await api.generateWorkOrderSummary({
       deviceId,
@@ -372,7 +372,7 @@ async function submitSmartWorkOrderFromWorkbench() {
       deviceModel: deviceName,
       faultPhenomenon,
       title: `${deviceName} 智能检修工单`,
-      source: '真实千问 + 云端知识库'
+      source: '智能分析 + 知识库'
     })
     const order = orderResponse?.data ?? orderResponse
     setSmartWorkOrderStatus(`智能工单已真实入库：${order?.workOrderNo || order?.code || order?.id || '已创建'}`, true)
@@ -515,6 +515,12 @@ onBeforeUnmount(() => {
 
 <style>
 .legacy-static-page { background-color: #f0f2f5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        /* Keep the dashboard and assistant split stable across desktop resolutions. */
+        .workbench-chat-panel {
+            width: 36%;
+            min-width: 0;
+            max-width: none;
+        }
         ::-webkit-scrollbar { width: 6px; height: 6px; }
         ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 4px; }
         ::-webkit-scrollbar-track { background: transparent; }

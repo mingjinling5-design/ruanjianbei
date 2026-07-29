@@ -89,7 +89,7 @@
     node.innerHTML = `
       <div class="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0 mt-1 shadow-sm">智</div>
       <div class="bg-white border border-gray-100 text-gray-700 px-3 py-3 rounded-2xl rounded-tl-none shadow-sm max-w-[88%] relative">
-        <div class="assistant-status mb-1 text-[10px] font-semibold text-blue-500">千问正在基于知识库生成...</div>
+        <div class="assistant-status mb-1 text-[10px] font-semibold text-blue-500">正在基于知识库生成...</div>
         <div class="assistant-text whitespace-pre-line text-xs leading-6"></div>
         <div class="assistant-references mt-3 flex flex-wrap gap-2"></div>
         <span class="absolute -right-10 bottom-1 text-[10px] text-gray-400">${nowTime()}</span>
@@ -115,6 +115,12 @@
       : '<i class="fa-solid fa-paper-plane"></i>';
   }
 
+  function isFollowUpQuestion(question) {
+    const normalized = String(question || '').trim();
+    return normalized.length <= 12
+      || /^(这|那|它|该|还|是否|多少|哪里|怎么|呢|如果|然后|继续|还有)/.test(normalized);
+  }
+
   async function sendQuestion(questionOverride) {
     if (state.sending) return;
     const input = byId('knowledgeChatInput');
@@ -136,8 +142,14 @@
     let references = [];
     let images = [];
     try {
+      const previousQuestion = [...state.history]
+        .reverse()
+        .find(item => item.role === 'user' && item.content && item.content !== question)?.content;
+      const retrievalQuestion = previousQuestion && isFollowUpQuestion(question)
+        ? `上一轮问题：${previousQuestion}\n当前追问：${question}`
+        : question;
       const response = await window.MaintenanceApi.sendChatMessage({
-        message: question,
+        message: retrievalQuestion,
         conversationId: localStorage.getItem('aifix-chat-conversation-id') || undefined,
         useKnowledge: true
       }, {
@@ -162,15 +174,15 @@
       if (!message.text.textContent) throw new Error('千问接口没有返回回答内容');
       references = Array.isArray(result?.references) ? result.references : references;
       images = Array.isArray(result?.images) ? result.images : images;
-      message.status.textContent = '真实千问回答 · 已完成';
+      message.status.textContent = '回答完成';
       message.status.className = 'assistant-status mb-1 text-[10px] font-semibold text-green-600';
       renderReferences(message.references, references, images);
       state.history.push({ role: 'assistant', content: message.text.textContent, references, time: Date.now() });
       saveHistory();
     } catch (error) {
-      message.status.textContent = '真实模型请求失败';
+      message.status.textContent = '回答生成失败';
       message.status.className = 'assistant-status mb-1 text-[10px] font-semibold text-red-600';
-      message.text.textContent = error?.message || '无法连接真实千问服务，请检查登录状态和后端日志。';
+      message.text.textContent = error?.message || '无法连接问答服务，请检查登录状态和后端日志。';
       message.references.innerHTML = '<span class="text-[10px] text-red-400">未使用本地规则或 mock 回答</span>';
     } finally {
       setSending(false);

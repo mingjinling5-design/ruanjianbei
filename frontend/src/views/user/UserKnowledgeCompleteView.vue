@@ -75,9 +75,9 @@
                         <div class="bg-white rounded-xl shadow-sm p-4 border border-gray-100">
                             <div class="flex justify-between items-center mb-3">
                                 <h3 class="font-bold text-gray-800 text-sm">知识分类</h3>
-                                <button id="openKnowledgeCategoryHome" type="button" class="h-6 w-6 rounded-md text-gray-400 hover:bg-blue-50 hover:text-blue-600 transition" title="进入知识分类原文库">
+                                <RouterLink id="openKnowledgeCategoryHome" to="/user/knowledge-category" class="flex h-6 w-6 items-center justify-center rounded-md text-gray-400 transition hover:bg-blue-50 hover:text-blue-600" title="进入知识分类总览" aria-label="进入知识分类总览">
                                     <i class="fa-solid fa-angle-right text-xs"></i>
-                                </button>
+                                </RouterLink>
                             </div>
                             <ul id="knowledge-category-list" class="space-y-1 text-sm text-gray-600"></ul>
                             <div id="knowledge-category-detail" class="mt-3 hidden rounded-xl border border-blue-100 bg-blue-50/60 p-3"></div>
@@ -421,6 +421,7 @@ import legacy_knowledge_graph_controller_js from '@/legacy/scripts/knowledge-gra
 
 const router = useRouter()
 let cleanupLegacyNavigation: (() => void) | undefined
+let cleanupKnowledgeSearch: (() => void) | undefined
 
 function unwrapApiResponse(response: any) {
   return response && typeof response === 'object' && 'data' in response ? response.data : response
@@ -478,6 +479,44 @@ async function refreshKnowledgeClassification() {
       })
     }
 
+    const recommendedList = document.getElementById('recommendedKnowledgeList')
+    if (recommendedList) {
+      recommendedList.innerHTML = ''
+      documents.slice(0, 8).forEach((item: any) => {
+        const id = String(item.id ?? item.documentId ?? '')
+        if (!id) return
+        const card = document.createElement('article')
+        card.className = 'flex items-start gap-3 rounded-lg border border-gray-100 bg-gray-50/50 p-3 transition hover:border-blue-200 hover:shadow-sm'
+
+        const icon = document.createElement('div')
+        icon.className = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-xl text-blue-600'
+        icon.innerHTML = '<i class="fa-solid fa-file-lines"></i>'
+
+        const content = document.createElement('div')
+        content.className = 'min-w-0 flex-1'
+        const title = document.createElement('button')
+        title.type = 'button'
+        title.dataset.realKnowledgeId = id
+        title.className = 'block max-w-full truncate text-left text-sm font-bold text-gray-800 transition hover:text-blue-600'
+        title.textContent = String(item.title || item.fileName || `知识文档 ${id}`)
+        const meta = document.createElement('p')
+        meta.className = 'mt-1 truncate text-xs text-gray-500'
+        meta.textContent = `${item.fileType || item.type || '知识文档'} · ${item.parseStatus || '未知'} · ${item.vectorStatus || '未知'}`
+        content.append(title, meta)
+
+        const detail = document.createElement('button')
+        detail.type = 'button'
+        detail.dataset.realKnowledgeId = id
+        detail.className = 'shrink-0 rounded border border-blue-200 bg-white px-3 py-1 text-xs font-semibold text-blue-600 transition hover:bg-blue-50'
+        detail.textContent = '查看详情'
+        card.append(icon, content, detail)
+        recommendedList.appendChild(card)
+      })
+      if (!recommendedList.children.length) {
+        recommendedList.innerHTML = '<div class="rounded-lg border border-dashed border-gray-200 p-8 text-center text-sm text-gray-400">暂无可查看的知识文档。</div>'
+      }
+    }
+
     const spaceList = document.getElementById('knowledge-space-list')
     if (spaceList) {
       spaceList.innerHTML = ''
@@ -503,13 +542,180 @@ async function refreshKnowledgeClassification() {
 
 function handleKnowledgeExampleClick(event: Event) {
   const target = event.target as HTMLElement | null
+  const realKnowledge = target?.closest<HTMLElement>('[data-real-knowledge-id]')
+  if (realKnowledge?.dataset.realKnowledgeId) {
+    event.preventDefault()
+    router.push({ path: '/user/knowledge-detail', query: { id: realKnowledge.dataset.realKnowledgeId } })
+    return
+  }
   const example = target?.closest<HTMLElement>('[data-knowledge-example]')
   if (!example) return
   const input = document.getElementById('knowledgeSearchInput') as HTMLInputElement | null
   if (!input) return
   input.value = example.dataset.knowledgeExample || ''
   input.dispatchEvent(new Event('input', { bubbles: true }))
-  document.getElementById('knowledgeSearchBtn')?.click()
+  const runSearch = (window as any).__aifixRunKnowledgeSearch
+  if (typeof runSearch === 'function') runSearch(input.value)
+}
+
+function installKnowledgeSearchController() {
+  const api = (window as any).MaintenanceApi
+  const button = document.getElementById('knowledgeSearchBtn') as HTMLButtonElement | null
+  const input = document.getElementById('knowledgeSearchInput') as HTMLInputElement | null
+  const textModeButton = document.getElementById('textSearchModeBtn') as HTMLButtonElement | null
+  const imageModeButton = document.getElementById('imageSearchModeBtn') as HTMLButtonElement | null
+  const imageInput = document.getElementById('imageSearchInput') as HTMLInputElement | null
+  const resultSection = document.getElementById('knowledgeSearchResultSection')
+  const resultList = document.getElementById('knowledgeResultList')
+  const resultDetail = document.getElementById('knowledgeDetailPanel')
+  const resultCount = document.getElementById('resultCount')
+  const banner = document.getElementById('searchSourceBanner')
+  const noExactHint = document.getElementById('noExactHint')
+  const feedback = document.getElementById('searchFeedback')
+  const recommended = document.getElementById('recommendedKnowledgeList')
+  const imageInfo = document.getElementById('imageSearchInfo')
+  const textArea = document.getElementById('textSearchArea')
+  const imagePanel = document.getElementById('imageSearchPanel')
+  if (!api?.searchKnowledge || !button || !input || !resultList || !resultDetail) return () => undefined
+
+  let imageFile: File | null = null
+  let results: any[] = []
+  let selectedIndex = 0
+  let searching = false
+
+  const escapeHtml = (value: any) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[char])
+  const unwrap = (response: any) => response && typeof response === 'object' && 'data' in response ? response.data : response
+  const normalize = (payload: any) => {
+    const raw = payload && Array.isArray(payload.results) ? payload.results : Array.isArray(payload) ? payload : []
+    return raw.map((item: any, index: number) => ({
+      id: item.documentId ?? item.id ?? `result-${index}`,
+      documentId: item.documentId ?? item.id ?? '',
+      chunkId: item.chunkId,
+      title: item.title || item.documentTitle || item.source || '知识检索结果',
+      snippet: item.snippet || item.summary || item.content || item.text || '后端返回了该知识片段，可打开原文继续查看。',
+      score: Number(item.score ?? item.matchScore ?? item.retrievalScore ?? 0),
+      pageNumber: item.pageNumber ?? item.pageNo ?? item.page,
+      sourceType: item.sourceType || item.type || 'RAG',
+      viewerUrl: item.viewerUrl || item.sourceUrl || ''
+    }))
+  }
+  const relevanceLabel = (index: number, score: number) => {
+    if (index === 0 || score >= 0.65) return '高相关'
+    if (index < 3 || score >= 0.3) return '相关'
+    return '参考'
+  }
+  const setMode = (mode: 'text' | 'image') => {
+    const text = mode === 'text'
+    textArea?.classList.toggle('hidden', !text)
+    imagePanel?.classList.toggle('hidden', text)
+    textModeButton?.classList.toggle('search-tab-active', text)
+    imageModeButton?.classList.toggle('search-tab-active', !text)
+    textModeButton?.classList.toggle('bg-white', !text)
+    imageModeButton?.classList.toggle('bg-white', text)
+    textModeButton?.classList.toggle('border-gray-200', !text)
+    imageModeButton?.classList.toggle('border-gray-200', text)
+    input.placeholder = text ? '请输入设备名称、故障现象、工单编号或知识关键词...' : '请补充图片中的设备、现象或故障关键词...'
+  }
+  const renderDetail = () => {
+    const item = results[selectedIndex]
+    if (!item) {
+      resultDetail.innerHTML = '<div class="p-8 text-center text-sm text-gray-400">暂无可展示的检索结果。</div>'
+      return
+    }
+    const page = item.pageNumber ? `<span class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-600">第 ${escapeHtml(item.pageNumber)} 页</span>` : ''
+    const href = item.viewerUrl || `/user/knowledge-detail?id=${encodeURIComponent(item.documentId || item.id)}${item.pageNumber ? `&page=${encodeURIComponent(item.pageNumber)}` : ''}`
+    resultDetail.innerHTML = `<div class="space-y-4"><div><h2 class="text-lg font-extrabold text-gray-900">${escapeHtml(item.title)}</h2><div class="mt-2 flex flex-wrap gap-2"><span class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-600">${escapeHtml(item.sourceType)}</span>${page}<span class="rounded-full border border-green-100 bg-green-50 px-3 py-1 text-xs font-semibold text-green-600">${relevanceLabel(selectedIndex, item.score)}</span></div></div><div class="rounded-lg border border-gray-100 bg-white p-4"><div class="mb-2 text-xs font-bold text-gray-500">检索到的知识片段</div><p class="whitespace-pre-line text-sm leading-7 text-gray-700">${escapeHtml(item.snippet)}</p></div><a href="${escapeHtml(href)}" class="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-blue-600 hover:bg-blue-50"><i class="fa-solid fa-file-lines"></i> 查看原文${item.pageNumber ? `（第 ${escapeHtml(item.pageNumber)} 页）` : ''}</a></div>`
+  }
+  const render = (query: string) => {
+    resultSection?.classList.remove('hidden')
+    resultCount && (resultCount.textContent = `${results.length} 条`)
+    if (banner) banner.textContent = results.length ? `已找到 ${results.length} 条与“${query}”相关的知识，按相关性排序。` : `未找到与“${query}”相关的知识。`
+    noExactHint?.classList.toggle('hidden', results.length > 0)
+    if (noExactHint && !results.length) noExactHint.textContent = '未检索到相关知识，请换一种设备现象或故障关键词再试。'
+    resultList.innerHTML = results.length ? results.map((item, index) => `<button type="button" data-search-result-index="${index}" class="w-full rounded-xl border p-3 text-left transition ${index === selectedIndex ? 'border-blue-300 bg-white shadow-sm' : 'border-gray-100 bg-white/70 hover:border-blue-200'}"><div class="flex items-center justify-between gap-2"><div class="truncate text-sm font-bold text-gray-900">${escapeHtml(item.title)}</div><span class="shrink-0 rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-[10px] text-blue-600">${relevanceLabel(index, item.score)}</span></div><div class="mt-1 text-xs text-gray-500">${escapeHtml(item.sourceType)}${item.pageNumber ? ` · 第 ${escapeHtml(item.pageNumber)} 页` : ''}</div><div class="mt-2 line-clamp-2 text-xs leading-5 text-gray-600">${escapeHtml(item.snippet)}</div></button>`).join('') : '<div class="rounded-lg border border-dashed border-gray-200 p-8 text-center text-sm text-gray-400">暂无相关知识</div>'
+    if (recommended) recommended.innerHTML = results.length ? results.slice(0, 8).map((item, index) => `<div class="flex items-start gap-3 rounded-lg border border-blue-100 bg-blue-50/40 p-3"><div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-blue-600"><i class="fa-solid fa-magnifying-glass-chart"></i></div><div class="min-w-0 flex-1"><div class="truncate text-sm font-bold text-gray-800">${escapeHtml(item.title)}</div><p class="mt-1 line-clamp-2 text-xs leading-5 text-gray-600">${escapeHtml(item.snippet)}</p><div class="mt-2 text-[10px] text-gray-500">${relevanceLabel(index, item.score)}${item.pageNumber ? ` · 第 ${escapeHtml(item.pageNumber)} 页` : ''}</div></div></div>`).join('') : '<div class="rounded-lg border border-dashed border-gray-200 p-8 text-center text-sm text-gray-400">暂无相关知识，请调整检索词。</div>'
+    renderDetail()
+    window.setTimeout(() => resultSection?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 40)
+  }
+  const runSearch = async (queryOverride?: string) => {
+    const query = String(queryOverride ?? input.value ?? '').trim()
+    if (!query || searching) {
+      if (!query) { if (feedback) { feedback.textContent = '请输入设备名称、故障现象或知识关键词。'; feedback.classList.remove('hidden') }; input.focus() }
+      return
+    }
+    searching = true
+    button.disabled = true
+    button.classList.add('opacity-70', 'cursor-not-allowed')
+    button.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i> 检索中...'
+    if (feedback) { feedback.textContent = ''; feedback.classList.add('hidden') }
+    if (banner) banner.textContent = `正在检索“${query}”...`
+    resultSection?.classList.remove('hidden')
+    try {
+      const payload: any = { query, mode: 'hybrid', searchTypes: ['vector', 'keyword', 'exact'], topK: 10, withHighlights: true }
+      let response
+      if (imageFile) {
+        const form = new FormData()
+        form.append('text', query)
+        form.append('image', imageFile)
+        form.append('topK', '10')
+        response = await api.searchKnowledge(form)
+      } else response = await api.searchKnowledge(payload)
+      results = normalize(unwrap(response))
+      selectedIndex = 0
+      render(query)
+    } catch (error: any) {
+      results = []
+      render(query)
+      if (feedback) { feedback.textContent = error?.message || '知识检索失败，请稍后重试。'; feedback.classList.remove('hidden') }
+    } finally {
+      searching = false
+      button.disabled = false
+      button.classList.remove('opacity-70', 'cursor-not-allowed')
+      button.innerHTML = '<i class="fa-solid fa-magnifying-glass mr-1"></i> 智能检索'
+    }
+  }
+  const onResultClick = (event: Event) => {
+    const target = (event.target as HTMLElement).closest<HTMLElement>('[data-search-result-index]')
+    if (!target) return
+    selectedIndex = Number(target.dataset.searchResultIndex || 0)
+    renderDetail()
+    resultList.querySelectorAll('[data-search-result-index]').forEach(item => item.classList.remove('border-blue-300', 'bg-white', 'shadow-sm'))
+    target.classList.add('border-blue-300', 'bg-white', 'shadow-sm')
+  }
+  const onPresetSearch = (event: Event) => {
+    const query = (event as CustomEvent).detail?.query
+    if (query) runSearch(query)
+  }
+  const onImageChange = () => {
+    const file = imageInput?.files?.[0]
+    if (!file) return
+    imageFile = file
+    setMode('image')
+    if (imageInfo) { imageInfo.textContent = `已选择图片：${file.name}，点击“智能检索”开始检索`; imageInfo.classList.remove('hidden') }
+  }
+  const onSearchClick = () => runSearch()
+  const onInputKeydown = (event: KeyboardEvent) => { if (event.key === 'Enter') { event.preventDefault(); runSearch() } }
+  const onTextModeClick = () => { imageFile = null; setMode('text'); imageInfo?.classList.add('hidden'); input.focus() }
+  const onImageModeClick = () => { setMode('image'); imageInput?.click() }
+  button.addEventListener('click', onSearchClick)
+  input.addEventListener('keydown', onInputKeydown)
+  textModeButton?.addEventListener('click', onTextModeClick)
+  imageModeButton?.addEventListener('click', onImageModeClick)
+  imageInput?.addEventListener('change', onImageChange)
+  resultList.addEventListener('click', onResultClick)
+  window.addEventListener('aifix:knowledge-search', onPresetSearch as EventListener)
+  ;(window as any).__aifixRunKnowledgeSearch = runSearch
+  setMode('text')
+  return () => {
+    button.removeEventListener('click', onSearchClick)
+    input.removeEventListener('keydown', onInputKeydown)
+    textModeButton?.removeEventListener('click', onTextModeClick)
+    imageModeButton?.removeEventListener('click', onImageModeClick)
+    imageInput?.removeEventListener('change', onImageChange)
+    resultList.removeEventListener('click', onResultClick)
+    window.removeEventListener('aifix:knowledge-search', onPresetSearch as EventListener)
+    delete (window as any).__aifixRunKnowledgeSearch
+  }
 }
 
 const userKnowledgeGovernanceScript = `
@@ -626,7 +832,17 @@ const legacyScripts = [
 
 onMounted(() => {
   cleanupLegacyNavigation = installLegacyNavigation(router)
-  runLegacyScripts(legacyScripts.filter(({ name }) => name !== "UserKnowledgeCompleteView-inline-4.js"))
+  runLegacyScripts(legacyScripts.filter(({ name }) => ![
+    'UserKnowledgeCompleteView-inline-4.js',
+    'UserKnowledgeCompleteView-inline-11.js',
+    'multimodal-search-panel.js',
+    // interactive.js contains a generic text-based fallback that turns any
+    // knowledge-related click into the demo ids KB-001/KB-002/KB-003. The
+    // knowledge page has its own API-backed click controller, so loading the
+    // global fallback here races with the real handler and creates ghost URLs.
+    'interactive.js'
+  ].includes(name)))
+  cleanupKnowledgeSearch = installKnowledgeSearchController()
   const root = document.querySelector<HTMLElement>('.legacy-static-page')
   root?.addEventListener('click', handleKnowledgeExampleClick)
   window.setTimeout(refreshKnowledgeClassification, 400)
@@ -635,6 +851,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.querySelector<HTMLElement>('.legacy-static-page')?.removeEventListener('click', handleKnowledgeExampleClick)
   cleanupLegacyNavigation?.()
+  cleanupKnowledgeSearch?.()
 })
 </script>
 

@@ -31,10 +31,23 @@ FROM (
       AND u.group_name NOT IN ('未分组', '平台管理组', '知识审核组')
 ) existing;
 
-ALTER TABLE users
-    ADD COLUMN team_id BIGINT NULL COMMENT '所属维修班组ID' AFTER group_name,
-    ADD KEY idx_users_team (team_id),
-    ADD CONSTRAINT fk_users_maintenance_team FOREIGN KEY (team_id) REFERENCES maintenance_teams(id);
+SET @sql = (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE users ADD COLUMN team_id BIGINT NULL COMMENT ''所属维修班组ID'' AFTER group_name',
+    'SELECT 1') FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = 'team_id');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE users ADD KEY idx_users_team (team_id)',
+    'SELECT 1') FROM information_schema.statistics
+    WHERE table_schema = DATABASE() AND table_name = 'users' AND index_name = 'idx_users_team');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE users ADD CONSTRAINT fk_users_maintenance_team FOREIGN KEY (team_id) REFERENCES maintenance_teams(id)',
+    'SELECT 1') FROM information_schema.table_constraints
+    WHERE constraint_schema = DATABASE() AND table_name = 'users' AND constraint_name = 'fk_users_maintenance_team');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 UPDATE users u
 JOIN maintenance_teams t ON t.team_name=TRIM(u.group_name) AND t.deleted=0

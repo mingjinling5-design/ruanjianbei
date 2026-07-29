@@ -724,7 +724,7 @@
     setTimeout(() => byId('knowledgeSearchResultSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
   }
 
-  function openKnowledgeDetailPage(id) {
+  async function openKnowledgeDetailPage(id) {
     const item = allKnowledgeItems().find(row => row.id === id);
     if (!item) return;
     try {
@@ -746,7 +746,40 @@
     } catch (error) {
       console.warn('[智能知识库] 缓存知识详情失败:', error);
     }
-    window.location.href = `knowledge-detail.html?id=${encodeURIComponent(id)}`;
+    // Legacy/local knowledge used KB-* identifiers, while the detail API only
+    // accepts the real backend document id. Resolve the virtual id by title or
+    // business code before navigating; never silently open the first document.
+    let targetId = String(id);
+    let resolvedBackendId = !/^KB-/i.test(targetId);
+    if (/^KB-/i.test(targetId) && window.MaintenanceApi?.listKnowledge) {
+      try {
+        const response = await window.MaintenanceApi.listKnowledge();
+        const rows = response && response.data !== undefined ? response.data : response;
+        const match = Array.isArray(rows)
+          ? rows.find(row => String(row.id || '') === targetId
+            || String(row.knowledgeCode || row.businessId || '') === targetId
+            || String(row.title || '').trim() === String(item.title || '').trim())
+          : null;
+        if (match?.id != null) {
+          targetId = String(match.id);
+          resolvedBackendId = true;
+        }
+      } catch (error) {
+        console.warn('[智能知识库] 解析知识详情真实ID失败:', error);
+      }
+    }
+
+    if (!resolvedBackendId) {
+      // A legacy KB-* item that no longer exists in the backend is still
+      // useful, but it must not become a fake detail URL. Keep the user on
+      // the knowledge page and show the category preview instead.
+      showKnowledgeFromCategory(id);
+      return;
+    }
+
+    const target = `knowledge-detail.html?id=${encodeURIComponent(targetId)}`;
+    if (window.LegacyVueNavigate && window.LegacyVueNavigate(target)) return;
+    window.location.href = target;
   }
 
   function setAddKnowledgeFeedback(message, type = 'info') {

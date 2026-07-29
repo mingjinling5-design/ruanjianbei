@@ -62,15 +62,9 @@ public class RagOrchestratorService {
             %s
             """;
     private static final String FALLBACK_NO_EVIDENCE = """
-            当前知识库未找到直接匹配资料。请基于通用设备维修原则给出保守建议，回答对象是一线检修人员，简短、可执行。
-            要求：
-            1. 不得编造具体手册参数、扭矩值、接线图、零件编号等数据。
-            2. 涉及具体数值时标注“待现场手册确认”。
-            3. 不要输出依据、参考图片、证据清单或作业指导模板。
-            4. 如果用户问如何操作，直接给安全前置动作和 3-6 步操作流程。
-            5. 如果用户问故障原因，直接给结论、优先排查项和下一步动作。
-            6. 全文建议不超过 300 字。
-
+            当前知识库没有找到与本问题直接匹配的片段。请仍然基于通用设备维修经验和当前对话上下文回答，不要把所有问题都固定回复为“需现场手册复核”。
+            能给出通用诊断、排查顺序或操作建议时直接回答；涉及具体型号参数、扭矩值、容量或零件编号时不得臆造，并明确标注“待现场手册确认”。
+            如果这是上一轮问题的追问，优先结合上一轮对话回答；只有确实无法判断时，才说明缺少哪些现场信息以及下一步应采集什么。
             用户问题：
             %s
             """;
@@ -119,7 +113,11 @@ public class RagOrchestratorService {
         DeviceContext deviceContext = resolveDeviceContext(deviceId);
 
         String normalizedQuery = query == null || query.isBlank() ? "" : query.strip();
-        IntentClassificationService.Intent intent = classifyIntent(buildRetrievalQuery(normalizedQuery, imageInsight));
+        IntentClassificationService.Intent intent = classifyIntent(
+                buildRetrievalQuery(normalizedQuery, imageInsight, deviceContext),
+                conversationId,
+                deviceContext
+        );
         if (intent == IntentClassificationService.Intent.GREETING) {
             log.info("检测到问候/简单闲聊，跳过RAG检索: {}", normalizedQuery);
             String simplePrompt = promptTemplateService.renderOrDefault("conversation_simple_chat", Map.of("query", normalizedQuery), "你好，我是设备检修助手。");
@@ -171,7 +169,11 @@ public class RagOrchestratorService {
         DeviceContext deviceContext = resolveDeviceContext(deviceId);
 
         String normalizedQuery = query == null || query.isBlank() ? "" : query.strip();
-        IntentClassificationService.Intent intent = classifyIntent(buildRetrievalQuery(normalizedQuery, imageInsight));
+        IntentClassificationService.Intent intent = classifyIntent(
+                buildRetrievalQuery(normalizedQuery, imageInsight, deviceContext),
+                conversationId,
+                deviceContext
+        );
         if (intent == IntentClassificationService.Intent.GREETING) {
             log.info("检测到问候/简单闲聊，跳过RAG检索: {}", normalizedQuery);
             String simplePrompt = promptTemplateService.renderOrDefault("conversation_simple_chat", Map.of("query", normalizedQuery), "你好，我是设备检修助手。");
@@ -342,8 +344,17 @@ public class RagOrchestratorService {
         );
     }
 
-    private IntentClassificationService.Intent classifyIntent(String query) {
+    private IntentClassificationService.Intent classifyIntent(
+            String query,
+            String conversationId,
+            DeviceContext deviceContext
+    ) {
         if (looksLikeDeviceMaintenanceQuery(query)) {
+            return IntentClassificationService.Intent.DEVICE;
+        }
+        if (hasConversationContext(conversationId, deviceContext)
+                && isShortFollowUp(query)
+                && !isGreetingQuery(query)) {
             return IntentClassificationService.Intent.DEVICE;
         }
         try {
@@ -353,6 +364,24 @@ public class RagOrchestratorService {
             log.warn("意图分类失败，降级执行RAG检索: {}", exception.getMessage());
             return IntentClassificationService.Intent.DEVICE;
         }
+    }
+
+    private boolean hasConversationContext(String conversationId, DeviceContext deviceContext) {
+        return (conversationId != null && !conversationId.isBlank())
+                || (deviceContext != null && !deviceContext.isEmpty());
+    }
+
+    private boolean isShortFollowUp(String query) {
+        if (query == null || query.isBlank()) {
+            return true;
+        }
+        String normalized = query.strip();
+        return normalized.length() <= 12
+                || normalized.matches("^(这|那|它|该|还|是否|多少|哪里|怎么|呢|如果|然后|继续|还有).*" );
+    }
+
+    private boolean isGreetingQuery(String query) {
+        return query != null && query.strip().matches("(?i)^(你好|您好|嗨|hi|hello|hey|谢谢|感谢|好的|明白|知道了|ok)$");
     }
 
     private boolean looksLikeDeviceMaintenanceQuery(String query) {

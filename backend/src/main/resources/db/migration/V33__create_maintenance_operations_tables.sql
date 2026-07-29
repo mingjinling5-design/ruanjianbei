@@ -1,14 +1,64 @@
-ALTER TABLE work_order
-    ADD COLUMN assigned_user_id BIGINT NULL COMMENT '当前责任人用户ID' AFTER contact_email,
-    ADD COLUMN assigned_team VARCHAR(120) NULL COMMENT '当前责任班组' AFTER assigned_user_id,
-    ADD COLUMN accepted_at DATETIME NULL COMMENT '接单时间' AFTER assigned_team,
-    ADD COLUMN planned_start_at DATETIME NULL COMMENT '计划开始时间' AFTER accepted_at,
-    ADD COLUMN due_at DATETIME NULL COMMENT 'SLA截止时间' AFTER planned_start_at,
-    ADD COLUMN paused_at DATETIME NULL COMMENT '暂停时间' AFTER due_at,
-    ADD COLUMN pause_reason VARCHAR(500) NULL COMMENT '暂停原因' AFTER paused_at,
-    ADD KEY idx_work_order_assigned_user (assigned_user_id),
-    ADD KEY idx_work_order_due_at (due_at),
-    ADD CONSTRAINT fk_work_order_assigned_user FOREIGN KEY (assigned_user_id) REFERENCES users(id);
+-- schema.sql is also used to initialize local databases, so these additions must
+-- tolerate a schema that already contains some or all of the V33 fields.
+SET @sql = (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE work_order ADD COLUMN assigned_user_id BIGINT NULL COMMENT ''当前责任人用户ID'' AFTER contact_email',
+    'SELECT 1') FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'work_order' AND column_name = 'assigned_user_id');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE work_order ADD COLUMN assigned_team VARCHAR(120) NULL COMMENT ''当前责任班组'' AFTER assigned_user_id',
+    'SELECT 1') FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'work_order' AND column_name = 'assigned_team');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE work_order ADD COLUMN accepted_at DATETIME NULL COMMENT ''接单时间'' AFTER assigned_team',
+    'SELECT 1') FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'work_order' AND column_name = 'accepted_at');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE work_order ADD COLUMN planned_start_at DATETIME NULL COMMENT ''计划开始时间'' AFTER accepted_at',
+    'SELECT 1') FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'work_order' AND column_name = 'planned_start_at');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE work_order ADD COLUMN due_at DATETIME NULL COMMENT ''SLA截止时间'' AFTER planned_start_at',
+    'SELECT 1') FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'work_order' AND column_name = 'due_at');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE work_order ADD COLUMN paused_at DATETIME NULL COMMENT ''暂停时间'' AFTER due_at',
+    'SELECT 1') FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'work_order' AND column_name = 'paused_at');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE work_order ADD COLUMN pause_reason VARCHAR(500) NULL COMMENT ''暂停原因'' AFTER paused_at',
+    'SELECT 1') FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'work_order' AND column_name = 'pause_reason');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE work_order ADD KEY idx_work_order_assigned_user (assigned_user_id)',
+    'SELECT 1') FROM information_schema.statistics
+    WHERE table_schema = DATABASE() AND table_name = 'work_order' AND index_name = 'idx_work_order_assigned_user');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE work_order ADD KEY idx_work_order_due_at (due_at)',
+    'SELECT 1') FROM information_schema.statistics
+    WHERE table_schema = DATABASE() AND table_name = 'work_order' AND index_name = 'idx_work_order_due_at');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE work_order ADD CONSTRAINT fk_work_order_assigned_user FOREIGN KEY (assigned_user_id) REFERENCES users(id)',
+    'SELECT 1') FROM information_schema.table_constraints
+    WHERE constraint_schema = DATABASE() AND table_name = 'work_order' AND constraint_name = 'fk_work_order_assigned_user');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 CREATE TABLE IF NOT EXISTS device_measurements (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,

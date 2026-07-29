@@ -19,6 +19,7 @@ import com.it.g.aifix.mapper.KnowledgeDocumentImageMapper;
 import com.it.g.aifix.mapper.KnowledgeDocumentMapper;
 import org.springframework.core.io.PathResource;
 import org.springframework.core.io.Resource;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.stereotype.Service;
 
 import java.net.URLEncoder;
@@ -88,7 +89,26 @@ public class KnowledgeViewerService {
         KnowledgeDocument document = requireDocument(documentId);
         Path path = resolveStoredPath(document.getFileUrl());
         if (!Files.exists(path) || !Files.isRegularFile(path)) {
-            throw BusinessException.badRequest("知识库原文件不存在");
+            List<KnowledgeDocumentChunk> chunks = chunkMapper.selectList(
+                    new LambdaQueryWrapper<KnowledgeDocumentChunk>()
+                            .eq(KnowledgeDocumentChunk::getDocumentId, documentId)
+                            .orderByAsc(KnowledgeDocumentChunk::getChunkIndex)
+                            .orderByAsc(KnowledgeDocumentChunk::getId)
+            );
+            String extractedText = chunks.stream()
+                    .map(KnowledgeDocumentChunk::getChunkText)
+                    .filter(this::hasText)
+                    .reduce((left, right) -> left + System.lineSeparator() + System.lineSeparator() + right)
+                    .orElse("");
+            if (extractedText.isBlank()) {
+                throw BusinessException.badRequest("知识库原文件不存在，且没有可用的解析内容");
+            }
+            String fallbackName = firstNonBlank(document.getTitle(), "knowledge-document-" + documentId) + ".txt";
+            return new DocumentFilePayload(
+                    fallbackName,
+                    "text/plain; charset=UTF-8",
+                    new ByteArrayResource(extractedText.getBytes(StandardCharsets.UTF_8))
+            );
         }
         return new DocumentFilePayload(
                 document.getFileName() == null || document.getFileName().isBlank()

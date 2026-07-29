@@ -23,5 +23,7 @@ class IntentClassificationServiceMotorcycleTest {
                 .isEqualTo(IntentClassificationService.Intent.DEVICE);
         assertThat(service.classify("摩托车发动机进气门和排气门的间隙标准值分别是多少？"))
                 .isEqualTo(IntentClassificationService.Intent.DEVICE);
+        assertThat(service.classify("精滤芯呢？"))
+                .isEqualTo(IntentClassificationService.Intent.DEVICE);
     }
 }

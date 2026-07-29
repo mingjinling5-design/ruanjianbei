@@ -210,6 +210,8 @@ services:
 
 volumes:
   mysql_data:
+    name: backend_mysql_data
+    external: true
   backend_storage:
   frontend_workspace:
   frontend_dist:

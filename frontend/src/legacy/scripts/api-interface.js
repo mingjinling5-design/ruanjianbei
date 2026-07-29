@@ -340,7 +340,8 @@
   function sanitizeDevicePayload(payload = {}, includeStatus = false) {
     if (!payload || typeof payload !== 'object' || payload instanceof FormData) return payload;
     const area = payload.area || payload.region || payload.manufacturer || '';
-    const runningStatus = payload.runningStatus || payload.deviceStatus || payload.status || '';
+    const rawRunningStatus = payload.runningStatus || payload.deviceStatus || payload.status || '';
+    const runningStatus = String(rawRunningStatus).trim() || (includeStatus ? '' : '运行中');
     const sanitized = compactObject({
       deviceCode: payload.deviceCode || payload.code,
       deviceName: payload.deviceName || payload.name,

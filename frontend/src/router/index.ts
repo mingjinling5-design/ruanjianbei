@@ -112,6 +112,10 @@ const router = createRouter({
 })
 
 router.beforeEach((to) => {
+  const knowledgeId = Array.isArray(to.query.id) ? to.query.id[0] : to.query.id
+  if (to.path === '/user/knowledge-detail' && /^KB-/i.test(String(knowledgeId || ''))) {
+    return { path: '/user/knowledge', replace: true }
+  }
   if (to.meta.public) return true
   const requiredRole = to.meta.role as Role | undefined
   const session = getAuthSession()

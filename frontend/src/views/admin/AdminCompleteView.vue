@@ -5052,6 +5052,14 @@ function prepareLegacyScripts() {
     const source = script.source
       .replace("      renderUsers();\n      renderLogs();", "      renderLogs();")
       .replace("      byId('userKeyword').addEventListener('input', renderUsers);\n", '')
+      .replace(
+        "          { name: 'manufacturer', label: '所属区域' },\n          { name: 'description', label: '备注', type: 'textarea', full: true }",
+        "          { name: 'manufacturer', label: '所属区域' },\n          { name: 'runningStatus', label: '运行状态', type: 'select', options: ['运行中', '检修中', '异常', '停用'] },\n          { name: 'description', label: '备注', type: 'textarea', full: true }"
+      )
+      .replace(
+        "      if (activeCreateType === 'device') {\n        const systemTime = new Date().toISOString();",
+        "      if (activeCreateType === 'device') {\n        payload.runningStatus = String(payload.runningStatus || '运行中').trim() || '运行中';\n        const systemTime = new Date().toISOString();"
+      )
 
     return { ...script, source }
   })
