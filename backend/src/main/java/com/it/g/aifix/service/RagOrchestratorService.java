@@ -17,6 +17,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 @Service
@@ -61,12 +62,9 @@ public class RagOrchestratorService {
             用户问题：
             %s
             """;
-    private static final String FALLBACK_NO_EVIDENCE = """
-            当前知识库没有找到与本问题直接匹配的片段。请仍然基于通用设备维修经验和当前对话上下文回答，不要把所有问题都固定回复为“需现场手册复核”。
-            能给出通用诊断、排查顺序或操作建议时直接回答；涉及具体型号参数、扭矩值、容量或零件编号时不得臆造，并明确标注“待现场手册确认”。
-            如果这是上一轮问题的追问，优先结合上一轮对话回答；只有确实无法判断时，才说明缺少哪些现场信息以及下一步应采集什么。
-            用户问题：
-            %s
+    private static final String NO_EVIDENCE_DEGRADED_ANSWER = """
+            当前知识库未检索到可核验的维修依据，系统已进入保守降级模式，未生成维修结论。
+            请补充设备型号、故障现象、铭牌或现场图片；涉及带电、运转或高温设备时，先停机、断电并完成安全许可，再以现场手册和具备资质人员复核为准。
             """;
     private static final String FALLBACK_IRRELEVANT_CHAT = """
             你是 Aifix 设备检修智能助手，专注于工业设备维修问答。
@@ -148,6 +146,9 @@ public class RagOrchestratorService {
 
         String retrievalQuery = buildRetrievalQuery(query, imageInsight, deviceContext);
         HybridRetrievalResponse retrieval = retrieve(retrievalQuery, deviceId, useKnowledge, topK, imageTopK);
+        if (!hasEvidence(retrieval)) {
+            return streamNoEvidenceDegradation();
+        }
         String modelPrompt = buildPrompt(query, imageInsight, retrieval, deviceContext);
         return languageModelService.streamChat(
                 conversationId,
@@ -207,6 +208,9 @@ public class RagOrchestratorService {
 
         String retrievalQuery = buildRetrievalQuery(query, imageInsight, deviceContext);
         HybridRetrievalResponse retrieval = retrieve(retrievalQuery, deviceId, useKnowledge, topK, imageTopK);
+        if (!hasEvidence(retrieval)) {
+            return new RagChatResult(noEvidenceDegradedAnswer(), List.of(), retrieval);
+        }
         String modelPrompt = buildPrompt(query, imageInsight, retrieval, deviceContext);
         String answer = languageModelService.chat(
                 conversationId,
@@ -423,13 +427,6 @@ public class RagOrchestratorService {
         String imageInsightBlock = (imageInsight != null && !imageInsight.isBlank())
                 ? "\n\n现场图片识别：\n" + imageInsight
                 : "";
-        if (retrieval == null || !retrieval.hasEvidence()) {
-            return promptTemplateService.renderOrDefault(
-                    "rag_no_evidence_concise",
-                    Map.of("query", normalizedQuery),
-                    FALLBACK_NO_EVIDENCE.formatted(normalizedQuery)
-            );
-        }
         String textEvidence = formatEvidences(retrieval.textEvidences(), MAX_TEXT_CHARS);
         String imageEvidence = formatEvidences(retrieval.imageEvidences(), MAX_IMAGE_CHARS);
         String templateResult = promptTemplateService.render("rag_system", Map.of(
@@ -453,6 +450,33 @@ public class RagOrchestratorService {
         return evidences.stream()
                 .map(evidence -> formatEvidence(evidence, maxContentChars))
                 .collect(Collectors.joining("\n\n"));
+    }
+
+    private boolean hasEvidence(HybridRetrievalResponse retrieval) {
+        return retrieval != null && retrieval.hasEvidence();
+    }
+
+    private String noEvidenceDegradedAnswer() {
+        return NO_EVIDENCE_DEGRADED_ANSWER.strip();
+    }
+
+    private SseEmitter streamNoEvidenceDegradation() {
+        SseEmitter emitter = new SseEmitter();
+        String answer = noEvidenceDegradedAnswer();
+        CompletableFuture.runAsync(() -> {
+            try {
+                emitter.send(SseEmitter.event().name("message").data(Map.of("content", answer)));
+                emitter.send(SseEmitter.event().name("done").data(Map.of(
+                        "answer", answer,
+                        "references", List.of(),
+                        "images", List.of()
+                )));
+                emitter.complete();
+            } catch (Exception exception) {
+                emitter.completeWithError(exception);
+            }
+        });
+        return emitter;
     }
 
     private String formatEvidence(RagEvidence evidence, int maxContentChars) {

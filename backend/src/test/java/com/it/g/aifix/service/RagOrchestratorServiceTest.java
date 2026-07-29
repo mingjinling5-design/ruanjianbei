@@ -142,14 +142,66 @@ class RagOrchestratorServiceTest {
     }
 
     @Test
-    @DisplayName("no evidence should use rag_no_evidence_concise template")
-    void noEvidence_shouldUseNoEvidenceTemplate() {
+    @DisplayName("contest chain: device model and fault image return traceable multimodal evidence")
+    void deviceModelAndFaultImage_shouldReturnTraceableMultimodalEvidence() {
+        String imageUrl = "https://example.test/fault-fan.jpg";
+        PromptTemplateService templates = mock(PromptTemplateService.class);
+        when(templates.render(eq("rag_system"), ArgumentMatchers.<Map<String, String>>any()))
+                .thenReturn("evidence-only prompt");
+
+        RagEvidence text = new RagEvidence(
+                RagEvidenceType.TEXT, 1L, 10L, null,
+                "DX-2025 maintenance manual", "E03: inspect the cooling fan before continuing.", null,
+                4, 0.97, Map.of("source", "DX-2025 maintenance manual", "matchReason", "device model + E03"));
+        RagEvidence image = new RagEvidence(
+                RagEvidenceType.IMAGE, 1L, null, 100L,
+                "Fault image annotation", "Fan blade damage is visible in the uploaded image.", imageUrl,
+                4, 0.91, Map.of("source", "field fault image", "matchReason", "fan blade damage"));
+        HybridRetrievalResponse retrievalResponse = new HybridRetrievalResponse(
+                "DX-2025 E03", List.of(text), List.of(image), List.of(text, image));
+
+        HybridRetrievalService retrieval = mock(HybridRetrievalService.class);
+        when(retrieval.retrieve(anyString(), eq(11L), eq(5), eq(3))).thenReturn(retrievalResponse);
+        LanguageModelService model = mock(LanguageModelService.class);
+        when(model.chat(any(), any(), any())).thenReturn("Inspect the cooling fan according to the cited manual.");
+        ImageDescriptionService images = mock(ImageDescriptionService.class);
+        when(images.describe(imageUrl, null)).thenReturn("fault image: fan blade damage");
+        IntentClassificationService intents = mock(IntentClassificationService.class);
+        when(intents.classify(anyString())).thenReturn(IntentClassificationService.Intent.DEVICE);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        when(deviceMapper.selectById(11L)).thenReturn(device("DX-2025", "DX-2025 control cabinet"));
+
+        RagOrchestratorService service = buildService(templates, retrieval, model, images, intents, deviceMapper);
+        RagChatResult result = service.chat(
+                "contest-evidence",
+                "DX-2025 E03 fault diagnosis",
+                11L,
+                true,
+                5,
+                3,
+                List.of(imageUrl)
+        );
+
+        assertEquals(retrievalResponse, result.retrieval());
+        assertEquals(2, result.retrieval().mergedEvidences().size());
+        assertEquals("DX-2025 maintenance manual", result.retrieval().mergedEvidences().get(0).metadata().get("source"));
+        assertEquals("device model + E03", result.retrieval().mergedEvidences().get(0).metadata().get("matchReason"));
+        verify(retrieval).retrieve(argThat(query -> query.contains("DX-2025")
+                        && query.contains("fault image: fan blade damage")
+                        && query.contains("E03")),
+                eq(11L), eq(5), eq(3));
+        verify(templates).render(eq("rag_system"), argThat(vars ->
+                vars.get("device_model").contains("DX-2025")
+                        && vars.get("text_evidence").contains("maintenance manual")
+                        && vars.get("image_evidence").contains("Fault image annotation")));
+    }
+
+    @Test
+    @DisplayName("no evidence should return an explicit safe degradation without invoking the model")
+    void noEvidence_shouldReturnSafeDegradationWithoutInvokingModel() {
         PromptTemplateService templates = mock(PromptTemplateService.class);
         when(templates.renderOrDefault(eq("rag_default_query"), ArgumentMatchers.isNull(), anyString()))
                 .thenReturn("query");
-        when(templates.renderOrDefault(eq("rag_no_evidence_concise"),
-                ArgumentMatchers.<Map<String, String>>any(), anyString()))
-                .thenReturn("no evidence reply");
 
         HybridRetrievalResponse empty = new HybridRetrievalResponse(
                 "query", List.of(), List.of(), List.of());
@@ -165,9 +217,31 @@ class RagOrchestratorServiceTest {
         RagOrchestratorService service = buildService(templates, retrieval, model, images, intents);
         RagChatResult result = service.chat("conv-3", "pump noise", null, true, null, null);
 
-        assertEquals("no-evidence", result.answer());
-        verify(model).chat(eq("conv-3"), eq("pump noise"), argThat(options ->
-                options.effectivePrompt("x").contains("no evidence reply")));
+        assertTrue(result.answer().contains("未检索到可核验的维修依据"));
+        assertTrue(result.answer().contains("未生成维修结论"));
+        assertEquals(empty, result.retrieval());
+        verify(model, never()).chat(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("no evidence stream should emit a safe degradation without invoking the model")
+    void noEvidenceStream_shouldAvoidModelInvocation() {
+        PromptTemplateService templates = mock(PromptTemplateService.class);
+        HybridRetrievalResponse empty = new HybridRetrievalResponse(
+                "query", List.of(), List.of(), List.of());
+        HybridRetrievalService retrieval = mock(HybridRetrievalService.class);
+        when(retrieval.retrieve(anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt()))
+                .thenReturn(empty);
+        LanguageModelService model = mock(LanguageModelService.class);
+        ImageDescriptionService images = mock(ImageDescriptionService.class);
+        IntentClassificationService intents = mock(IntentClassificationService.class);
+        when(intents.classify(anyString())).thenReturn(IntentClassificationService.Intent.DEVICE);
+
+        RagOrchestratorService service = buildService(templates, retrieval, model, images, intents);
+        var emitter = service.streamChat("conv-stream", "pump noise", null, true, null, null);
+
+        assertNotNull(emitter);
+        verify(model, never()).streamChat(any(), any(), any());
     }
 
     @Test
@@ -176,9 +250,6 @@ class RagOrchestratorServiceTest {
         PromptTemplateService templates = mock(PromptTemplateService.class);
         when(templates.renderOrDefault(eq("rag_default_query"), ArgumentMatchers.isNull(), anyString()))
                 .thenReturn("query");
-        when(templates.renderOrDefault(eq("rag_no_evidence_concise"),
-                ArgumentMatchers.<Map<String, String>>any(), anyString()))
-                .thenReturn("no evidence reply");
 
         HybridRetrievalResponse empty = new HybridRetrievalResponse(
                 "query", List.of(), List.of(), List.of());
@@ -187,7 +258,6 @@ class RagOrchestratorServiceTest {
                 .thenReturn(empty);
 
         LanguageModelService model = mock(LanguageModelService.class);
-        when(model.chat(any(), any(), any())).thenReturn("no-evidence");
         ImageDescriptionService images = mock(ImageDescriptionService.class);
         IntentClassificationService intents = mock(IntentClassificationService.class);
         when(intents.classify(anyString())).thenReturn(IntentClassificationService.Intent.DEVICE);

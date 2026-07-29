@@ -155,4 +155,28 @@
         </plugins>
     </build>
 
+    <profiles>
+        <profile>
+            <id>contest-acceptance</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <includes>
+                                <include>**/controller/ChatControllerTest.java</include>
+                                <include>**/service/RagOrchestratorServiceTest.java</include>
+                                <include>**/service/SopServiceTest.java</include>
+                                <include>**/service/KnowledgeDocumentServiceTest.java</include>
+                                <include>**/service/DocumentIndexingServiceTest.java</include>
+                                <include>**/service/eval/QualityRunServiceTest.java</include>
+                            </includes>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
 </project>

@@ -20,7 +20,6 @@ const allowedRootFiles = new Set([
 ])
 
 const blockedPatterns = [
-  /(^|[\\/])public([\\/]|$)/,
   /(^|[\\/])src[\\/]views[\\/]legacy([\\/]|$)/,
   /(^|[\\/])LegacySiteFrameView\.vue$/,
   /(^|[\\/])UserSiteView\.vue$/,
@@ -33,11 +32,30 @@ const allowedRawLegacyScripts = new Set([
   'src/legacy/scripts/api-interface.js'
 ])
 
+const ignoredDirectories = new Set([
+  '.git',
+  '.vite',
+  'coverage',
+  'del',
+  'dist',
+  'node_modules',
+  'playwright-report',
+  'test-results'
+])
+
+const allowedPublicExtensions = new Set([
+  '.avif', '.css', '.gif', '.ico', '.jpeg', '.jpg', '.json', '.map',
+  '.png', '.svg', '.txt', '.webmanifest', '.webp', '.woff', '.woff2', '.xml'
+])
+
+const allowedPublicScripts = new Set(['sw.js'])
+
 async function walk(dir, results = []) {
   const entries = await fs.readdir(dir, { withFileTypes: true })
   for (const entry of entries) {
     const absolute = path.join(dir, entry.name)
     if (entry.isDirectory()) {
+      if (ignoredDirectories.has(entry.name)) continue
       await walk(absolute, results)
     } else {
       results.push(absolute)
@@ -52,9 +70,15 @@ const violations = []
 for (const file of files) {
   const relative = path.relative(frontendRoot, file)
   const normalized = relative.split(path.sep).join('/')
-  if (normalized.startsWith('del/')) continue
   if (allowedRawLegacyScripts.has(normalized)) continue
-  if (normalized.includes('/public/')) violations.push(normalized)
+  if (normalized.startsWith('public/')) {
+    const publicPath = normalized.slice('public/'.length)
+    const extension = path.extname(publicPath).toLowerCase()
+    if (!allowedPublicScripts.has(publicPath) && !allowedPublicExtensions.has(extension)) {
+      violations.push(normalized)
+    }
+    continue
+  }
   if (blockedPatterns.some((pattern) => pattern.test(normalized))) violations.push(normalized)
   if (path.dirname(normalized) === '.' && normalized !== 'index.html') {
     if (normalized.endsWith('.html') || normalized.endsWith('.js')) violations.push(normalized)

@@ -1,17 +1,6 @@
 <template>
   <div class="quality-page">
-    <header class="quality-topbar">
-      <RouterLink class="brand-link" to="/admin/overview">
-        <span class="brand-mark"><i class="fa-solid fa-cube" /></span>
-        <span><strong>智能设备检修系统</strong><small>质量回归</small></span>
-      </RouterLink>
-      <nav aria-label="管理员导航">
-        <RouterLink to="/admin/overview">管理总览</RouterLink>
-        <RouterLink to="/admin/knowledge">知识库管理</RouterLink>
-        <RouterLink class="active" to="/admin/quality">质量回归</RouterLink>
-        <RouterLink to="/admin/operations">运维驾驶舱</RouterLink>
-      </nav>
-    </header>
+    <AdminOperationsNav />
 
     <main class="quality-main">
       <section class="page-heading">
@@ -124,6 +113,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import http from '@/api/http'
+import AdminOperationsNav from '@/components/admin/AdminOperationsNav.vue'
 
 type QualityRun = {
   runId: string
@@ -232,15 +222,6 @@ onMounted(loadRuns)
 
 <style scoped>
 .quality-page { min-height: 100vh; background: #f4f7fb; color: #172033; }
-.quality-topbar { min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 0 24px; background: #183f8f; color: #f8faff; box-shadow: 0 4px 14px rgba(20, 48, 103, .18); }
-.brand-link { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
-.brand-mark { font-size: 22px; }
-.brand-link strong, .brand-link small { display: block; }
-.brand-link strong { font-size: 15px; font-weight: 800; }
-.brand-link small { margin-top: 1px; color: #c9d7f5; font-size: 11px; }
-.quality-topbar nav { display: flex; align-items: center; gap: 4px; overflow-x: auto; }
-.quality-topbar nav a { padding: 8px 12px; border-radius: 8px; color: #dce7fc; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; transition: background 160ms ease-out, color 160ms ease-out; }
-.quality-topbar nav a:hover, .quality-topbar nav a.active { background: rgba(248, 250, 255, .12); color: #f8faff; }
 .quality-main { width: min(1480px, calc(100% - 32px)); margin: 0 auto; padding: 24px 0 40px; }
 .page-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 18px; }
 .eyebrow { margin: 0 0 5px; color: #5272ad; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
@@ -284,8 +265,6 @@ td small { max-width: 230px; margin-top: 3px; overflow: hidden; color: #8a96a8; 
 .failure-text { color: #b33b3b; font-size: 12px; }
 .muted { color: #8a96a8; }
 @media (max-width: 980px) {
-  .quality-topbar { align-items: flex-start; flex-direction: column; padding: 12px 16px; }
-  .quality-topbar nav { width: 100%; }
   .quality-main { width: min(100% - 24px, 1480px); padding-top: 18px; }
   .content-grid { grid-template-columns: 1fr; }
   .latest-strip { grid-template-columns: 1fr; }

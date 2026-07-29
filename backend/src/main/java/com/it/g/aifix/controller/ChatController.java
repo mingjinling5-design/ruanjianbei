@@ -73,10 +73,12 @@ public class ChatController {
                     request.getTopK(),
                     request.getImageTopK()
             );
-            if (fallback.retrieval() == null || !fallback.retrieval().hasEvidence()) {
-                throw exception;
-            }
-            log.warn("Synchronous chat model path degraded; returning retrieval evidence only: {}", exception.getMessage());
+            boolean hasEvidence = fallback.retrieval() != null && fallback.retrieval().hasEvidence();
+            log.warn(
+                    "Synchronous chat model path degraded; returning {}: {}",
+                    hasEvidence ? "retrieval evidence only" : "explicit no-evidence safety response",
+                    exception.getMessage()
+            );
             return ApiResponse.success(toResponse(prompt, fallback, true));
         }
     }
@@ -109,6 +111,11 @@ public class ChatController {
     }
 
     private String buildDegradedAnswer(String prompt, List<RagEvidence> evidences) {
+        if (evidences.isEmpty()) {
+            return "当前外部模型服务暂时不可用，且知识库未检索到可核验依据。"
+                    + "系统已进入保守降级模式，未生成维修结论。"
+                    + "请补充设备型号、故障现象、铭牌或现场图片；涉及危险操作时，先完成停机、断电和安全许可，再以现场手册及具备资质人员复核为准。";
+        }
         StringBuilder answer = new StringBuilder();
         answer.append("当前外部模型服务暂时不可用，系统已保守降级为知识库证据模式。");
         answer.append("请优先依据下方引用原文复核，现场操作前先停机、断电并防误启动。");

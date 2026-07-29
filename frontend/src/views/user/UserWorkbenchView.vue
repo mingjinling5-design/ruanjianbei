@@ -364,7 +364,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import * as echarts from 'echarts'
+import { echarts, type ECharts } from '@/charts/echarts'
 import {
   ArrowLeft,
   ArrowRight,
@@ -515,9 +515,9 @@ const chatMessagesRef = ref<HTMLElement>()
 const trendChartRef = ref<HTMLElement>()
 const pieChartRef = ref<HTMLElement>()
 const barChartRef = ref<HTMLElement>()
-let trendChart: echarts.ECharts | null = null
-let pieChart: echarts.ECharts | null = null
-let barChart: echarts.ECharts | null = null
+let trendChart: ECharts | null = null
+let pieChart: ECharts | null = null
+let barChart: ECharts | null = null
 let resizeHandler: (() => void) | null = null
 let orderTicker: number | undefined
 let highlightTimer: number | undefined

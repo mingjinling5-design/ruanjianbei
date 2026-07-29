@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const baseURL = process.env.E2E_BASE_URL || 'http://127.0.0.1:4173';
+
 export default defineConfig({
   testDir: './tests',
   fullyParallel: false,
@@ -8,12 +10,13 @@ export default defineConfig({
   workers: 1,
   timeout: 60000,
   expect: { timeout: 10000 },
+  outputDir: 'test-results',
   reporter: [
     ['html', { outputFolder: 'playwright-report', open: 'never' }],
     ['list']
   ],
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
@@ -27,10 +30,11 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
   ],
-  webServer: {
-    command: 'echo "Using existing server on port 5173"',
-    url: 'http://localhost:5173',
-    reuseExistingServer: true,
-    timeout: 10000,
-  },
+  webServer: process.env.E2E_BASE_URL ? undefined : {
+    command: 'node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4173',
+    cwd: '../frontend',
+    url: baseURL,
+    reuseExistingServer: !process.env.CI,
+    timeout: 120000,
+  }
 });
