@@ -1,35 +1,7 @@
 <template>
   <div class="legacy-static-page h-screen flex flex-col overflow-hidden">
-    <nav class="app-topbar bg-primary text-white h-14 flex items-center justify-between px-6 shrink-0 z-50 shadow-md">
-        <div class="flex items-center space-x-3">
-          <i class="fa-solid fa-cube text-2xl"></i>
-          <span class="text-xl font-bold tracking-wide">智能设备检修系统</span>
-        </div>
-        <div class="admin-top-menu mx-4 flex flex-1 min-w-0 justify-center space-x-1 overflow-x-auto text-sm font-medium">
-          <button class="admin-tab active px-4 py-2 rounded cursor-pointer transition" data-view="overview">
-            <span>管理总览</span><span id="countOverview" class="hidden">--</span>
-          </button>
-          <button class="admin-tab px-4 py-2 rounded cursor-pointer transition" data-view="audit">
-            <span>审核中心</span><span id="countAudit" class="hidden">0</span>
-          </button>
-          <button class="admin-tab px-4 py-2 rounded cursor-pointer transition" data-view="orders">
-            <span>工单监管</span><span id="countOrders" class="hidden">0</span>
-          </button>
-          <button class="admin-tab px-4 py-2 rounded cursor-pointer transition" data-view="knowledge">
-            <span>知识库管理</span><span id="countKnowledge" class="hidden">0</span>
-          </button>
-          <button class="admin-tab px-4 py-2 rounded cursor-pointer transition" data-view="devices">
-            <span>设备管理</span><span id="countDevices" class="hidden">0</span>
-          </button>
-          <button class="admin-tab px-4 py-2 rounded cursor-pointer transition" data-view="users">
-            <span>用户权限</span><span id="countUsers" class="hidden">0</span>
-          </button>
-          <button class="admin-tab px-4 py-2 rounded cursor-pointer transition" data-view="logs">
-            <span>系统日志</span><span id="countLogs" class="hidden">0</span>
-          </button>
-          <RouterLink to="/admin/quality" class="px-4 py-2 rounded cursor-pointer transition hover:bg-white/10">质量回归</RouterLink>
-          <RouterLink to="/admin/operations" class="px-4 py-2 rounded cursor-pointer transition hover:bg-white/10">运维驾驶舱</RouterLink>
-        </div>
+    <AdminOperationsNav>
+      <template #actions>
         <div class="flex items-center gap-3">
           <button id="adminNotificationTrigger" type="button" class="relative flex h-10 w-10 items-center justify-center rounded-lg text-white transition hover:bg-white/10" aria-label="打开通知中心">
             <i class="fa-regular fa-bell text-xl"></i>
@@ -56,7 +28,8 @@
             </div>
           </div>
         </div>
-      </nav>
+      </template>
+    </AdminOperationsNav>
 
       <main class="admin-shell flex-1 flex flex-col gap-3 p-4 overflow-hidden">
         <section class="admin-content flex-1 overflow-y-auto space-y-3 pr-1">
@@ -80,7 +53,6 @@
             <span id="metricKnowledge"></span>
             <span id="metricAbnormal"></span>
             <span id="metricClosureRate"></span>
-            <span id="navAuditBadge"></span>
           </div>
           <div id="feedback" class="hidden rounded-lg border px-4 py-3 text-sm font-semibold"></div>
           <div class="flex flex-col gap-3 rounded-xl border border-gray-100 bg-white px-4 py-3 shadow-sm lg:flex-row lg:items-center lg:justify-between">
@@ -1148,9 +1120,10 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from 'vue'
+import { onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { installLegacyNavigation, runLegacyScripts } from '@/legacy/legacyRuntime'
+import AdminOperationsNav from '@/components/admin/AdminOperationsNav.vue'
 import legacy_cdn_compat_js from '@/legacy/scripts/cdn-compat.js?raw'
 import legacy_api_interface_js from '@/legacy/scripts/api-interface.js?raw'
 import legacy_notification_center_js from '@/legacy/scripts/notification-center.js?raw'
@@ -1376,6 +1349,14 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 });
 `
+
+watch(() => String(route.meta.adminView || ''), (view) => {
+  if (!view) return
+  window.setTimeout(() => {
+    const tab = document.querySelector<HTMLElement>(`.admin-primary-tab[data-view="${view}"]`)
+    if (tab && !tab.classList.contains('active')) tab.click()
+  }, 0)
+})
 
 const adminDeviceEditScript = `
 document.addEventListener('DOMContentLoaded', function() {
@@ -5271,13 +5252,9 @@ onBeforeUnmount(() => {
     .btn-danger:hover { background: #ffedd5; }
     .focus-ring:focus-visible { outline: 2px solid #5b8cff; outline-offset: 2px; }
     .fade-in { animation: fadeIn 160ms ease-out; }
-    .admin-top-menu { scrollbar-width: none; }
-    .admin-top-menu::-webkit-scrollbar { display: none; }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
     @media (max-width: 980px) {
       .legacy-static-page { overflow: auto; }
-      nav { height: auto !important; padding: 12px !important; flex-wrap: wrap; gap: 12px; }
-      .admin-top-menu { width: 100%; order: 3; margin-left: 0; margin-right: 0; }
       .admin-shell { flex-direction: column; overflow: visible; }
       .admin-content { overflow: visible; }
       .admin-account-center-layout { grid-template-columns: 1fr; }

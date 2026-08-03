@@ -1,24 +1,24 @@
 <template>
   <div class="device-ledger min-h-screen bg-slate-100 text-slate-800">
-    <nav class="user-primary-nav flex min-h-14 items-center justify-between bg-[#16428c] px-6 text-white shadow-md">
-      <div class="flex items-center gap-3">
-        <i class="fa-solid fa-cube text-2xl"></i>
-        <span class="text-xl font-bold tracking-wide">智能设备检修系统</span>
-      </div>
+    <nav class="user-primary-nav device-ledger-nav">
+      <RouterLink class="device-ledger-logo" to="/user/home" aria-label="返回员工首页">
+        <i class="fa-solid fa-cube" aria-hidden="true"></i>
+        <span>智能设备检修系统</span>
+      </RouterLink>
 
-      <div class="flex items-center gap-1 text-sm font-medium">
-        <RouterLink to="/user/home" class="rounded px-4 py-2 transition hover:bg-white/10">首页</RouterLink>
-        <RouterLink to="/user/workbench" class="rounded px-4 py-2 transition hover:bg-white/10">工作台</RouterLink>
-        <RouterLink to="/user/tasks" class="rounded px-4 py-2 transition hover:bg-white/10">任务中心</RouterLink>
-        <RouterLink to="/user/knowledge" class="rounded px-4 py-2 transition hover:bg-white/10">智能知识库</RouterLink>
-        <RouterLink to="/user/devices" class="rounded border-b-2 border-white bg-white/20 px-4 py-2 transition">设备台账</RouterLink>
+      <div class="device-ledger-nav-links" aria-label="员工端主导航">
+        <RouterLink to="/user/home">首页</RouterLink>
+        <RouterLink to="/user/workbench">工作台</RouterLink>
+        <RouterLink to="/user/tasks">任务中心</RouterLink>
+        <RouterLink to="/user/knowledge">智能知识库</RouterLink>
+        <RouterLink class="is-current" to="/user/devices">设备台账</RouterLink>
       </div>
 
       <UserTopbarActions />
     </nav>
 
-    <main class="grid h-[calc(100vh-56px)] grid-cols-[minmax(0,1fr)_420px] gap-4 overflow-hidden p-4">
-      <section class="flex min-w-0 flex-col gap-4 overflow-hidden">
+    <main class="device-ledger-main grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_420px] gap-4 overflow-hidden p-4">
+      <section class="flex min-h-0 min-w-0 flex-col gap-4 overflow-hidden">
         <header class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div class="flex flex-wrap items-start justify-between gap-4">
             <div>
@@ -39,7 +39,7 @@
               </button>
             </div>
           </div>
-          <div class="mt-5 grid grid-cols-5 gap-3">
+          <div class="device-metrics mt-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
             <div v-for="item in metrics" :key="item.label" class="metric-card">
               <div :class="['metric-icon', item.iconClass]"><i :class="item.icon"></i></div>
               <div>
@@ -51,8 +51,8 @@
           </div>
         </header>
 
-        <section class="rounded-xl border border-slate-200 bg-white shadow-sm">
-          <div class="grid grid-cols-[minmax(220px,1fr)_170px_150px_150px_auto] gap-3 border-b border-slate-100 p-4">
+        <section class="device-ledger-table-panel flex min-h-0 flex-1 flex-col rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div class="device-filter-grid grid gap-3 border-b border-slate-100 p-4">
             <label class="field-label">
               <span>设备名称/编号</span>
               <div class="relative">
@@ -93,7 +93,7 @@
             {{ error }}
           </div>
 
-          <div class="overflow-x-auto">
+          <div class="device-table-scroll min-h-0 flex-1 overflow-auto">
             <table class="device-table min-w-full">
               <thead>
                 <tr>
@@ -114,34 +114,37 @@
                 <tr v-else-if="!filteredDevices.length">
                   <td colspan="8" class="py-12 text-center text-sm text-slate-400">暂无符合条件的设备。</td>
                 </tr>
-                <tr
-                  v-for="device in filteredDevices"
-                  v-else
-                  :key="device.id"
-                  :class="{ selected: selectedId === device.id }"
-                  @click="selectDevice(device)"
-                >
-                  <td>
-                    <div class="font-bold text-slate-950">{{ device.name }}</div>
-                    <div class="mt-1 font-mono text-xs text-slate-400">{{ device.code || device.id }}</div>
-                  </td>
-                  <td>
-                    <div>{{ device.type }}</div>
-                    <div class="mt-1 text-xs text-slate-400">{{ device.model }}</div>
-                  </td>
-                  <td>{{ device.area }}</td>
-                  <td><span :class="['status-chip', statusClass(device.status)]">{{ device.status }}</span></td>
-                  <td>
-                    <span :class="['font-black', healthTextClass(device)]">{{ formatHealth(device.health) }}</span>
-                  </td>
-                  <td>{{ maintenanceText(device) }}</td>
-                  <td>{{ formatDateTime(device.updatedAt) }}</td>
-                  <td class="text-right">
-                    <button type="button" class="row-action" @click.stop="selectDevice(device)">
-                      查看详情
-                    </button>
-                  </td>
-                </tr>
+                <template v-else>
+                  <tr
+                    v-for="device in filteredDevices"
+                    :key="device.id"
+                    :class="{ selected: selectedId === device.id }"
+                    tabindex="0"
+                    @click="selectDevice(device)"
+                    @keydown.enter.prevent="selectDevice(device)"
+                  >
+                    <td>
+                      <div class="font-bold text-slate-950">{{ device.name }}</div>
+                      <div class="mt-1 font-mono text-xs text-slate-400">{{ device.code || device.id }}</div>
+                    </td>
+                    <td>
+                      <div>{{ device.type }}</div>
+                      <div class="mt-1 text-xs text-slate-400">{{ device.model }}</div>
+                    </td>
+                    <td>{{ device.area }}</td>
+                    <td><span :class="['status-chip', statusClass(device.status)]">{{ device.status }}</span></td>
+                    <td>
+                      <span :class="['font-black', healthTextClass(device)]">{{ formatHealth(device.health) }}</span>
+                    </td>
+                    <td>{{ maintenanceText(device) }}</td>
+                    <td>{{ formatDateTime(device.updatedAt) }}</td>
+                    <td class="text-right">
+                      <button type="button" class="row-action" @click.stop="selectDevice(device)">
+                        查看详情
+                      </button>
+                    </td>
+                  </tr>
+                </template>
               </tbody>
             </table>
           </div>
@@ -212,7 +215,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { api } from '@/api/modules'
 import type { DeviceRow } from '@/types'
@@ -267,6 +270,7 @@ const detailLoading = ref(false)
 const error = ref('')
 const detailError = ref('')
 const refreshedAt = ref('')
+let detailRequestSerial = 0
 
 const filters = reactive({
   keyword: '',
@@ -383,7 +387,14 @@ function isAbnormal(device: NormalizedDevice) {
   return device.status === '异常' || device.status === '停用' || (device.health !== null && device.health < 70)
 }
 
-const activeDevice = computed(() => detailDevice.value || devices.value.find(device => device.id === selectedId.value) || null)
+const activeDevice = computed(() => {
+  if (!selectedId.value) return null
+  const isVisible = filteredDevices.value.some(device => device.id === selectedId.value)
+  if (!isVisible) return null
+  return detailDevice.value?.id === selectedId.value
+    ? detailDevice.value
+    : devices.value.find(device => device.id === selectedId.value) || null
+})
 
 const filteredDevices = computed(() => {
   const keyword = filters.keyword.toLowerCase()
@@ -491,17 +502,19 @@ function resetFilters() {
 }
 
 async function loadDevices() {
+  detailRequestSerial += 1
+  detailLoading.value = false
   loading.value = true
   error.value = ''
+  detailError.value = ''
   try {
     const payload = await api.listDevices()
     const rows = unwrapRows(payload).map(normalizeDevice)
     devices.value = rows
     refreshedAt.value = new Date().toLocaleString('zh-CN', { hour12: false })
-    if (!rows.some(device => device.id === selectedId.value)) {
-      selectedId.value = rows[0]?.id || ''
-      detailDevice.value = rows[0] || null
-    }
+    const nextDevice = rows.find(device => device.id === selectedId.value) || rows[0] || null
+    selectedId.value = nextDevice?.id || ''
+    detailDevice.value = nextDevice
   } catch (err) {
     error.value = err instanceof Error ? err.message : '设备台账加载失败'
   } finally {
@@ -510,19 +523,22 @@ async function loadDevices() {
 }
 
 async function selectDevice(device: NormalizedDevice) {
+  const requestSerial = ++detailRequestSerial
   selectedId.value = device.id
   detailDevice.value = device
   detailError.value = ''
   detailLoading.value = true
   try {
     const payload = await api.getDeviceDetail(device.id)
+    if (requestSerial !== detailRequestSerial) return
     const rows = unwrapRows(payload)
     const raw = rows[0] || (payload as DevicePayload)
     detailDevice.value = normalizeDevice({ ...device.raw, ...raw })
   } catch (err) {
+    if (requestSerial !== detailRequestSerial) return
     detailError.value = err instanceof Error ? err.message : '设备详情加载失败'
   } finally {
-    detailLoading.value = false
+    if (requestSerial === detailRequestSerial) detailLoading.value = false
   }
 }
 
@@ -571,6 +587,16 @@ onMounted(() => {
   installNotificationCenter()
 })
 
+  watch(filteredDevices, visibleDevices => {
+    if (selectedId.value && !visibleDevices.some(device => device.id === selectedId.value)) {
+      detailRequestSerial += 1
+      selectedId.value = ''
+      detailDevice.value = null
+      detailLoading.value = false
+      detailError.value = ''
+    }
+  })
+
 onBeforeUnmount(() => {
   window.AifixNotificationCenter?.destroy()
   window.AifixNotificationApi = undefined
@@ -579,8 +605,64 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .device-ledger {
+  display: flex;
+  min-height: 100dvh;
+  flex-direction: column;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
+
+.device-ledger-nav {
+  z-index: 50;
+  display: flex;
+  min-height: 64px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  background: #16428c;
+  padding: 0 24px;
+  color: #f8fbff;
+  box-shadow: 0 3px 10px rgba(22, 66, 140, .2);
+}
+
+.device-ledger-logo {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 11px;
+  color: inherit;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: .02em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.device-ledger-logo i { font-size: 22px; }
+
+.device-ledger-nav-links {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.device-ledger-nav-links::-webkit-scrollbar { display: none; }
+.device-ledger-nav-links a { display: inline-flex; min-height: 36px; flex: 0 0 auto; align-items: center; border-radius: 7px; padding: 0 13px; color: rgba(248, 251, 255, .8); font-size: 13px; font-weight: 700; text-decoration: none; transition: background 150ms ease-out, color 150ms ease-out; }
+.device-ledger-nav-links a:hover { background: rgba(255, 255, 255, .1); color: #ffffff; }
+.device-ledger-nav-links a.is-current,
+.device-ledger-nav-links a.router-link-exact-active { background: rgba(255, 255, 255, .18); color: #ffffff; box-shadow: inset 0 -2px 0 #ffffff; }
+.device-ledger-logo:focus-visible,
+.device-ledger-nav-links a:focus-visible { outline: 2px solid rgba(255, 255, 255, .9); outline-offset: 2px; }
+
+.device-ledger-main { width: 100%; }
+
+.device-filter-grid { grid-template-columns: minmax(220px, 1fr) repeat(3, minmax(140px, .72fr)) auto; }
 
 .btn-secondary {
   display: inline-flex;
@@ -679,6 +761,8 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
+.device-table tbody tr:focus-visible { outline: 2px solid #60a5fa; outline-offset: -2px; }
+
 .device-table tbody tr:hover td,
 .device-table tbody tr.selected td {
   background: #eff6ff;
@@ -758,14 +842,38 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 1180px) {
-  main {
+  .device-ledger-main {
     grid-template-columns: 1fr;
     height: auto;
     overflow: visible;
   }
 
-  aside {
-    min-height: 520px;
+  .device-ledger-main > aside {
+    min-height: 460px;
   }
+}
+
+@media (max-width: 900px) {
+  .device-ledger-nav { gap: 12px; padding: 0 16px; }
+  .device-ledger-nav-links { justify-content: flex-start; }
+  .device-filter-grid { grid-template-columns: repeat(2, minmax(180px, 1fr)); }
+}
+
+@media (max-width: 640px) {
+  .device-ledger-nav { flex-wrap: wrap; gap: 8px; padding: 10px 12px 8px; }
+  .device-ledger-logo { flex: 1 0 auto; font-size: 16px; }
+  .device-ledger-nav-links { order: 3; flex: 1 0 100%; min-height: 36px; justify-content: flex-start; }
+  .device-ledger-nav-links a { padding: 0 10px; font-size: 12px; }
+  .device-ledger-main { padding: 10px; }
+}
+
+@media (max-width: 560px) {
+  .device-filter-grid { grid-template-columns: 1fr; }
+  .device-ledger-main > aside { min-height: 400px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .device-ledger-nav-links a,
+  .btn-secondary { transition: none; }
 }
 </style>

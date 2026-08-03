@@ -3,7 +3,6 @@ import type { Page, Route } from '@playwright/test'
 export type MockAdminState = {
   teams: Array<Record<string, unknown>>
   users: Array<Record<string, unknown>>
-  qualityRuns: Array<Record<string, unknown>>
   localInference: Record<string, unknown>
   unhandledRequests: string[]
   lastCreatedTeam?: Record<string, unknown>
@@ -24,19 +23,6 @@ export function createMockAdminState(overrides: Partial<MockAdminState> = {}): M
       }
     ],
     users: [{ id: 20, username: 'worker-a', realName: '王工', roleCode: 'USER', teamId: 1 }],
-    qualityRuns: [
-      {
-        runId: 'contest-acceptance-001',
-        status: 'FAIL',
-        caseSource: 'contest-cases.json',
-        total: 4,
-        passed: 3,
-        failed: 1,
-        passRate: 0.75,
-        minPassRate: 0.8,
-        finishedAt: '2026-07-29T09:00:00+08:00'
-      }
-    ],
     localInference: { mode: 'FALLBACK_RULES', remoteAvailable: false, architecture: 'x86_64' },
     unhandledRequests: [],
     ...overrides
@@ -100,20 +86,15 @@ export async function mockAdminApi(page: Page, state = createMockAdminState()) {
     }
 
     if (pathname === '/api/users') return route.fulfill(apiResponse(state.users))
-    if (pathname === '/api/eval/runs') return route.fulfill(apiResponse(state.qualityRuns))
-    if (pathname.startsWith('/api/eval/runs/')) {
-      const run = state.qualityRuns[0]
-      return route.fulfill(apiResponse({
-        run,
-        cases: [
-          { caseId: 'multimodal-evidence', title: '型号与故障图片检索证据', passed: true, latencyMs: 120 },
-          { caseId: 'sop-safety-gate', title: '安全许可前置校验', passed: true, latencyMs: 88 },
-          { caseId: 'knowledge-review-regression', title: '审核入库后的质量回归', passed: false, failureReason: 'expected_keyword_hit', latencyMs: 132 },
-          { caseId: 'degraded-no-evidence', title: '无依据降级回答', passed: true, latencyMs: 46 }
-        ]
-      }))
-    }
-
+    if (pathname === '/api/experiences') return route.fulfill(apiResponse([]))
+    if (pathname === '/api/devices') return route.fulfill(apiResponse([]))
+    if (pathname === '/api/knowledge/documents') return route.fulfill(apiResponse([]))
+    if (pathname === '/api/knowledge/libraries') return route.fulfill(apiResponse([]))
+    if (pathname === '/api/admin/logs') return route.fulfill(apiResponse([]))
+    if (pathname === '/api/users/me') return route.fulfill(apiResponse({ username: 'e2e-admin', role: 'ADMIN' }))
+    if (pathname === '/api/admin/system-settings') return route.fulfill(apiResponse([]))
+    if (pathname === '/api/admin/announcements') return route.fulfill(apiResponse([]))
+    if (pathname === '/api/notifications') return route.fulfill(apiResponse([]))
     if (pathname === '/api/devices/health/overview') {
       return route.fulfill(apiResponse({
         risk: 1,

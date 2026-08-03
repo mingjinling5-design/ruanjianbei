@@ -105,7 +105,7 @@ const adminModules: TourModule[] = [
   {
     id: 'admin-overview', title: '管理总览', summary: '掌握待审核、开放工单、服务时限、异常设备和班组负载。', route: '/admin/overview', icon: 'fa-gauge-high',
     steps: [
-      { selector: 'nav', title: '后台主导航', purpose: '在审核、工单、知识、设备、用户和日志之间切换。', action: '使用顶部菜单进入治理区域；运维功能从“运维驾驶舱”进入。', success: '能够找到七个后台主模块和运维驾驶舱。' },
+      { selector: 'nav', title: '后台主导航', purpose: '在审核、工单、知识、设备、用户和日志之间切换。', action: '使用顶部一级标签进入治理区域，再通过二级标签进入运维和专业操作。', success: '能够找到七个后台主模块，并能识别二级业务入口。' },
       { selector: '#overview .metric-card', title: '关键指标', purpose: '快速识别待审核、打开工单、时限风险、异常设备和闭环率。', action: '点击有风险的指标直接跳转到对应列表，不要只查看数字。', success: '能够从指标进入具体待办。' },
       { selector: '#priorityQueueList, #overview', title: '优先处置队列', purpose: '按超时、优先级和进度确定管理顺序。', action: '先处理安全风险和超时工单，再处理知识审核和一般异常。', success: '能解释当前第一优先事项及原因。' },
       { selector: '#teamLoadPanel, #riskHotspotPanel', title: '班组负载与风险热区', purpose: '发现人员负荷不均、区域异常聚集和维护资源不足。', action: '结合工单数量、服务时限 和设备异常决定转派、补充班组或调整维护计划。', success: '能够指出需要重点关注的班组或区域。' }
@@ -190,14 +190,6 @@ const adminModules: TourModule[] = [
       { selector: '#users', title: '用户权限表', purpose: '查看账号、姓名、角色、班组、联系方式和启停状态。', action: '使用真实人员账号，不要多人共享同一维修账号。', success: '每名维修人员都有独立账号和正确角色。' },
       { selector: '#users [data-admin-user-edit], #users', title: '编辑角色与班组', purpose: '让管理员功能和维修人员任务范围保持一致。', action: '维修人员必须加入真实班组；管理员不应被错误分派维修任务。', success: '保存后班组页面和工单分派显示一致。' },
       { selector: '#users [data-user-toggle], #users', title: '停用与密码重置', purpose: '安全处理离岗、账号异常或忘记密码。', action: '停用前先转派开放工单并更换维护计划责任人；需要重置密码时由管理员在用户管理中执行，并通知本人及时修改。', success: '停用、角色变更或密码重置后，该用户的旧登录会话立即失效。', caution: '系统仅支持管理员和维修人员两种正式角色，不使用审核员或共享账号。' }
-    ]
-  },
-  {
-    id: 'admin-quality', title: '检索质量回归', summary: '查看固定用例的通过率、关键词覆盖、来源覆盖和失败明细。', route: '/admin/quality', icon: 'fa-flask-vial',
-    steps: [
-      { selector: '.latest-strip, .quality-main', title: '最新质量结论', purpose: '确认当前知识检索在固定用例集上是否达到验收门槛。', action: '先看最新结果、通过用例数、通过率和完成时间；未通过时不要只刷新页面，应进入失败明细定位。', success: '能够说清本次回归是否通过以及采用的验收门槛。' },
-      { selector: '.runs-panel, .quality-main', title: '比较回归历史', purpose: '识别模型、知识或检索配置变化带来的质量波动。', action: '选择不同运行记录，比较通过率和失败数量；运行记录由后端脚本生成，页面不手工修改结果。', success: '能够找到最近一次质量下降发生在哪次运行。' },
-      { selector: '.detail-panel, .quality-main', title: '定位失败用例', purpose: '用具体 caseId、失败原因和耗时定位问题，而不是只看汇总数字。', action: '切换“仅失败”，检查关键词、来源和禁用文本等失败原因，再回到知识或检索配置修复。', success: '每个改进结论都有具体失败用例支持。' }
     ]
   },
   {
