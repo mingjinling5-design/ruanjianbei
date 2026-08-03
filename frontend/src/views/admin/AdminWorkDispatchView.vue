@@ -13,7 +13,24 @@
           <div class="mt-4 grid gap-3 text-sm">
             <label class="text-xs font-bold text-blue-700">工单<select v-model="form.workOrderId" required class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" @change="loadHistory"><option value="">选择待处理工单</option><option v-for="item in dispatchableOrders" :key="item.id" :value="item.id">{{ item.code || item.workOrderNo || item.id }} · {{ item.title }}</option></select></label>
             <label class="text-xs font-bold text-blue-700">责任班组<select v-model="form.teamId" required class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" @change="teamChanged"><option value="">选择启用班组</option><option v-for="team in activeTeams" :key="team.id" :value="team.id">{{ team.teamName }} · {{ team.activeMemberCount || 0 }} 人可用</option></select></label>
-            <label class="text-xs font-bold text-blue-700">责任人<select v-model="form.assigneeUserId" required class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" @change="assigneeChanged"><option value="">选择班组内启用维修人员</option><option v-for="user in candidateUsers" :key="user.id" :value="user.id">{{ user.realName || user.name || user.username }} · {{ user.groupName || user.department || '未分组' }}</option></select><span v-if="form.teamId && !candidateUsers.length" class="mt-1 block text-[11px] text-orange-600">该班组没有启用维修人员，请先前往班组设置添加成员。</span></label>
+            <div class="rounded-lg border border-slate-200 bg-slate-50 p-1" role="group" aria-label="分派对象">
+              <button type="button" class="w-1/2 rounded-md px-3 py-2 text-xs font-bold transition" :class="form.assignmentType === 'USER' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'" :aria-pressed="form.assignmentType === 'USER'" @click="setAssignmentType('USER')">个人</button>
+              <button type="button" class="w-1/2 rounded-md px-3 py-2 text-xs font-bold transition" :class="form.assignmentType === 'TEAM' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'" :aria-pressed="form.assignmentType === 'TEAM'" @click="setAssignmentType('TEAM')">整个班组</button>
+            </div>
+            <p class="-mt-1 text-[11px] leading-5 text-slate-500">个人分派会直接指定责任人；班组分派会让班组成员在任务中心查看并接单。</p>
+            <label class="text-xs font-bold text-blue-700">责任人<select v-model="form.assigneeUserId" :required="form.assignmentType === 'USER'" :disabled="form.assignmentType === 'TEAM'" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm disabled:cursor-not-allowed disabled:bg-slate-100" @change="assigneeChanged"><option value="">{{ form.assignmentType === 'TEAM' ? '班组成员接单后自动记录责任人' : '选择班组内启用维修人员' }}</option><option v-for="user in candidateUsers" :key="user.id" :value="user.id">{{ user.realName || user.name || user.username }} · {{ userWorkloadCount(user.id) }} 条未闭环</option></select><span v-if="form.assignmentType === 'USER' && form.teamId && !candidateUsers.length" class="mt-1 block text-[11px] text-orange-600">该班组没有启用维修人员，请先前往班组设置添加成员。</span></label>
+            <div v-if="form.assignmentType === 'USER' && form.assigneeUserId" class="rounded-lg border border-blue-100 bg-blue-50/60 p-3 text-xs">
+              <div class="flex items-center justify-between gap-3"><span class="font-bold text-slate-700">{{ selectedUser?.realName || selectedUser?.name || selectedUser?.username }} 的当前工单</span><b class="text-blue-700">{{ selectedUserOpenOrders.length }} 条未闭环</b></div>
+              <ul v-if="selectedUserOpenOrders.length" class="mt-2 space-y-2 text-slate-600"><li v-for="order in selectedUserOpenOrders.slice(0, 4)" :key="order.id" class="flex items-start justify-between gap-3 border-t border-blue-100 pt-2"><span class="min-w-0 truncate">{{ order.code || order.workOrderNo || order.id }} · {{ order.title }}</span><span class="shrink-0 text-slate-500">{{ order.status }}<br><span v-if="order.dueAt">截止 {{ order.dueAt }}</span></span></li></ul>
+              <p v-else class="mt-2 text-slate-500">当前没有未闭环工单，可以优先分配。</p>
+              <p v-if="selectedUserOpenOrders.length > 4" class="mt-2 text-slate-500">还有 {{ selectedUserOpenOrders.length - 4 }} 条，详见工单监管。</p>
+            </div>
+            <div v-else-if="form.assignmentType === 'TEAM' && form.teamId" class="rounded-lg border border-blue-100 bg-blue-50/60 p-3 text-xs">
+              <div class="flex items-center justify-between gap-3"><span class="font-bold text-slate-700">{{ selectedTeam?.teamName || selectedTeam?.team_name }} 的当前工单</span><b class="text-blue-700">{{ selectedTeamOpenOrders.length }} 条未闭环</b></div>
+              <p class="mt-2 text-slate-600">{{ selectedTeamMemberCount }} 名启用成员可见，班组成员接单后会自动成为责任人。</p>
+              <ul v-if="selectedTeamOpenOrders.length" class="mt-2 space-y-2 text-slate-600"><li v-for="order in selectedTeamOpenOrders.slice(0, 3)" :key="order.id" class="flex items-start justify-between gap-3 border-t border-blue-100 pt-2"><span class="min-w-0 truncate">{{ order.code || order.workOrderNo || order.id }} · {{ order.title }}</span><span class="shrink-0 text-slate-500">{{ order.status }}</span></li></ul>
+              <p v-else class="mt-2 text-slate-500">当前没有未闭环班组工单。</p>
+            </div>
             <div class="grid grid-cols-2 gap-3"><label class="text-xs font-bold text-blue-700">计划开始<input v-model="form.plannedStartAt" type="datetime-local" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"></label><label class="text-xs font-bold text-blue-700">服务时限截止<input v-model="form.dueAt" type="datetime-local" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"></label></div>
             <label class="text-xs font-bold text-blue-700">分派说明<textarea v-model="form.comment" rows="3" class="mt-1 w-full rounded-lg border border-gray-200 p-3 text-sm" placeholder="填写处理要求、交接原因或时限说明"></textarea></label>
             <button :disabled="saving" class="rounded-lg bg-blue-600 px-4 py-2.5 font-bold text-white disabled:bg-blue-300">{{ saving ? '正在分派...' : '确认分派' }}</button>
@@ -41,6 +58,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '@/api/modules'
 import AdminOperationsNav from '@/components/admin/AdminOperationsNav.vue'
+import { useAutoRefresh } from '@/composables/useAutoRefresh'
 
 const orders = ref<any[]>([])
 const users = ref<any[]>([])
@@ -49,7 +67,9 @@ const history = ref<any[]>([])
 const saving = ref(false)
 const message = ref('')
 const error = ref(false)
-const form = reactive({ workOrderId: '', teamId: '', assigneeUserId: '', assignedTeam: '', plannedStartAt: '', dueAt: '', comment: '' })
+type AssignmentType = 'USER' | 'TEAM'
+
+const form = reactive({ assignmentType: 'USER' as AssignmentType, workOrderId: '', teamId: '', assigneeUserId: '', assignedTeam: '', plannedStartAt: '', dueAt: '', comment: '' })
 const openOrders = computed(() => orders.value.filter(item => !['已关闭', '已完成'].includes(item.status)))
 const dispatchableOrders = computed(() => openOrders.value.filter(item => item.status !== '待确认'))
 const activeTeams = computed(() => teams.value.filter(team => (team.status || team.team_status || 'ACTIVE') === 'ACTIVE'))
@@ -58,6 +78,25 @@ const candidateUsers = computed(() => {
   if (!form.teamId || !activeTeams.value.length) return enabledUsers.value
   return enabledUsers.value.filter(user => String(user.teamId || '') === String(form.teamId))
 })
+const selectedUser = computed(() => users.value.find(user => String(user.id) === String(form.assigneeUserId)))
+const selectedTeam = computed(() => activeTeams.value.find(team => String(team.id) === String(form.teamId)))
+const selectedUserOpenOrders = computed(() => {
+  if (!form.assigneeUserId) return []
+  return openOrders.value.filter(item => String(item.assignedUserId || item.assigneeUserId || '') === String(form.assigneeUserId))
+})
+const selectedTeamOpenOrders = computed(() => {
+  if (!form.teamId) return []
+  const teamName = String(selectedTeam.value?.teamName || selectedTeam.value?.team_name || '')
+  return openOrders.value.filter(item => {
+    const assignedTeam = String(item.assignedTeam || item.assigned_team || '')
+    if (teamName && assignedTeam === teamName) return true
+    const assignedUserId = item.assignedUserId || item.assigneeUserId
+    const user = users.value.find(row => String(row.id) === String(assignedUserId))
+    return user?.teamId != null && String(user.teamId) === String(form.teamId)
+  })
+})
+const selectedTeamMemberCount = computed(() => candidateUsers.value.length)
+const userWorkloadCount = (userId: unknown) => openOrders.value.filter(item => String(item.assignedUserId || item.assigneeUserId || '') === String(userId)).length
 
 async function load() {
   const [orderRows, userRows, teamRows] = await Promise.all([api.getWorkOrders(), api.listUsers(), api.listMaintenanceTeams()])
@@ -66,15 +105,43 @@ async function load() {
   teams.value = Array.isArray(teamRows) ? teamRows : []
 }
 async function loadHistory() { history.value = form.workOrderId ? await api.getAssignmentHistory(form.workOrderId) as any[] : [] }
-function chooseOrder(item: any) { const user = users.value.find(row => String(row.id) === String(item.assignedUserId)); form.workOrderId = String(item.id); form.teamId = user?.teamId ? String(user.teamId) : String(activeTeams.value.find(team => (team.teamName || team.team_name) === item.assignedTeam)?.id || ''); form.assigneeUserId = item.assignedUserId ? String(item.assignedUserId) : ''; form.assignedTeam = item.assignedTeam || user?.groupName || ''; form.dueAt = item.dueAt ? String(item.dueAt).slice(0, 16) : ''; void loadHistory() }
-function teamChanged() { const team = activeTeams.value.find(item => String(item.id) === String(form.teamId)); form.assignedTeam = team?.teamName || team?.team_name || ''; if (!candidateUsers.value.some(user => String(user.id) === String(form.assigneeUserId))) form.assigneeUserId = '' }
-function assigneeChanged() { const user = users.value.find(item => String(item.id) === String(form.assigneeUserId)); if (!user) return; if (user.teamId) form.teamId = String(user.teamId); form.assignedTeam = user.groupName || user.group || form.assignedTeam }
+function setAssignmentType(type: AssignmentType) {
+  form.assignmentType = type
+  if (type === 'TEAM') {
+    form.assigneeUserId = ''
+  } else if (form.teamId && !candidateUsers.value.some(user => String(user.id) === String(form.assigneeUserId))) {
+    form.assigneeUserId = ''
+  }
+}
+function chooseOrder(item: any) {
+  const user = users.value.find(row => String(row.id) === String(item.assignedUserId))
+  form.assignmentType = item.assignedUserId ? 'USER' : item.assignedTeam ? 'TEAM' : 'USER'
+  form.workOrderId = String(item.id)
+  form.teamId = user?.teamId ? String(user.teamId) : String(activeTeams.value.find(team => (team.teamName || team.team_name) === item.assignedTeam)?.id || '')
+  form.assigneeUserId = item.assignedUserId ? String(item.assignedUserId) : ''
+  form.assignedTeam = item.assignedTeam || user?.groupName || ''
+  form.plannedStartAt = item.plannedStartAt ? String(item.plannedStartAt).slice(0, 16) : ''
+  form.dueAt = item.dueAt ? String(item.dueAt).slice(0, 16) : ''
+  void loadHistory()
+}
+function teamChanged() {
+  const team = activeTeams.value.find(item => String(item.id) === String(form.teamId))
+  form.assignedTeam = team?.teamName || team?.team_name || ''
+  if (form.assignmentType === 'TEAM' || !candidateUsers.value.some(user => String(user.id) === String(form.assigneeUserId))) form.assigneeUserId = ''
+}
+function assigneeChanged() {
+  const user = users.value.find(item => String(item.id) === String(form.assigneeUserId))
+  if (!user) return
+  form.assignmentType = 'USER'
+  if (user.teamId) form.teamId = String(user.teamId)
+  form.assignedTeam = user.groupName || user.group || form.assignedTeam
+}
 async function assignOrder() {
   saving.value = true; message.value = ''; error.value = false
   try {
-    await api.assignWorkOrder(form.workOrderId, { ...form, teamId: Number(form.teamId) || undefined, assigneeUserId: Number(form.assigneeUserId) })
+    await api.assignWorkOrder(form.workOrderId, { ...form, assignmentType: form.assignmentType, teamId: Number(form.teamId) || undefined, assigneeUserId: form.assignmentType === 'USER' ? Number(form.assigneeUserId) : undefined })
     await Promise.all([load(), loadHistory()])
-    message.value = '工单已分派，责任人可在任务中心接单。'
+    message.value = form.assignmentType === 'TEAM' ? '工单已分派给整个班组，成员可在任务中心接单。' : '工单已分派，责任人可在任务中心接单。'
   } catch (err) { error.value = true; message.value = err instanceof Error ? err.message : '工单分派失败' }
   finally { saving.value = false }
 }
@@ -83,7 +150,7 @@ async function confirmClosure(item: any) {
   message.value = ''; error.value = false
   try {
     await api.closeWorkOrder(item.id, { record: item.record || item.finalResult || '管理员已确认维修结果并闭环' })
-    if (String(form.workOrderId) === String(item.id)) Object.assign(form, { workOrderId: '', teamId: '', assigneeUserId: '', assignedTeam: '', plannedStartAt: '', dueAt: '', comment: '' })
+    if (String(form.workOrderId) === String(item.id)) Object.assign(form, { assignmentType: 'USER' as AssignmentType, workOrderId: '', teamId: '', assigneeUserId: '', assignedTeam: '', plannedStartAt: '', dueAt: '', comment: '' })
     history.value = []
     await load()
     message.value = '工单已闭环，设备最近检修日期和运行状态已同步。'
@@ -91,4 +158,5 @@ async function confirmClosure(item: any) {
 }
 function actionLabel(action: string) { return ({ ASSIGN: '分派', TRANSFER: '转派', ACCEPT: '接单', PAUSE: '暂停', RESUME: '恢复', AUTO_ASSIGN: '自动分派' } as Record<string, string>)[action] || action }
 onMounted(() => { load().catch(err => { error.value = true; message.value = err.message || '数据加载失败' }) })
+useAutoRefresh(() => load())
 </script>

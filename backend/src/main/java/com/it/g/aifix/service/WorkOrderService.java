@@ -211,6 +211,16 @@ public class WorkOrderService {
                         .eq(WorkOrder::getDeleted, 0)
                         .eq(WorkOrder::getAssignedUserId, userId), status, keyword)
         ));
+        User currentUser = userMapper.selectById(userId);
+        String teamName = currentUser == null ? "" : String.valueOf(currentUser.getGroupName() == null ? "" : currentUser.getGroupName()).trim();
+        if (!teamName.isBlank()) {
+            rows.addAll(workOrderMapper.selectList(
+                    applyWorkOrderFilters(new LambdaQueryWrapper<WorkOrder>()
+                            .eq(WorkOrder::getDeleted, 0)
+                            .isNull(WorkOrder::getAssignedUserId)
+                            .eq(WorkOrder::getAssignedTeam, teamName), status, keyword)
+            ));
+        }
         if (username != null && !username.isBlank()) {
             rows.addAll(workOrderMapper.selectList(
                     applyWorkOrderFilters(new LambdaQueryWrapper<WorkOrder>()
@@ -630,8 +640,14 @@ public class WorkOrderService {
         AuthPrincipal principal = principalOrNull();
         if (principal == null || isAdministratorOrReviewer(principal)) return;
         if (workOrder.getAssignedUserId() != null && workOrder.getAssignedUserId().equals(principal.userId())) return;
+        if (workOrder.getAssignedUserId() == null && sameTeam(workOrder, userMapper.selectById(principal.userId()))) return;
         if (workOrder.getAssignedUserId() == null && principal.username().equals(workOrder.getContact())) return;
         throw BusinessException.forbidden("只能查看分派给自己的工单");
+    }
+
+    private boolean sameTeam(WorkOrder workOrder, User user) {
+        return user != null && workOrder.getAssignedTeam() != null && !workOrder.getAssignedTeam().isBlank()
+                && workOrder.getAssignedTeam().trim().equals(String.valueOf(user.getGroupName() == null ? "" : user.getGroupName()).trim());
     }
 
     private void ensureCanModify(WorkOrder workOrder, Map<String, Object> request) {

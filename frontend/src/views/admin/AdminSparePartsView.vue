@@ -31,6 +31,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '@/api/modules'
 import AdminOperationsNav from '@/components/admin/AdminOperationsNav.vue'
+import { useAutoRefresh } from '@/composables/useAutoRefresh'
 
 const parts = ref<any[]>([]), devices = ref<any[]>([]), orders = ref<any[]>([]), transactions = ref<any[]>([]), bomItems = ref<any[]>([])
 const keyword = ref(''), message = ref(''), saving = ref(false)
@@ -54,4 +55,5 @@ async function removeBom(item: any) { if (!confirm('确认移除该物料清单�
 function isLow(item: any) { return Number(item.stock_quantity) <= Number(item.safety_stock) }
 function transactionLabel(value: string) { return ({ IN: '入库', OUT: '出库', RETURN: '退库', ADJUST: '盘点调整' } as Record<string, string>)[value] || value }
 onMounted(() => { load().catch(err => notify(err.message || '数据加载失败')) })
+useAutoRefresh(() => load())
 </script>

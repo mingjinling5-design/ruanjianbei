@@ -18,7 +18,7 @@
       </section>
 
       <section class="grid gap-5 lg:grid-cols-2">
-        <article class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm"><div class="flex items-center justify-between"><div><h2 class="font-bold">设备健康风险</h2><p class="mt-1 text-xs text-gray-500">检测值超限时从设备详情继续处置。</p></div><router-link to="/admin/devices" class="text-xs font-bold text-blue-600">设备管理</router-link></div><div class="mt-4 divide-y divide-gray-100"><div v-for="item in riskyDevices" :key="item.deviceId" class="flex items-center justify-between py-3 text-sm"><div><b>{{ item.deviceName }}</b><p class="mt-1 text-xs text-gray-400">{{ item.deviceCode }} · {{ item.recommendation }}</p></div><div class="text-right"><b :class="Number(item.score) < 60 ? 'text-red-600' : 'text-orange-600'">{{ item.score }}</b><p class="mt-1 text-xs text-gray-400">{{ item.dataMode === 'MEASUREMENT' ? '真实检测' : '状态估算' }}</p></div></div><p v-if="!riskyDevices.length" class="py-8 text-center text-sm text-gray-400">当前设备健康度正常。</p></div></article>
+        <article class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm"><div class="flex items-center justify-between"><div><h2 class="font-bold">设备健康风险</h2><p class="mt-1 text-xs text-gray-500">只根据有效测量值判断风险，缺少测量的数据单独提示。</p></div><router-link to="/admin/devices" class="text-xs font-bold text-blue-600">设备管理</router-link></div><div class="mt-4 divide-y divide-gray-100"><div v-for="item in riskyDevices" :key="item.deviceId" class="flex items-center justify-between py-3 text-sm"><div><b>{{ item.deviceName }}</b><p class="mt-1 text-xs text-gray-400">{{ item.deviceCode }} · {{ item.recommendation }}</p></div><div class="text-right"><b :class="Number(item.score) < 60 ? 'text-red-600' : 'text-orange-600'">{{ item.score }}</b><p class="mt-1 text-xs text-gray-400">{{ item.measurementCount || 0 }} 项测量指标</p></div></div><p v-if="!riskyDevices.length && !noDataDevices.length" class="py-8 text-center text-sm text-gray-400">当前没有基于真实测量值的健康风险。</p><div v-if="noDataDevices.length" class="my-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-xs text-slate-600"><div class="flex items-center justify-between gap-3"><b>待补充测量</b><span>{{ noDataDevices.length }} 台</span></div><p class="mt-1">这些设备没有有效测量记录，未参与健康评分，也不被直接标记为高风险。</p></div></div></article>
         <article class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm"><div class="flex items-center justify-between"><div><h2 class="font-bold">高频故障模式</h2><p class="mt-1 text-xs text-gray-500">用于调整预防性维护周期和备件储备。</p></div><router-link to="/admin/devices/maintenance" class="text-xs font-bold text-blue-600">维护计划</router-link></div><div class="mt-4 divide-y divide-gray-100"><div v-for="item in failureModes" :key="`${item.failureMode}-${item.failureComponent}`" class="flex items-center justify-between py-3 text-sm"><div><b>{{ item.failureMode }}</b><p class="mt-1 text-xs text-gray-400">{{ item.failureComponent || '未标记部件' }}</p></div><div class="text-right"><b>{{ item.count }} 次</b><p class="mt-1 text-xs text-gray-400">停机 {{ item.downtimeMinutes || 0 }} 分钟</p></div></div><p v-if="!failureModes.length" class="py-8 text-center text-sm text-gray-400">暂无标准化故障历史。</p></div></article>
       </section>
       <p v-if="message" class="fixed bottom-5 right-5 rounded-lg bg-slate-800 px-4 py-3 text-sm text-white shadow-lg">{{ message }}</p>
@@ -30,12 +30,14 @@
 import { computed, onMounted, ref } from 'vue'
 import { api } from '@/api/modules'
 import AdminOperationsNav from '@/components/admin/AdminOperationsNav.vue'
+import { useAutoRefresh } from '@/composables/useAutoRefresh'
 
 const health = ref<any>({ devices: [] }), reliability = ref<any>({ devices: [], failureModes: [] }), permits = ref<any[]>([]), parts = ref<any[]>([]), plans = ref<any[]>([]), orders = ref<any[]>([]), localInference = ref<any>({}), message = ref('')
 const lowStock = computed(() => parts.value.filter(item => Number(item.stock_quantity) <= Number(item.safety_stock)))
 const overdueOrders = computed(() => orders.value.filter(item => item.overdue || (item.dueAt && new Date(item.dueAt).getTime() < Date.now() && !['已关闭', '已完成'].includes(item.status))))
 const duePlans = computed(() => plans.value.filter(item => Number(item.enabled) === 1 && new Date(item.next_run_at).getTime() <= Date.now()))
-const riskyDevices = computed(() => (health.value.devices || []).filter((item: any) => item.status !== 'HEALTHY').slice(0, 6))
+const riskyDevices = computed(() => (health.value.devices || []).filter((item: any) => ['RISK', 'ATTENTION'].includes(item.status)).sort((a: any, b: any) => Number(a.score) - Number(b.score)).slice(0, 6))
+const noDataDevices = computed(() => (health.value.devices || []).filter((item: any) => item.status === 'NO_DATA'))
 const failureModes = computed(() => (reliability.value.failureModes || []).slice(0, 6))
 const systemUp = computed(() => !String(localInference.value.mode || '').includes('FALLBACK'))
 const summaryCards = computed(() => [
@@ -44,7 +46,8 @@ const summaryCards = computed(() => [
   { label: '服务时限超时', value: overdueOrders.value.length, hint: '进入工单分派', tone: 'text-red-600', to: '/admin/orders/dispatch' },
   { label: '低库存备件', value: lowStock.value.length, hint: '进入备件管理', tone: 'text-orange-600', to: '/admin/spare-parts' },
   { label: '到期维护计划', value: duePlans.value.length, hint: '进入维护计划', tone: 'text-blue-600', to: '/admin/devices/maintenance' },
-  { label: '平均健康度', value: health.value.averageScore || 0, hint: '真实检测优先', tone: 'text-green-600', to: '/admin/devices' }
+  { label: '待补充测量', value: health.value.noData ?? noDataDevices.value.length, hint: '不计入风险判断', tone: 'text-slate-600', to: '/admin/devices' },
+  { label: '平均健康度', value: health.value.averageScore ?? '--', hint: '仅统计有效测量', tone: 'text-green-600', to: '/admin/devices' }
 ])
 const priorityTasks = computed(() => [
   ...permits.value.slice(0, 3).map(item => ({ key: `permit-${item.id}`, badge: '安全许可', badgeClass: 'bg-amber-50 text-amber-700', title: item.workOrderTitle || item.work_order_no, description: `${item.deviceName || '设备'} · 操作人 ${item.operatorName || item.operator_id}`, to: '/admin/audit/permits' })),
@@ -54,4 +57,5 @@ const priorityTasks = computed(() => [
 const entries = [{ label: '工单分派', to: '/admin/orders/dispatch', icon: 'fa-solid fa-people-arrows' }, { label: '许可复核', to: '/admin/audit/permits', icon: 'fa-solid fa-shield-halved' }, { label: '备件管理', to: '/admin/spare-parts', icon: 'fa-solid fa-boxes-stacked' }, { label: '维护计划', to: '/admin/devices/maintenance', icon: 'fa-solid fa-calendar-check' }]
 async function load() { try { const rows = await Promise.all([api.getDeviceHealthOverview(), api.getReliabilityOverview(), api.listSafetyPermits({ status: 'PENDING_REVIEW' }), api.listSpareParts(), api.listPreventivePlans(), api.getWorkOrders(), api.getLocalInferenceHealth()]); [health.value, reliability.value, permits.value, parts.value, plans.value, orders.value, localInference.value] = rows as any } catch (err) { message.value = err instanceof Error ? err.message : '驾驶舱数据加载失败' } }
 onMounted(load)
+useAutoRefresh(() => load())
 </script>

@@ -31,7 +31,6 @@
                             <div>
                                 <div class="text-gray-500 text-xs">知识条目数</div>
                                 <div class="text-xl font-bold text-gray-800"><span id="kb-total">--</span> <span class="text-xs font-normal text-gray-500">条</span></div>
-                                <div id="kb-total-basis" class="text-[10px] text-gray-500 mt-0.5">依据知识库条目实时统计</div>
                             </div>
                         </div>
                         <div class="bg-orange-50/50 border border-orange-100 rounded-lg p-3 flex items-center gap-3">
@@ -406,6 +405,7 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { installLegacyNavigation, runLegacyScripts } from '@/legacy/legacyRuntime'
+import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import UserTopbarActions from '@/components/user/UserTopbarActions.vue'
 import legacy_cdn_compat_js from '@/legacy/scripts/cdn-compat.js?raw'
 import legacy_chart_data_js from '@/legacy/scripts/chart-data.js?raw'
@@ -460,7 +460,6 @@ async function refreshKnowledgeClassification() {
     setText('kb-total', String(documents.length))
     setText('kb-case-count', String(documents.filter((item: any) => item.reviewStatus === 'APPROVED' || item.status === 'APPROVED').length))
     setText('kb-guide-count', String(documents.filter((item: any) => item.vectorStatus === 'INDEXED').length))
-    setText('kb-total-basis', `真实接口 /api/knowledge/documents 返回 ${documents.length} 条`)
     setText('kb-hit-basis', `覆盖 ${categoryCounts.size} 类真实知识文档`)
 
     const categoryList = document.getElementById('knowledge-category-list')
@@ -847,6 +846,8 @@ onMounted(() => {
   root?.addEventListener('click', handleKnowledgeExampleClick)
   window.setTimeout(refreshKnowledgeClassification, 400)
 })
+
+useAutoRefresh(() => window.location.reload(), { intervalMs: 60_000 })
 
 onBeforeUnmount(() => {
   document.querySelector<HTMLElement>('.legacy-static-page')?.removeEventListener('click', handleKnowledgeExampleClick)

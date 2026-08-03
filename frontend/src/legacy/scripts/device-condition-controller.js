@@ -39,13 +39,21 @@
         if (!Object.keys(health).length) throw error;
         if (feedback) feedback.textContent = '当前离线，显示最近缓存的设备检测数据。';
       }
-      const score = Number(health.score || 0);
+      const scoreValue = health.score === undefined || health.score === null || health.score === '' ? null : Number(health.score);
+      const score = Number.isFinite(scoreValue) ? scoreValue : null;
       const riskMap = { low: '低', medium: '中', high: '高' };
       const risk = riskMap[health.riskLevel] || health.riskLevel || '--';
       const riskTag = document.getElementById('riskTag');
-      if (riskTag) riskTag.textContent = `风险${risk}`;
+      if (riskTag) riskTag.textContent = health.status === 'NO_DATA' ? '待补充测量' : `风险${risk}`;
       const mode = document.getElementById('conditionMode');
-      if (mode) mode.textContent = health.dataMode === 'MEASUREMENT' ? `真实检测健康度 ${score}` : '待录入真实检测数据';
+      if (mode) mode.textContent = health.dataMode === 'MEASUREMENT' && score !== null ? `真实检测健康度 ${score}` : '待录入真实检测数据';
+
+      if (mode) {
+        if (score === null) mode.textContent = health.dataMode === 'MEASUREMENT_UNASSESSED' ? '检测数据暂未形成可判定评分' : '待补充健康数据';
+        else if (health.dataMode === 'MEASUREMENT_AND_PROFILE') mode.textContent = '检测指标 + 台账健康度 ' + score;
+        else if (health.dataMode === 'PROFILE') mode.textContent = '台账状态健康度 ' + score;
+        else mode.textContent = '真实检测健康度 ' + score;
+      }
 
       const rows = Array.isArray(measurements) ? measurements : [];
       const list = document.getElementById('measurementList');
@@ -70,7 +78,12 @@
           grid: { left: 42, right: 20, top: 38, bottom: 30 },
           xAxis: { type: 'category', data: byTime.map(row => String(valueOf(row, 'measuredAt', 'measured_at') || '').slice(5, 16)) },
           yAxis: { type: 'value', scale: true },
-          series: [{ name: '检测值', type: 'line', smooth: true, data: byTime.map(row => Number(valueOf(row, 'value', 'metric_value') || 0)), itemStyle: { color: '#2563eb' } }]
+          series: [{ name: '检测值', type: 'line', smooth: true, data: byTime.map(row => {
+            const value = valueOf(row, 'value', 'metric_value');
+            if (value === undefined || value === null || value === '') return null;
+            const numeric = Number(value);
+            return Number.isFinite(numeric) ? numeric : null;
+          }), itemStyle: { color: '#2563eb' } }]
         }, true);
       }
     }

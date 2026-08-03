@@ -248,11 +248,19 @@ function firstText(...values: unknown[]) {
   return found === undefined ? '' : String(found).trim()
 }
 
+function requireDeviceId(value: string | number) {
+  const id = String(value ?? '').trim()
+  if (!/^\d+$/.test(id) || Number(id) <= 0) {
+    throw new Error('设备标识无效，请从设备台账重新选择设备')
+  }
+  return id
+}
+
 function normalizeDeviceStatus(value: unknown) {
   if (value === 0 || value === '0') return '停用'
   if (value === 2 || value === '2') return '检修中'
   if (value === 3 || value === '3') return '异常'
-  const text = firstText(value, '运行中')
+  const text = firstText(value, '未知')
   const upper = text.toUpperCase()
   const map: Record<string, string> = {
     ENABLED: '运行中',
@@ -277,6 +285,7 @@ function normalizeDeviceStatus(value: unknown) {
 
 function normalizeDeviceRow(item: Record<string, unknown>): DeviceRow {
   const status = normalizeDeviceStatus(item.runningStatus ?? item.statusText ?? item.deviceStatus ?? item.status)
+  const healthValue = item.health === undefined || item.health === null || item.health === '' ? null : Number(item.health)
   return {
     id: String(item.id ?? item.deviceId ?? item.deviceCode ?? item.code ?? ''),
     code: firstText(item.deviceCode, item.code, item.id),
@@ -291,6 +300,8 @@ function normalizeDeviceRow(item: Record<string, unknown>): DeviceRow {
     lastRepair: firstText(item.lastRepair, item.lastInspectionAt, item.lastMaintenanceDate),
     nextMaintenance: firstText(item.nextMaintenance, item.nextMaintenanceAt, item.nextMaintenanceDate),
     updatedAt: firstText(item.updatedAt, item.updateTime, item.modifiedAt),
+    health: healthValue !== null && Number.isFinite(healthValue) ? healthValue : undefined,
+    risk: firstText(item.risk, item.riskLevel),
     description: firstText(item.description, item.deviceDesc, item.remark),
     documents: item.attachmentOriginalName ? [String(item.attachmentOriginalName)] : [],
     lifecycle: [
@@ -931,9 +942,9 @@ export const api = {
   listDevices: (params?: Record<string, unknown>) =>
     routeRequest<DeviceRow[]>(apiRoutes.devices.getDevices, { params }),
 
-  getDeviceDetail: (id: string) =>
-    request<DeviceRow>(() => mockApi.getDevices().then(rows => rows.find(row => row.id === id) as DeviceRow), async () => {
-      const row = await http.get(`/devices/${encodeURIComponent(id)}`)
+  getDeviceDetail: (id: string | number) =>
+    request<DeviceRow>(() => mockApi.getDevices().then(rows => rows.find(row => row.id === String(id)) as DeviceRow), async () => {
+      const row = await http.get(`/devices/${encodeURIComponent(requireDeviceId(id))}`)
       return normalizeDeviceRow(row as unknown as Record<string, unknown>)
     }),
 
@@ -943,29 +954,29 @@ export const api = {
       return normalizeDeviceRow(row as unknown as Record<string, unknown>)
     }),
 
-  updateDevice: (id: string, data: Record<string, unknown>) =>
-    request<DeviceRow>(() => reservedPayload<DeviceRow>(`PUT /devices/${id}`, data), async () => {
-      const row = await http.put(`/devices/${encodeURIComponent(id)}`, normalizeDevicePayload(data))
+  updateDevice: (id: string | number, data: Record<string, unknown>) =>
+    request<DeviceRow>(() => reservedPayload<DeviceRow>(`PUT /devices/${requireDeviceId(id)}`, data), async () => {
+      const row = await http.put(`/devices/${encodeURIComponent(requireDeviceId(id))}`, normalizeDevicePayload(data))
       return normalizeDeviceRow(row as unknown as Record<string, unknown>)
     }),
 
-  getDeviceHealth: (id: string, params?: Record<string, unknown>) =>
-    routeRequest(apiRoutes.devices.getDeviceHealth, { pathParams: { id }, params }),
+  getDeviceHealth: (id: string | number, params?: Record<string, unknown>) =>
+    routeRequest(apiRoutes.devices.getDeviceHealth, { pathParams: { id: requireDeviceId(id) }, params }),
 
   getDeviceMeasurements: (id: string | number, params?: Record<string, unknown>) =>
-    routeRequest<Record<string, unknown>[]>(apiRoutes.devices.getDeviceMeasurements, { pathParams: { id }, params }),
+    routeRequest<Record<string, unknown>[]>(apiRoutes.devices.getDeviceMeasurements, { pathParams: { id: requireDeviceId(id) }, params }),
 
   addDeviceMeasurement: (id: string | number, data: Record<string, unknown>) =>
-    routeRequest<Record<string, unknown>>(apiRoutes.devices.addDeviceMeasurement, { pathParams: { id }, data }),
+    routeRequest<Record<string, unknown>>(apiRoutes.devices.addDeviceMeasurement, { pathParams: { id: requireDeviceId(id) }, data }),
 
   getDeviceHealthOverview: () =>
     routeRequest<Record<string, unknown>>(apiRoutes.devices.getDeviceHealthOverview),
 
   getDeviceReliability: (id: string | number) =>
-    routeRequest<Record<string, unknown>>(apiRoutes.devices.getDeviceReliability, { pathParams: { id } }),
+    routeRequest<Record<string, unknown>>(apiRoutes.devices.getDeviceReliability, { pathParams: { id: requireDeviceId(id) } }),
 
   getDeviceBom: (id: string | number) =>
-    routeRequest<Record<string, unknown>[]>(apiRoutes.devices.getDeviceBom, { pathParams: { id } }),
+    routeRequest<Record<string, unknown>[]>(apiRoutes.devices.getDeviceBom, { pathParams: { id: requireDeviceId(id) } }),
 
   createSafetyPermit: (data: Record<string, unknown>) =>
     routeRequest<Record<string, unknown>>(apiRoutes.operations.createSafetyPermit, { data }),

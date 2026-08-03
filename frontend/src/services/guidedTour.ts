@@ -86,7 +86,7 @@ const userModules: TourModule[] = [
   {
     id: 'user-device-detail', title: '设备检测与维护协同', summary: '录入检测值并查看管理员维护计划、工单和可靠性指标。', route: '/user/devices', icon: 'fa-chart-line',
     steps: [
-      { selector: '#measurementForm', navigateFromSelector: 'a[href*="device-detail"]', detailRoutePrefix: '/user/device-detail', emptyHint: '当前设备台账暂无可演示设备。请先由管理员建立设备档案，再重新开始本章节。', title: '录入真实检测值', purpose: '让健康分基于温度、振动、电流等真实测量，而不是固定状态估算。', action: '从设备台账进入详情，填写指标名称、编码、数值、单位、上下限和说明。', success: '提交后趋势和健康状态更新，数据来源显示真实检测。' },
+      { selector: '#measurementForm', navigateFromSelector: 'a[href*="device-detail"]', detailRoutePrefix: '/user/device-detail', emptyHint: '当前设备台账暂无可演示设备。请先由管理员建立设备档案，再重新开始本章节。', title: '录入真实检测值', purpose: '让健康分基于温度、振动、电流等真实测量，并结合设备状态、检修和保养台账。', action: '从设备台账进入详情，填写指标名称、编码、数值、单位、上下限和说明。', success: '提交后趋势和健康状态更新，评分来源会明确显示检测数据与台账数据。' },
       { selector: '#maintenancePlanList', navigateFromSelector: 'a[href*="device-detail"]', detailRoutePrefix: '/user/device-detail', emptyHint: '当前没有可打开的设备详情，因此无法演示维护计划。', title: '查看管理员维护计划', purpose: '了解周期、检修等级、责任班组和下次执行时间。', action: '核对当前设备是否有启用计划，以及计划责任人是否为本人。', success: '能够找到下次维护日期和对应自动工单。' },
       { selector: '#reliabilityStats', navigateFromSelector: 'a[href*="device-detail"]', detailRoutePrefix: '/user/device-detail', emptyHint: '当前没有可打开的设备详情，因此无法演示可靠性指标。', title: '可靠性与设备物料清单', purpose: '利用平均故障间隔、平均修复时间、停机时间和库存判断维修重点。', action: '结合历史故障与库存不足提醒，提前反馈备件或维护周期问题。', success: '能够解释设备的主要可靠性风险。' }
     ]

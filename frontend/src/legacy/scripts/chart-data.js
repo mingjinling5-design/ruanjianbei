@@ -3,6 +3,17 @@
   const devices = [];
   const knowledgeItems = [];
   const searchLogs = [];
+  const healthOverview = {
+    total: 0,
+    healthy: 0,
+    attention: 0,
+    risk: 0,
+    noData: 0,
+    coverageRate: 0,
+    averageScore: null,
+    devices: [],
+    loaded: false
+  };
 
   function unwrap(response) {
     return response && response.data !== undefined ? response.data : response;
@@ -71,7 +82,7 @@
 
   function normalizeDeviceStatus(row = {}) {
     const raw = row.deviceStatus ?? row.statusText ?? row.runStatus ?? row.runningStatus ?? row.status;
-    if (raw === undefined || raw === null || raw === '') return '运行中';
+    if (raw === undefined || raw === null || raw === '') return '未知';
     if (typeof raw === 'number') {
       if (raw === 0) return '停用';
       if (raw === 2) return '检修中';
@@ -86,7 +97,7 @@
       RUNNING: '运行中',
       NORMAL: '运行中',
       DISABLED: '停用',
-       STOPPED: '停用',
+      STOPPED: '停用',
       REPAIRING: '检修中',
       MAINTENANCE: '检修中',
       FAULT: '异常',
@@ -121,7 +132,8 @@
 
   function normalizeDevice(row = {}) {
     const status = normalizeDeviceStatus(row);
-    const healthFromRow = row.health === undefined || row.health === null || row.health === '' ? null : Number(row.health);
+    const healthValue = row.health === undefined || row.health === null || row.health === '' ? null : Number(row.health);
+    const healthFromRow = Number.isFinite(healthValue) ? healthValue : null;
     const nextMaintenance = text(row.nextMaintenance || row.nextMaintenanceDate || row.maintenanceDate, '--');
     return {
       id: text(row.deviceCode || row.code || row.id),
@@ -133,12 +145,14 @@
       status,
       area: text(row.area || row.region || row.manufacturer, '未分配'),
       dept: text(row.dept || row.department || row.useDepartment, '--'),
-      health: healthFromRow === null ? (status.includes('异常') ? 45 : status.includes('检修') ? 72 : status.includes('停用') ? 0 : 100) : healthFromRow,
+      health: healthFromRow,
       nextMaintenanceDays: row.nextMaintenanceDays == null ? daysUntil(nextMaintenance) : Number(row.nextMaintenanceDays),
       lastRepair: text(row.lastRepair || row.lastMaintenanceDate || row.lastInspectionAt || row.updatedAt, '--'),
       nextMaintenance,
-      risk: row.risk || (status.includes('异常') || status.includes('停用') ? '高' : status.includes('检修') ? '中' : '低'),
-      runtime: [status.includes('停用') ? 0 : status.includes('检修') ? 68 : status.includes('异常') ? 42 : 100]
+      risk: row.risk ?? row.riskLevel ?? null,
+      runtime: Array.isArray(row.runtime)
+        ? row.runtime.map(value => Number(value)).filter(value => Number.isFinite(value))
+        : []
     };
   }
 
@@ -158,23 +172,62 @@
 
   async function refresh() {
     const api = window.MaintenanceApi;
-    if (!api) return { workOrders, devices, knowledgeItems, searchLogs };
+    if (!api) {
+      healthOverview.loaded = true;
+      return { workOrders, devices, knowledgeItems, searchLogs, healthOverview };
+    }
     const orderLoader = localStorage.getItem('role') === 'user' && typeof api.listMyWorkOrders === 'function'
       ? () => api.listMyWorkOrders()
       : () => api.listWorkOrders();
-    const [orderResponse, deviceResponse, knowledgeResponse] = await Promise.allSettled([
+    const healthLoader = typeof api.getDeviceHealthOverview === 'function'
+      ? () => api.getDeviceHealthOverview()
+      : () => Promise.reject(new Error('设备健康总览接口不可用'));
+    healthOverview.loaded = false;
+    const [orderResponse, deviceResponse, knowledgeResponse, healthResponse] = await Promise.allSettled([
       orderLoader(),
       api.listDevices(),
-      api.listKnowledge()
+      api.listKnowledge(),
+      healthLoader()
     ]);
     if (orderResponse.status === 'fulfilled') replaceRows(workOrders, rows(orderResponse.value).map(normalizeWorkOrder));
-    if (deviceResponse.status === 'fulfilled') replaceRows(devices, rows(deviceResponse.value).map(normalizeDevice));
+    if (healthResponse.status === 'fulfilled') {
+      const payload = unwrap(healthResponse.value) || {};
+      Object.assign(healthOverview, {
+        total: Number(payload.total || 0),
+        healthy: Number(payload.healthy || 0),
+        attention: Number(payload.attention || 0),
+        risk: Number(payload.risk || 0),
+        noData: Number(payload.noData || 0),
+        coverageRate: Number(payload.coverageRate || 0),
+        averageScore: payload.averageScore == null ? null : Number(payload.averageScore),
+        devices: Array.isArray(payload.devices) ? payload.devices : []
+      });
+    }
+    if (deviceResponse.status === 'fulfilled') {
+      const normalized = rows(deviceResponse.value).map(normalizeDevice);
+      const healthByKey = new Map();
+      healthOverview.devices.forEach(item => {
+        [item.deviceId, item.deviceCode].forEach(key => {
+          if (key !== undefined && key !== null && key !== '') healthByKey.set(String(key), item);
+        });
+      });
+      normalized.forEach(device => {
+        const condition = healthByKey.get(String(device.backendId)) || healthByKey.get(String(device.code));
+        if (!condition || condition.score == null || !Number.isFinite(Number(condition.score))) return;
+        device.health = Number(condition.score);
+        device.risk = condition.riskLevel || null;
+        device.healthStatus = condition.status || null;
+        device.healthDataMode = condition.dataMode || null;
+      });
+      replaceRows(devices, normalized);
+    }
     if (knowledgeResponse.status === 'fulfilled') replaceRows(knowledgeItems, rows(knowledgeResponse.value).map(normalizeKnowledge));
     replaceRows(searchLogs, []);
+    healthOverview.loaded = true;
     if (orderResponse.status === 'rejected' && deviceResponse.status === 'rejected') {
       throw orderResponse.reason || deviceResponse.reason;
     }
-    return { workOrders, devices, knowledgeItems, searchLogs };
+    return { workOrders, devices, knowledgeItems, searchLogs, healthOverview };
   }
 
   function countBy(items, selector) {
@@ -236,9 +289,18 @@
   }
 
   function maintenanceBuckets() {
+    const values = [0, 0, 0, 0];
+    devices.forEach(device => {
+      const days = Number(device.nextMaintenanceDays);
+      if (!Number.isFinite(days)) return;
+      if (days <= 7) values[0] += 1;
+      else if (days <= 15) values[1] += 1;
+      else if (days <= 30) values[2] += 1;
+      else values[3] += 1;
+    });
     return {
       labels: ['0-7天', '8-15天', '16-30天', '30天以上'],
-      values: [0, 0, 0, 0]
+      values
     };
   }
 
@@ -257,12 +319,18 @@
   }
 
   function healthScore() {
-    if (!devices.length) return 0;
-    return Math.round(devices.filter(device => device.status === '运行中').length / devices.length * 100);
+    const overviewScore = Number(healthOverview.averageScore);
+    if (Number.isFinite(overviewScore)) return overviewScore;
+    const scores = devices
+      .map(device => Number(device.health))
+      .filter(value => Number.isFinite(value));
+    return scores.length ? Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length) : null;
   }
 
   function miniRuntimeTrend() {
-    return devices.map(device => Number(device.health || 0));
+    return devices
+      .map(device => Number(device.health))
+      .filter(value => Number.isFinite(value));
   }
 
   function knowledgeHitTrend() {
@@ -302,6 +370,7 @@
     devices,
     knowledgeItems,
     searchLogs,
+    healthOverview,
     refresh,
     normalizeWorkOrder,
     normalizeDevice,

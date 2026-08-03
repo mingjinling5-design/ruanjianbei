@@ -212,6 +212,37 @@ class WorkOrderServiceTest {
     }
 
     @Test
+    void teamMemberCanViewUnassignedTeamOrder() {
+        WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        UserMapper userMapper = mock(UserMapper.class);
+        WorkOrder workOrder = new WorkOrder();
+        workOrder.setId(14L);
+        workOrder.setWorkOrderNo("PM-TEAM-14");
+        workOrder.setTitle("班组保养工单");
+        workOrder.setAssignedTeam("机修班组");
+        workOrder.setStatus("待接单");
+        workOrder.setDeleted(0);
+        User user = new User();
+        user.setId(7L);
+        user.setGroupName("机修班组");
+        user.setTeamId(3L);
+        user.setStatus(1);
+        user.setDeleted(0);
+        when(workOrderMapper.selectById(14L)).thenReturn(workOrder);
+        when(userMapper.selectById(7L)).thenReturn(user);
+        UserContextHolder.set(new AuthPrincipal(7L, "worker", List.of("USER")));
+        WorkOrderService service = new WorkOrderService(
+                workOrderMapper, deviceMapper, userMapper, new ObjectMapper(),
+                mock(LanguageModelService.class), mock(PromptTemplateService.class), mock(JdbcTemplate.class)
+        );
+
+        Map<String, Object> result = service.detail("14");
+
+        assertThat(result).containsEntry("code", "PM-TEAM-14").containsEntry("assignedTeam", "机修班组");
+    }
+
+    @Test
     void maintenanceUserCannotCloseAssignedOrder() {
         WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
         DeviceMapper deviceMapper = mock(DeviceMapper.class);

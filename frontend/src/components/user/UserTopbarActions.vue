@@ -1,9 +1,6 @@
 <template>
   <div ref="root" class="user-topbar-actions">
-    <button type="button" class="notification-button" aria-label="打开通知中心">
-      <i class="fa-regular fa-bell text-xl"></i>
-      <span id="nav-alert-count" class="notification-badge hidden">0</span>
-    </button>
+    <NotificationBell />
 
     <div class="account-wrap">
       <button
@@ -53,6 +50,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '@/api/modules'
+import NotificationBell from '@/components/shared/NotificationBell.vue'
 
 const router = useRouter()
 const root = ref<HTMLElement | null>(null)
@@ -135,11 +133,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .user-topbar-actions { display: flex; align-items: center; gap: 12px; }
-.notification-button { position: relative; display: flex; width: 40px; height: 40px; align-items: center; justify-content: center; border-radius: 9px; color: oklch(98% 0.005 255); transition: background 150ms ease-out; }
-.notification-button:hover { background: rgba(255, 255, 255, .1); }
-.notification-button:focus-visible, .account-trigger:focus-visible { outline: 2px solid rgba(255, 255, 255, .82); outline-offset: 2px; }
-.notification-badge { position: absolute; top: -2px; right: -2px; min-width: 17px; height: 17px; align-items: center; justify-content: center; border: 2px solid #16428c; border-radius: 999px; background: #ef4444; padding: 0 3px; color: #fefcfc; font-size: 10px; font-weight: 800; }
-.notification-badge:not(.hidden) { display: flex; }
+.account-trigger:focus-visible { outline: 2px solid rgba(255, 255, 255, .82); outline-offset: 2px; }
 .account-wrap { position: relative; border-left: 1px solid rgba(255, 255, 255, .2); padding-left: 12px; }
 .account-trigger { display: flex; align-items: center; gap: 9px; border-radius: 9px; padding: 5px 8px; color: #f8fbff; text-align: left; transition: background 150ms ease-out; }
 .account-trigger:hover { background: rgba(255, 255, 255, .1); }

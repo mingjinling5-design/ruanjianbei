@@ -202,6 +202,7 @@
   byId('closeCreateBtn').addEventListener('click', () => toggleModal(false));
   byId('cancelCreateBtn').addEventListener('click', () => toggleModal(false));
   byId('createForm').addEventListener('submit', createOrder);
+  window.AifixTaskCenter = { refresh };
   window.addEventListener('resize', () => { if (typeof echarts !== 'undefined') { statusChart?.resize(); trendChart?.resize(); } });
   refresh().catch(error => { byId('emptyState').textContent = `工单加载失败：${error.message || '未知错误'}`; byId('emptyState').classList.remove('hidden'); });
 })();

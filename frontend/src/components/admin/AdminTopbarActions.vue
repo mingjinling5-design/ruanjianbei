@@ -1,8 +1,6 @@
 <template>
   <div ref="root" class="admin-topbar-actions">
-    <button type="button" class="admin-notification-button" aria-label="打开通知中心" @click="navigate('/admin/announcements')">
-      <i class="fa-regular fa-bell" aria-hidden="true"></i>
-    </button>
+    <NotificationBell :admin="true" />
 
     <div class="admin-account-root">
       <button
@@ -49,6 +47,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import NotificationBell from '@/components/shared/NotificationBell.vue'
 
 const router = useRouter()
 const root = ref<HTMLElement | null>(null)
@@ -96,24 +95,6 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .admin-topbar-actions { display: flex; align-items: center; gap: 12px; }
-
-.admin-notification-button {
-  position: relative;
-  display: flex;
-  width: 40px;
-  height: 40px;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: #f8fbff;
-  cursor: pointer;
-  font-size: 18px;
-  transition: background 150ms ease-out;
-}
-
-.admin-notification-button:hover { background: rgba(255, 255, 255, .1); }
 
 .admin-account-root {
   position: relative;
@@ -164,7 +145,6 @@ onBeforeUnmount(() => {
 .admin-account-copy i { margin-left: 4px; transition: transform 160ms cubic-bezier(.16, 1, .3, 1); }
 .rotate-180 { transform: rotate(180deg); }
 
-.admin-notification-button:focus-visible,
 .admin-account-trigger-shared:focus-visible { outline: 2px solid rgba(255, 255, 255, .82); outline-offset: 2px; }
 
 .admin-account-menu-shared {
@@ -232,7 +212,6 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .admin-notification-button,
   .admin-account-trigger-shared,
   .admin-account-copy i,
   .admin-account-menu-shared > button { transition: none; }

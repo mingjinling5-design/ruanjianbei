@@ -221,6 +221,7 @@ import { api } from '@/api/modules'
 import type { DeviceRow } from '@/types'
 import UserTopbarActions from '@/components/user/UserTopbarActions.vue'
 import legacy_notification_center_js from '@/legacy/scripts/notification-center.js?raw'
+import { useAutoRefresh } from '@/composables/useAutoRefresh'
 
 type DevicePayload = DeviceRow & Record<string, unknown>
 
@@ -248,6 +249,8 @@ type NormalizedDevice = {
   department: string
   status: string
   health: number | null
+  healthDataMode: string
+  healthBasis: string
   nextMaintenanceDays: number | null
   nextMaintenance: string
   lastRepair: string
@@ -295,7 +298,7 @@ function normalizeStatus(value: unknown) {
   if (value === 0 || value === '0') return '停用'
   if (value === 2 || value === '2') return '检修中'
   if (value === 3 || value === '3') return '异常'
-  const text = firstText(value, '运行中')
+  const text = firstText(value, '未知')
   const upper = text.toUpperCase()
   const map: Record<string, string> = {
     ENABLED: '运行中',
@@ -368,6 +371,8 @@ function normalizeDevice(row: DevicePayload): NormalizedDevice {
     department: firstText(row.department, row.dept, row.useDepartment, row.ownerDepartment, '--'),
     status,
     health,
+    healthDataMode: firstText(row.healthDataMode, row.dataMode),
+    healthBasis: firstText(row.healthBasis, row.healthDescription),
     nextMaintenanceDays: explicitDays ?? daysUntil(nextMaintenance),
     nextMaintenance,
     lastRepair: firstText(row.lastRepair, row.lastMaintenanceDate, row.lastInspectionAt, '--'),
@@ -434,6 +439,7 @@ const detailCards = computed(() => {
     { label: '所属区域', value: device.area },
     { label: '使用部门', value: device.department },
     { label: '健康分', value: formatHealth(device.health) },
+    { label: '评分依据', value: healthSourceText(device) },
     { label: '风险等级', value: device.risk || riskLabel(device) },
     { label: '最近检修', value: formatDate(device.lastRepair) },
     { label: '下次保养', value: maintenanceText(device) },
@@ -455,6 +461,7 @@ function formatHealth(value: number | null) {
 }
 
 function riskLabel(device: NormalizedDevice) {
+  if (device.health === null) return device.status === '异常' || device.status === '停用' ? '待补充测量' : '--'
   if (isAbnormal(device)) return '高'
   if (device.health !== null && device.health < 85) return '中'
   return '低'
@@ -474,12 +481,25 @@ function statusClass(status: string) {
 }
 
 function maintenanceText(device: NormalizedDevice) {
+  const date = formatDate(device.nextMaintenance)
+  if (date !== '--' && device.nextMaintenanceDays !== null) {
+    if (device.nextMaintenanceDays < 0) return date + '（已超期 ' + Math.abs(device.nextMaintenanceDays) + ' 天）'
+    if (device.nextMaintenanceDays === 0) return date + '（今天到期）'
+    return date + '（' + device.nextMaintenanceDays + ' 天后）'
+  }
   if (device.nextMaintenanceDays !== null) {
     if (device.nextMaintenanceDays < 0) return `已超期 ${Math.abs(device.nextMaintenanceDays)} 天`
     if (device.nextMaintenanceDays === 0) return '今天到期'
     return `${device.nextMaintenanceDays} 天后`
   }
   return formatDate(device.nextMaintenance)
+}
+
+function healthSourceText(device: NormalizedDevice) {
+  if (device.healthDataMode === 'MEASUREMENT_AND_PROFILE') return '检测指标 + 台账字段'
+  if (device.healthDataMode === 'MEASUREMENT') return '最新真实检测指标'
+  if (device.healthDataMode === 'PROFILE') return '运行状态/检修/保养台账'
+  return device.health === null ? '待补充真实数据' : '实际设备数据'
 }
 
 function formatDate(value: string) {
@@ -508,8 +528,33 @@ async function loadDevices() {
   error.value = ''
   detailError.value = ''
   try {
-    const payload = await api.listDevices()
-    const rows = unwrapRows(payload).map(normalizeDevice)
+    const [deviceResponse, healthResponse] = await Promise.allSettled([
+      api.listDevices(),
+      api.getDeviceHealthOverview()
+    ])
+    if (deviceResponse.status === 'rejected') throw deviceResponse.reason
+    const healthPayload = healthResponse.status === 'fulfilled' && healthResponse.value && typeof healthResponse.value === 'object'
+      ? healthResponse.value as Record<string, unknown>
+      : null
+    const healthRows = healthPayload && Array.isArray(healthPayload.devices) ? healthPayload.devices as Array<Record<string, unknown>> : []
+    const healthByKey = new Map<string, Record<string, unknown>>()
+    healthRows.forEach(row => {
+      ;[row.deviceId, row.deviceCode].forEach(key => {
+        if (key !== undefined && key !== null && key !== '') healthByKey.set(String(key), row)
+      })
+    })
+    const rows = unwrapRows(deviceResponse.value).map(normalizeDevice)
+    rows.forEach(device => {
+      const condition = healthByKey.get(String(device.id)) || healthByKey.get(String(device.code))
+      if (!condition || condition.score === undefined || condition.score === null) return
+      const score = Number(condition.score)
+      if (Number.isFinite(score)) {
+        device.health = score
+        device.risk = String(condition.riskLevel || '')
+        device.healthDataMode = firstText(condition.dataMode)
+        device.healthBasis = firstText(condition.healthBasis)
+      }
+    })
     devices.value = rows
     refreshedAt.value = new Date().toLocaleString('zh-CN', { hour12: false })
     const nextDevice = rows.find(device => device.id === selectedId.value) || rows[0] || null
@@ -533,7 +578,12 @@ async function selectDevice(device: NormalizedDevice) {
     if (requestSerial !== detailRequestSerial) return
     const rows = unwrapRows(payload)
     const raw = rows[0] || (payload as DevicePayload)
-    detailDevice.value = normalizeDevice({ ...device.raw, ...raw })
+    const normalized = normalizeDevice({ ...device.raw, ...raw, healthDataMode: device.healthDataMode, healthBasis: device.healthBasis })
+    if (normalized.health === null) normalized.health = device.health
+    if (!normalized.risk) normalized.risk = device.risk
+    if (!normalized.healthDataMode) normalized.healthDataMode = device.healthDataMode
+    if (!normalized.healthBasis) normalized.healthBasis = device.healthBasis
+    detailDevice.value = normalized
   } catch (err) {
     if (requestSerial !== detailRequestSerial) return
     detailError.value = err instanceof Error ? err.message : '设备详情加载失败'
@@ -586,6 +636,8 @@ onMounted(() => {
   loadDevices()
   installNotificationCenter()
 })
+
+useAutoRefresh(() => loadDevices())
 
   watch(filteredDevices, visibleDevices => {
     if (selectedId.value && !visibleDevices.some(device => device.id === selectedId.value)) {

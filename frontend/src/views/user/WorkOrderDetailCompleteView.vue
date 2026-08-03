@@ -162,6 +162,7 @@ import legacy_chart_data_js from '@/legacy/scripts/chart-data.js?raw'
 import legacy_api_interface_js from '@/legacy/scripts/api-interface.js?raw'
 import legacy_workorder_detail_controller_js from '@/legacy/scripts/workorder-detail-controller.js?raw'
 import legacy_workorder_operations_controller_js from '@/legacy/scripts/workorder-operations-controller.js?raw'
+import { useAutoRefresh } from '@/composables/useAutoRefresh'
 
 const router = useRouter()
 let cleanupLegacyNavigation: (() => void) | undefined
@@ -174,6 +175,12 @@ const legacyScripts = [
   { name: "workorder-operations-controller.js", source: legacy_workorder_operations_controller_js }
 ]
 
+declare global {
+  interface Window {
+    AifixWorkOrderDetail?: { refresh: () => void | Promise<unknown> }
+  }
+}
+
 onMounted(() => {
   cleanupLegacyNavigation = installLegacyNavigation(router)
   runLegacyScripts(legacyScripts)
@@ -182,6 +189,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   cleanupLegacyNavigation?.()
 })
+
+useAutoRefresh(() => window.AifixWorkOrderDetail?.refresh?.())
 </script>
 
 <style>

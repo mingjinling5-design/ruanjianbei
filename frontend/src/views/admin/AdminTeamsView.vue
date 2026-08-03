@@ -80,6 +80,7 @@
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { api } from '@/api/modules'
 import AdminOperationsNav from '@/components/admin/AdminOperationsNav.vue'
+import { useAutoRefresh } from '@/composables/useAutoRefresh'
 
 const teams = ref<any[]>([])
 const users = ref<any[]>([])
@@ -173,4 +174,5 @@ async function removeMember(member: any) {
   catch (err) { notify(err instanceof Error ? err.message : '成员移出失败', true) }
 }
 onMounted(() => { load().catch(err => notify(err instanceof Error ? err.message : '班组数据加载失败', true)) })
+useAutoRefresh(() => load())
 </script>

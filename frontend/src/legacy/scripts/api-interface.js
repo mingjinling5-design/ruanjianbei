@@ -74,6 +74,7 @@
       getDeviceStatistics: 'GET /api/devices/statistics',
       uploadDeviceAttachment: 'POST /api/devices/{id}/attachments',
       listEquipmentModels: 'GET /api/equipment/models',
+      getDeviceHealthOverview: 'GET /api/devices/health/overview',
       getDeviceHealth: 'GET /api/devices/{id}/health',
       getDeviceMeasurements: 'GET /api/devices/{id}/measurements',
       addDeviceMeasurement: 'POST /api/devices/{id}/measurements',
@@ -357,6 +358,12 @@
     if (typeof value === 'number' && Number.isInteger(value) && value > 0) return value;
     if (typeof value === 'string' && /^\d+$/.test(value.trim())) return Number(value.trim());
     return undefined;
+  }
+
+  function requireDeviceId(value) {
+    const id = asPositiveInteger(value);
+    if (!id) throw new Error('设备标识无效，请从设备台账重新选择设备');
+    return id;
   }
 
   function normalizeLookupValue(value) {
@@ -724,7 +731,7 @@
     },
 
     getDeviceDetail(id) {
-      return requestEndpoint('getDeviceDetail', { pathParams: { id } });
+      return requestEndpoint('getDeviceDetail', { pathParams: { id: requireDeviceId(id) } });
     },
 
     listWorkOrders(params = {}) {
@@ -1016,11 +1023,11 @@
     },
 
     updateDevice(id, payload = {}) {
-      return requestEndpoint('updateDevice', { pathParams: { id }, data: sanitizeDevicePayload(payload, true) });
+      return requestEndpoint('updateDevice', { pathParams: { id: requireDeviceId(id) }, data: sanitizeDevicePayload(payload, true) });
     },
 
     deleteDevice(id) {
-      return requestEndpoint('deleteDevice', { pathParams: { id } });
+      return requestEndpoint('deleteDevice', { pathParams: { id: requireDeviceId(id) } });
     },
 
     batchDevices(payload = {}) {
@@ -1034,7 +1041,7 @@
     async uploadDeviceAttachment(id, file) {
       const form = new FormData();
       if (file) form.append('file', file);
-      return requestEndpoint('uploadDeviceAttachment', { pathParams: { id }, data: form });
+      return requestEndpoint('uploadDeviceAttachment', { pathParams: { id: requireDeviceId(id) }, data: form });
     },
 
     getDeviceExportUrl(params = {}) {
@@ -1051,23 +1058,27 @@
     },
 
     getDeviceHealth(id, params = {}) {
-      return requestEndpoint('getDeviceHealth', { pathParams: { id }, params });
+      return requestEndpoint('getDeviceHealth', { pathParams: { id: requireDeviceId(id) }, params });
+    },
+
+    getDeviceHealthOverview() {
+      return requestEndpoint('getDeviceHealthOverview');
     },
 
     getDeviceMeasurements(id, params = {}) {
-      return requestEndpoint('getDeviceMeasurements', { pathParams: { id }, params });
+      return requestEndpoint('getDeviceMeasurements', { pathParams: { id: requireDeviceId(id) }, params });
     },
 
     addDeviceMeasurement(id, payload = {}) {
-      return requestEndpoint('addDeviceMeasurement', { pathParams: { id }, data: payload });
+      return requestEndpoint('addDeviceMeasurement', { pathParams: { id: requireDeviceId(id) }, data: payload });
     },
 
     getDeviceReliability(id) {
-      return requestEndpoint('getDeviceReliability', { pathParams: { id } });
+      return requestEndpoint('getDeviceReliability', { pathParams: { id: requireDeviceId(id) } });
     },
 
     getDeviceBom(id) {
-      return requestEndpoint('getDeviceBom', { pathParams: { id } });
+      return requestEndpoint('getDeviceBom', { pathParams: { id: requireDeviceId(id) } });
     },
 
     createSafetyPermit(payload = {}) {

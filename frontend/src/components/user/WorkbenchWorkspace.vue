@@ -328,6 +328,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '@/api/modules'
+import { useAutoRefresh } from '@/composables/useAutoRefresh'
 
 type TabKind = 'overview' | 'tasks' | 'devices' | 'knowledge-list' | 'workorder' | 'device' | 'knowledge' | 'attachment'
 type DataRow = Record<string, unknown>
@@ -868,6 +869,11 @@ onMounted(() => {
   window.addEventListener('aifix:open-workbench-tab', handleWorkspaceRoute)
   document.addEventListener('click', handleLegacyDocumentLink, true)
   void loadOverview()
+})
+
+useAutoRefresh(async () => {
+  await loadOverview()
+  if (activeTab.value.kind !== 'overview') await loadActiveTab()
 })
 
 onBeforeUnmount(() => {

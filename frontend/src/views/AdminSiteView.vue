@@ -571,14 +571,15 @@
           <el-form-item label="下次保养">
             <el-date-picker v-model="deviceEditForm.nextMaintenance" class="w-full" type="date" value-format="YYYY-MM-DD" placeholder="下次保养" />
           </el-form-item>
+          <el-form-item label="最近检修">
+            <el-date-picker v-model="deviceEditForm.lastRepair" class="w-full" type="date" value-format="YYYY-MM-DD" placeholder="最近检修" />
+          </el-form-item>
         </div>
-        <el-form-item label="保养计划">
-          <el-input v-model="deviceEditForm.maintenancePlan" type="textarea" :rows="3" placeholder="填写保养计划" />
+        <el-form-item label="补充说明">
+          <el-input v-model="deviceEditForm.description" type="textarea" :rows="3" maxlength="1000" show-word-limit placeholder="补充设备用途、风险提示、维护要求等信息" />
+          <div class="form-help">保存后写入设备档案，员工端刷新设备台账即可同步查看。</div>
         </el-form-item>
-        <el-form-item label="设备说明">
-          <el-input v-model="deviceEditForm.description" type="textarea" :rows="3" placeholder="填写设备说明" />
-        </el-form-item>
-        <div class="edit-time-note">保存时会自动写入系统当前时间：{{ currentSystemTime }}</div>
+        <div class="edit-time-note">最后更新时间：{{ deviceEditForm.updatedAt || '保存后由系统写入' }}。健康度依据检测指标、运行状态、检修和保养字段计算。</div>
         <div class="dialog-actions">
           <el-button @click="deviceEditDialogOpen = false">取消</el-button>
           <el-button type="primary" :loading="deviceEditSaving" @click="saveDeviceEdit">{{ deviceEditMode === 'create' ? '提交新增' : '保存修改' }}</el-button>
@@ -914,6 +915,7 @@ function openDeviceCreate() {
     status: '运行中',
     level: 'A',
     dept: '',
+    lastRepair: '',
     description: ''
   }
   deviceEditDialogOpen.value = true
@@ -1644,6 +1646,13 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 12px;
+}
+
+.form-help {
+  margin-top: 4px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .edit-time-note {

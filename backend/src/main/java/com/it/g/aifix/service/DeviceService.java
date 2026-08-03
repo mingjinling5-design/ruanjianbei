@@ -206,23 +206,6 @@ public class DeviceService {
         return device;
     }
 
-    public Map<String, Object> health(Long id) {
-        Device device = getById(id);
-        int score = Integer.valueOf(1).equals(device.getStatus()) ? 92 : 48;
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("deviceId", device.getId());
-        payload.put("deviceCode", device.getDeviceCode());
-        payload.put("deviceName", device.getDeviceName());
-        payload.put("score", score);
-        payload.put("status", score >= 80 ? "HEALTHY" : "ATTENTION");
-        payload.put("riskLevel", score >= 80 ? "low" : "medium");
-        payload.put("indicators", List.of(
-                Map.of("name", "runningStatus", "value", runningStatus(device), "score", score),
-                Map.of("name", "inspectionAdvice", "value", score >= 80 ? "scheduled inspection" : "review device status", "score", score)
-        ));
-        return payload;
-    }
-
     public List<Map<String, String>> listEquipmentModels() {
         List<Device> devices = deviceMapper.selectList(new LambdaQueryWrapper<Device>()
                 .eq(Device::getDeleted, 0)
@@ -316,7 +299,7 @@ public class DeviceService {
             device.setNextMaintenanceAt(parseDate(textValue(firstValue(body, "nextMaintenanceAt", "nextMaintenance")), "下次保养日期格式应为 yyyy-MM-dd"));
         }
         if (body.containsKey("description")) {
-            device.setDescription(text(body.get("description"), device.getDescription()));
+            device.setDescription(textValue(body.get("description")));
         }
         if (!partialBatch) {
             required(device.getDeviceName(), "设备名称不能为空");
@@ -342,7 +325,9 @@ public class DeviceService {
                 device.getLastInspectionAt() == null ? "" : device.getLastInspectionAt().toString(),
                 device.getNextMaintenanceAt() == null ? "" : device.getNextMaintenanceAt().toString(),
                 text(device.getAttachmentOriginalName(), ""),
-                text(device.getAttachmentUrl(), "")
+                text(device.getAttachmentUrl(), ""),
+                text(device.getDescription(), ""),
+                device.getUpdatedAt() == null ? "" : device.getUpdatedAt().toString()
         );
     }
 

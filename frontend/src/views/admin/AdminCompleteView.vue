@@ -1124,6 +1124,7 @@ import { onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { installLegacyNavigation, runLegacyScripts } from '@/legacy/legacyRuntime'
 import AdminOperationsNav from '@/components/admin/AdminOperationsNav.vue'
+import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import legacy_cdn_compat_js from '@/legacy/scripts/cdn-compat.js?raw'
 import legacy_api_interface_js from '@/legacy/scripts/api-interface.js?raw'
 import legacy_notification_center_js from '@/legacy/scripts/notification-center.js?raw'
@@ -1208,10 +1209,12 @@ document.addEventListener('DOMContentLoaded', function() {
     const firstCell = cells[0] || null;
     const meta = normalizeText(firstCell && firstCell.querySelector('.mt-1') ? firstCell.querySelector('.mt-1').textContent : '');
     const metaParts = meta.split(/\\s*(?:路|·|\\/|\\|)\\s*/).map(function(part) { return normalizeText(part); }).filter(Boolean);
+    const numericId = row.dataset.deviceId || ((meta.match(/(\\d+)\\s*·/) || [])[1] || '');
+    const codeNode = firstCell && firstCell.querySelector('[data-device-code]');
     return {
-      id: metaParts[0] || '',
-      code: metaParts[0] || '',
-      source: metaParts[1] || '设备台账',
+      id: numericId,
+      code: normalizeText(codeNode ? codeNode.textContent : (metaParts.length > 2 ? metaParts[0] : '')),
+      source: metaParts[metaParts.length - 1] || '设备台账',
       name: normalizeText(firstCell && firstCell.querySelector('.font-bold') ? firstCell.querySelector('.font-bold').textContent : ''),
       type: normalizeText(cells[1] ? cells[1].textContent : ''),
       area: normalizeText(cells[2] ? cells[2].textContent : ''),
@@ -1224,7 +1227,7 @@ document.addEventListener('DOMContentLoaded', function() {
   function normalizeDetail(payload, summary) {
     const detail = payload && typeof payload === 'object' ? payload : {};
     return {
-      id: normalizeText(detail.id || detail.deviceCode || detail.code || summary.id),
+      id: normalizeText(detail.id || detail.deviceId || detail.deviceCode || detail.code || summary.id),
       code: normalizeText(detail.deviceCode || detail.code || detail.id || summary.code || summary.id),
       name: normalizeText(detail.deviceName || detail.name || summary.name),
       type: normalizeText(detail.category || detail.type || summary.type),
@@ -1238,8 +1241,9 @@ document.addEventListener('DOMContentLoaded', function() {
       health: detail.health == null ? summary.health : normalizeNumber(detail.health),
       risk: normalizeText(detail.riskLevel || detail.risk || ''),
       nextMaintenanceDays: detail.nextMaintenanceDays == null ? summary.nextMaintenanceDays : normalizeNumber(detail.nextMaintenanceDays),
-      nextMaintenanceDate: normalizeText(detail.nextMaintenanceDate || detail.nextMaintenance || ''),
-      lastMaintenance: normalizeText(detail.lastMaintenanceDate || detail.lastRepair || detail.lastInspectionDate || ''),
+      nextMaintenanceDate: normalizeText(detail.nextMaintenanceAt || detail.nextMaintenanceDate || detail.nextMaintenance || ''),
+      lastMaintenance: normalizeText(detail.lastInspectionAt || detail.lastMaintenanceDate || detail.lastRepair || detail.lastInspectionDate || ''),
+      updatedAt: normalizeText(detail.updatedAt || detail.updateTime || detail.modifiedAt || ''),
       purchaseDate: normalizeText(detail.purchaseDate || detail.buyDate || ''),
       description: normalizeText(detail.description || detail.deviceDesc || ''),
       source: summary.source || '设备台账'
@@ -1276,11 +1280,12 @@ document.addEventListener('DOMContentLoaded', function() {
       ['健康分', detail.health == null ? '--' : detail.health],
       ['风险等级', riskLabel(detail)],
       ['下次保养', detail.nextMaintenanceDate || (detail.nextMaintenanceDays == null ? '--' : String(detail.nextMaintenanceDays) + ' 天')],
-      ['最近维护', detail.lastMaintenance],
+      ['最近检修', detail.lastMaintenance],
       ['设备型号', detail.model],
       ['使用部门', detail.department],
       ['责任人', detail.owner],
-      ['安装位置', detail.location]
+      ['安装位置', detail.location],
+      ['更新时间', detail.updatedAt]
     ];
 
     title.textContent = detail.name || '设备详情';
@@ -1380,6 +1385,17 @@ document.addEventListener('DOMContentLoaded', function() {
       '      <i class="fa-solid fa-xmark"></i>',
       '    </button>',
       '  </div>',
+      '  <div id="adminDeviceHealthSummary" class="mx-5 mt-4 rounded-lg border border-blue-100 bg-blue-50/60 px-4 py-3">',
+      '    <div class="flex items-center justify-between gap-3">',
+      '      <span class="text-xs font-bold text-blue-800">健康度（自动计算）</span>',
+      '      <span class="text-[11px] text-blue-600">依据检测指标及台账状态、检修、保养</span>',
+      '    </div>',
+      '    <div class="mt-2 flex items-baseline gap-3">',
+      '      <strong id="adminDeviceHealthScore" class="text-2xl font-black text-slate-900">--</strong>',
+      '      <span id="adminDeviceHealthStatus" class="text-xs font-bold text-slate-500">待补充测量</span>',
+      '      <span id="adminDeviceHealthBasis" class="text-xs text-slate-500">暂无有效检测数据</span>',
+      '    </div>',
+      '  </div>',
       '  <form id="adminDeviceEditForm" class="grid gap-3 px-5 py-4 sm:grid-cols-2">',
       '    <label class="text-xs font-bold text-blue-700">设备编号',
       '      <input name="deviceCode" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" required>',
@@ -1410,11 +1426,15 @@ document.addEventListener('DOMContentLoaded', function() {
       '    <label class="text-xs font-bold text-blue-700">最近检修',
       '      <input name="lastInspectionAt" type="date" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">',
       '    </label>',
-      '    <label class="text-xs font-bold text-blue-700 sm:col-span-2">下次保养',
+      '    <label class="text-xs font-bold text-blue-700">下次保养',
       '      <input name="nextMaintenanceAt" type="date" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">',
       '    </label>',
-      '    <label class="text-xs font-bold text-blue-700 sm:col-span-2">备注',
-      '      <textarea name="description" rows="4" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"></textarea>',
+      '    <label class="text-xs font-bold text-blue-700">最后更新时间',
+      '      <input name="updatedAt" class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm text-slate-500 focus:outline-none" readonly>',
+      '    </label>',
+      '    <label class="text-xs font-bold text-blue-700 sm:col-span-2">补充说明',
+      '      <textarea name="description" rows="4" maxlength="1000" placeholder="补充设备用途、风险提示、维护要求等信息" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm leading-6 focus:border-blue-500 focus:outline-none"></textarea>',
+      '      <span class="mt-1 block text-[11px] font-normal text-slate-400">保存后写入设备档案，员工端刷新设备台账即可同步查看。</span>',
       '    </label>',
       '  </form>',
       '  <div id="adminDeviceEditMessage" class="hidden border-t border-gray-100 px-5 py-3 text-xs font-semibold"></div>',
@@ -1429,6 +1449,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
   const form = document.getElementById('adminDeviceEditForm');
   const message = document.getElementById('adminDeviceEditMessage');
+  const healthScore = document.getElementById('adminDeviceHealthScore');
+  const healthStatus = document.getElementById('adminDeviceHealthStatus');
+  const healthBasis = document.getElementById('adminDeviceHealthBasis');
 
   function showMessage(text, type) {
     if (!message) return;
@@ -1446,6 +1469,31 @@ document.addEventListener('DOMContentLoaded', function() {
     if (message) message.classList.add('hidden');
   }
 
+  function normalizeDeviceId(value) {
+    const text = String(value == null ? '' : value).trim();
+    return /^\\d+$/.test(text) && Number(text) > 0 ? text : '';
+  }
+
+  function setHealthSummary(health) {
+    const score = health && Number.isFinite(Number(health.score)) ? Math.round(Number(health.score)) : null;
+    const statusLabels = { HEALTHY: '健康', ATTENTION: '需要关注', RISK: '高风险', NO_DATA: '待补充测量' };
+    const status = statusLabels[String(health && health.status || '').toUpperCase()] || '待补充测量';
+    const count = Number(health && health.measurementCount || 0);
+    const factorCount = Number(health && health.profileFactorCount || 0);
+    const dataMode = String(health && health.dataMode || '');
+    if (healthScore) healthScore.textContent = score == null ? '--' : score + ' 分';
+    if (healthStatus) healthStatus.textContent = status;
+    if (healthBasis) healthBasis.textContent = count > 0 ? '已纳入 ' + count + ' 项最新指标' : '暂无有效检测数据';
+    if (healthBasis) {
+      if (score == null) healthBasis.textContent = count > 0 ? '检测数据暂未形成可判定评分' : factorCount > 0 ? '台账信息不完整，暂无法判定' : '暂无可计算数据';
+      else if (dataMode === 'PROFILE') healthBasis.textContent = '依据运行状态、最近检修、下次保养计算';
+      else if (dataMode === 'MEASUREMENT_AND_PROFILE') healthBasis.textContent = '检测指标 70% + 台账状态/检修/保养 30%';
+      else healthBasis.textContent = '依据最新真实检测指标计算';
+    }
+    if (healthScore) healthScore.className = 'text-2xl font-black ' + (score == null ? 'text-slate-900' : score < 60 ? 'text-red-600' : score < 85 ? 'text-orange-600' : 'text-green-600');
+    if (healthStatus) healthStatus.className = 'text-xs font-bold ' + (status === '高风险' ? 'text-red-600' : status === '需要关注' ? 'text-orange-600' : status === '健康' ? 'text-green-600' : 'text-slate-500');
+  }
+
   function openModal() {
     modal.classList.remove('hidden');
     modal.classList.add('flex');
@@ -1461,13 +1509,19 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function extractRowSummary(row) {
     const cells = Array.from(row.children || []);
+    const deviceCell = cells[0];
+    const textFrom = (selector, fallback) => {
+      const value = deviceCell && deviceCell.querySelector(selector);
+      return value ? value.textContent.trim() : fallback;
+    };
+    const id = normalizeDeviceId(row.dataset.deviceId || row.dataset.id || (cells[0] && cells[0].textContent.match(/(\d+)\s*·/) || [])[1]);
     return {
-      id: cells[0] ? cells[0].textContent.trim() : '',
-      code: cells[0] ? cells[0].textContent.trim() : '',
-      name: cells[1] ? cells[1].textContent.trim() : '',
-      type: cells[2] ? cells[2].textContent.trim() : '',
-      area: cells[4] ? cells[4].textContent.trim() : '',
-      status: cells[6] ? cells[6].textContent.trim() : ''
+      id,
+      code: textFrom('[data-device-code]', ''),
+      name: textFrom('[data-device-name]', deviceCell && deviceCell.querySelector('.font-bold') ? deviceCell.querySelector('.font-bold').textContent.trim() : ''),
+      type: cells[1] ? cells[1].textContent.trim() : '',
+      area: cells[2] ? cells[2].textContent.trim() : '',
+      status: cells[3] ? cells[3].textContent.trim() : ''
     };
   }
 
@@ -1475,6 +1529,11 @@ document.addEventListener('DOMContentLoaded', function() {
     if (!value) return '';
     const text = String(value).trim();
     return text.length >= 10 ? text.slice(0, 10) : text;
+  }
+
+  function normalizeDateTime(value) {
+    if (!value) return '';
+    return String(value).trim().replace('T', ' ').slice(0, 19);
   }
 
   function fillForm(detail, summary) {
@@ -1487,26 +1546,36 @@ document.addEventListener('DOMContentLoaded', function() {
     form.elements.runningStatus.value = detail.runningStatus || detail.deviceStatus || detail.status || summary.status || '运行中';
     form.elements.lastInspectionAt.value = normalizeDate(detail.lastInspectionAt || detail.lastRepair || '');
     form.elements.nextMaintenanceAt.value = normalizeDate(detail.nextMaintenanceAt || detail.nextMaintenance || '');
+    form.elements.updatedAt.value = normalizeDateTime(detail.updatedAt || detail.updateTime || detail.modifiedAt || '');
     form.elements.description.value = detail.description || '';
   }
 
   async function openEditor(summary) {
-    const id = summary.id;
+    const id = normalizeDeviceId(summary.id);
     if (!id) {
-      showMessage('未找到设备标识。', 'error');
+      showMessage('设备标识无效，请从设备台账重新打开。', 'error');
       openModal();
       return;
     }
     activeId = id;
     openModal();
+    setHealthSummary(null);
     showMessage('正在加载设备详情...', 'info');
     try {
       const response = await window.MaintenanceApi.getDeviceDetail(id);
       const payload = response && Object.prototype.hasOwnProperty.call(response, 'data') ? response.data : response;
       fillForm(payload || {}, summary);
+      try {
+        const healthResponse = await window.MaintenanceApi.getDeviceHealth(id);
+        const healthPayload = healthResponse && Object.prototype.hasOwnProperty.call(healthResponse, 'data') ? healthResponse.data : healthResponse;
+        setHealthSummary(healthPayload || null);
+      } catch {
+        setHealthSummary(null);
+      }
       hideMessage();
     } catch (error) {
       fillForm({}, summary);
+      setHealthSummary(null);
       showMessage(error && error.message ? error.message : '加载设备详情失败。', 'error');
     }
   }
@@ -1568,7 +1637,12 @@ document.addEventListener('DOMContentLoaded', function() {
       modifiedAt: systemTime
     };
     try {
-      await window.MaintenanceApi.updateDevice(activeId, normalized);
+      const id = normalizeDeviceId(activeId);
+      if (!id) {
+        showMessage('设备标识无效，请关闭后从设备台账重新打开。', 'error');
+        return;
+      }
+      await window.MaintenanceApi.updateDevice(id, normalized);
       showMessage('设备已保存，正在刷新列表。', 'success');
       const refreshBtn = document.getElementById('refreshBtn');
       if (refreshBtn) refreshBtn.click();
@@ -5053,8 +5127,40 @@ function prepareLegacyScripts() {
         "      if (activeCreateType === 'device') {\n        payload.runningStatus = String(payload.runningStatus || '运行中').trim() || '运行中';\n        const systemTime = new Date().toISOString();"
       )
       .replace(
+        "    function normalizeDevice(item) {\n      return {\n        id: String(item.id || item.deviceCode || ''),\n        code: item.deviceCode || item.code || '',\n        name: item.name || item.deviceName || item.id || '未命名设备',\n        type: item.type || item.category || '未分类设备',\n        status: Number(item.status) === 0 ? '停用' : (item.deviceStatus || item.statusText || '运行中'),\n        area: item.area || item.region || item.manufacturer || '未登记区域',\n        health: item.health == null || item.health === '' ? null : Number(item.health),\n        nextMaintenanceDays: item.nextMaintenanceDays == null ? null : Number(item.nextMaintenanceDays),\n        source: '设备台账'\n      };\n    }",
+        "    function normalizeDevice(item) {\n      const health = item.health == null || item.health === '' ? null : Number(item.health);\n      return {\n        id: String(item.id ?? ''),\n        code: item.deviceCode || item.code || '',\n        name: item.deviceName || item.name || item.id || '未命名设备',\n        type: item.type || item.category || '未分类设备',\n        status: item.runningStatus || item.deviceStatus || item.statusText || (Number(item.status) === 0 ? '停用' : '未知'),\n        area: item.area || item.region || item.manufacturer || '未登记区域',\n        health: health !== null && Number.isFinite(health) ? health : null,\n        risk: item.riskLevel || item.risk || null,\n        nextMaintenanceDays: item.nextMaintenanceDays == null ? null : Number(item.nextMaintenanceDays),\n        source: '设备台账'\n      };\n    }"
+      )
+      .replace(
+        "      const [audits, workOrders, devices, knowledgeItems, libraries, users, logs] = await Promise.all([",
+        "      const [audits, workOrders, devices, knowledgeItems, libraries, users, logs, healthOverview] = await Promise.all(["
+      )
+      .replace(
+        "        adminRequest('GET', '/admin/logs')\n      ]);",
+        "        adminRequest('GET', '/admin/logs'),\n        adminRequest('GET', '/devices/health/overview').catch(() => null)\n      ]);"
+      )
+      .replace(
+        "      state.devices = (Array.isArray(devices) ? devices : []).map(normalizeDevice);",
+        "      const normalizedDevices = (Array.isArray(devices) ? devices : []).map(normalizeDevice);\n      const healthRows = Array.isArray(healthOverview?.devices) ? healthOverview.devices : [];\n      const healthById = new Map(healthRows.map(item => [String(item.deviceId ?? item.id ?? ''), item]));\n      const healthByCode = new Map(healthRows.filter(item => item.deviceCode).map(item => [String(item.deviceCode).toUpperCase(), item]));\n      state.devices = normalizedDevices.map(device => {\n        const health = healthById.get(String(device.id)) || healthByCode.get(String(device.code || '').toUpperCase());\n        if (!health) return device;\n        const score = health.score == null ? null : Number(health.score);\n        return { ...device, health: score !== null && Number.isFinite(score) ? score : null, risk: health.riskLevel || null, healthStatus: health.status || null, healthDataMode: health.dataMode || null };\n      });"
+      )
+      .replace(
+        "        <tr>\n          <td>\n            <div class=\"font-bold text-slate-900\">${escapeHtml(item.name)}</div>\n            <div class=\"mt-1 text-xs text-slate-500\">${escapeHtml(item.id)} · ${escapeHtml(item.source || '设备台账')}</div>",
+        "        <tr data-device-id=\"${escapeHtml(item.id)}\">\n          <td>\n            <div data-device-name class=\"font-bold text-slate-900\">${escapeHtml(item.name)}</div>\n            <div class=\"mt-1 text-xs text-slate-500\"><span data-device-code>${escapeHtml(item.code || '')}</span>${item.code ? ' · ' : ''}${escapeHtml(item.id)} · ${escapeHtml(item.source || '设备台账')}</div>"
+      )
+      .replace(
+        "${escapeHtml(finiteHealth(item) === null ? '未登记' : finiteHealth(item))}",
+        "${escapeHtml(finiteHealth(item) === null ? '待补充测量' : finiteHealth(item))}"
+      )
+      .replace(
         /        fileLink\.href = window\.MaintenanceApi\.getKnowledgeDocumentFileUrl\(id\);\n        fileLink\.classList\.remove\('hidden'\);/,
         "        fileLink.dataset.documentId = String(id);\n        fileLink.href = '#';\n        fileLink.classList.remove('hidden');"
+      )
+      .replace(
+        /        nextMaintenanceDays: item\.nextMaintenanceDays == null ? null : Number\(item\.nextMaintenanceDays\),/,
+        "        lastRepair: item.lastInspectionAt || item.lastRepair || '',\n        nextMaintenance: item.nextMaintenanceAt || item.nextMaintenance || '',\n        description: item.description || item.deviceDesc || item.remark || '',\n        updatedAt: item.updatedAt || item.updateTime || item.modifiedAt || '',\n        nextMaintenanceDays: item.nextMaintenanceDays == null ? null : Number(item.nextMaintenanceDays),"
+      )
+      .replace(
+        /\$\{escapeHtml\(item\.nextMaintenanceDays \?\? '-'\)\} [^<]*<\/td>/,
+        "\${escapeHtml(item.nextMaintenance || (item.nextMaintenanceDays == null ? '--' : String(item.nextMaintenanceDays) + ' ' + String.fromCharCode(22825)))}</td>"
       )
 
     return { ...script, source }
@@ -5143,6 +5249,11 @@ onMounted(() => {
 onBeforeUnmount(() => {
   cleanupAdminTabRouting?.()
   cleanupLegacyNavigation?.()
+})
+
+useAutoRefresh(() => {
+  const refreshButton = document.getElementById('refreshBtn') as HTMLButtonElement | null
+  if (refreshButton && !refreshButton.disabled) refreshButton.click()
 })
 </script>
 

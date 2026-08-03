@@ -293,6 +293,13 @@
     await Promise.allSettled([loadPermit(), loadAssignmentHistory(), loadWorkOrderSpareParts()]);
   }
 
+  window.AifixWorkOrderDetail = {
+    refresh: async () => {
+      await refreshDetail();
+      await Promise.allSettled([loadPermit(), loadAssignmentHistory(), loadWorkOrderSpareParts()]);
+    }
+  };
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(init, 180));
   else setTimeout(init, 180);
 })();

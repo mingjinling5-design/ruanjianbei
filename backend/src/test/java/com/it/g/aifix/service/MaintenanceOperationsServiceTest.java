@@ -74,6 +74,32 @@ class MaintenanceOperationsServiceTest {
     }
 
     @Test
+    void assignsWorkOrderToWholeEnabledTeam() {
+        WorkOrder order = new WorkOrder();
+        order.setId(1L);
+        order.setWorkOrderNo("WO-1");
+        order.setTitle("班组协同工单");
+        order.setPriority("高");
+        order.setStatus("待分派");
+        order.setDeleted(0);
+        when(workOrderMapper.selectById(1L)).thenReturn(order);
+        when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any(Object[].class))).thenReturn(1);
+        UserContextHolder.set(new AuthPrincipal(2L, "admin", List.of("ADMINISTRATOR")));
+
+        Map<String, Object> result = service.assignWorkOrder("1", Map.of(
+                "assignmentType", "TEAM",
+                "teamId", 3,
+                "assignedTeam", "机修班",
+                "comment", "班组协同处理"
+        ));
+
+        assertThat(result.get("assignedUserId")).isNull();
+        assertThat(result).containsEntry("assignedTeam", "机修班").containsEntry("status", "待接单");
+        verify(workOrderMapper).updateById(order);
+        verify(jdbcTemplate).update(anyString(), any(Object[].class));
+    }
+
+    @Test
     void rejectsAssignmentForCompletedOrder() {
         WorkOrder order = new WorkOrder();
         order.setId(1L);
@@ -231,7 +257,7 @@ class MaintenanceOperationsServiceTest {
                 "cycleDays", 30,
                 "enabled", 1,
                 "autoCreateOrder", 1
-        ))).hasMessageContaining("必须选择班组内责任人");
+        ))).hasMessageContaining("必须选择个人或班组负责人");
     }
 
     @Test
@@ -266,8 +292,43 @@ class MaintenanceOperationsServiceTest {
         verify(workOrderMapper).insert(captor.capture());
         assertThat(captor.getValue().getAssignedTeam()).isEqualTo("机修班组");
         assertThat(captor.getValue().getAssignedUserId()).isEqualTo(7L);
+        assertThat(captor.getValue().getStatus()).isEqualTo("待接单");
         assertThat(result).containsEntry("createdCount", 1);
         assertThat(device.getNextMaintenanceAt()).isEqualTo(next.toLocalDateTime().toLocalDate());
+    }
+
+    @Test
+    void automaticTeamPlanCreatesOrderThatTeamMembersCanAccept() {
+        Timestamp scheduled = Timestamp.valueOf(LocalDateTime.now().minusMinutes(5));
+        Timestamp next = Timestamp.valueOf(LocalDateTime.now().plusDays(30));
+        Map<String, Object> plan = Map.ofEntries(
+                Map.entry("id", 22L), Map.entry("device_id", 5L), Map.entry("plan_name", "班组月度保养"),
+                Map.entry("instructions", "检查风机与接线"), Map.entry("assignedTeam", "机修班组"),
+                Map.entry("priority", "中"), Map.entry("next_run_at", scheduled),
+                Map.entry("cycle_days", 30), Map.entry("auto_create_order", 1)
+        );
+        Device device = new Device();
+        device.setId(5L);
+        device.setDeviceName("循环泵");
+        device.setDeviceModel("P-100");
+        device.setDeleted(0);
+        when(deviceMapper.selectById(5L)).thenReturn(device);
+        when(jdbcTemplate.queryForList(anyString(), any(Object[].class))).thenReturn(List.of(plan));
+        when(jdbcTemplate.update(anyString(), any(Object[].class))).thenReturn(1);
+        when(jdbcTemplate.queryForObject(anyString(), eq(Timestamp.class), any(Object[].class))).thenReturn(next);
+        when(workOrderMapper.insert(any(WorkOrder.class))).thenAnswer(invocation -> {
+            invocation.getArgument(0, WorkOrder.class).setId(32L);
+            return 1;
+        });
+        UserContextHolder.set(new AuthPrincipal(2L, "admin", List.of("ADMINISTRATOR")));
+
+        service.runDuePreventivePlans();
+
+        ArgumentCaptor<WorkOrder> captor = ArgumentCaptor.forClass(WorkOrder.class);
+        verify(workOrderMapper).insert(captor.capture());
+        assertThat(captor.getValue().getAssignedTeam()).isEqualTo("机修班组");
+        assertThat(captor.getValue().getAssignedUserId()).isNull();
+        assertThat(captor.getValue().getStatus()).isEqualTo("待接单");
     }
 
     @Test
