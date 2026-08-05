@@ -329,7 +329,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '@/api/modules'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
-import { workOrderProgress } from '@/services/workOrderStatus'
+import { normalizeWorkOrderRow, normalizeWorkOrderStatus, workOrderProgress } from '@/services/workOrderStatus'
 
 type TabKind = 'overview' | 'tasks' | 'devices' | 'knowledge-list' | 'workorder' | 'device' | 'knowledge' | 'attachment'
 type DataRow = Record<string, unknown>
@@ -395,7 +395,7 @@ const focusOrders = computed(() => [...activeOrders.value]
   .sort((left, right) => Date.parse(rowText(right, ['dueAt', 'submitTime', 'createdAt'], '')) - Date.parse(rowText(left, ['dueAt', 'submitTime', 'createdAt'], '')))
   .slice(0, 4))
 const recentKnowledge = computed(() => [...knowledgeDocuments.value].slice(0, 5))
-const statusRows = computed(() => ['待处理', '处理中', '待确认', '已关闭'].map((label) => ({
+const statusRows = computed(() => ['待分派', '待接单', '待处理', '处理中', '已暂停', '等待备件', '待确认', '已完成', '已关闭'].map((label) => ({
   label,
   count: workOrders.value.filter((order) => rowText(order, ['status'], '') === label).length
 })))
@@ -416,7 +416,7 @@ const currentOrderMeta = computed(() => {
 })
 const currentOrderProgress = computed(() => {
   if (!currentOrder.value) return 0
-  const status = rowText(currentOrder.value, ['status'], '')
+  const status = normalizeWorkOrderStatus(rowText(currentOrder.value, ['status'], ''), currentOrder.value.acceptedAt || currentOrder.value.accepted_at)
   return workOrderProgress(status, currentOrder.value.progress, currentOrder.value.acceptedAt || currentOrder.value.accepted_at)
 })
 
@@ -544,7 +544,7 @@ async function loadOverview() {
   ])
 
   const [ordersResult, devicesResult, knowledgeResult] = requests
-  if (ordersResult.status === 'fulfilled') workOrders.value = rows(ordersResult.value)
+  if (ordersResult.status === 'fulfilled') workOrders.value = rows(ordersResult.value).map((row) => normalizeWorkOrderRow(row))
   if (devicesResult.status === 'fulfilled') devices.value = rows(devicesResult.value)
   if (knowledgeResult.status === 'fulfilled') knowledgeDocuments.value = rows(knowledgeResult.value)
 

@@ -66,22 +66,6 @@
             </button>
           </div>
           <p class="copilot-answer">{{ bootstrapAnswer }}</p>
-          <div class="copilot-sop-card">
-            <div class="copilot-sop-heading">
-              <span>SOP 步骤 1</span>
-              <strong>{{ sopTitle }}</strong>
-            </div>
-            <p><b>安全提示：</b>{{ sopDescription }}</p>
-            <div class="copilot-sop-actions">
-              <button type="button" :disabled="Boolean(sopFeedback) || streaming" @click="submitSopFeedback('检查结果正常')">
-                <i class="fa-solid fa-check" aria-hidden="true"></i>检查结果正常
-              </button>
-              <button type="button" :disabled="Boolean(sopFeedback) || streaming" @click="submitSopFeedback('检查发现异常')">
-                <i class="fa-solid fa-xmark" aria-hidden="true"></i>检查发现异常
-              </button>
-            </div>
-            <p v-if="sopFeedback" class="copilot-sop-result"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>已反馈：{{ sopFeedback }}</p>
-          </div>
         </div>
       </section>
 
@@ -233,7 +217,6 @@ const contextError = ref('')
 const chatError = ref('')
 const streaming = ref(false)
 const historyOpen = ref(false)
-const sopFeedback = ref('')
 const chatScroller = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -285,10 +268,6 @@ const bootstrapAnswer = computed(() => {
   }
   return `已关联当前工单。当前故障现象为“${problem}”。请先完成安全隔离，再根据关联资料核对供电、负载、连接与保护状态。`
 })
-const sopTitle = computed(() => /E001|过流/i.test(orderProblem(focusOrder.value)) ? '测量 U/V/W 输出端电阻' : '确认设备状态与安全隔离')
-const sopDescription = computed(() => /E001|过流/i.test(orderProblem(focusOrder.value))
-  ? '操作前必须断电并执行上锁挂牌。脱开电机侧端子后，测量输出端相间电阻是否平衡。'
-  : '确认设备已停机并完成能量隔离，记录面板代码、指示灯状态和现场异常现象。')
 const canSend = computed(() => !streaming.value && (Boolean(draft.value.trim()) || attachments.value.some((attachment) => attachment.status === 'ready')))
 
 function unwrap(value: unknown): unknown {
@@ -421,20 +400,12 @@ function openAttachment(attachment: UploadedAttachment) {
 
 function handleDeviceChange() {
   localStorage.setItem(DEVICE_STORAGE_KEY, selectedDeviceId.value)
-  sopFeedback.value = ''
   messages.value.push({
     id: createId('system'),
     role: 'system',
     content: `已切换到 ${deviceDisplayName(currentDevice.value || {})}，工单与知识上下文已更新。`
   })
   void scrollToBottom()
-}
-
-function submitSopFeedback(result: string) {
-  if (sopFeedback.value || streaming.value) return
-  sopFeedback.value = result
-  draft.value = `SOP 步骤 1 已完成，${result}。请结合当前工单继续给出下一步排查建议。`
-  void sendMessage()
 }
 
 function setMessage(id: string, patch: Partial<CopilotMessage>) {
@@ -612,7 +583,6 @@ function startNewConversation() {
   archiveCurrentConversation()
   messages.value = []
   conversationId.value = ''
-  sopFeedback.value = ''
   chatError.value = ''
   localStorage.removeItem(CONVERSATION_STORAGE_KEY)
   historyOpen.value = false
@@ -726,19 +696,6 @@ onBeforeUnmount(() => {
 .copilot-source-strip strong { color: oklch(0.32 0.03 255); font-size: 12px; }
 .copilot-source-strip small { margin-top: 4px; color: oklch(0.58 0.02 250); font-size: 10px; }
 .copilot-answer { color: oklch(0.35 0.03 255) !important; font-size: 13px !important; line-height: 1.8 !important; white-space: pre-wrap; }
-.copilot-sop-card { margin-top: 16px; border: 1px solid oklch(0.87 0.04 255); border-radius: 12px; background: oklch(0.975 0.013 250); padding: 13px; }
-.copilot-sop-heading { display: flex; align-items: center; gap: 9px; }
-.copilot-sop-heading span { border-radius: 5px; background: oklch(0.56 0.2 263); padding: 3px 7px; color: oklch(0.98 0.01 260); font-size: 10px; font-weight: 800; }
-.copilot-sop-heading strong { color: oklch(0.32 0.03 255); font-size: 12px; }
-.copilot-sop-card > p { margin: 10px 0 12px; color: oklch(0.46 0.025 250); font-size: 11px; line-height: 1.65; }
-.copilot-sop-card > p b { color: oklch(0.53 0.18 28); }
-.copilot-sop-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.copilot-sop-actions button { border: 1px solid oklch(0.84 0.018 250); border-radius: 8px; background: oklch(0.995 0.004 250); padding: 8px; color: oklch(0.4 0.03 250); font-size: 11px; font-weight: 750; cursor: pointer; }
-.copilot-sop-actions button:first-child i { color: oklch(0.59 0.16 150); }
-.copilot-sop-actions button:last-child i { color: oklch(0.58 0.19 28); }
-.copilot-sop-actions button:hover:not(:disabled), .copilot-sop-actions button:focus-visible:not(:disabled) { border-color: oklch(0.68 0.1 260); background: oklch(0.96 0.025 255); outline: none; }
-.copilot-sop-actions button:disabled { cursor: not-allowed; opacity: .55; }
-.copilot-sop-result { color: oklch(0.48 0.14 150) !important; font-weight: 700; }
 .copilot-system-message { display: flex; align-items: center; gap: 7px; margin: 14px auto 20px; color: oklch(0.57 0.025 250); font-size: 11px; text-align: center; }
 .copilot-thinking { display: flex; flex-direction: column; gap: 8px; padding: 4px 0; }
 .copilot-thinking span { height: 10px; border-radius: 5px; background: oklch(0.92 0.022 255); animation: copilotPulse 1.2s ease-in-out infinite; }

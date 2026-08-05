@@ -36,7 +36,7 @@
             </div>
             <select id="statusFilter" class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-600 outline-none">
               <option value="">全部状态</option>
-              <option>待分派</option><option>待接单</option><option>待处理</option><option>处理中</option><option>待确认</option><option>已关闭</option>
+              <option>待分派</option><option>待接单</option><option>待处理</option><option>处理中</option><option>已暂停</option><option>等待备件</option><option>待确认</option><option>已完成</option><option>已关闭</option>
             </select>
             <select id="priorityFilter" class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-600 outline-none">
               <option value="">全部优先级</option>

@@ -31,6 +31,7 @@ import { computed, onMounted, ref } from 'vue'
 import { api } from '@/api/modules'
 import AdminOperationsNav from '@/components/admin/AdminOperationsNav.vue'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
+import { normalizeWorkOrderRow } from '@/services/workOrderStatus'
 
 const health = ref<any>({ devices: [] }), reliability = ref<any>({ devices: [], failureModes: [] }), permits = ref<any[]>([]), parts = ref<any[]>([]), plans = ref<any[]>([]), orders = ref<any[]>([]), localInference = ref<any>({}), message = ref('')
 const lowStock = computed(() => parts.value.filter(item => Number(item.stock_quantity) <= Number(item.safety_stock)))
@@ -55,7 +56,7 @@ const priorityTasks = computed(() => [
   ...lowStock.value.slice(0, 3).map(item => ({ key: `part-${item.id}`, badge: '低库存', badgeClass: 'bg-orange-50 text-orange-700', title: item.part_name, description: `${item.part_code} · 库存 ${item.stock_quantity} / 安全库存 ${item.safety_stock}`, to: '/admin/spare-parts' }))
 ].slice(0, 8))
 const entries = [{ label: '工单分派', to: '/admin/orders/dispatch', icon: 'fa-solid fa-people-arrows' }, { label: '许可复核', to: '/admin/audit/permits', icon: 'fa-solid fa-shield-halved' }, { label: '备件管理', to: '/admin/spare-parts', icon: 'fa-solid fa-boxes-stacked' }, { label: '维护计划', to: '/admin/devices/maintenance', icon: 'fa-solid fa-calendar-check' }]
-async function load() { try { const rows = await Promise.all([api.getDeviceHealthOverview(), api.getReliabilityOverview(), api.listSafetyPermits({ status: 'PENDING_REVIEW' }), api.listSpareParts(), api.listPreventivePlans(), api.getWorkOrders(), api.getLocalInferenceHealth()]); [health.value, reliability.value, permits.value, parts.value, plans.value, orders.value, localInference.value] = rows as any } catch (err) { message.value = err instanceof Error ? err.message : '驾驶舱数据加载失败' } }
+async function load() { try { const rows = await Promise.all([api.getDeviceHealthOverview(), api.getReliabilityOverview(), api.listSafetyPermits({ status: 'PENDING_REVIEW' }), api.listSpareParts(), api.listPreventivePlans(), api.getWorkOrders(), api.getLocalInferenceHealth()]); health.value = rows[0] as any; reliability.value = rows[1] as any; permits.value = rows[2] as any; parts.value = rows[3] as any; plans.value = rows[4] as any; orders.value = (Array.isArray(rows[5]) ? rows[5] : []).map((row: any) => normalizeWorkOrderRow(row)); localInference.value = rows[6] as any; } catch (err) { message.value = err instanceof Error ? err.message : '驾驶舱数据加载失败' } }
 onMounted(load)
 useAutoRefresh(() => load())
 </script>

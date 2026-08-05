@@ -180,10 +180,6 @@ export const apiRoutes = {
     getNotifications: { method: 'GET', path: '/notifications' },
     markNotificationRead: { method: 'POST', path: '/notifications/{id}/read' }
   },
-  sop: {
-    getSopTemplate: { method: 'GET', path: '/sop/template' },
-    submitSopRecord: { method: 'POST', path: '/sop/record' }
-  },
   account: {
     getCurrentProfile: { method: 'GET', path: '/users/me' },
     updateCurrentProfile: { method: 'PUT', path: '/users/me' },
@@ -1095,12 +1091,6 @@ export const api = {
 
   generateGuideFromSearch: (data?: Record<string, unknown>) =>
     request<GuideStep[]>(() => mockApi.generateGuideFromSearch(data), () => http.post('/workflow/generate-guide', data)),
-
-  getSopTemplate: (deviceModel: string, inspectionLevel: string) =>
-    routeRequest<Record<string, unknown>>(apiRoutes.sop.getSopTemplate, { params: { deviceModel, inspectionLevel } }),
-
-  submitSopRecord: (data: Record<string, unknown>) =>
-    routeRequest<Record<string, unknown>>(apiRoutes.sop.submitSopRecord, { data }),
 
   getKnowledgeGraph: (params?: Record<string, unknown>) =>
     routeRequest<Record<string, unknown>>(apiRoutes.knowledge.getKnowledgeGraph, { params }),

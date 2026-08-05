@@ -123,27 +123,6 @@
               <button id="closeSafetyPermitBtn" type="button" class="mt-2 hidden w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm font-bold text-amber-700">作业结束并关闭许可证</button>
               <p id="safetyPermitHint" class="mt-2 text-[11px] leading-5 text-gray-500"></p>
             </section>
-            <section class="rounded-xl border border-emerald-100 bg-emerald-50/50 p-4">
-              <div class="flex items-start justify-between gap-3">
-                <div>
-                  <h2 class="text-lg font-bold">标准作业指引</h2>
-                  <p class="mt-1 text-xs leading-5 text-gray-600">按设备型号和检修等级加载标准作业指引，完成安全确认后提交执行记录。</p>
-                </div>
-                <span id="sopStatusTag" class="rounded-full border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-bold text-gray-500">未加载</span>
-              </div>
-              <div class="mt-3 grid grid-cols-[1fr_auto] gap-2">
-                <select id="sopLevelSelect" class="rounded-lg border border-emerald-100 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-emerald-400">
-                  <option value="A">一级检修</option>
-                  <option value="B">二级检修</option>
-                  <option value="C">三级检修</option>
-                </select>
-                <button id="loadSopBtn" type="button" class="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700">加载作业指引</button>
-              </div>
-              <p id="sopMeta" class="mt-2 text-[11px] text-gray-500">等待选择检修等级</p>
-              <div id="sopSteps" class="mt-3 space-y-3"></div>
-              <button id="submitSopBtn" type="button" class="mt-4 hidden w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-700">提交作业指引执行记录</button>
-              <p id="sopHint" class="mt-2 text-[11px] leading-5 text-gray-500"></p>
-            </section>
             <h2 class="text-lg font-bold">处理进度</h2>
             <div id="timeline" class="mt-4 space-y-5 text-sm"></div>
             <div id="stepActionPanel" class="mt-6 rounded-lg border border-blue-100 bg-blue-50/60 p-4"></div>

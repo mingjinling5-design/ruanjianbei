@@ -1,6 +1,6 @@
 type OfflineOperation = {
   id?: string
-  type: 'maintenance-event' | 'device-measurement' | 'sop-record' | 'work-order-update'
+  type: 'maintenance-event' | 'device-measurement' | 'work-order-update'
   workOrderId?: string
   deviceId?: string
   payload: Record<string, unknown>
@@ -53,7 +53,6 @@ async function flush() {
       try {
         if (item.type === 'maintenance-event') await request(`/api/work-orders/${encodeURIComponent(item.workOrderId || '')}/maintenance-event`, 'POST', item.payload, item.id)
         else if (item.type === 'device-measurement') await request(`/api/devices/${encodeURIComponent(item.deviceId || '')}/measurements`, 'POST', item.payload, item.id)
-        else if (item.type === 'sop-record') await request('/api/sop/record', 'POST', item.payload, item.id)
         else if (item.type === 'work-order-update') await request(`/api/work-orders/${encodeURIComponent(item.workOrderId || '')}`, 'PUT', item.payload, item.id)
       } catch (error) {
         remaining.push({ ...item, attempts: Number(item.attempts || 0) + 1, lastAttemptAt: new Date().toISOString(), lastError: error instanceof Error ? error.message : String(error) })

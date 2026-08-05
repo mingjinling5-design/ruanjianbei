@@ -40,29 +40,36 @@
     return new Date().toISOString().slice(5, 10);
   }
 
-  function normalizeStatus(value) {
+  function normalizeStatus(value, acceptedAt) {
+    if (window.AifixWorkOrderStatus?.normalize) {
+      return window.AifixWorkOrderStatus.normalize(value, acceptedAt);
+    }
     const status = text(value, '待处理');
     const aliases = {
+      PENDING_ASSIGNMENT: '待分派',
+      UNASSIGNED: '待分派',
       PENDING: '待处理',
+      ASSIGNED: '待接单',
+      PENDING_ACCEPT: '待接单',
       PROCESSING: '处理中',
       IN_PROGRESS: '处理中',
+      PAUSED: '已暂停',
+      WAITING_PARTS: '等待备件',
       CONFIRMING: '待确认',
       TO_CONFIRM: '待确认',
       CLOSED: '已关闭',
-      COMPLETED: '已关闭'
+      COMPLETED: '已完成'
     };
-    return aliases[status] || status;
+    let normalized = aliases[status.toUpperCase()] || status;
+    if (acceptedAt && ['待分派', '待接单', '待处理'].includes(normalized)) normalized = '处理中';
+    return ['待分派', '待接单', '待处理', '处理中', '已暂停', '等待备件', '待确认', '已完成', '已关闭'].includes(normalized)
+      ? normalized
+      : '待处理';
   }
 
   function normalizeWorkOrder(row = {}) {
     const acceptedAt = text(row.acceptedAt || row.accepted_at || row.acceptedTime || row.accepted_time);
-    const rawStatus = normalizeStatus(row.status);
-    // acceptedAt is written when the worker takes ownership. Older rows can
-    // still carry 待接单/待分派/待处理, so the employee UI must not render
-    // them as unaccepted after the acceptance has already been persisted.
-    const status = acceptedAt && ['待分派', '待接单', '待处理'].includes(rawStatus)
-      ? '处理中'
-      : rawStatus;
+    const status = normalizeStatus(row.status, acceptedAt);
     const progressForStatus = window.AifixWorkOrderStatus?.progress || ((value, explicit) => {
       const map = { '待分派': 5, '待接单': 10, '待处理': 20, '处理中': 55, '已暂停': 55, '等待备件': 55, '待确认': 90, '已完成': 100, '已关闭': 100 };
       return map[value] ?? (Number.isFinite(Number(explicit)) ? Math.min(100, Math.max(0, Number(explicit))) : 0);
@@ -267,7 +274,7 @@
   }
 
   function statusDistribution(orders = workOrders) {
-    const statuses = ['待处理', '处理中', '待确认', '已关闭'];
+    const statuses = ['待分派', '待接单', '待处理', '处理中', '已暂停', '等待备件', '待确认', '已完成', '已关闭'];
     const counts = countBy(orders, 'status');
     return statuses.map(status => ({ name: status, value: counts[status] || 0 }));
   }

@@ -1671,7 +1671,7 @@ document.addEventListener('DOMContentLoaded', function() {
   let deviceLoadPromise = null;
   let lastAutoTitle = '';
 
-  const statuses = ['待处理', '处理中', '待确认', '已关闭'];
+  const statuses = ['待分派', '待接单', '待处理', '处理中', '已暂停', '等待备件', '待确认', '已完成', '已关闭'];
   const priorities = ['紧急', '高', '中', '低'];
   const teams = ['未分配', '机修班组', '电气班组', '仪控班组', '综合检修班组'];
   const sources = [{ value: '人工创建', label: '人工创建' }, { value: 'AI 生成', label: '智能生成' }];
@@ -1709,15 +1709,17 @@ document.addEventListener('DOMContentLoaded', function() {
     select.value = text || select.options[0]?.value || '';
   }
 
-  function progressByStatus(status) {
-    return window.AifixWorkOrderStatus?.progress(status) ?? ({ '待分派': 5, '待接单': 10, '待处理': 20, '处理中': 55, '已暂停': 55, '等待备件': 55, '待确认': 90, '已完成': 100, '已关闭': 100 }[status] || 0);
+  function progressByStatus(status, acceptedAt) {
+    const normalized = window.AifixWorkOrderStatus?.normalize(status, acceptedAt) || status;
+    return window.AifixWorkOrderStatus?.progress(normalized, undefined, acceptedAt) ?? ({ '待分派': 5, '待接单': 10, '待处理': 20, '处理中': 55, '已暂停': 55, '等待备件': 55, '待确认': 90, '已完成': 100, '已关闭': 100 }[normalized] || 0);
   }
 
   function statusChipClass(status) {
-    if (status === '待处理' || status === '紧急') return 'chip-orange';
-    if (status === '已关闭') return 'chip-green';
-    if (status === '处理中') return 'chip-blue';
-    if (status === '已驳回') return 'chip-red';
+    const normalized = window.AifixWorkOrderStatus?.normalize(status) || status;
+    if (['待分派', '待接单', '待处理', '已暂停', '等待备件', '紧急'].includes(normalized)) return 'chip-orange';
+    if (['已关闭', '已完成'].includes(normalized)) return 'chip-green';
+    if (['处理中', '待确认'].includes(normalized)) return 'chip-blue';
+    if (normalized === '已驳回') return 'chip-red';
     return 'chip-gray';
   }
 
@@ -2070,7 +2072,10 @@ document.addEventListener('DOMContentLoaded', function() {
       deviceDescription: firstText(data.deviceDescription, snapshot.description),
       problemDesc: firstText(data.problemDesc, data.fault, base.problemDesc, base.fault),
       faultPhenomenon: firstText(data.faultPhenomenon, data.problemDesc, base.faultPhenomenon, base.problemDesc, base.fault),
-      status: firstText(data.status, base.status, '待处理'),
+      status: window.AifixWorkOrderStatus?.normalize(
+        firstText(data.status, base.status, '待处理'),
+        firstText(data.acceptedAt, base.acceptedAt)
+      ) || firstText(data.status, base.status, '待处理'),
       priority: firstText(data.priority, base.priority, '中'),
       contact: firstText(data.assignedTeam, data.contact, data.team, base.assignedTeam, base.contact, base.team, '未分配'),
       contactPhone: firstText(data.contactPhone, base.contactPhone),
@@ -2170,10 +2175,13 @@ document.addEventListener('DOMContentLoaded', function() {
   function syncVisibleDetail(payload) {
     const detailModal = document.getElementById('orderDetailModal');
     if (!detailModal || detailModal.classList.contains('hidden')) return;
-    const status = firstText(payload.status, form.elements.status.value);
+    const acceptedAt = firstText(payload.acceptedAt, form.elements.acceptedAt?.value);
+    const status = window.AifixWorkOrderStatus?.normalize(
+      firstText(payload.status, form.elements.status.value), acceptedAt
+    ) || firstText(payload.status, form.elements.status.value);
     const priority = firstText(payload.priority, form.elements.priority.value);
     const team = firstText(payload.contact, payload.team, form.elements.contact.value);
-    const progress = progressByStatus(status);
+    const progress = progressByStatus(status, acceptedAt);
     const setText = function(id, value) {
       const node = document.getElementById(id);
       if (node) node.textContent = value || '-';
@@ -5409,6 +5417,14 @@ function prepareLegacyScripts() {
       .replace(
         "    return { '待处理': 20, '处理中': 55, '待确认': 85, '已关闭': 100 }[status] || 0;\n",
         "    return window.AifixWorkOrderStatus?.progress(status) ?? ({ '待分派': 5, '待接单': 10, '待处理': 20, '处理中': 55, '已暂停': 55, '等待备件': 55, '待确认': 90, '已完成': 100, '已关闭': 100 }[status] || 0);\n"
+      )
+      .replace(
+        "        status: item.status || '待处理',\n        team:",
+        "        status: window.AifixWorkOrderStatus?.normalize(item.status, item.acceptedAt || item.accepted_at) || item.status || '待处理',\n        acceptedAt: item.acceptedAt || item.accepted_at || '',\n        team:"
+      )
+      .replace(
+        "      state.workOrders = (Array.isArray(workOrders) ? workOrders : []).map(normalizeOrder);",
+        "      state.workOrders = (Array.isArray(workOrders) ? workOrders : []).map(normalizeOrder).map(item => {\n        const acceptedAt = item.acceptedAt || item.accepted_at || '';\n        const status = window.AifixWorkOrderStatus?.normalize(item.status, acceptedAt) || item.status || '待处理';\n        return { ...item, status, acceptedAt, progress: window.AifixWorkOrderStatus?.progress(status, item.progress, acceptedAt) ?? item.progress };\n      });"
       )
 
     return { ...script, source }

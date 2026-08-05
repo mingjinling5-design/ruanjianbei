@@ -45,7 +45,7 @@ const userModules: TourModule[] = [
       { selector: 'main', title: '工作台整体流程', purpose: '把设备信息、故障描述、多模态材料和 智能建议组合成可执行检修流程。', action: '先选设备，再描述现象，最后发起诊断。不要跳过设备型号和现场参数。', success: '当前会话中显示正确设备和故障上下文。' },
       { selector: 'select, [data-device-selector]', title: '选择真实设备', purpose: '让智能系统使用正确的设备型号、状态和历史记录。', action: '从设备台账选择目标设备，核对名称、型号和区域。', success: '页面显示的设备与现场铭牌一致。', caution: '设备选择错误会导致知识引用和检修步骤偏离。' },
       { selector: 'textarea, input[placeholder*="故障"], input[placeholder*="问题"]', title: '描述故障现象', purpose: '给检索和诊断提供足够的可验证条件。', action: '写明报警码、温度、振动、电流、发生时间、工况和已采取措施。', success: '描述至少包含“设备 + 现象 + 参数或报警 + 时间/工况”。' },
-      { selector: '.chat-composer, button[type="submit"]', title: '提交诊断并核对依据', purpose: '获得带知识来源、风险提醒和处理步骤的建议。', action: '提交后先阅读风险提醒，再核对引用来源，最后决定是否生成或更新工单。', success: '建议包含可追溯知识来源，且高风险操作未被直接执行。', caution: '智能建议是辅助信息，涉及高风险作业必须按许可证和 标准作业指引 执行。' }
+      { selector: '.chat-composer, button[type="submit"]', title: '提交诊断并核对依据', purpose: '获得带知识来源、风险提醒和处理步骤的建议。', action: '提交后先阅读风险提醒，再核对引用来源，最后决定是否生成或更新工单。', success: '建议包含可追溯知识来源，且高风险操作未被直接执行。', caution: '智能建议是辅助信息，涉及高风险作业必须按许可证和现场安全规程执行。' }
     ]
   },
   {
@@ -74,11 +74,10 @@ const userModules: TourModule[] = [
     ]
   },
   {
-    id: 'user-workorder-detail', title: '工单现场闭环', summary: '完成接单、安全许可、标准作业指引、备件、维修历史和提交确认。', route: '/user/tasks', icon: 'fa-screwdriver-wrench',
+    id: 'user-workorder-detail', title: '工单现场闭环', summary: '完成接单、安全许可、备件、维修历史和提交确认。', route: '/user/tasks', icon: 'fa-screwdriver-wrench',
     steps: [
       { selector: '#acceptOrderBtn', navigateFromSelector: 'a[href*="workorder-detail"]', detailRoutePrefix: '/user/workorder-detail', emptyHint: '当前任务中心暂无可演示工单。请先由管理员创建并分派一条工单，再重新开始本章节。', title: '先接单并核对责任', purpose: '确认当前工单确实分派给本人，并启动设备检修状态。', action: '进入任一待接单工单，核对设备、班组、优先级和 服务时限 后点击“接单”。', success: '工单进入“处理中”，设备显示“检修中”。', caution: '本章节需要从任务中心打开一条真实工单后继续。' },
       { selector: '#submitSafetyPermitBtn', navigateFromSelector: 'a[href*="workorder-detail"]', detailRoutePrefix: '/user/workorder-detail', emptyHint: '当前没有可打开的工单详情，因此无法演示安全作业许可证。', title: '高风险作业许可证', purpose: '记录停机断电、挂牌上锁、零能量验证、个人防护装备、签名和现场证据。', action: '逐项确认后提交许可证，等待管理员复核；批准前不得开始高风险操作。', success: '许可证状态变为“待复核”或“已批准”。' },
-      { selector: '#sopSteps', navigateFromSelector: 'a[href*="workorder-detail"]', detailRoutePrefix: '/user/workorder-detail', emptyHint: '当前没有可打开的工单详情，因此无法演示步骤化 标准作业指引。', title: '按型号执行 标准作业指引', purpose: '使用设备型号和检修等级对应的标准作业步骤。', action: '加载 标准作业指引，逐步勾选完成项、安全确认并填写检测数据。', success: '所有必填步骤完成并成功提交 标准作业指引 记录。' },
       { selector: '#workOrderSparePart', navigateFromSelector: 'a[href*="workorder-detail"]', detailRoutePrefix: '/user/workorder-detail', emptyHint: '当前没有可打开的工单详情，因此无法演示备件领用与退库。', title: '领用与退回设备备件', purpose: '从管理员配置的设备物料清单中选择适配备件并同步库存。', action: '选择备件、领用数量和用途；剩余材料使用“退库”，不能超过尚未退回数量。', success: '流水显示领用/退库前后库存和本工单编号。' },
       { selector: '#saveMaintenanceEventBtn', navigateFromSelector: 'a[href*="workorder-detail"]', detailRoutePrefix: '/user/workorder-detail', emptyHint: '当前没有可打开的工单详情，因此无法演示维修历史归档。', title: '维修历史与提交确认', purpose: '形成 平均故障间隔、平均修复时间、停机时间和可审核的处理结论。', action: '填写故障模式、根因、维修动作、复测结果和起止时间，然后归档。', success: '工单进入“待确认”，管理员可以完成最终闭环。', caution: '维修人员不能直接关闭工单，必须由管理员确认结果。' }
     ]
@@ -149,7 +148,7 @@ const adminModules: TourModule[] = [
       { selector: 'form', title: '创建维护计划', purpose: '把周期保养转化为可自动执行的真实任务。', action: '选择设备、周期、等级、下次执行时间、班组、责任人、优先级和作业说明。', success: '计划保存后设备下次维护日期同步。' },
       { selector: 'form select', title: '班组与责任人联动', purpose: '防止计划指向不存在、停用或不属于班组的人员。', action: '必须先选班组，再从班组内启用人员中选择责任人。', success: '责任人与班组一致，自动工单可被维修人员收到。' },
       { selector: 'table', title: '周期计划与自动工单', purpose: '查看下次执行、最近工单、状态和计划是否启用。', action: '需要立即验证时点击“生成到期工单”；修改周期后核对新的下次执行时间。', success: '到期计划只生成一次工单，工单显示真实班组和责任人。' },
-        { selector: 'section:last-of-type', title: '可靠性指标辅助决策', purpose: '用平均故障间隔、平均修复时间、停机和重复故障率调整周期。', action: '高频故障或平均故障间隔下降时缩短周期，并检查备件库存和标准作业指引。', success: '维护周期有历史数据依据，而不是固定经验值。' }
+        { selector: 'section:last-of-type', title: '可靠性指标辅助决策', purpose: '用平均故障间隔、平均修复时间、停机和重复故障率调整周期。', action: '高频故障或平均故障间隔下降时缩短周期，并检查备件库存和关联维修知识。', success: '维护周期有历史数据依据，而不是固定经验值。' }
     ]
   },
   {

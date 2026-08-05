@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.common.BusinessException;
+import com.it.g.aifix.domain.WorkOrderStatus;
 import com.it.g.aifix.entity.Device;
 import com.it.g.aifix.entity.User;
 import com.it.g.aifix.entity.WorkOrder;
@@ -158,7 +159,7 @@ public class WorkOrderService {
                 .orderByDesc(WorkOrder::getSubmitTime)
                 .orderByDesc(WorkOrder::getId);
         if (status != null && !status.isBlank() && !"\u5168\u90e8".equals(status) && !"all".equalsIgnoreCase(status)) {
-            wrapper.eq(WorkOrder::getStatus, status.strip());
+            wrapper.eq(WorkOrder::getStatus, WorkOrderStatus.normalize(status.strip(), null));
         }
         if (keyword != null && !keyword.isBlank()) {
             String normalizedKeyword = keyword.strip();
@@ -185,7 +186,7 @@ public class WorkOrderService {
                 .orderByDesc(WorkOrder::getSubmitTime)
                 .orderByDesc(WorkOrder::getId);
         if (status != null && !status.isBlank() && !"\u5168\u90e8".equals(status) && !"all".equalsIgnoreCase(status)) {
-            wrapper.eq(WorkOrder::getStatus, status.strip());
+            wrapper.eq(WorkOrder::getStatus, WorkOrderStatus.normalize(status.strip(), null));
         }
         if (keyword != null && !keyword.isBlank()) {
             String normalizedKeyword = keyword.strip();
@@ -242,7 +243,7 @@ public class WorkOrderService {
     private LambdaQueryWrapper<WorkOrder> applyWorkOrderFilters(LambdaQueryWrapper<WorkOrder> wrapper,
                                                                  String status, String keyword) {
         if (status != null && !status.isBlank() && !"全部".equals(status) && !"all".equalsIgnoreCase(status)) {
-            wrapper.eq(WorkOrder::getStatus, status.strip());
+            wrapper.eq(WorkOrder::getStatus, WorkOrderStatus.normalize(status.strip(), null));
         }
         if (keyword != null && !keyword.isBlank()) {
             String normalizedKeyword = keyword.strip();
@@ -270,8 +271,9 @@ public class WorkOrderService {
             throw BusinessException.badRequest("工单分派或转派必须使用专用分派接口");
         }
         boolean closing = request.containsKey("status")
-                && "已关闭".equals(normalizeStatus(text(request, "status", workOrder.getStatus()), workOrder.getStatus()))
-                && !"已关闭".equals(workOrder.getStatus());
+                && WorkOrderStatus.CLOSED.equals(WorkOrderStatus.normalize(
+                text(request, "status", workOrder.getStatus()), workOrder.getAcceptedAt(), workOrder.getStatus()))
+                && !WorkOrderStatus.CLOSED.equals(WorkOrderStatus.normalize(workOrder.getStatus(), workOrder.getAcceptedAt()));
         if (closing) validateCloseTransition(workOrder, request);
         Device linkedDevice = null;
         if (request.containsKey("deviceId")) {
@@ -291,7 +293,8 @@ public class WorkOrderService {
         }
         if (request.containsKey("title")) workOrder.setTitle(text(request, "title", workOrder.getTitle()));
         if (request.containsKey("status")) {
-            String nextStatus = normalizeStatus(text(request, "status", workOrder.getStatus()), workOrder.getStatus());
+            String nextStatus = WorkOrderStatus.normalize(
+                    text(request, "status", workOrder.getStatus()), workOrder.getAcceptedAt(), workOrder.getStatus());
             workOrder.setStatus(nextStatus);
             if ("已关闭".equals(nextStatus) && workOrder.getFinishTime() == null) {
                 workOrder.setFinishTime(LocalDateTime.now());
@@ -404,7 +407,7 @@ public class WorkOrderService {
         workOrder.setRecord(text(request, "record", text(request, "finalResult", "\u5df2\u751f\u6210\u667a\u80fd\u5de5\u5355")));
         workOrder.setDiagnosisSource(text(request, "diagnosisSource", "\u5927\u6a21\u578b\u77e5\u8bc6\u5e93\u67e5\u8be2"));
         workOrder.setDeleted(0);
-        workOrder.setStatus(normalizeStatus(workOrder.getStatus(), "待确认"));
+        workOrder.setStatus(WorkOrderStatus.normalize(workOrder.getStatus(), workOrder.getAcceptedAt(), "待确认"));
         workOrderMapper.insert(workOrder);
         return toDetailMap(workOrder);
     }
@@ -522,6 +525,7 @@ public class WorkOrderService {
 
     private Map<String, Object> toListMap(WorkOrder workOrder) {
         Map<String, Object> result = new LinkedHashMap<>();
+        String status = WorkOrderStatus.normalize(workOrder.getStatus(), workOrder.getAcceptedAt());
         result.put("id", String.valueOf(workOrder.getId()));
         result.put("code", workOrder.getWorkOrderNo());
         result.put("title", workOrder.getTitle());
@@ -530,7 +534,8 @@ public class WorkOrderService {
         result.put("deviceModel", emptyIfNull(workOrder.getDeviceModel()));
         result.put("problemDesc", workOrder.getProblemDesc());
         result.put("submitTime", formatDateTime(workOrder.getSubmitTime()));
-        result.put("status", workOrder.getStatus());
+        result.put("status", status);
+        result.put("progress", WorkOrderStatus.progress(status, null, workOrder.getAcceptedAt()));
         result.put("priority", workOrder.getPriority());
         result.put("source", workOrder.getSource());
         result.put("contact", emptyIfNull(workOrder.getContact()));
@@ -543,7 +548,7 @@ public class WorkOrderService {
         result.put("pausedAt", formatDateTime(workOrder.getPausedAt()));
         result.put("pauseReason", emptyIfNull(workOrder.getPauseReason()));
         result.put("overdue", workOrder.getDueAt() != null && LocalDateTime.now().isAfter(workOrder.getDueAt())
-                && !List.of("已关闭", "已完成").contains(workOrder.getStatus()));
+                && !WorkOrderStatus.isClosed(status));
         result.put("record", emptyIfNull(workOrder.getRecord()));
         result.put("finalResult", emptyIfNull(workOrder.getFinalResult()));
         result.put("finishTime", formatDateTime(workOrder.getFinishTime()));
@@ -571,10 +576,11 @@ public class WorkOrderService {
         result.put("maintenanceAdvice", emptyIfNull(workOrder.getMaintenanceAdvice()));
         result.put("metadata", readJson(workOrder.getMetadataJson(), Map.of()));
         result.put("maintenanceEvent", maintenanceEvent(workOrder.getId()));
+        String status = WorkOrderStatus.normalize(workOrder.getStatus(), workOrder.getAcceptedAt());
         result.put("timeline", List.of(Map.of(
                 "time", workOrder.getSubmitTime() == null ? "\u521a\u521a" : workOrder.getSubmitTime().format(DateTimeFormatter.ofPattern("HH:mm")),
                 "title", "\u521b\u5efa\u5de5\u5355",
-                "desc", workOrder.getSource() + "\uff0c\u5f53\u524d\u72b6\u6001\uff1a" + workOrder.getStatus()
+                "desc", workOrder.getSource() + "\uff0c\u5f53\u524d\u72b6\u6001\uff1a" + status
         )));
         return result;
     }
@@ -755,8 +761,9 @@ public class WorkOrderService {
             throw BusinessException.forbidden("维修人员不能修改工单分派、设备或优先级");
         }
         if (request.containsKey("status")) {
-            String nextStatus = normalizeStatus(text(request, "status", workOrder.getStatus()), workOrder.getStatus());
-            if (List.of("已关闭", "已完成").contains(nextStatus)) {
+            String nextStatus = WorkOrderStatus.normalize(
+                    text(request, "status", workOrder.getStatus()), workOrder.getAcceptedAt(), workOrder.getStatus());
+            if (WorkOrderStatus.isClosed(nextStatus)) {
                 throw BusinessException.forbidden("维修人员只能提交待确认，闭环需要管理员确认");
             }
         }
@@ -778,7 +785,8 @@ public class WorkOrderService {
         if (activePermits != null && activePermits > 0) {
             throw BusinessException.badRequest("该工单仍有未关闭的安全作业许可证，请先完成许可证闭环");
         }
-        if ("预防性维护".equals(workOrder.getSource()) && !"待确认".equals(workOrder.getStatus())) {
+        String currentStatus = WorkOrderStatus.normalize(workOrder.getStatus(), workOrder.getAcceptedAt());
+        if ("预防性维护".equals(workOrder.getSource()) && !WorkOrderStatus.CONFIRMING.equals(currentStatus)) {
             throw BusinessException.badRequest("预防性维护工单必须由维修人员提交结果后才能闭环");
         }
         String finalResult = text(request, "finalResult", workOrder.getFinalResult());
@@ -858,7 +866,7 @@ public class WorkOrderService {
     }
 
     private String normalizeStatus(String status, String fallback) {
-        return List.of("待分派", "待接单", "待处理", "处理中", "已暂停", "等待备件", "待确认", "已完成", "已关闭").contains(status) ? status : fallback;
+        return WorkOrderStatus.normalize(status, null, fallback);
     }
 
     private Object valueOrDefault(Map<String, Object> body, String key, Object defaultValue) {

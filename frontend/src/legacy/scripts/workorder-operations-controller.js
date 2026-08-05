@@ -14,13 +14,12 @@
 
   function normalizeAcceptedOrder(value) {
     const row = value && typeof value === 'object' ? value : {};
-    const status = String(row.status || '').trim();
     const acceptedAt = row.acceptedAt || row.accepted_at || row.acceptedTime || row.accepted_time || '';
     const normalized = acceptedAt && !row.acceptedAt ? { ...row, acceptedAt } : row;
-    if (acceptedAt && ['待分派', '待接单', '待处理'].includes(status)) {
-      return { ...normalized, status: '处理中' };
-    }
-    return normalized;
+    const status = window.AifixWorkOrderStatus?.normalize
+      ? window.AifixWorkOrderStatus.normalize(normalized.status, acceptedAt)
+      : String(normalized.status || '').trim();
+    return { ...normalized, status };
   }
 
   function escapeHtml(value) {
@@ -89,7 +88,10 @@
   }
 
   function setMaintenanceFormAvailability(status, acceptedAt) {
-    const editable = status === '\u5904\u7406\u4e2d' && Boolean(acceptedAt);
+    const normalizedStatus = window.AifixWorkOrderStatus?.normalize
+      ? window.AifixWorkOrderStatus.normalize(status, acceptedAt)
+      : status;
+    const editable = normalizedStatus === '\u5904\u7406\u4e2d' && Boolean(acceptedAt);
     maintenanceFieldIds.forEach(id => {
       const node = byId(id);
       if (node) node.disabled = !editable;
@@ -100,9 +102,9 @@
       setHint('maintenanceEventHint', '工单已接单并进入处理中，请填写维修结果后归档维修历史。');
       return;
     }
-    if (status === '\u5f85\u786e\u8ba4') {
+    if (normalizedStatus === '\u5f85\u786e\u8ba4') {
       setHint('maintenanceEventHint', '\u7ef4\u4fee\u7ed3\u679c\u5df2\u63d0\u4ea4\uff0c\u5386\u53f2\u8bb0\u5f55\u5df2\u5f52\u6863\uff0c\u7b49\u5f85\u7ba1\u7406\u5458\u786e\u8ba4\u3002');
-    } else if (acceptedAt && ['\u5f85\u63a5\u5355', '\u5f85\u5206\u6d3e'].includes(status)) {
+    } else if (acceptedAt && ['\u5f85\u63a5\u5355', '\u5f85\u5206\u6d3e'].includes(normalizedStatus)) {
       setHint('maintenanceEventHint', '\u68c0\u6d4b\u5230\u5de5\u5355\u5df2\u63a5\u5355\u4f46\u72b6\u6001\u672a\u540c\u6b65\uff0c\u8bf7\u5148\u70b9\u51fb\u201c\u63a5\u5355\u201d\u4fee\u590d\u72b6\u6001\u3002');
     } else {
       setHint('maintenanceEventHint', '\u8bf7\u5148\u63a5\u5355\uff0c\u4f7f\u5de5\u5355\u8fdb\u5165\u201c\u5904\u7406\u4e2d\u201d\u72b6\u6001\uff0c\u518d\u5f52\u6863\u7ef4\u4fee\u5386\u53f2\u3002');

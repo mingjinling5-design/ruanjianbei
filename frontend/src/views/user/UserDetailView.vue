@@ -195,6 +195,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/modules'
 import { requestConfirm as confirmAction } from '@/services/confirmDialog'
+import { normalizeWorkOrderRow } from '@/services/workOrderStatus'
 import type { DeviceRow, KnowledgeRow, WorkOrderDetail, WorkOrderStatus } from '@/types'
 
 type DetailKind = 'workorder' | 'device' | 'knowledge' | 'category' | 'attachment'
@@ -266,7 +267,7 @@ async function loadData() {
   try {
     if (detailKind.value === 'workorder') {
       if (!id.value) throw new Error('缺少工单 ID')
-      workOrder.value = await api.getWorkOrderDetail(id.value)
+      workOrder.value = normalizeWorkOrderRow(await api.getWorkOrderDetail(id.value) as any)
     } else if (detailKind.value === 'device') {
       if (!id.value) throw new Error('缺少设备 ID')
       device.value = await api.getDeviceDetail(id.value)

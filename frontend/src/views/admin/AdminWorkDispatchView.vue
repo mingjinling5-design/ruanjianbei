@@ -60,6 +60,7 @@ import { api } from '@/api/modules'
 import AdminOperationsNav from '@/components/admin/AdminOperationsNav.vue'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { requestConfirm as confirmAction } from '@/services/confirmDialog'
+import { normalizeWorkOrderRow, normalizeWorkOrderStatus } from '@/services/workOrderStatus'
 
 const orders = ref<any[]>([])
 const users = ref<any[]>([])
@@ -138,7 +139,7 @@ async function load() {
   }
 
   const orderRows = orderResult.value
-  orders.value = Array.isArray(orderRows) ? orderRows : []
+  orders.value = Array.isArray(orderRows) ? orderRows.map((row) => normalizeWorkOrderRow(row)) : []
   void refreshClosurePermits(orders.value)
 
   if (userResult.status === 'fulfilled') {
@@ -238,12 +239,12 @@ async function confirmClosure(item: any) {
     // 已成功闭环的工单也会立即从“待处理”列表中消失。
     orders.value = orders.value.map((order) => {
       if (String(order.id) !== String(item.id)) return order
-      return {
+      return normalizeWorkOrderRow({
         ...order,
         ...(closedOrder || {}),
         id: order.id,
-        status: '已关闭'
-      }
+        status: normalizeWorkOrderStatus((closedOrder as any)?.status || '已关闭')
+      })
     })
     if (String(form.workOrderId) === String(item.id)) Object.assign(form, { assignmentType: 'USER' as AssignmentType, workOrderId: '', teamId: '', assigneeUserId: '', assignedTeam: '', plannedStartAt: '', dueAt: '', comment: '' })
     history.value = []

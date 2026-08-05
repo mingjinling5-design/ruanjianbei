@@ -12,9 +12,14 @@
 
   function statusClass(status) {
     return {
+      '待分派': 'border-gray-200 bg-gray-50 text-gray-600',
+      '待接单': 'border-cyan-200 bg-cyan-50 text-cyan-700',
       '待处理': 'border-orange-200 bg-orange-50 text-orange-600',
       '处理中': 'border-blue-200 bg-blue-50 text-blue-600',
+      '已暂停': 'border-orange-200 bg-orange-50 text-orange-700',
+      '等待备件': 'border-orange-200 bg-orange-50 text-orange-700',
       '待确认': 'border-purple-200 bg-purple-50 text-purple-600',
+      '已完成': 'border-green-200 bg-green-50 text-green-600',
       '已关闭': 'border-green-200 bg-green-50 text-green-600'
     }[status] || 'border-gray-200 bg-gray-50 text-gray-600';
   }

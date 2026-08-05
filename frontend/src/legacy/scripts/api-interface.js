@@ -59,10 +59,6 @@
       getRepairSteps: 'GET /api/workflow/repair-steps',
       generateGuideFromSearch: 'POST /api/workflow/generate-guide'
     },
-    sop: {
-      getSopTemplate: 'GET /api/sop/template',
-      submitSopRecord: 'POST /api/sop/record'
-    },
     devices: {
       listDevices: 'GET /api/devices',
       getDeviceDetail: 'GET /api/devices/{id}',
@@ -892,16 +888,6 @@
 
     generateGuideFromSearch(payload = {}) {
       return requestEndpoint('generateGuideFromSearch', { data: payload });
-    },
-
-    getSopTemplate(deviceModel, inspectionLevel) {
-      return requestEndpoint('getSopTemplate', {
-        params: { deviceModel, inspectionLevel }
-      });
-    },
-
-    submitSopRecord(payload = {}) {
-      return requestEndpoint('submitSopRecord', { data: payload });
     },
 
     async sendChatMessage(payload, handlers) {

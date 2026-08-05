@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.domain.RoleCodes;
+import com.it.g.aifix.domain.WorkOrderStatus;
 import com.it.g.aifix.entity.Device;
 import com.it.g.aifix.entity.User;
 import com.it.g.aifix.entity.WorkOrder;
@@ -349,6 +350,7 @@ public class MaintenanceOperationsService {
     public Map<String, Object> pauseWorkOrder(String id, Map<String, Object> body) {
         WorkOrder order = requireOrder(id);
         ensureAssigneeOrAdmin(order);
+        repairAcceptedOrderState(order);
         if (order.getAcceptedAt() == null || !"处理中".equals(order.getStatus())) {
             throw BusinessException.badRequest("只有已接单且正在处理的工单可以暂停");
         }
@@ -1159,8 +1161,10 @@ public class MaintenanceOperationsService {
      * timestamp is authoritative.
      */
     private void repairAcceptedOrderState(WorkOrder order) {
-        if (order.getAcceptedAt() == null || !List.of("待接单", "待分派", "待处理").contains(order.getStatus())) return;
-        order.setStatus("处理中");
+        if (order.getAcceptedAt() == null
+                || !WorkOrderStatus.PROCESSING.equals(WorkOrderStatus.normalize(order.getStatus(), order.getAcceptedAt()))
+                || WorkOrderStatus.PROCESSING.equals(order.getStatus())) return;
+        order.setStatus(WorkOrderStatus.PROCESSING);
         workOrderMapper.updateById(order);
         markDeviceUnderMaintenance(order.getDeviceId());
     }
@@ -1202,6 +1206,7 @@ public class MaintenanceOperationsService {
 
     private Map<String, Object> orderView(WorkOrder order) {
         Map<String, Object> result = new LinkedHashMap<>();
+        String status = WorkOrderStatus.normalize(order.getStatus(), order.getAcceptedAt());
         result.put("id", order.getId());
         result.put("workOrderNo", order.getWorkOrderNo());
         result.put("title", order.getTitle());
@@ -1209,7 +1214,8 @@ public class MaintenanceOperationsService {
         result.put("deviceName", order.getDeviceName());
         result.put("deviceModel", order.getDeviceModel());
         result.put("problemDesc", order.getProblemDesc());
-        result.put("status", order.getStatus());
+        result.put("status", status);
+        result.put("progress", WorkOrderStatus.progress(status, null, order.getAcceptedAt()));
         result.put("assignedUserId", order.getAssignedUserId());
         result.put("assignedTeam", order.getAssignedTeam());
         result.put("acceptedAt", order.getAcceptedAt());
@@ -1226,7 +1232,7 @@ public class MaintenanceOperationsService {
             result.put("assigneeName", "");
         }
         result.put("overdue", order.getDueAt() != null && LocalDateTime.now().isAfter(order.getDueAt())
-                && !List.of("已关闭", "已完成").contains(order.getStatus()));
+                && !WorkOrderStatus.isClosed(status));
         return result;
     }
 
