@@ -272,10 +272,23 @@ public class WorkOrderService {
         boolean closing = request.containsKey("status")
                 && "已关闭".equals(normalizeStatus(text(request, "status", workOrder.getStatus()), workOrder.getStatus()))
                 && !"已关闭".equals(workOrder.getStatus());
-        if (closing) validateCloseTransition(workOrder);
-        if (request.containsKey("deviceId")) workOrder.setDeviceId(parseLong(request.get("deviceId")));
-        if (request.containsKey("deviceName")) workOrder.setDeviceName(text(request, "deviceName", workOrder.getDeviceName()));
-        if (request.containsKey("deviceModel")) workOrder.setDeviceModel(text(request, "deviceModel", workOrder.getDeviceModel()));
+        if (closing) validateCloseTransition(workOrder, request);
+        Device linkedDevice = null;
+        if (request.containsKey("deviceId")) {
+            linkedDevice = resolveDevice(request);
+            if (linkedDevice == null) {
+                workOrder.setDeviceId(null);
+            }
+        } else if (workOrder.getDeviceId() != null
+                && (request.containsKey("deviceName") || request.containsKey("deviceModel"))) {
+            linkedDevice = resolveDevice(Map.of("deviceId", workOrder.getDeviceId()));
+        }
+        if (linkedDevice != null) {
+            applyLinkedDevice(workOrder, linkedDevice, request.get("metadata"));
+        } else {
+            if (request.containsKey("deviceName")) workOrder.setDeviceName(text(request, "deviceName", workOrder.getDeviceName()));
+            if (request.containsKey("deviceModel")) workOrder.setDeviceModel(text(request, "deviceModel", workOrder.getDeviceModel()));
+        }
         if (request.containsKey("title")) workOrder.setTitle(text(request, "title", workOrder.getTitle()));
         if (request.containsKey("status")) {
             String nextStatus = normalizeStatus(text(request, "status", workOrder.getStatus()), workOrder.getStatus());
@@ -314,7 +327,9 @@ public class WorkOrderService {
         if (request.containsKey("finalResult")) workOrder.setFinalResult(text(request, "finalResult", workOrder.getFinalResult()));
         if (request.containsKey("riskReminder")) workOrder.setRiskReminder(text(request, "riskReminder", workOrder.getRiskReminder()));
         if (request.containsKey("maintenanceAdvice")) workOrder.setMaintenanceAdvice(text(request, "maintenanceAdvice", workOrder.getMaintenanceAdvice()));
-        if (request.containsKey("metadata")) workOrder.setMetadataJson(writeJson(valueOrDefault(request, "metadata", Map.of())));
+        if (request.containsKey("metadata") && linkedDevice == null) {
+            workOrder.setMetadataJson(writeJson(valueOrDefault(request, "metadata", Map.of())));
+        }
         workOrderMapper.updateById(workOrder);
         if (closing) restoreDeviceAfterMaintenance(workOrder.getDeviceId());
         return toDetailMap(workOrder);
@@ -366,6 +381,11 @@ public class WorkOrderService {
     public Map<String, Object> close(String idOrNo, Map<String, Object> body) {
         ensureAdministratorOrReviewer();
         Map<String, Object> request = new LinkedHashMap<>(normalizeBody(body));
+        String submittedResult = text(request, "finalResult", text(request, "record", ""));
+        if (!submittedResult.isBlank()) {
+            request.putIfAbsent("finalResult", submittedResult);
+            request.putIfAbsent("record", submittedResult);
+        }
         request.put("status", "已关闭");
         return update(idOrNo, request);
     }
@@ -391,9 +411,13 @@ public class WorkOrderService {
 
     private void fillCommonFields(WorkOrder workOrder, Map<String, Object> request, boolean smartSubmit) {
         Device device = resolveDevice(request);
-        workOrder.setDeviceId(device == null ? parseLong(request.get("deviceId")) : device.getId());
-        workOrder.setDeviceName(text(request, "deviceName", device == null ? "\u672a\u77e5\u8bbe\u5907" : device.getDeviceName()));
-        workOrder.setDeviceModel(text(request, "deviceModel", device == null ? null : device.getDeviceModel()));
+        if (device == null) {
+            workOrder.setDeviceId(parseLong(request.get("deviceId")));
+            workOrder.setDeviceName(text(request, "deviceName", "\u672a\u77e5\u8bbe\u5907"));
+            workOrder.setDeviceModel(text(request, "deviceModel", null));
+        } else {
+            applyLinkedDevice(workOrder, device, request.get("metadata"));
+        }
         workOrder.setProblemDesc(text(request, smartSubmit ? "faultPhenomenon" : "problemDesc", "\u5f85\u8865\u5145\u95ee\u9898\u63cf\u8ff0"));
         workOrder.setPriority(text(request, "priority", "\u4e2d"));
         workOrder.setContact(text(request, "contact", text(request, "handler", "\u5f53\u524d\u7528\u6237")));
@@ -415,9 +439,52 @@ public class WorkOrderService {
         workOrder.setFinalResult(text(request, "finalResult", null));
         workOrder.setRiskReminder(text(request, "riskReminder", null));
         workOrder.setMaintenanceAdvice(text(request, "maintenanceAdvice", null));
-        workOrder.setMetadataJson(writeJson(valueOrDefault(request, "metadata", Map.of())));
+        if (device == null) workOrder.setMetadataJson(writeJson(valueOrDefault(request, "metadata", Map.of())));
         workOrder.setSubmitTime(parseDateTime(request.get("submitTime"), LocalDateTime.now()));
         workOrder.setFinishTime(parseDateTime(request.get("finishTime"), null));
+    }
+
+    private void applyLinkedDevice(WorkOrder workOrder, Device device, Object suppliedMetadata) {
+        workOrder.setDeviceId(device.getId());
+        workOrder.setDeviceName(device.getDeviceName());
+        workOrder.setDeviceModel(device.getDeviceModel());
+        Map<String, Object> metadata = metadataMap(suppliedMetadata);
+        metadata.put("deviceSnapshot", deviceSnapshot(device));
+        workOrder.setMetadataJson(writeJson(metadata));
+    }
+
+    private Map<String, Object> metadataMap(Object suppliedMetadata) {
+        if (suppliedMetadata instanceof Map<?, ?> rawMap) {
+            Map<String, Object> metadata = new LinkedHashMap<>();
+            rawMap.forEach((key, value) -> metadata.put(String.valueOf(key), value));
+            return metadata;
+        }
+        if (suppliedMetadata instanceof String text && !text.isBlank()) {
+            Object parsed = readJson(text, Map.of());
+            if (parsed instanceof Map<?, ?> parsedMap) {
+                Map<String, Object> metadata = new LinkedHashMap<>();
+                parsedMap.forEach((key, value) -> metadata.put(String.valueOf(key), value));
+                return metadata;
+            }
+        }
+        return new LinkedHashMap<>();
+    }
+
+    private Map<String, Object> deviceSnapshot(Device device) {
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("id", device.getId());
+        snapshot.put("deviceCode", emptyIfNull(device.getDeviceCode()));
+        snapshot.put("deviceName", emptyIfNull(device.getDeviceName()));
+        snapshot.put("deviceModel", emptyIfNull(device.getDeviceModel()));
+        snapshot.put("category", emptyIfNull(device.getCategory()));
+        snapshot.put("manufacturer", emptyIfNull(device.getManufacturer()));
+        snapshot.put("area", emptyIfNull(device.getArea()));
+        snapshot.put("department", emptyIfNull(device.getDepartment()));
+        snapshot.put("runningStatus", emptyIfNull(device.getRunningStatus()));
+        snapshot.put("lastInspectionAt", device.getLastInspectionAt() == null ? "" : device.getLastInspectionAt().toString());
+        snapshot.put("nextMaintenanceAt", device.getNextMaintenanceAt() == null ? "" : device.getNextMaintenanceAt().toString());
+        snapshot.put("description", emptyIfNull(device.getDescription()));
+        return snapshot;
     }
 
     private Device resolveDevice(Map<String, Object> request) {
@@ -478,6 +545,7 @@ public class WorkOrderService {
         result.put("overdue", workOrder.getDueAt() != null && LocalDateTime.now().isAfter(workOrder.getDueAt())
                 && !List.of("已关闭", "已完成").contains(workOrder.getStatus()));
         result.put("record", emptyIfNull(workOrder.getRecord()));
+        result.put("finalResult", emptyIfNull(workOrder.getFinalResult()));
         result.put("finishTime", formatDateTime(workOrder.getFinishTime()));
         return result;
     }
@@ -502,12 +570,38 @@ public class WorkOrderService {
         result.put("riskReminder", emptyIfNull(workOrder.getRiskReminder()));
         result.put("maintenanceAdvice", emptyIfNull(workOrder.getMaintenanceAdvice()));
         result.put("metadata", readJson(workOrder.getMetadataJson(), Map.of()));
+        result.put("maintenanceEvent", maintenanceEvent(workOrder.getId()));
         result.put("timeline", List.of(Map.of(
                 "time", workOrder.getSubmitTime() == null ? "\u521a\u521a" : workOrder.getSubmitTime().format(DateTimeFormatter.ofPattern("HH:mm")),
                 "title", "\u521b\u5efa\u5de5\u5355",
                 "desc", workOrder.getSource() + "\uff0c\u5f53\u524d\u72b6\u6001\uff1a" + workOrder.getStatus()
         )));
         return result;
+    }
+
+    private Map<String, Object> maintenanceEvent(Long workOrderId) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                SELECT id,
+                       failure_mode AS failureMode,
+                       failure_component AS failureComponent,
+                       root_cause AS rootCause,
+                       repair_action AS repairAction,
+                       downtime_started_at AS downtimeStartedAt,
+                       restored_at AS restoredAt,
+                       repair_started_at AS repairStartedAt,
+                       repair_completed_at AS repairCompletedAt,
+                       downtime_minutes AS downtimeMinutes,
+                       repair_minutes AS repairMinutes,
+                       repeat_failure AS repeatFailure,
+                       effectiveness,
+                       created_by AS createdBy,
+                       created_at AS createdAt,
+                       updated_at AS updatedAt
+                FROM maintenance_events
+                WHERE work_order_id=?
+                LIMIT 1
+                """, workOrderId);
+        return rows == null || rows.isEmpty() ? null : rows.get(0);
     }
 
     private Map<String, String> parseSummaryFromLlm(String llmResult) {
@@ -675,7 +769,7 @@ public class WorkOrderService {
         }
     }
 
-    private void validateCloseTransition(WorkOrder workOrder) {
+    private void validateCloseTransition(WorkOrder workOrder, Map<String, Object> request) {
         ensureAdministratorOrReviewer();
         Integer activePermits = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM safety_permits
@@ -687,8 +781,8 @@ public class WorkOrderService {
         if ("预防性维护".equals(workOrder.getSource()) && !"待确认".equals(workOrder.getStatus())) {
             throw BusinessException.badRequest("预防性维护工单必须由维修人员提交结果后才能闭环");
         }
-        if ("预防性维护".equals(workOrder.getSource())
-                && (workOrder.getFinalResult() == null || workOrder.getFinalResult().isBlank())) {
+        String finalResult = text(request, "finalResult", workOrder.getFinalResult());
+        if ("预防性维护".equals(workOrder.getSource()) && finalResult.isBlank()) {
             throw BusinessException.badRequest("预防性维护工单缺少维修结果，不能闭环");
         }
     }

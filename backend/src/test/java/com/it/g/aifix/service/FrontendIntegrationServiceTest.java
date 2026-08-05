@@ -7,6 +7,7 @@ import com.it.g.aifix.entity.AdminOperationLog;
 import com.it.g.aifix.entity.AttachmentRecord;
 import com.it.g.aifix.entity.KnowledgeDocument;
 import com.it.g.aifix.entity.KnowledgeLibrary;
+import com.it.g.aifix.entity.WorkOrder;
 import com.it.g.aifix.mapper.AdminOperationLogMapper;
 import com.it.g.aifix.mapper.AttachmentRecordMapper;
 import com.it.g.aifix.mapper.DeviceMapper;
@@ -116,6 +117,26 @@ class FrontendIntegrationServiceTest {
                 () -> service.getAttachment(5L));
 
         assertEquals("只能查看或删除本人上传的附件", exception.getMessage());
+    }
+
+    @Test
+    void experienceSubmissionRequiresAcceptedRelatedWorkOrder() {
+        WorkOrder workOrder = new WorkOrder();
+        workOrder.setId(11L);
+        workOrder.setWorkOrderNo("WO-11");
+        workOrder.setDeleted(0);
+        workOrder.setStatus("待接单");
+        when(workOrderMapper.selectById(11L)).thenReturn(workOrder);
+        UserContextHolder.set(new AuthPrincipal(7L, "worker", List.of("USER")));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.submitExperience(Map.of(
+                        "title", "未接单工单复盘",
+                        "relatedOrder", 11L
+                )));
+
+        assertEquals("工单必须先接单后才能提交经验审核", exception.getMessage());
+        verifyNoInteractions(knowledgeDocumentService);
     }
 
     @Test

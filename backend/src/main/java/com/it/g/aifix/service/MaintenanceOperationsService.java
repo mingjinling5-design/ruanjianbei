@@ -331,7 +331,10 @@ public class MaintenanceOperationsService {
         if ((personalAssignment && !order.getAssignedUserId().equals(currentUserId)) || (!personalAssignment && !teamAssignment)) {
             throw BusinessException.forbidden("只有计划负责人或所属班组成员可以接单");
         }
-        if (order.getAcceptedAt() != null) return orderView(order);
+        if (order.getAcceptedAt() != null) {
+            repairAcceptedOrderState(order);
+            return orderView(order);
+        }
         order.setAssignedUserId(currentUserId);
         order.setAcceptedAt(LocalDateTime.now());
         order.setAssignedTeam(text(assignee.getGroupName(), order.getAssignedTeam()));
@@ -390,10 +393,12 @@ public class MaintenanceOperationsService {
     public Map<String, Object> saveMaintenanceEvent(String id, Map<String, Object> body) {
         WorkOrder order = requireOrder(id);
         ensureAssigneeOrAdmin(order);
+        repairAcceptedOrderState(order);
         if (order.getDeviceId() == null) throw BusinessException.badRequest("工单未关联设备，不能形成可靠性记录");
         if (order.getAcceptedAt() == null || !"处理中".equals(order.getStatus())) {
             throw BusinessException.badRequest("维修人员必须先接单并保持处理中状态，才能提交维修结果");
         }
+        ensureNoActivePermitBeforeResult(order.getId());
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime downtimeStart = dateTime(body.get("downtimeStartedAt"),
                 order.getSubmitTime() == null ? now : order.getSubmitTime());
@@ -998,6 +1003,17 @@ public class MaintenanceOperationsService {
         }
     }
 
+    private void ensureNoActivePermitBeforeResult(Long workOrderId) {
+        Integer activePermits = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM safety_permits
+                WHERE work_order_id=? AND deleted=0
+                  AND permit_status IN ('DRAFT','PENDING_REVIEW','APPROVED')
+                """, Integer.class, workOrderId);
+        if (activePermits != null && activePermits > 0) {
+            throw BusinessException.badRequest("请先关闭安全作业许可证，再提交维修结果");
+        }
+    }
+
     private void ensureCanViewPermit(Map<String, Object> permit) {
         AuthPrincipal principal = UserContextHolder.get();
         if (isAdministratorOrReviewer(principal)) return;
@@ -1137,6 +1153,18 @@ public class MaintenanceOperationsService {
         deviceMapper.updateById(device);
     }
 
+    /**
+     * Repairs legacy rows where accepted_at was written but the workflow status
+     * stayed at 待接单, 待分派 or the legacy 待处理 state. The accepted
+     * timestamp is authoritative.
+     */
+    private void repairAcceptedOrderState(WorkOrder order) {
+        if (order.getAcceptedAt() == null || !List.of("待接单", "待分派", "待处理").contains(order.getStatus())) return;
+        order.setStatus("处理中");
+        workOrderMapper.updateById(order);
+        markDeviceUnderMaintenance(order.getDeviceId());
+    }
+
     private void markDeviceUnderMaintenance(Long deviceId) {
         if (deviceId == null) return;
         Device device = requireDevice(deviceId);
@@ -1177,6 +1205,10 @@ public class MaintenanceOperationsService {
         result.put("id", order.getId());
         result.put("workOrderNo", order.getWorkOrderNo());
         result.put("title", order.getTitle());
+        result.put("deviceId", order.getDeviceId());
+        result.put("deviceName", order.getDeviceName());
+        result.put("deviceModel", order.getDeviceModel());
+        result.put("problemDesc", order.getProblemDesc());
         result.put("status", order.getStatus());
         result.put("assignedUserId", order.getAssignedUserId());
         result.put("assignedTeam", order.getAssignedTeam());
@@ -1185,6 +1217,8 @@ public class MaintenanceOperationsService {
         result.put("dueAt", order.getDueAt());
         result.put("pausedAt", order.getPausedAt());
         result.put("pauseReason", order.getPauseReason());
+        result.put("record", order.getRecord());
+        result.put("finalResult", order.getFinalResult());
         if (order.getAssignedUserId() != null) {
             User user = userMapper.selectById(order.getAssignedUserId());
             result.put("assigneeName", user == null ? "" : text(user.getRealName(), user.getUsername()));

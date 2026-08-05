@@ -24,6 +24,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -61,6 +62,55 @@ class WorkOrderServiceTest {
         assertThat(saved.getDeleted()).isZero();
         assertThat(response.get("code")).isEqualTo(saved.getWorkOrderNo());
         assertThat(response.get("id")).isEqualTo("1");
+    }
+
+    @Test
+    void createWithDeviceIdUsesCurrentDeviceFieldsAndStoresDeviceSnapshot() {
+        WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        Device device = new Device();
+        device.setId(3L);
+        device.setDeviceCode("VF-800");
+        device.setDeviceName("VF-800 变频器");
+        device.setDeviceModel("VF-800-A");
+        device.setCategory("电气传动");
+        device.setManufacturer("一号能源站");
+        device.setArea("A区");
+        device.setDepartment("动力部");
+        device.setRunningStatus("运行中");
+        device.setLastInspectionAt(LocalDate.of(2026, 8, 1));
+        device.setNextMaintenanceAt(LocalDate.of(2026, 9, 1));
+        device.setDescription("主传动设备");
+        device.setStatus(1);
+        device.setDeleted(0);
+        when(deviceMapper.selectById(3L)).thenReturn(device);
+        when(workOrderMapper.insert(any(WorkOrder.class))).thenAnswer(invocation -> {
+            WorkOrder workOrder = invocation.getArgument(0, WorkOrder.class);
+            workOrder.setId(3L);
+            return 1;
+        });
+
+        WorkOrderService service = newService(workOrderMapper, deviceMapper);
+
+        Map<String, Object> response = service.create(Map.of(
+                "deviceId", 3,
+                "deviceName", "过期设备名称",
+                "deviceModel", "过期型号",
+                "title", "变频器温升工单",
+                "problemDesc", "温升异常"
+        ));
+
+        ArgumentCaptor<WorkOrder> captor = ArgumentCaptor.forClass(WorkOrder.class);
+        verify(workOrderMapper).insert(captor.capture());
+        WorkOrder saved = captor.getValue();
+        assertThat(saved.getDeviceId()).isEqualTo(3L);
+        assertThat(saved.getDeviceName()).isEqualTo("VF-800 变频器");
+        assertThat(saved.getDeviceModel()).isEqualTo("VF-800-A");
+        Map<?, ?> snapshot = (Map<?, ?>) ((Map<?, ?>) response.get("metadata")).get("deviceSnapshot");
+        assertThat(snapshot.get("category")).isEqualTo("电气传动");
+        assertThat(snapshot.get("area")).isEqualTo("A区");
+        assertThat(snapshot.get("department")).isEqualTo("动力部");
+        assertThat(snapshot.get("nextMaintenanceAt")).isEqualTo("2026-09-01");
     }
 
     @Test
@@ -103,6 +153,38 @@ class WorkOrderServiceTest {
         assertThatThrownBy(() -> service.detail("404"))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("工单不存在");
+    }
+
+    @Test
+    void detailIncludesExistingMaintenanceEventForArchiveForm() {
+        WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        WorkOrder workOrder = new WorkOrder();
+        workOrder.setId(8L);
+        workOrder.setWorkOrderNo("WO-ARCHIVE-8");
+        workOrder.setDeviceName("P-100");
+        workOrder.setProblemDesc("温升异常");
+        workOrder.setStatus("待确认");
+        workOrder.setPriority("中");
+        workOrder.setSource("人工创建");
+        workOrder.setSubmitTime(LocalDateTime.of(2026, 8, 4, 9, 0));
+        workOrder.setDeleted(0);
+        when(workOrderMapper.selectById(8L)).thenReturn(workOrder);
+        when(jdbcTemplate.queryForList(anyString(), any(Object[].class))).thenReturn(List.of(Map.of(
+                "failureMode", "轴承振动",
+                "repairAction", "更换轴承并复测",
+                "effectiveness", "RESOLVED"
+        )));
+
+        WorkOrderService service = newService(workOrderMapper, deviceMapper, jdbcTemplate);
+
+        Map<String, Object> result = service.detail("8");
+
+        assertThat(result.get("maintenanceEvent")).isInstanceOf(Map.class);
+        Map<?, ?> event = (Map<?, ?>) result.get("maintenanceEvent");
+        assertThat(event.get("failureMode")).isEqualTo("轴承振动");
+        assertThat(event.get("repairAction")).isEqualTo("更换轴承并复测");
     }
 
     @Test
@@ -302,6 +384,27 @@ class WorkOrderServiceTest {
         assertThat(device.getRunningStatus()).isEqualTo("停用");
         assertThat(device.getLastInspectionAt()).isEqualTo(LocalDate.now());
         verify(deviceMapper).updateById(device);
+    }
+
+    @Test
+    void closingPreventiveOrderAcceptsSubmittedRecordAsFinalResult() {
+        WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        WorkOrder workOrder = new WorkOrder();
+        workOrder.setId(13L);
+        workOrder.setSource("预防性维护");
+        workOrder.setStatus("待确认");
+        workOrder.setDeleted(0);
+        when(workOrderMapper.selectById(13L)).thenReturn(workOrder);
+        when(workOrderMapper.selectCount(any())).thenReturn(0L);
+        UserContextHolder.set(new AuthPrincipal(2L, "admin", List.of("ADMINISTRATOR")));
+        WorkOrderService service = newService(workOrderMapper, deviceMapper);
+
+        Map<String, Object> result = service.close("13", Map.of("record", "保养完成，复测正常"));
+
+        assertThat(result).containsEntry("status", "已关闭");
+        assertThat(workOrder.getFinalResult()).isEqualTo("保养完成，复测正常");
+        verify(workOrderMapper).updateById(workOrder);
     }
 
     @Test

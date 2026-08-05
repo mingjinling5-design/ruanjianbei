@@ -372,8 +372,6 @@
                   <button type="button" data-create-type="library" class="focus-ring btn-quiet rounded-lg px-4 py-2 text-sm font-bold"><i class="fa-solid fa-folder-plus mr-1.5"></i>创建知识库</button>
                   <button type="button" data-create-type="document" class="focus-ring btn-quiet rounded-lg px-4 py-2 text-sm font-bold"><i class="fa-solid fa-file-arrow-up mr-1.5"></i>上传文件</button>
                   <button type="button" data-create-type="knowledge" class="focus-ring btn-primary rounded-lg px-4 py-2 text-sm font-bold"><i class="fa-solid fa-plus mr-1.5"></i>增加知识</button>
-                  <input id="adminKnowledgeFileInput" type="file" class="hidden" accept=".txt,.md,.pdf,.docx">
-                  <button id="adminKnowledgeUploadBtn" type="button" class="focus-ring btn-quiet rounded-lg px-4 py-2 text-sm font-bold"><i class="fa-solid fa-upload mr-1.5"></i>上传本地文件</button>
                 </div>
               </div>
             </div>
@@ -1128,7 +1126,6 @@ import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import legacy_cdn_compat_js from '@/legacy/scripts/cdn-compat.js?raw'
 import legacy_api_interface_js from '@/legacy/scripts/api-interface.js?raw'
 import legacy_notification_center_js from '@/legacy/scripts/notification-center.js?raw'
-import legacy_admin_knowledge_local_upload_js from '@/legacy/scripts/admin-knowledge-local-upload.js?raw'
 import legacy_admin_knowledge_file_actions_js from '@/legacy/scripts/admin-knowledge-file-actions.js?raw'
 
 const router = useRouter()
@@ -5321,7 +5318,6 @@ const legacyScripts = [
   { name: "cdn-compat.js", source: legacy_cdn_compat_js },
   { name: "api-interface.js", source: legacy_api_interface_js },
   { name: "notification-center.js", source: legacy_notification_center_js },
-  { name: "admin-knowledge-local-upload.js", source: legacy_admin_knowledge_local_upload_js },
   { name: "admin-shared-helpers.js", source: adminSharedHelpersScript },
   { name: "admin-profile-settings.js", source: adminProfileSettingsScript },
   { name: "admin-announcement-center.js", source: adminAnnouncementCenterScript },
@@ -5350,6 +5346,14 @@ function prepareLegacyScripts() {
     const source = script.source
       .replace("      renderUsers();\n      renderLogs();", "      renderLogs();")
       .replace("      byId('userKeyword').addEventListener('input', renderUsers);\n", '')
+      .replace(
+        "    function renderKnowledgeFilters() {\n",
+        "    function renderKnowledgeFilters() {\n      return;\n"
+      )
+      .replace(
+        "            function renderKnowledge() {\n",
+        "            function renderKnowledge() {\n      return;\n"
+      )
       .replace(
         "          { name: 'manufacturer', label: '所属区域' },\n          { name: 'description', label: '备注', type: 'textarea', full: true }",
         "          { name: 'manufacturer', label: '所属区域' },\n          { name: 'runningStatus', label: '运行状态', type: 'select', options: ['运行中', '检修中', '异常', '停用'] },\n          { name: 'description', label: '备注', type: 'textarea', full: true }"

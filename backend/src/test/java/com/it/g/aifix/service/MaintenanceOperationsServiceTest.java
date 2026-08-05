@@ -170,6 +170,62 @@ class MaintenanceOperationsServiceTest {
     }
 
     @Test
+    void acceptingLegacyOrderRepairsAcceptedAtAndStatusMismatch() {
+        WorkOrder order = new WorkOrder();
+        order.setId(15L);
+        order.setDeviceId(5L);
+        order.setAssignedUserId(7L);
+        order.setAssignedTeam("机修班组");
+        order.setAcceptedAt(LocalDateTime.now().minusMinutes(10));
+        order.setStatus("待接单");
+        order.setDeleted(0);
+        User user = enabledMaintenanceUser();
+        Device device = new Device();
+        device.setId(5L);
+        device.setStatus(1);
+        device.setDeleted(0);
+        when(workOrderMapper.selectById(15L)).thenReturn(order);
+        when(userMapper.selectById(7L)).thenReturn(user);
+        when(deviceMapper.selectById(5L)).thenReturn(device);
+        UserContextHolder.set(new AuthPrincipal(7L, "worker", List.of("USER")));
+
+        Map<String, Object> result = service.acceptWorkOrder("15");
+
+        assertThat(result).containsEntry("status", "处理中");
+        assertThat(order.getStatus()).isEqualTo("处理中");
+        verify(workOrderMapper).updateById(order);
+        verify(deviceMapper).updateById(device);
+    }
+
+    @Test
+    void acceptingLegacyProcessedOrderRepairsAcceptedAtAndStatusMismatch() {
+        WorkOrder order = new WorkOrder();
+        order.setId(17L);
+        order.setDeviceId(5L);
+        order.setAssignedUserId(7L);
+        order.setAssignedTeam("机修班组");
+        order.setAcceptedAt(LocalDateTime.now().minusMinutes(10));
+        order.setStatus("待处理");
+        order.setDeleted(0);
+        User user = enabledMaintenanceUser();
+        Device device = new Device();
+        device.setId(5L);
+        device.setStatus(1);
+        device.setDeleted(0);
+        when(workOrderMapper.selectById(17L)).thenReturn(order);
+        when(userMapper.selectById(7L)).thenReturn(user);
+        when(deviceMapper.selectById(5L)).thenReturn(device);
+        UserContextHolder.set(new AuthPrincipal(7L, "worker", List.of("USER")));
+
+        Map<String, Object> result = service.acceptWorkOrder("17");
+
+        assertThat(result).containsEntry("status", "处理中");
+        assertThat(order.getStatus()).isEqualTo("处理中");
+        verify(workOrderMapper).updateById(order);
+        verify(deviceMapper).updateById(device);
+    }
+
+    @Test
     void maintenanceEventMovesAcceptedOrderToPendingConfirmation() {
         WorkOrder order = new WorkOrder();
         order.setId(12L);
@@ -199,6 +255,26 @@ class MaintenanceOperationsServiceTest {
         assertThat(order.getFinalResult()).isEqualTo("温升恢复正常");
         assertThat(result).extractingByKey("workOrder").asString().contains("待确认");
         verify(workOrderMapper).updateById(order);
+    }
+
+    @Test
+    void maintenanceEventRejectsSubmissionWhileSafetyPermitIsActive() {
+        WorkOrder order = new WorkOrder();
+        order.setId(16L);
+        order.setDeviceId(5L);
+        order.setAssignedUserId(7L);
+        order.setStatus("处理中");
+        order.setAcceptedAt(LocalDateTime.now().minusMinutes(30));
+        order.setDeleted(0);
+        when(workOrderMapper.selectById(16L)).thenReturn(order);
+        when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any(Object[].class))).thenReturn(1);
+        UserContextHolder.set(new AuthPrincipal(7L, "worker", List.of("USER")));
+
+        assertThatThrownBy(() -> service.saveMaintenanceEvent("16", Map.of(
+                "failureMode", "轴承温升", "repairAction", "关闭前复测"
+        ))).hasMessageContaining("关闭安全作业许可证");
+
+        verify(workOrderMapper, never()).updateById(order);
     }
 
     @Test

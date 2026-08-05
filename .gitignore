@@ -1,6 +1,9 @@
 node_modules
 dist
 .tmp
+.idea/
+.mineru-venv/
+PRODUCT.md
 .DS_Store
 *.local
 *.log

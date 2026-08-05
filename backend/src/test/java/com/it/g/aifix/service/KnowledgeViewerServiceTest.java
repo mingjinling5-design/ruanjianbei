@@ -2,12 +2,17 @@ package com.it.g.aifix.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.config.StorageProperties;
+import com.it.g.aifix.domain.ReviewStatus;
 import com.it.g.aifix.entity.KnowledgeDocument;
 import com.it.g.aifix.entity.KnowledgeDocumentChunk;
 import com.it.g.aifix.entity.KnowledgeDocumentImage;
 import com.it.g.aifix.mapper.KnowledgeDocumentChunkMapper;
 import com.it.g.aifix.mapper.KnowledgeDocumentImageMapper;
 import com.it.g.aifix.mapper.KnowledgeDocumentMapper;
+import com.it.g.aifix.security.AuthPrincipal;
+import com.it.g.aifix.security.UserContextHolder;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -26,6 +31,16 @@ class KnowledgeViewerServiceTest {
 
     @TempDir
     Path tempDir;
+
+    @BeforeEach
+    void setUserContext() {
+        UserContextHolder.set(new AuthPrincipal(7L, "worker", List.of("USER")));
+    }
+
+    @AfterEach
+    void clearUserContext() {
+        UserContextHolder.clear();
+    }
 
     @Test
     void viewerReturnsSourceAndFrontendViewerUrls() {
@@ -174,6 +189,7 @@ class KnowledgeViewerServiceTest {
         document.setFileUrl("/files/manual.pdf");
         document.setParseStatus("PARSED");
         document.setVectorStatus("INDEXED");
+        document.setReviewStatus(ReviewStatus.APPROVED);
         document.setDeleted(0);
         return document;
     }
