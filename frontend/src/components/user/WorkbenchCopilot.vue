@@ -556,7 +556,7 @@ async function loadContext() {
   const results = await Promise.allSettled([
     api.listDevices() as Promise<unknown>,
     api.listMyWorkOrders() as Promise<unknown>,
-    api.listKnowledge() as Promise<unknown>
+    api.listKnowledge({ reviewStatus: 'APPROVED' }) as Promise<unknown>
   ])
   const [deviceResult, orderResult, knowledgeResult] = results
   if (deviceResult.status === 'fulfilled') devices.value = rows(deviceResult.value)

@@ -122,6 +122,7 @@ export const apiRoutes = {
     resumeWorkOrder: { method: 'POST', path: '/work-orders/{id}/resume' },
     getAssignmentHistory: { method: 'GET', path: '/work-orders/{id}/assignment-history' },
     listMaintenanceTeams: { method: 'GET', path: '/maintenance-teams' },
+    getMaintenanceTeam: { method: 'GET', path: '/maintenance-teams/{id}' },
     createMaintenanceTeam: { method: 'POST', path: '/maintenance-teams' },
     updateMaintenanceTeam: { method: 'PUT', path: '/maintenance-teams/{id}' },
     deleteMaintenanceTeam: { method: 'DELETE', path: '/maintenance-teams/{id}' },
@@ -1016,6 +1017,9 @@ export const api = {
 
   listMaintenanceTeams: (params?: Record<string, unknown>) =>
     routeRequest<Record<string, unknown>[]>(apiRoutes.operations.listMaintenanceTeams, { params }),
+
+  getMaintenanceTeam: (id: string | number) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.operations.getMaintenanceTeam, { pathParams: { id } }),
 
   createMaintenanceTeam: (data: Record<string, unknown>) =>
     routeRequest<Record<string, unknown>>(apiRoutes.operations.createMaintenanceTeam, { data }),

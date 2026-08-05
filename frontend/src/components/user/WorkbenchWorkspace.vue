@@ -329,6 +329,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '@/api/modules'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
+import { workOrderProgress } from '@/services/workOrderStatus'
 
 type TabKind = 'overview' | 'tasks' | 'devices' | 'knowledge-list' | 'workorder' | 'device' | 'knowledge' | 'attachment'
 type DataRow = Record<string, unknown>
@@ -414,13 +415,9 @@ const currentOrderMeta = computed(() => {
   ].filter(Boolean).join(' / ')
 })
 const currentOrderProgress = computed(() => {
-  const explicit = Number(currentOrder.value?.progress)
-  if (Number.isFinite(explicit)) return Math.min(100, Math.max(0, explicit))
+  if (!currentOrder.value) return 0
   const status = rowText(currentOrder.value, ['status'], '')
-  if (/关闭|完成|CLOSED|COMPLETED/i.test(status)) return 100
-  if (/确认|CONFIRM/i.test(status)) return 90
-  if (/处理|PROCESS|PROGRESS/i.test(status)) return 55
-  return currentOrder.value ? 20 : 0
+  return workOrderProgress(status, currentOrder.value.progress, currentOrder.value.acceptedAt || currentOrder.value.accepted_at)
 })
 
 function unwrap(value: unknown): unknown {
@@ -543,7 +540,7 @@ async function loadOverview() {
   const requests = await Promise.allSettled([
     api.listMyWorkOrders() as Promise<unknown>,
     api.listDevices() as Promise<unknown>,
-    api.listKnowledge() as Promise<unknown>
+    api.listKnowledge({ reviewStatus: 'APPROVED' }) as Promise<unknown>
   ])
 
   const [ordersResult, devicesResult, knowledgeResult] = requests

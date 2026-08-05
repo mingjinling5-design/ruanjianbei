@@ -753,7 +753,7 @@
     let resolvedBackendId = !/^KB-/i.test(targetId);
     if (/^KB-/i.test(targetId) && window.MaintenanceApi?.listKnowledge) {
       try {
-        const response = await window.MaintenanceApi.listKnowledge();
+      const response = await window.MaintenanceApi.listKnowledge({ reviewStatus: 'APPROVED' });
         const rows = response && response.data !== undefined ? response.data : response;
         const match = Array.isArray(rows)
           ? rows.find(row => String(row.id || '') === targetId

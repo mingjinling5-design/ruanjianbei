@@ -170,6 +170,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '@/api/modules'
 import AdminOperationsNav from '@/components/admin/AdminOperationsNav.vue'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
+import { requestConfirm as confirmAction } from '@/services/confirmDialog'
 
 const plans = ref<any[]>([])
 const devices = ref<any[]>([])
@@ -278,7 +279,11 @@ async function savePlan() {
 }
 
 async function deletePlan(item: any) {
-  if (!confirm(`确认删除计划“${item.plan_name}”吗？`)) return
+  if (!await confirmAction(`确认删除计划“${item.plan_name}”吗？`, {
+    title: '删除维护计划',
+    hint: '删除后该计划不会再自动生成新的维护工单，已经生成的工单不会被删除。',
+    confirmLabel: '删除计划'
+  })) return
   try { await api.deletePreventivePlan(item.id); await load(); notify('维护计划已删除') }
   catch (err) { notify(err instanceof Error ? err.message : '计划删除失败') }
 }

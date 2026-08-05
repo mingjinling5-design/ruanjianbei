@@ -192,8 +192,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { api } from '@/api/modules'
+import { requestConfirm as confirmAction } from '@/services/confirmDialog'
 import type { DeviceRow, KnowledgeRow, WorkOrderDetail, WorkOrderStatus } from '@/types'
 
 type DetailKind = 'workorder' | 'device' | 'knowledge' | 'category' | 'attachment'
@@ -273,7 +274,7 @@ async function loadData() {
       if (!id.value) throw new Error('缺少知识 ID')
       knowledge.value = await api.getKnowledgeDetail(id.value) as Record<string, unknown> & Partial<KnowledgeRow>
     } else if (detailKind.value === 'category') {
-      categoryRows.value = await api.getKnowledgeList()
+      categoryRows.value = await api.getKnowledgeList({ reviewStatus: 'APPROVED' })
       categoryFilter.value = String(route.query.id || '全部')
       if (!categoryOptions.value.includes(categoryFilter.value)) categoryFilter.value = '全部'
     } else {
@@ -339,13 +340,18 @@ function formatSize(value: unknown) {
 
 async function deleteAttachment() {
   if (!id.value) return
+  const confirmed = await confirmAction('确认删除该附件记录？', {
+    title: '删除附件记录',
+    hint: '删除后员工端将无法继续查看该附件记录，请确认当前附件已不再需要。',
+    confirmLabel: '删除附件'
+  })
+  if (!confirmed) return
   try {
-    await ElMessageBox.confirm('确认删除该附件记录？', '删除确认', { type: 'warning' })
     await api.deleteAttachment(id.value)
     ElMessage.success('附件记录已删除')
     router.push('/user/workbench')
   } catch (err) {
-    if (err !== 'cancel') ElMessage.error(err instanceof Error ? err.message : '附件删除失败')
+    ElMessage.error(err instanceof Error ? err.message : '附件删除失败')
   }
 }
 </script>

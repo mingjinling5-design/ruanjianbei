@@ -392,6 +392,7 @@ import {
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/modules'
 import type { ChatImageEvidence, ChatReferenceEvidence } from '@/types'
+import { normalizeWorkOrderStatus, workOrderProgress } from '@/services/workOrderStatus'
 
 type WorkbenchOrder = {
   id: string
@@ -409,6 +410,7 @@ type WorkbenchOrder = {
   team?: string
   submittedAt?: string
   closedAt?: string
+  acceptedAt?: string
   hours?: number | null
   progress?: number
 }
@@ -540,7 +542,7 @@ const currentOrderMeta = computed(() => {
   if (!order) return '员工提交工单后将在此处显示'
   return `${order.code || order.id} / ${order.priority} / ${order.team || '未分派'} / ${order.submittedAt || order.submitTime || '--'}`
 })
-const currentOrderProgress = computed(() => Number(currentOrder.value?.progress || progressByStatus(currentOrder.value?.status) || 0))
+const currentOrderProgress = computed(() => workOrderProgress(currentOrder.value?.status, currentOrder.value?.progress, currentOrder.value?.acceptedAt))
 
 const processingOrders = computed(() => workOrders.value.filter((order) => String(order.status) === '处理中').length)
 const confirmingOrders = computed(() => workOrders.value.filter((order) => String(order.status) === '待确认').length)
@@ -616,7 +618,7 @@ async function loadWorkbenchData() {
   const [ordersResult, devicesResult, knowledgeResult] = await Promise.allSettled([
     api.getWorkOrders(),
     api.getDevices(),
-    api.listKnowledge?.() ?? api.getKnowledgeList()
+    api.listKnowledge?.({ reviewStatus: 'APPROVED' }) ?? api.getKnowledgeList({ reviewStatus: 'APPROVED' })
   ])
   if (ordersResult.status === 'fulfilled') workOrders.value = rows(ordersResult.value).map(normalizeOrder)
   if (devicesResult.status === 'fulfilled') devices.value = rows(devicesResult.value).map(normalizeDevice)
@@ -636,7 +638,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function normalizeOrder(row: Record<string, unknown>): WorkbenchOrder {
-  const status = normalizeStatus(row.status)
+  const acceptedAt = row.acceptedAt || row.accepted_at || row.acceptedTime || row.accepted_time
+  const status = normalizeWorkOrderStatus(row.status, acceptedAt)
   return {
     id: text(row.id || row.backendId || row.code),
     code: text(row.code || row.workOrderNo || row.id),
@@ -652,9 +655,10 @@ function normalizeOrder(row: Record<string, unknown>): WorkbenchOrder {
     fault: text(row.problemDesc || row.fault || row.title, '未填写故障描述'),
     team: text(row.contact || row.team, '未分派'),
     submittedAt: text(row.submitTime || row.submittedAt || row.createdAt, '--'),
+    acceptedAt: text(acceptedAt),
     closedAt: text(row.finishTime || row.closedAt),
     hours: row.hours == null ? null : Number(row.hours),
-    progress: Number(row.progress ?? progressByStatus(status))
+    progress: workOrderProgress(status, row.progress, acceptedAt)
   }
 }
 
@@ -710,26 +714,6 @@ function readRecentKnowledgeRows(): Record<string, unknown>[] {
   } catch {
     return []
   }
-}
-
-function normalizeStatus(value: unknown) {
-  const status = text(value, '待处理')
-  const aliases: Record<string, string> = {
-    PENDING: '待处理',
-    PROCESSING: '处理中',
-    IN_PROGRESS: '处理中',
-    CONFIRMING: '待确认',
-    TO_CONFIRM: '待确认',
-    CLOSED: '已关闭',
-    COMPLETED: '已关闭',
-    已完成: '已关闭'
-  }
-  return aliases[status] || status
-}
-
-function progressByStatus(status?: unknown) {
-  const map: Record<string, number> = { 待处理: 20, 处理中: 55, 待确认: 90, 已关闭: 100 }
-  return map[String(status || '')] || 0
 }
 
 function riskFromHealth(health: number) {

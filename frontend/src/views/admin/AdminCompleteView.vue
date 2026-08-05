@@ -1,5 +1,5 @@
 <template>
-  <div class="legacy-static-page h-screen flex flex-col overflow-hidden">
+  <div class="legacy-static-page h-screen min-h-0 flex flex-col overflow-hidden">
     <AdminOperationsNav>
       <template #actions>
         <div class="flex items-center gap-3">
@@ -31,8 +31,8 @@
       </template>
     </AdminOperationsNav>
 
-      <main class="admin-shell flex-1 flex flex-col gap-3 p-4 overflow-hidden">
-        <section class="admin-content flex-1 overflow-y-auto space-y-3 pr-1">
+      <main class="admin-shell min-h-0 flex-1 flex flex-col gap-3 overflow-hidden p-4">
+        <section class="admin-content min-h-0 min-w-0 flex-1 overflow-y-auto space-y-3 pr-1">
           <div class="hidden" aria-hidden="true">
             <span id="viewTitle"></span>
             <span id="viewSubtitle"></span>
@@ -440,15 +440,15 @@
           </section>
 
           <section id="devices" class="section-view fade-in space-y-4">
-            <div class="bg-white border border-gray-100 rounded-xl shadow-sm p-4">
-              <div class="mb-3 flex items-center justify-between gap-3">
+            <div class="device-management-card bg-white border border-gray-100 rounded-xl shadow-sm p-4">
+              <div class="device-management-toolbar mb-3 flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h3 class="font-black text-slate-900">设备台账</h3>
                   <p class="mt-1 text-sm text-slate-500">新增设备会直接写入后台数据库。</p>
                 </div>
-              <div class="flex gap-2"><a href="/admin/devices/maintenance" class="focus-ring btn-quiet rounded-lg px-4 py-2 text-sm font-bold"><i class="fa-solid fa-calendar-check mr-1.5"></i>维护计划</a><a href="/admin/spare-parts" class="focus-ring btn-quiet rounded-lg px-4 py-2 text-sm font-bold"><i class="fa-solid fa-boxes-stacked mr-1.5"></i>备件与设备物料清单</a><button type="button" data-create-type="device" class="focus-ring btn-primary rounded-lg px-4 py-2 text-sm font-bold"><i class="fa-solid fa-plus mr-1.5"></i>新增设备</button></div>
+                <div class="device-management-actions flex flex-wrap gap-2"><a href="/admin/devices/maintenance" class="focus-ring btn-quiet rounded-lg px-4 py-2 text-sm font-bold"><i class="fa-solid fa-calendar-check mr-1.5"></i>维护计划</a><a href="/admin/spare-parts" class="focus-ring btn-quiet rounded-lg px-4 py-2 text-sm font-bold"><i class="fa-solid fa-boxes-stacked mr-1.5"></i>备件与设备物料清单</a><button type="button" data-create-type="device" class="focus-ring btn-primary rounded-lg px-4 py-2 text-sm font-bold"><i class="fa-solid fa-plus mr-1.5"></i>新增设备</button></div>
               </div>
-              <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div class="device-management-filters grid grid-cols-1 gap-3 md:grid-cols-4">
                 <label class="text-xs font-bold text-blue-700">设备类型
                   <select id="deviceTypeFilter" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">
                     <option value="">全部</option>
@@ -464,9 +464,9 @@
                 </label>
               </div>
             </div>
-            <div class="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
-              <div class="overflow-x-auto">
-                <table class="table w-full">
+            <div class="device-management-table-panel bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
+              <div class="device-management-table-wrap overflow-x-auto">
+                <table class="device-management-table table w-full">
                   <thead>
                     <tr>
                       <th>设备</th>
@@ -1369,14 +1369,15 @@ document.addEventListener('DOMContentLoaded', function() {
   if (!tableBody || !window.MaintenanceApi) return;
 
   let activeId = '';
+  let previousBodyOverflow = '';
   let modal = document.getElementById('adminDeviceEditModal');
   if (!modal) {
     modal = document.createElement('div');
     modal.id = 'adminDeviceEditModal';
-    modal.className = 'fixed inset-0 z-[70] hidden items-center justify-center bg-slate-900/40 px-4';
+    modal.className = 'admin-device-edit-modal fixed inset-0 z-[70] hidden items-center justify-center bg-slate-900/40 px-4 py-4';
     modal.innerHTML = [
-      '<div class="w-full max-w-3xl rounded-xl bg-white shadow-2xl ring-1 ring-black/5">',
-      '  <div class="flex items-center justify-between border-b border-gray-100 px-5 py-4">',
+      '<div class="admin-device-edit-panel flex w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl ring-1 ring-black/5">',
+      '  <div class="admin-device-edit-header flex shrink-0 items-center justify-between gap-3 border-b border-gray-100 px-5 py-4">',
       '    <div>',
       '      <h3 class="text-base font-black text-slate-900">编辑设备</h3>',
       '      <p class="mt-1 text-xs text-slate-500">修改后将立即写入设备台账。</p>',
@@ -1385,7 +1386,8 @@ document.addEventListener('DOMContentLoaded', function() {
       '      <i class="fa-solid fa-xmark"></i>',
       '    </button>',
       '  </div>',
-      '  <div id="adminDeviceHealthSummary" class="mx-5 mt-4 rounded-lg border border-blue-100 bg-blue-50/60 px-4 py-3">',
+      '  <div class="admin-device-edit-body min-h-0 flex-1 overflow-y-auto">',
+      '  <div id="adminDeviceHealthSummary" class="admin-device-health-summary mx-5 mt-4 rounded-lg border border-blue-100 bg-blue-50/60 px-4 py-3">',
       '    <div class="flex items-center justify-between gap-3">',
       '      <span class="text-xs font-bold text-blue-800">健康度（自动计算）</span>',
       '      <span class="text-[11px] text-blue-600">依据检测指标及台账状态、检修、保养</span>',
@@ -1396,7 +1398,7 @@ document.addEventListener('DOMContentLoaded', function() {
       '      <span id="adminDeviceHealthBasis" class="text-xs text-slate-500">暂无有效检测数据</span>',
       '    </div>',
       '  </div>',
-      '  <form id="adminDeviceEditForm" class="grid gap-3 px-5 py-4 sm:grid-cols-2">',
+      '  <form id="adminDeviceEditForm" class="admin-device-edit-form grid gap-3 px-5 py-4 sm:grid-cols-2">',
       '    <label class="text-xs font-bold text-blue-700">设备编号',
       '      <input name="deviceCode" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" required>',
       '    </label>',
@@ -1437,8 +1439,9 @@ document.addEventListener('DOMContentLoaded', function() {
       '      <span class="mt-1 block text-[11px] font-normal text-slate-400">保存后写入设备档案，员工端刷新设备台账即可同步查看。</span>',
       '    </label>',
       '  </form>',
-      '  <div id="adminDeviceEditMessage" class="hidden border-t border-gray-100 px-5 py-3 text-xs font-semibold"></div>',
-      '  <div class="flex items-center justify-end gap-2 border-t border-gray-100 px-5 py-4">',
+      '  </div>',
+      '  <div id="adminDeviceEditMessage" class="admin-device-edit-message hidden shrink-0 border-t border-gray-100 px-5 py-3 text-xs font-semibold"></div>',
+      '  <div class="admin-device-edit-footer flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-gray-100 px-5 py-4">',
       '    <button type="button" data-admin-device-edit-close class="focus-ring rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50">取消</button>',
       '    <button type="submit" form="adminDeviceEditForm" class="focus-ring rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-700">保存</button>',
       '  </div>',
@@ -1460,7 +1463,7 @@ document.addEventListener('DOMContentLoaded', function() {
       error: 'border-red-100 bg-red-50 text-red-700',
       info: 'border-blue-100 bg-blue-50 text-blue-700'
     };
-    message.className = 'border-t px-5 py-3 text-xs font-semibold ' + (styles[type] || styles.info);
+    message.className = 'admin-device-edit-message shrink-0 border-t px-5 py-3 text-xs font-semibold ' + (styles[type] || styles.info);
     message.textContent = text;
     message.classList.remove('hidden');
   }
@@ -1495,6 +1498,7 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   function openModal() {
+    previousBodyOverflow = document.body.style.overflow;
     modal.classList.remove('hidden');
     modal.classList.add('flex');
     document.body.style.overflow = 'hidden';
@@ -1503,7 +1507,7 @@ document.addEventListener('DOMContentLoaded', function() {
   function closeModal() {
     modal.classList.add('hidden');
     modal.classList.remove('flex');
-    document.body.style.overflow = '';
+    document.body.style.overflow = previousBodyOverflow;
     hideMessage();
   }
 
@@ -1666,6 +1670,9 @@ document.addEventListener('DOMContentLoaded', function() {
   let mode = 'create';
   let activeId = '';
   let lastDetailKey = '';
+  let devices = [];
+  let deviceLoadPromise = null;
+  let lastAutoTitle = '';
 
   const statuses = ['待处理', '处理中', '待确认', '已关闭'];
   const priorities = ['紧急', '高', '中', '低'];
@@ -1706,7 +1713,7 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   function progressByStatus(status) {
-    return { '待处理': 20, '处理中': 55, '待确认': 85, '已关闭': 100 }[status] || 0;
+    return window.AifixWorkOrderStatus?.progress(status) ?? ({ '待分派': 5, '待接单': 10, '待处理': 20, '处理中': 55, '已暂停': 55, '等待备件': 55, '待确认': 90, '已完成': 100, '已关闭': 100 }[status] || 0);
   }
 
   function statusChipClass(status) {
@@ -1750,14 +1757,38 @@ document.addEventListener('DOMContentLoaded', function() {
       '    </button>',
       '  </div>',
       '  <form id="adminOrderEditForm" class="grid gap-3 px-5 py-4 sm:grid-cols-2">',
-      '    <label class="text-xs font-bold text-blue-700">关联设备 ID',
-      '      <input name="deviceId" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" placeholder="可选">',
+      '    <label class="text-xs font-bold text-blue-700">关联设备',
+      '      <select name="deviceId" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"><option value="">正在加载设备台账...</option></select>',
       '    </label>',
       '    <label class="text-xs font-bold text-blue-700">设备名称',
-      '      <input name="deviceName" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" required>',
+      '      <input name="deviceName" readonly class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm text-slate-600 focus:border-blue-500 focus:outline-none" required>',
       '    </label>',
       '    <label class="text-xs font-bold text-blue-700">规格型号',
-      '      <input name="deviceModel" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">',
+      '      <input name="deviceModel" readonly class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm text-slate-600 focus:border-blue-500 focus:outline-none">',
+      '    </label>',
+      '    <label class="text-xs font-bold text-blue-700">设备类型',
+      '      <input name="deviceCategory" readonly class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm text-slate-600 focus:border-blue-500 focus:outline-none">',
+      '    </label>',
+      '    <label class="text-xs font-bold text-blue-700">生产厂商/站点',
+      '      <input name="deviceManufacturer" readonly class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm text-slate-600 focus:border-blue-500 focus:outline-none">',
+      '    </label>',
+      '    <label class="text-xs font-bold text-blue-700">所属区域',
+      '      <input name="deviceArea" readonly class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm text-slate-600 focus:border-blue-500 focus:outline-none">',
+      '    </label>',
+      '    <label class="text-xs font-bold text-blue-700">使用部门',
+      '      <input name="deviceDepartment" readonly class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm text-slate-600 focus:border-blue-500 focus:outline-none">',
+      '    </label>',
+      '    <label class="text-xs font-bold text-blue-700">运行状态',
+      '      <input name="deviceRunningStatus" readonly class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm text-slate-600 focus:border-blue-500 focus:outline-none">',
+      '    </label>',
+      '    <label class="text-xs font-bold text-blue-700">最近检修',
+      '      <input name="deviceLastInspectionAt" readonly class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm text-slate-600 focus:border-blue-500 focus:outline-none">',
+      '    </label>',
+      '    <label class="text-xs font-bold text-blue-700">下次保养',
+      '      <input name="deviceNextMaintenanceAt" readonly class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm text-slate-600 focus:border-blue-500 focus:outline-none">',
+      '    </label>',
+      '    <label class="text-xs font-bold text-blue-700 sm:col-span-2">设备说明',
+      '      <textarea name="deviceDescription" rows="2" readonly class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm leading-6 text-slate-600 focus:border-blue-500 focus:outline-none"></textarea>',
       '    </label>',
       '    <label class="text-xs font-bold text-blue-700">工单标题',
       '      <input name="title" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none" required>',
@@ -1857,10 +1888,127 @@ document.addEventListener('DOMContentLoaded', function() {
     activeId = '';
   }
 
+  function normalizeDevice(item) {
+    const source = item || {};
+    return {
+      id: String(source.id || source.deviceId || ''),
+      code: firstText(source.deviceCode, source.code),
+      name: firstText(source.deviceName, source.name),
+      model: firstText(source.model, source.deviceModel),
+      category: firstText(source.type, source.category),
+      manufacturer: firstText(source.manufacturer),
+      area: firstText(source.area, source.region, source.manufacturer),
+      department: firstText(source.department, source.dept),
+      runningStatus: firstText(source.runningStatus, source.statusText, source.deviceStatus, Number(source.status) === 0 ? '停用' : ''),
+      lastInspectionAt: firstText(source.lastInspectionAt, source.lastRepair),
+      nextMaintenanceAt: firstText(source.nextMaintenanceAt, source.nextMaintenance),
+      description: firstText(source.description, source.deviceDescription, source.remark)
+    };
+  }
+
+  function findDevice(id) {
+    const key = String(id || '');
+    return devices.find(function(device) { return key && String(device.id) === key; }) || null;
+  }
+
+  function renderDeviceOptions(selectedId) {
+    const select = form.elements.deviceId;
+    if (!select) return;
+    const current = String(selectedId || select.value || '');
+    const options = ['<option value="">请选择设备台账中的设备</option>'];
+    devices.forEach(function(device) {
+      const label = [device.name || '未命名设备', device.code || device.id, device.model].filter(Boolean).join(' · ');
+      options.push('<option value="' + escapeHtml(device.id) + '">' + escapeHtml(label) + '</option>');
+    });
+    if (current && !findDevice(current)) {
+      options.push('<option value="' + escapeHtml(current) + '">当前工单关联设备（详情未加载）</option>');
+    }
+    select.innerHTML = options.join('');
+    select.value = current;
+    select.required = mode === 'create';
+  }
+
+  function setReadOnly(name, readOnly) {
+    const node = form.elements[name];
+    if (!node) return;
+    node.readOnly = readOnly;
+    node.classList.toggle('bg-slate-50', readOnly);
+    node.classList.toggle('text-slate-600', readOnly);
+    node.classList.toggle('bg-white', !readOnly);
+  }
+
+  function setDeviceFieldState(device) {
+    const linked = Boolean(device);
+    ['deviceName', 'deviceModel', 'deviceCategory', 'deviceManufacturer', 'deviceArea', 'deviceDepartment',
+      'deviceRunningStatus', 'deviceLastInspectionAt', 'deviceNextMaintenanceAt', 'deviceDescription']
+      .forEach(function(name) { setReadOnly(name, linked); });
+    form.elements.deviceName.required = !linked;
+  }
+
+  function applyDeviceFields(device) {
+    if (!device) {
+      setDeviceFieldState(null);
+      ['deviceCategory', 'deviceManufacturer', 'deviceArea', 'deviceDepartment', 'deviceRunningStatus',
+        'deviceLastInspectionAt', 'deviceNextMaintenanceAt', 'deviceDescription'].forEach(function(name) {
+        if (form.elements[name]) form.elements[name].value = '';
+      });
+      return;
+    }
+    form.elements.deviceName.value = device.name || '';
+    form.elements.deviceModel.value = device.model || '';
+    form.elements.deviceCategory.value = device.category || '';
+    form.elements.deviceManufacturer.value = device.manufacturer || '';
+    form.elements.deviceArea.value = device.area || '';
+    form.elements.deviceDepartment.value = device.department || '';
+    form.elements.deviceRunningStatus.value = device.runningStatus || '';
+    form.elements.deviceLastInspectionAt.value = device.lastInspectionAt || '';
+    form.elements.deviceNextMaintenanceAt.value = device.nextMaintenanceAt || '';
+    form.elements.deviceDescription.value = device.description || '';
+    const autoTitle = device.name ? device.name + ' 故障工单' : '';
+    if (autoTitle && (!form.elements.title.value.trim() || form.elements.title.value === lastAutoTitle)) {
+      form.elements.title.value = autoTitle;
+    }
+    lastAutoTitle = autoTitle;
+    setDeviceFieldState(device);
+  }
+
+  async function loadDevices() {
+    if (deviceLoadPromise) return deviceLoadPromise;
+    deviceLoadPromise = window.MaintenanceApi.getDevices()
+      .then(function(response) {
+        const rows = unwrap(response);
+        devices = (Array.isArray(rows) ? rows : []).map(normalizeDevice).filter(function(device) { return device.id; });
+        renderDeviceOptions(form.elements.deviceId.value);
+        applyDeviceFields(findDevice(form.elements.deviceId.value));
+        return devices;
+      })
+      .catch(function(error) {
+        showMessage(error && error.message ? error.message : '设备台账加载失败，请稍后重试。', 'error');
+        throw error;
+      })
+      .finally(function() { deviceLoadPromise = null; });
+    return deviceLoadPromise;
+  }
+
+  form.elements.deviceId.addEventListener('change', function() {
+    const device = findDevice(form.elements.deviceId.value);
+    if (!device) lastAutoTitle = '';
+    applyDeviceFields(device);
+  });
+
   function fillForm(data) {
+    renderDeviceOptions(data.deviceId || '');
     form.elements.deviceId.value = data.deviceId || '';
     form.elements.deviceName.value = firstText(data.deviceName, data.device);
     form.elements.deviceModel.value = firstText(data.deviceModel, data.model);
+    form.elements.deviceCategory.value = firstText(data.deviceCategory, data.category);
+    form.elements.deviceManufacturer.value = firstText(data.deviceManufacturer, data.manufacturer);
+    form.elements.deviceArea.value = firstText(data.deviceArea, data.area);
+    form.elements.deviceDepartment.value = firstText(data.deviceDepartment, data.department);
+    form.elements.deviceRunningStatus.value = firstText(data.deviceRunningStatus, data.runningStatus);
+    form.elements.deviceLastInspectionAt.value = firstText(data.deviceLastInspectionAt, data.lastInspectionAt);
+    form.elements.deviceNextMaintenanceAt.value = firstText(data.deviceNextMaintenanceAt, data.nextMaintenanceAt);
+    form.elements.deviceDescription.value = firstText(data.deviceDescription, data.description);
     form.elements.title.value = firstText(data.title, firstText(data.deviceName, data.device) ? firstText(data.deviceName, data.device) + ' 故障工单' : '');
     setSelectValue(form.elements.status, firstText(data.status, '待处理'));
     setSelectValue(form.elements.priority, firstText(data.priority, '中'));
@@ -1875,6 +2023,8 @@ document.addEventListener('DOMContentLoaded', function() {
     form.elements.diagnosisSource.value = firstText(data.diagnosisSource, data.source === 'AI 生成' ? '大模型知识库查询' : '人工诊断');
     form.elements.replaceMaterials.value = firstText(data.replaceMaterials);
     form.elements.record.value = firstText(data.record);
+    applyDeviceFields(findDevice(form.elements.deviceId.value));
+    setDeviceFieldState(findDevice(form.elements.deviceId.value));
   }
 
   function queryDefaults() {
@@ -1892,9 +2042,20 @@ document.addEventListener('DOMContentLoaded', function() {
     };
   }
 
+  function snapshotFromPayload(data) {
+    const metadata = data && data.metadata;
+    const parsed = typeof metadata === 'string' ? (() => {
+      try { return JSON.parse(metadata); } catch { return {}; }
+    })() : metadata;
+    return parsed && typeof parsed === 'object' && parsed.deviceSnapshot && typeof parsed.deviceSnapshot === 'object'
+      ? parsed.deviceSnapshot
+      : {};
+  }
+
   function normalizeDetail(detail, summary) {
     const data = detail && typeof detail === 'object' ? detail : {};
     const base = summary || {};
+    const snapshot = snapshotFromPayload(data);
     return {
       id: firstText(data.id, data.databaseId, base.id),
       code: firstText(data.code, data.workOrderNo, base.code, base.id),
@@ -1902,6 +2063,14 @@ document.addEventListener('DOMContentLoaded', function() {
       title: firstText(data.title, base.title),
       deviceName: firstText(data.deviceName, data.device, base.deviceName, base.device),
       deviceModel: firstText(data.deviceModel, data.model, base.deviceModel),
+      deviceCategory: firstText(data.deviceCategory, snapshot.category),
+      deviceManufacturer: firstText(data.deviceManufacturer, snapshot.manufacturer),
+      deviceArea: firstText(data.deviceArea, snapshot.area),
+      deviceDepartment: firstText(data.deviceDepartment, snapshot.department),
+      deviceRunningStatus: firstText(data.deviceRunningStatus, snapshot.runningStatus),
+      deviceLastInspectionAt: firstText(data.deviceLastInspectionAt, snapshot.lastInspectionAt),
+      deviceNextMaintenanceAt: firstText(data.deviceNextMaintenanceAt, snapshot.nextMaintenanceAt),
+      deviceDescription: firstText(data.deviceDescription, snapshot.description),
       problemDesc: firstText(data.problemDesc, data.fault, base.problemDesc, base.fault),
       faultPhenomenon: firstText(data.faultPhenomenon, data.problemDesc, base.faultPhenomenon, base.problemDesc, base.fault),
       status: firstText(data.status, base.status, '待处理'),
@@ -1944,9 +2113,11 @@ document.addEventListener('DOMContentLoaded', function() {
     activeId = '';
     document.getElementById('adminOrderEditTitle').textContent = '新增工单';
     document.getElementById('adminOrderEditSubtitle').textContent = '创建后会写入真实工单列表，并同步到员工端。';
+    lastAutoTitle = '';
     fillForm(queryDefaults());
     hideMessage();
     openModal();
+    void loadDevices();
   }
 
   async function openEdit(id, summary) {
@@ -1956,6 +2127,7 @@ document.addEventListener('DOMContentLoaded', function() {
     document.getElementById('adminOrderEditSubtitle').textContent = firstText(summary?.code, summary?.id, activeId);
     fillForm(normalizeDetail({}, summary));
     openModal();
+    void loadDevices();
     showMessage('正在加载工单详情...', 'info');
     try {
       const detail = unwrap(await window.MaintenanceApi.getWorkOrderDetail(activeId));
@@ -3765,10 +3937,12 @@ document.addEventListener('DOMContentLoaded', function() {
   ];
   const systemGroupOptions = ['平台管理组', '外协人员', '未分组'];
   let groupOptions = systemGroupOptions.slice();
+  let maintenanceTeams = [];
   let users = [];
   let renderTimer = 0;
   let activeUserId = '';
   let activeResetUserId = '';
+  let createUserBusy = false;
 
   function byId(id) {
     return document.getElementById(id);
@@ -4002,6 +4176,7 @@ document.addEventListener('DOMContentLoaded', function() {
       ]);
       const rows = rowsFrom(responses[0]);
       const teams = rowsFrom(responses[1]);
+      maintenanceTeams = teams;
       const maintenanceGroups = teams.filter(function(team) {
         return String(team.status || team.team_status || 'ACTIVE') === 'ACTIVE';
       }).map(function(team) {
@@ -4030,6 +4205,60 @@ document.addEventListener('DOMContentLoaded', function() {
       '<label class="text-xs font-bold text-blue-700">用户分组<select name="groupName" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">' + optionHtml(groupOptions, groupOptions.indexOf('综合检修班组') >= 0 ? '综合检修班组' : '未分组') + '</select></label>',
       '<label class="text-xs font-bold text-blue-700">用户角色<select name="roleCode" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">' + optionHtml(roleOptions, 'USER') + '</select></label>'
     ].join(''));
+  }
+
+  function resolveTeamId(groupName) {
+    const name = String(groupName || '').trim();
+    if (!name || systemGroupOptions.includes(name)) return null;
+    const team = maintenanceTeams.find(function(item) {
+      const status = String(item.status || item.team_status || 'ACTIVE').toUpperCase();
+      const teamName = String(item.teamName || item.team_name || '').trim();
+      return status === 'ACTIVE' && teamName === name;
+    });
+    return team && team.id != null ? Number(team.id) : null;
+  }
+
+  async function handleCreateUserSubmit(event) {
+    const form = event.target;
+    const modal = byId('createModal');
+    if (!form || form.id !== 'createForm' || !modal || modal.classList.contains('hidden')
+      || !form.querySelector('input[name="username"]')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (createUserBusy) return;
+
+    const payload = Object.fromEntries(new FormData(form).entries());
+    payload.username = String(payload.username || '').trim();
+    payload.password = String(payload.password || '');
+    payload.realName = String(payload.realName || '').trim();
+    payload.phone = String(payload.phone || '').trim();
+    payload.email = String(payload.email || '').trim();
+    payload.roleCode = normalizeRoleCode(payload.roleCode || 'USER');
+    payload.groupName = String(payload.groupName || (payload.roleCode === 'ADMINISTRATOR' ? '平台管理组' : '未分组')).trim();
+    const teamId = payload.roleCode === 'USER' ? resolveTeamId(payload.groupName) : null;
+    if (teamId) payload.teamId = teamId;
+    else delete payload.teamId;
+    if (payload.roleCode === 'USER' && !systemGroupOptions.includes(payload.groupName) && !teamId) {
+      payload.groupName = '未分组';
+    }
+    if (payload.roleCode === 'ADMINISTRATOR') payload.groupName = '平台管理组';
+
+    const submit = byId('createSubmitBtn');
+    createUserBusy = true;
+    if (submit) submit.disabled = true;
+    try {
+      await adminRequest('POST', '/admin/users', payload);
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      form.reset();
+      await loadUsers();
+      showFeedback('用户已创建，用户权限清单已同步刷新。', 'success');
+    } catch (error) {
+      showFeedback('新增用户失败：' + (error && error.message ? error.message : '请稍后重试'), 'error');
+    } finally {
+      createUserBusy = false;
+      if (submit) submit.disabled = false;
+    }
   }
 
   function ensureEditModal() {
@@ -4343,6 +4572,7 @@ document.addEventListener('DOMContentLoaded', function() {
   if (createFields) {
     new MutationObserver(enhanceCreateUserForm).observe(createFields, { childList: true, subtree: true });
   }
+  document.addEventListener('submit', handleCreateUserSubmit, true);
   const exportBtn = byId('exportBtn');
   if (exportBtn) exportBtn.addEventListener('click', exportUsers, true);
   const refreshBtn = byId('refreshBtn');
@@ -5057,7 +5287,9 @@ document.addEventListener('DOMContentLoaded', function() {
     if (action === 'delete') {
       const confirmDelete = window.openAdminConfirm
         ? window.openAdminConfirm('此操作会从公告管理列表中删除该记录。', { title: '确认删除公告', hint: '已发布公告建议先撤回再删除，删除后不可恢复。' })
-        : Promise.resolve(window.confirm('确认删除这条公告？'));
+        : window.AifixConfirm?.open
+          ? window.AifixConfirm.open('确认删除这条公告？', { title: '确认删除公告', hint: '删除后不可恢复，请确认当前公告已不再需要。', confirmLabel: '删除公告' })
+          : Promise.resolve(false);
       if (!await confirmDelete) return;
     }
     button.disabled = true;
@@ -5161,6 +5393,18 @@ function prepareLegacyScripts() {
       .replace(
         /\$\{escapeHtml\(item\.nextMaintenanceDays \?\? '-'\)\} [^<]*<\/td>/,
         "\${escapeHtml(item.nextMaintenance || (item.nextMaintenanceDays == null ? '--' : String(item.nextMaintenanceDays) + ' ' + String.fromCharCode(22825)))}</td>"
+      )
+      .replace(
+        "          showFeedback('数据已刷新', 'success');\n",
+        ''
+      )
+      .replace(
+        "          addLog('刷新数据', '管理员刷新了当前数据');\n",
+        ''
+      )
+      .replace(
+        "    return { '待处理': 20, '处理中': 55, '待确认': 85, '已关闭': 100 }[status] || 0;\n",
+        "    return window.AifixWorkOrderStatus?.progress(status) ?? ({ '待分派': 5, '待接单': 10, '待处理': 20, '处理中': 55, '已暂停': 55, '等待备件': 55, '待确认': 90, '已完成': 100, '已关闭': 100 }[status] || 0);\n"
       )
 
     return { ...script, source }
@@ -5364,11 +5608,71 @@ useAutoRefresh(() => {
     .focus-ring:focus-visible { outline: 2px solid #5b8cff; outline-offset: 2px; }
     .fade-in { animation: fadeIn 160ms ease-out; }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+    .admin-shell,
+    .admin-content,
+    .device-management-card,
+    .device-management-table-panel,
+    .device-management-table-wrap,
+    .admin-device-edit-panel,
+    .admin-device-edit-body,
+    .admin-device-edit-form { min-width: 0; }
+    .admin-device-edit-panel { max-height: calc(100dvh - 32px); }
+    .admin-device-edit-body { overscroll-behavior: contain; }
+    .admin-device-edit-form > label { min-width: 0; }
+    .admin-device-edit-form :where(input, select, textarea) { min-width: 0; max-width: 100%; }
+    #orderDetailModal > div,
+    #auditDetailModal > div,
+    #knowledgeDetailModal > div,
+    #deviceDetailModal > div,
+    #deleteConfirmPanel,
+    #createModal > div { min-width: 0; max-height: calc(100dvh - 32px); }
+    #deleteConfirmPanel,
+    #createModal > div { overflow-y: auto; }
+    #orderDetailModal > div,
+    #auditDetailModal > div,
+    #knowledgeDetailModal > div,
+    #deviceDetailModal > div,
+    #deleteConfirmPanel,
+    #createModal > div { overscroll-behavior: contain; }
     @media (max-width: 980px) {
-      .legacy-static-page { overflow: auto; }
-      .admin-shell { flex-direction: column; overflow: visible; }
+      .legacy-static-page { height: auto; min-height: 100dvh; overflow: auto; }
+      .admin-shell { flex: 0 0 auto; flex-direction: column; overflow: visible; }
       .admin-content { overflow: visible; }
       .admin-account-center-layout { grid-template-columns: 1fr; }
       .admin-account-sidebar { position: static; }
+      .device-management-toolbar > div:first-child { min-width: 0; }
+      .device-management-table-wrap { overflow-x: auto; }
+    }
+    @media (max-width: 760px) {
+      .admin-shell { padding: 12px; }
+      .device-management-toolbar { align-items: stretch; }
+      .device-management-actions { width: 100%; }
+      .device-management-actions > * {
+        display: inline-flex;
+        flex: 1 1 calc(50% - 8px);
+        min-width: 0;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+      }
+      .device-management-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .device-management-table { min-width: 760px; }
+      .admin-device-edit-modal { align-items: stretch; padding: 8px; }
+      .admin-device-edit-panel { height: calc(100dvh - 16px); max-height: calc(100dvh - 16px); }
+      .admin-device-edit-header { padding: 14px 16px; }
+      .admin-device-edit-header > div:first-child { min-width: 0; }
+      .admin-device-health-summary { margin: 12px 16px 0; }
+      .admin-device-health-summary > div:first-child { align-items: flex-start; flex-direction: column; }
+      .admin-device-edit-form { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+      .admin-device-edit-form > label { grid-column: auto; }
+      .admin-device-edit-message { padding: 12px 16px; }
+      .admin-device-edit-footer { align-items: stretch; flex-direction: column-reverse; padding: 12px 16px; }
+      .admin-device-edit-footer > button { width: 100%; justify-content: center; }
+      #deleteConfirmPanel,
+      #createModal > div { overflow-y: auto; }
+    }
+    @media (max-width: 520px) {
+      .device-management-filters { grid-template-columns: 1fr; }
+      .device-management-actions > * { flex-basis: 100%; }
     }
 </style>

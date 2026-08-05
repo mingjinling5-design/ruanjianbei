@@ -26,6 +26,7 @@
   };
   let order = null;
   let auditRow = null;
+  let auditSubmitting = false;
   let sopTemplate = null;
   let sopSteps = [];
   let sopStartedAt = null;
@@ -40,8 +41,8 @@
     }[char]));
   }
 
-  function progress(status) {
-    return { '待分派': 5, '待接单': 10, '待处理': 20, '处理中': 55, '已暂停': 55, '等待备件': 55, '待确认': 90, '已完成': 100, '已关闭': 100 }[status] || 0;
+  function progress(status, explicit) {
+    return window.AifixWorkOrderStatus?.progress(status, explicit) ?? ({ '待分派': 5, '待接单': 10, '待处理': 20, '处理中': 55, '已暂停': 55, '等待备件': 55, '待确认': 90, '已完成': 100, '已关闭': 100 }[status] ?? (Number.isFinite(Number(explicit)) ? Math.min(100, Math.max(0, Number(explicit))) : 0));
   }
 
   function goToTaskCenter() {
@@ -65,10 +66,27 @@
     byId('fault').textContent = order.fault;
     byId('tags').innerHTML = order.fault.split(/[，,、；;]/).map(item => item.trim()).filter(Boolean).slice(0, 6)
       .map(item => `<span class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs text-blue-600">${escapeHtml(item)}</span>`).join('');
+    const auditButton = byId('submitAuditBtn');
+    const canSubmitAudit = Boolean(order.acceptedAt)
+      && ['处理中', '待确认', '已暂停', '已完成', '已关闭'].includes(order.status);
+    if (auditButton) {
+      auditButton.disabled = !canSubmitAudit;
+      auditButton.classList.toggle('opacity-50', !canSubmitAudit);
+      auditButton.classList.toggle('cursor-not-allowed', !canSubmitAudit);
+      auditButton.title = canSubmitAudit ? '' : '请先接单并开始处理后再提交经验审核';
+    }
+    if (!canSubmitAudit && byId('auditHint')) {
+      byId('auditHint').textContent = '请先接单并完成现场处理，再提交经验审核。';
+    }
   }
 
   function renderKnowledge() {
-    const rows = window.MaintenanceChartData.knowledgeItems.slice(0, 3);
+    const rows = window.MaintenanceChartData.knowledgeItems
+      .filter(item => {
+        const status = String(item.reviewStatus || item.status || '').trim().toUpperCase();
+        return status === 'APPROVED' || item.status === '已通过';
+      })
+      .slice(0, 3);
     byId('knowledgeLinks').innerHTML = rows.length ? rows.map(item => `
       <a href="knowledge-detail.html?id=${encodeURIComponent(item.id)}" class="rounded-lg border border-blue-100 bg-blue-50/60 p-3 text-blue-700 hover:bg-blue-50">${escapeHtml(item.title)}</a>
     `).join('') : '<p class="col-span-3 rounded-lg border border-dashed border-gray-200 p-4 text-center text-gray-400">暂无已审核知识条目</p>';
@@ -331,6 +349,20 @@
   }
 
   async function submitAudit() {
+    const canSubmitAudit = Boolean(order?.acceptedAt)
+      && ['处理中', '待确认', '已暂停', '已完成', '已关闭'].includes(order?.status);
+    if (!canSubmitAudit) {
+      byId('auditHint').textContent = '请先接单并完成现场处理，再提交经验审核。';
+      return;
+    }
+    if (auditSubmitting) return;
+    auditSubmitting = true;
+    const submitButton = byId('submitAuditBtn');
+    if (submitButton) {
+      submitButton.disabled = true;
+      submitButton.textContent = '提交中...';
+    }
+    byId('auditHint').textContent = '正在同步处理结果并提交经验审核...';
     try {
       const process = byId('auditNote').value.trim() || `当前工单状态：${order.status}，处理进度：${order.progress}%。`;
       const statusPayload = order.status === '处理中'
@@ -352,6 +384,10 @@
       byId('auditHint').textContent = '已提交到管理员端经验审核，并同步更新工单处理结果。';
     } catch (error) {
       byId('auditHint').textContent = error.message || '提交审核失败';
+    } finally {
+      auditSubmitting = false;
+      if (submitButton) submitButton.textContent = '提交经验审核';
+      renderHeader();
     }
   }
 
@@ -361,7 +397,7 @@
       await window.MaintenanceChartData.refresh();
       const cached = window.MaintenanceChartData.workOrders.find(item => item.id === queryId || item.backendId === queryId);
       const row = cached || window.MaintenanceChartData.normalizeWorkOrder(unwrap(await window.MaintenanceApi.getWorkOrderDetail(queryId)));
-      order = { ...row, progress: Number(row.progress ?? progress(row.status)) };
+      order = { ...row, progress: progress(row.status, row.progress) };
       renderHeader();
       renderKnowledge();
       renderTimeline();

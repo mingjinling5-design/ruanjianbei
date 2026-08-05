@@ -28,7 +28,7 @@
                 查看已登记设备的运行状态、保养时间和档案详情。新增、编辑和停用设备由管理员端维护。
               </p>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="device-ledger-actions flex flex-wrap items-center gap-2">
               <button type="button" class="btn-secondary" :disabled="loading" @click="loadDevices">
                 <i class="fa-solid fa-rotate-right" :class="{ 'fa-spin': loading }"></i>
                 刷新
@@ -149,7 +149,7 @@
             </table>
           </div>
 
-          <footer class="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
+          <footer class="device-ledger-footer flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
             <span>共 {{ filteredDevices.length }} 台 / 台账 {{ devices.length }} 台</span>
             <span>最近刷新：{{ refreshedAt || '--' }}</span>
           </footer>
@@ -712,7 +712,11 @@ onBeforeUnmount(() => {
 .device-ledger-logo:focus-visible,
 .device-ledger-nav-links a:focus-visible { outline: 2px solid rgba(255, 255, 255, .9); outline-offset: 2px; }
 
-.device-ledger-main { width: 100%; }
+.device-ledger-main,
+.device-ledger-main > section,
+.device-ledger-main > aside,
+.device-ledger-table-panel,
+.device-table-scroll { width: 100%; min-width: 0; }
 
 .device-filter-grid { grid-template-columns: minmax(220px, 1fr) repeat(3, minmax(140px, .72fr)) auto; }
 
@@ -903,6 +907,11 @@ onBeforeUnmount(() => {
   .device-ledger-main > aside {
     min-height: 460px;
   }
+
+  .device-ledger-footer {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
 }
 
 @media (max-width: 900px) {
@@ -917,6 +926,11 @@ onBeforeUnmount(() => {
   .device-ledger-nav-links { order: 3; flex: 1 0 100%; min-height: 36px; justify-content: flex-start; }
   .device-ledger-nav-links a { padding: 0 10px; font-size: 12px; }
   .device-ledger-main { padding: 10px; }
+  .device-ledger-actions { width: 100%; }
+  .device-ledger-actions .btn-secondary { flex: 1 1 120px; justify-content: center; }
+  .device-ledger-footer { align-items: flex-start; flex-direction: column; }
+  .device-table { min-width: 820px; }
+  .device-ledger-main aside .grid.grid-cols-2 { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 560px) {

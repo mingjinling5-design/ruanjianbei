@@ -65,7 +65,7 @@
               </div>
             </div>
             <div v-if="selected?.members?.length" class="overflow-x-auto">
-              <table class="w-full text-left text-xs"><thead><tr class="bg-slate-50 text-gray-500"><th class="px-4 py-3">维修人员</th><th>账号</th><th>联系方式</th><th>状态</th><th class="text-right">操作</th></tr></thead><tbody><tr v-for="member in selected.members" :key="member.id" class="border-t border-gray-100"><td class="px-4 py-3 font-bold">{{ member.realName || member.username }}</td><td>{{ member.username }}</td><td>{{ member.phone || member.email || '--' }}</td><td :class="member.status === '启用' ? 'text-green-600' : 'text-red-500'">{{ member.status }}</td><td class="text-right"><button class="font-bold text-red-500" @click="removeMember(member)">移出</button></td></tr></tbody></table>
+              <table class="w-full text-left text-xs"><thead><tr class="bg-slate-50 text-gray-500"><th class="px-4 py-3">维修人员</th><th>账号</th><th>联系方式</th><th>状态</th><th class="text-right">操作</th></tr></thead><tbody><tr v-for="member in selected.members" :key="member.id" class="border-t border-gray-100"><td class="px-4 py-3 font-bold">{{ member.realName || member.username }}</td><td>{{ member.username }}</td><td>{{ member.phone || member.email || '--' }}</td><td :class="member.status === '启用' ? 'text-green-600' : 'text-red-500'">{{ member.status }}</td><td class="text-right"><button :disabled="memberBusy === String(member.id)" class="font-bold text-red-500 disabled:cursor-wait disabled:opacity-50" @click="removeMember(member)">{{ memberBusy === String(member.id) ? '同步中…' : '移出' }}</button></td></tr></tbody></table>
             </div>
             <div v-else class="p-10 text-center text-sm text-gray-400">{{ selected ? '该班组暂无成员。' : '请先选择或创建班组。' }}</div>
           </article>
@@ -81,12 +81,14 @@ import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { api } from '@/api/modules'
 import AdminOperationsNav from '@/components/admin/AdminOperationsNav.vue'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
+import { requestConfirm as confirmAction } from '@/services/confirmDialog'
 
 const teams = ref<any[]>([])
 const users = ref<any[]>([])
 const selected = ref<any | null>(null)
 const memberUserId = ref('')
 const saving = ref(false)
+const memberBusy = ref('')
 const message = ref('')
 const error = ref(false)
 const teamFormCard = ref<HTMLFormElement | null>(null)
@@ -124,6 +126,15 @@ async function load() {
 }
 function fillForm(team: any) { Object.assign(form, { id: String(team.id), teamCode: team.teamCode, teamName: team.teamName, specialty: team.specialty || '', description: team.description || '', status: team.status || 'ACTIVE' }) }
 function selectTeam(team: any) { selected.value = team; memberUserId.value = ''; fillForm(team) }
+async function refreshSelectedTeam(teamId: number) {
+  const fresh = normalizeTeam(await api.getMaintenanceTeam(teamId))
+  const index = teams.value.findIndex(item => item.id === fresh.id)
+  if (index >= 0) teams.value[index] = fresh
+  if (selected.value?.id === fresh.id) {
+    selected.value = fresh
+    fillForm(fresh)
+  }
+}
 async function newTeam() {
   selected.value = null
   memberUserId.value = ''
@@ -160,18 +171,40 @@ async function saveTeam() {
   finally { saving.value = false }
 }
 async function deleteTeam() {
-  if (!form.id || !window.confirm(`确认删除班组“${form.teamName}”吗？`)) return
+  if (!form.id || !await confirmAction(`确认删除班组“${form.teamName}”吗？`, {
+    title: '删除班组',
+    hint: '删除后班组将从分派和用户归属列表中移除，请先确认没有未闭环工单依赖该班组。',
+    confirmLabel: '删除班组'
+  })) return
   try { await api.deleteMaintenanceTeam(form.id); newTeam(); await load(); notify('班组已删除') }
   catch (err) { notify(err instanceof Error ? err.message : '班组删除失败', true) }
 }
 async function addMember() {
   if (!selected.value || !memberUserId.value) return
-  try { await api.updateUser(memberUserId.value, { teamId: selected.value.id, groupName: selected.value.teamName, roleCode: 'USER' }); memberUserId.value = ''; await load(); notify('维修人员已加入班组') }
+  memberBusy.value = String(memberUserId.value)
+  try {
+    const teamId = selected.value.id
+    await api.updateUser(memberUserId.value, { teamId, groupName: selected.value.teamName, roleCode: 'USER' })
+    memberUserId.value = ''
+    await load()
+    await refreshSelectedTeam(teamId)
+    notify('维修人员已加入班组')
+  }
   catch (err) { notify(err instanceof Error ? err.message : '成员加入失败', true) }
+  finally { memberBusy.value = '' }
 }
 async function removeMember(member: any) {
-  try { await api.updateUser(member.id, { teamId: null, groupName: '未分组', roleCode: 'USER' }); await load(); notify('维修人员已移出班组') }
+  if (!selected.value || memberBusy.value) return
+  const teamId = selected.value.id
+  memberBusy.value = String(member.id)
+  try {
+    await api.updateUser(member.id, { teamId: null, groupName: '未分组', roleCode: 'USER' })
+    await load()
+    await refreshSelectedTeam(teamId)
+    notify('维修人员已移出班组，当前班组成员已同步')
+  }
   catch (err) { notify(err instanceof Error ? err.message : '成员移出失败', true) }
+  finally { memberBusy.value = '' }
 }
 onMounted(() => { load().catch(err => notify(err instanceof Error ? err.message : '班组数据加载失败', true)) })
 useAutoRefresh(() => load())

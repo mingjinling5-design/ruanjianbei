@@ -119,11 +119,13 @@ html,
 body,
 #app {
   width: 100%;
+  min-width: 0;
   min-height: 100%;
 }
 
 body {
   margin: 0;
+  overflow-x: hidden;
   background:
     linear-gradient(var(--soe-grid-line-a) 1px, transparent 1px),
     linear-gradient(90deg, var(--soe-grid-line-b) 1px, transparent 1px),
@@ -145,6 +147,15 @@ input,
 textarea,
 select {
   font-family: inherit;
+}
+
+:where(input, textarea, select, button) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+:where(img, svg, video, canvas) {
+  max-width: 100%;
 }
 
 .legacy-static-page {
@@ -295,6 +306,7 @@ select {
   border-radius: 8px;
   border: 1px solid var(--soe-line);
   background: var(--soe-dialog);
+  max-width: calc(100vw - 24px);
 }
 
 .el-dialog__title,
@@ -507,5 +519,22 @@ select {
 
   .el-table {
     font-size: 12px;
+  }
+
+  .el-dialog {
+    width: calc(100vw - 24px) !important;
+    margin-top: 12px !important;
+    margin-bottom: 12px !important;
+  }
+
+  .el-dialog__body {
+    max-height: calc(100dvh - 190px);
+    overflow-y: auto;
+  }
+
+  .el-dialog__footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 }

@@ -40,7 +40,7 @@
 
         <article class="rounded-xl border border-gray-100 bg-white shadow-sm">
           <div class="flex items-center justify-between border-b border-gray-100 px-5 py-4"><div><h2 class="font-bold">打开工单</h2><p class="mt-1 text-xs text-gray-500">共 {{ openOrders.length }} 条，可点击行查看流转记录。</p></div><button class="rounded-lg border border-gray-200 px-3 py-2 text-xs font-bold text-gray-600" @click="load">刷新</button></div>
-          <div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead><tr class="bg-slate-50 text-slate-500"><th class="px-4 py-3">工单</th><th>状态</th><th>责任人</th><th>服务时限</th><th>操作</th></tr></thead><tbody><tr v-for="item in openOrders" :key="item.id" class="border-t border-gray-100"><td class="px-4 py-3"><b>{{ item.code || item.workOrderNo || item.id }}</b><p class="mt-1 text-gray-500">{{ item.title }}</p><p v-if="item.status === '待确认'" class="mt-1 max-w-md text-gray-400">{{ item.finalResult || item.record || '维修人员已提交结果，等待管理员确认' }}</p></td><td>{{ item.status }}</td><td>{{ item.assigneeName || item.assignedTeam || item.contact || '未分派' }}</td><td :class="item.overdue ? 'font-bold text-red-600' : 'text-gray-500'">{{ item.dueAt || '--' }}</td><td><button v-if="item.status === '待确认'" class="font-bold text-green-600" @click="confirmClosure(item)">确认闭环</button><button v-else class="font-bold text-blue-600" @click="chooseOrder(item)">选择</button></td></tr></tbody></table></div>
+          <div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead><tr class="bg-slate-50 text-slate-500"><th class="px-4 py-3">工单</th><th>状态</th><th>责任人</th><th>服务时限</th><th>操作</th></tr></thead><tbody><tr v-for="item in openOrders" :key="item.id" class="border-t border-gray-100"><td class="px-4 py-3"><b>{{ item.code || item.workOrderNo || item.id }}</b><p class="mt-1 text-gray-500">{{ item.title }}</p><p v-if="item.status === '待确认'" class="mt-1 max-w-md text-gray-400">{{ item.finalResult || item.record || '维修人员已提交结果，等待管理员确认' }}</p><p v-if="item.status === '待确认' && permitsFor(item).length" class="mt-1 text-amber-600">有 {{ permitsFor(item).length }} 个安全许可证未关闭</p></td><td>{{ item.status }}</td><td>{{ item.assigneeName || item.assignedTeam || item.contact || '未分派' }}</td><td :class="item.overdue ? 'font-bold text-red-600' : 'text-gray-500'">{{ item.dueAt || '--' }}</td><td><div class="flex flex-wrap items-center gap-2"><button v-if="item.status === '待确认'" :disabled="closingId === String(item.id)" class="font-bold text-green-600 disabled:cursor-wait disabled:opacity-50" @click="confirmClosure(item)">{{ closingId === String(item.id) ? '闭环中…' : '确认闭环' }}</button><button v-if="approvedPermitsFor(item).length" :disabled="permitClosingId === String(item.id)" class="font-bold text-amber-600 disabled:cursor-wait disabled:opacity-50" @click.stop="closeApprovedPermits(item)">{{ permitClosingId === String(item.id) ? '关闭中…' : '关闭安全许可证' }}</button><button v-else-if="item.status !== '待确认'" class="font-bold text-blue-600" @click="chooseOrder(item)">选择</button></div></td></tr></tbody></table></div>
           <div v-if="!openOrders.length" class="p-10 text-center text-sm text-gray-400">暂无需要分派的打开工单。</div>
         </article>
       </section>
@@ -59,15 +59,20 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '@/api/modules'
 import AdminOperationsNav from '@/components/admin/AdminOperationsNav.vue'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
+import { requestConfirm as confirmAction } from '@/services/confirmDialog'
 
 const orders = ref<any[]>([])
 const users = ref<any[]>([])
 const teams = ref<any[]>([])
 const history = ref<any[]>([])
 const saving = ref(false)
+const closingId = ref('')
+const permitClosingId = ref('')
+const activePermitsByOrder = ref<Record<string, any[]>>({})
 const message = ref('')
 const error = ref(false)
 type AssignmentType = 'USER' | 'TEAM'
+const activePermitStatuses = new Set(['DRAFT', 'PENDING_REVIEW', 'APPROVED'])
 
 const form = reactive({ assignmentType: 'USER' as AssignmentType, workOrderId: '', teamId: '', assigneeUserId: '', assignedTeam: '', plannedStartAt: '', dueAt: '', comment: '' })
 const openOrders = computed(() => orders.value.filter(item => !['已关闭', '已完成'].includes(item.status)))
@@ -97,14 +102,67 @@ const selectedTeamOpenOrders = computed(() => {
 })
 const selectedTeamMemberCount = computed(() => candidateUsers.value.length)
 const userWorkloadCount = (userId: unknown) => openOrders.value.filter(item => String(item.assignedUserId || item.assigneeUserId || '') === String(userId)).length
+function permitStatus(permit: any) {
+  return String(permit?.permit_status || permit?.permitStatus || '').toUpperCase()
+}
+function permitsFor(item: any) {
+  return activePermitsByOrder.value[String(item.id)] || []
+}
+function approvedPermitsFor(item: any) {
+  return permitsFor(item).filter(permit => permitStatus(permit) === 'APPROVED')
+}
+async function refreshClosurePermits(rows: any[]) {
+  const candidates = rows.filter(item => item.status === '待确认')
+  const results = await Promise.allSettled(candidates.map(item => api.listSafetyPermits({ workOrderId: item.id })))
+  const next: Record<string, any[]> = {}
+  results.forEach((result, index) => {
+    if (result.status !== 'fulfilled') return
+    const permits = Array.isArray(result.value) ? result.value : []
+    const active = permits.filter(permit => activePermitStatuses.has(permitStatus(permit)))
+    if (active.length) next[String(candidates[index].id)] = active
+  })
+  activePermitsByOrder.value = next
+}
 
 async function load() {
-  const [orderRows, userRows, teamRows] = await Promise.all([api.getWorkOrders(), api.listUsers(), api.listMaintenanceTeams()])
+  const [orderResult, userResult, teamResult] = await Promise.allSettled([
+    api.getWorkOrders(),
+    api.listUsers(),
+    api.listMaintenanceTeams()
+  ])
+
+  // 工单列表是页面的核心数据，不能因为人员或班组接口暂时失败而
+  // 阻断工单刷新。否则闭环接口已经成功，页面仍会继续显示旧工单。
+  if (orderResult.status === 'rejected') {
+    throw orderResult.reason
+  }
+
+  const orderRows = orderResult.value
   orders.value = Array.isArray(orderRows) ? orderRows : []
-  users.value = Array.isArray(userRows) ? userRows : []
-  teams.value = Array.isArray(teamRows) ? teamRows : []
+  void refreshClosurePermits(orders.value)
+
+  if (userResult.status === 'fulfilled') {
+    users.value = Array.isArray(userResult.value) ? userResult.value : []
+  } else {
+    console.warn('[工单监管] 人员列表刷新失败，保留已有人员数据', userResult.reason)
+  }
+
+  if (teamResult.status === 'fulfilled') {
+    teams.value = Array.isArray(teamResult.value) ? teamResult.value : []
+  } else {
+    console.warn('[工单监管] 班组列表刷新失败，保留已有班组数据', teamResult.reason)
+  }
 }
-async function loadHistory() { history.value = form.workOrderId ? await api.getAssignmentHistory(form.workOrderId) as any[] : [] }
+async function loadHistory() {
+  history.value = []
+  if (!form.workOrderId) return
+  try {
+    history.value = await api.getAssignmentHistory(form.workOrderId) as any[]
+  } catch (err) {
+    error.value = true
+    message.value = err instanceof Error ? `工单已加载，但流转记录暂时不可用：${err.message}` : '流转记录暂时不可用'
+  }
+}
 function setAssignmentType(type: AssignmentType) {
   form.assignmentType = type
   if (type === 'TEAM') {
@@ -140,21 +198,90 @@ async function assignOrder() {
   saving.value = true; message.value = ''; error.value = false
   try {
     await api.assignWorkOrder(form.workOrderId, { ...form, assignmentType: form.assignmentType, teamId: Number(form.teamId) || undefined, assigneeUserId: form.assignmentType === 'USER' ? Number(form.assigneeUserId) : undefined })
-    await Promise.all([load(), loadHistory()])
-    message.value = form.assignmentType === 'TEAM' ? '工单已分派给整个班组，成员可在任务中心接单。' : '工单已分派，责任人可在任务中心接单。'
+    let refreshed = true
+    try { await load() } catch { refreshed = false }
+    await loadHistory()
+    error.value = false
+    message.value = refreshed
+      ? (form.assignmentType === 'TEAM' ? '工单已分派给整个班组，成员可在任务中心接单。' : '工单已分派，责任人可在任务中心接单。')
+      : '工单已分派成功，但列表刷新失败，请点击“刷新”重新拉取最新状态。'
   } catch (err) { error.value = true; message.value = err instanceof Error ? err.message : '工单分派失败' }
   finally { saving.value = false }
 }
 async function confirmClosure(item: any) {
-  if (!confirm(`确认工单 ${item.code || item.id} 的维修结果并完成设备维护闭环吗？`)) return
+  if (!await confirmAction(`确认工单 ${item.code || item.id} 的维修结果并完成设备维护闭环吗？`, {
+    title: '确认工单闭环',
+    hint: '确认后工单将进入已关闭，设备最近检修时间和运行状态会同步更新；如有安全许可证，请先完成许可证关闭。',
+    confirmLabel: '确认闭环',
+    tone: 'warning'
+  })) return
+  if (closingId.value) return
+  closingId.value = String(item.id)
   message.value = ''; error.value = false
   try {
-    await api.closeWorkOrder(item.id, { record: item.record || item.finalResult || '管理员已确认维修结果并闭环' })
+    const permits = await api.listSafetyPermits({ workOrderId: item.id })
+    const activePermits = (Array.isArray(permits) ? permits : []).filter(permit => activePermitStatuses.has(permitStatus(permit)))
+    if (activePermits.length) {
+      activePermitsByOrder.value = { ...activePermitsByOrder.value, [String(item.id)]: activePermits }
+      const approvedCount = activePermits.filter(permit => permitStatus(permit) === 'APPROVED').length
+      error.value = true
+      message.value = approvedCount
+        ? `工单暂不能闭环：仍有 ${approvedCount} 个已批准安全许可证未关闭，请先点击“关闭安全许可证”。`
+        : '工单暂不能闭环：安全许可证仍在草稿或复核流程中，请先完成许可证闭环。'
+      return
+    }
+    const closedOrder = await api.closeWorkOrder(item.id, {
+      record: item.record || item.finalResult || '管理员已确认维修结果并闭环'
+    })
+
+    // 先同步本地状态，再刷新关联数据。即使人员/班组接口短暂异常，
+    // 已成功闭环的工单也会立即从“待处理”列表中消失。
+    orders.value = orders.value.map((order) => {
+      if (String(order.id) !== String(item.id)) return order
+      return {
+        ...order,
+        ...(closedOrder || {}),
+        id: order.id,
+        status: '已关闭'
+      }
+    })
     if (String(form.workOrderId) === String(item.id)) Object.assign(form, { assignmentType: 'USER' as AssignmentType, workOrderId: '', teamId: '', assigneeUserId: '', assignedTeam: '', plannedStartAt: '', dueAt: '', comment: '' })
     history.value = []
-    await load()
-    message.value = '工单已闭环，设备最近检修日期和运行状态已同步。'
+    try {
+      await load()
+      message.value = '工单已闭环，设备最近检修日期和运行状态已同步。'
+    } catch {
+      message.value = '工单已闭环，但列表刷新失败，请点击“刷新”确认最新状态。'
+    }
   } catch (err) { error.value = true; message.value = err instanceof Error ? err.message : '工单闭环失败' }
+  finally { closingId.value = '' }
+}
+async function closeApprovedPermits(item: any) {
+  const permits = approvedPermitsFor(item)
+  if (!permits.length || permitClosingId.value) return
+  if (!await confirmAction(`确认关闭工单 ${item.code || item.id} 关联的 ${permits.length} 个安全许可证吗？`, {
+    title: '关闭安全许可证',
+    hint: '关闭后现场作业许可证将结束，之后才能继续确认工单闭环。',
+    confirmLabel: '关闭许可证',
+    tone: 'warning'
+  })) return
+  permitClosingId.value = String(item.id)
+  message.value = ''; error.value = false
+  try {
+    for (const permit of permits) {
+      await api.closeSafetyPermit(permit.id, { notes: '现场作业结束，管理员确认前关闭安全许可证' })
+    }
+    const next = { ...activePermitsByOrder.value }
+    delete next[String(item.id)]
+    activePermitsByOrder.value = next
+    message.value = '安全许可证已关闭，请再次点击“确认闭环”完成工单归档。'
+  } catch (err) {
+    error.value = true
+    message.value = err instanceof Error ? err.message : '安全许可证关闭失败'
+    await refreshClosurePermits(orders.value)
+  } finally {
+    permitClosingId.value = ''
+  }
 }
 function actionLabel(action: string) { return ({ ASSIGN: '分派', TRANSFER: '转派', ACCEPT: '接单', PAUSE: '暂停', RESUME: '恢复', AUTO_ASSIGN: '自动分派' } as Record<string, string>)[action] || action }
 onMounted(() => { load().catch(err => { error.value = true; message.value = err.message || '数据加载失败' }) })

@@ -55,8 +55,18 @@
   }
 
   function normalizeWorkOrder(row = {}) {
-    const status = normalizeStatus(row.status);
-    const progressByStatus = { '待分派': 5, '待接单': 10, '待处理': 20, '处理中': 55, '已暂停': 55, '等待备件': 55, '待确认': 90, '已完成': 100, '已关闭': 100 };
+    const acceptedAt = text(row.acceptedAt || row.accepted_at || row.acceptedTime || row.accepted_time);
+    const rawStatus = normalizeStatus(row.status);
+    // acceptedAt is written when the worker takes ownership. Older rows can
+    // still carry 待接单/待分派/待处理, so the employee UI must not render
+    // them as unaccepted after the acceptance has already been persisted.
+    const status = acceptedAt && ['待分派', '待接单', '待处理'].includes(rawStatus)
+      ? '处理中'
+      : rawStatus;
+    const progressForStatus = window.AifixWorkOrderStatus?.progress || ((value, explicit) => {
+      const map = { '待分派': 5, '待接单': 10, '待处理': 20, '处理中': 55, '已暂停': 55, '等待备件': 55, '待确认': 90, '已完成': 100, '已关闭': 100 };
+      return map[value] ?? (Number.isFinite(Number(explicit)) ? Math.min(100, Math.max(0, Number(explicit))) : 0);
+    });
     return {
       id: text(row.code || row.workOrderNo || row.id),
       backendId: text(row.id),
@@ -68,7 +78,7 @@
       status,
       team: text(row.assigneeName || row.assignedTeam || row.contact || row.team, '未分派'),
       assignedUserId: row.assignedUserId == null ? '' : text(row.assignedUserId),
-      acceptedAt: text(row.acceptedAt),
+      acceptedAt,
       dueAt: text(row.dueAt),
       pausedAt: text(row.pausedAt),
       pauseReason: text(row.pauseReason),
@@ -76,7 +86,7 @@
       submittedAt: text(row.submitTime || row.submittedAt || row.createdAt),
       closedAt: text(row.finishTime || row.closedAt),
       hours: row.hours === undefined ? null : row.hours,
-      progress: Number(row.progress ?? progressByStatus[status] ?? 0)
+      progress: progressForStatus(status, row.progress, acceptedAt)
     };
   }
 
@@ -186,7 +196,7 @@
     const [orderResponse, deviceResponse, knowledgeResponse, healthResponse] = await Promise.allSettled([
       orderLoader(),
       api.listDevices(),
-      api.listKnowledge(),
+      api.listKnowledge({ reviewStatus: 'APPROVED' }),
       healthLoader()
     ]);
     if (orderResponse.status === 'fulfilled') replaceRows(workOrders, rows(orderResponse.value).map(normalizeWorkOrder));

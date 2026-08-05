@@ -767,7 +767,8 @@
     },
 
     async listKnowledge(params = {}) {
-      return requestEndpoint({ method: 'GET', path: '/api/knowledge/documents' }, { params });
+      const query = Object.keys(params || {}).length ? params : { reviewStatus: 'APPROVED' };
+      return requestEndpoint({ method: 'GET', path: '/api/knowledge/documents' }, { params: query });
     },
 
     getKnowledgeList(params = {}) {

@@ -144,6 +144,7 @@ function closeAllTabs() {
 
 .admin-topbar-inner {
   display: flex;
+  min-width: 0;
   min-height: 64px;
   align-items: center;
   justify-content: space-between;
@@ -219,6 +220,7 @@ function closeAllTabs() {
 
 .admin-topbar-action-slot {
   display: flex;
+  min-width: 0;
   flex: 0 0 auto;
   align-items: center;
   gap: 12px;

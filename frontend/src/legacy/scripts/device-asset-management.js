@@ -413,18 +413,39 @@
       return;
     }
     if (action === 'edit') {
-      const department = prompt('批量编辑使用部门，留空则取消');
+      const department = window.AifixPrompt?.open
+        ? await window.AifixPrompt.open('请输入选中设备的使用部门。', '', {
+          title: '批量编辑使用部门',
+          inputLabel: '使用部门',
+          placeholder: '例如：动力车间',
+          hint: '保存后会同步更新当前选中的设备台账。'
+        })
+        : null;
       if (!department) return;
       await batchRequest('edit', { department });
       return;
     }
     if (action === 'status') {
-      const runningStatus = prompt('请输入新运行状态：运行中 / 检修中 / 异常 / 停用', '运行中');
+      const runningStatus = window.AifixPrompt?.open
+        ? await window.AifixPrompt.open('请选择或输入选中设备的新运行状态。', '运行中', {
+          title: '批量修改运行状态',
+          inputLabel: '运行状态',
+          placeholder: '运行中 / 检修中 / 异常 / 停用',
+          hint: '状态会同步影响设备台账、健康风险和维护提醒。'
+        })
+        : null;
       if (!runningStatus) return;
       await batchRequest('status', { runningStatus });
       return;
     }
-    if (action === 'delete' && confirm(`确认删除选中的 ${ids.length} 台设备？`)) {
+    const confirmed = action === 'delete' && window.AifixConfirm?.open
+      ? await window.AifixConfirm.open(`确认删除选中的 ${ids.length} 台设备？`, {
+        title: '批量删除设备',
+        hint: '删除后设备会从设备台账中移除，相关历史数据将按系统归档策略保留。',
+        confirmLabel: `删除 ${ids.length} 台设备`
+      })
+      : false;
+    if (confirmed) {
       await batchRequest('delete', {});
     }
   }
@@ -527,13 +548,29 @@
 
   function configureColumns() {
     const text = columnDefs.map(([key, label]) => `${state.columns[key] ? '1' : '0'} ${label}`).join('\n');
-    const next = prompt(`列设置：输入要显示的列名，用逗号分隔。\n当前：\n${text}`, columnDefs.filter(([key]) => state.columns[key]).map(([, label]) => label).join(','));
-    if (next == null) return;
-    const wanted = next.split(/[,，]/).map(item => item.trim()).filter(Boolean);
-    columnDefs.forEach(([key, label]) => { state.columns[key] = wanted.includes(label); });
-    if (!state.columns.actions) state.columns.actions = true;
-    localStorage.setItem('aifix:device-columns', JSON.stringify(state.columns));
-    renderTable();
+    const next = window.AifixPrompt?.open
+      ? window.AifixPrompt.open(`列设置：输入要显示的列名，用逗号分隔。\n当前：\n${text}`, columnDefs.filter(([key]) => state.columns[key]).map(([, label]) => label).join(','), {
+        title: '配置设备台账列',
+        inputLabel: '显示列',
+        placeholder: '例如：设备编号,设备名称,运行状态',
+        hint: '仅调整当前账号的列表显示，不会修改设备台账数据。'
+      })
+      : Promise.resolve(null);
+    // configureColumns is synchronous because it is bound to a legacy click;
+    // the custom prompt returns a Promise, so handle the update in one place.
+    if (next && typeof next.then === 'function') {
+      next.then(applyColumns);
+      return;
+    }
+    applyColumns(next);
+    function applyColumns(value) {
+      if (value == null) return;
+      const wanted = value.split(/[,，]/).map(item => item.trim()).filter(Boolean);
+      columnDefs.forEach(([key, label]) => { state.columns[key] = wanted.includes(label); });
+      if (!state.columns.actions) state.columns.actions = true;
+      localStorage.setItem('aifix:device-columns', JSON.stringify(state.columns));
+      renderTable();
+    }
   }
 
   document.addEventListener('DOMContentLoaded', () => {

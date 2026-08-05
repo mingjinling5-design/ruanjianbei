@@ -135,6 +135,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { roleLabel, tourCurricula, tourModules, type TourModule, type TourRole } from '@/services/guidedTour'
+import { requestConfirm as confirmAction } from '@/services/confirmDialog'
 
 type TourFilter = 'recommended' | 'all' | 'completed'
 
@@ -227,8 +228,13 @@ async function startRecommended() {
   const nextModule = recommendedModules.value.find(module => !isCompleted(module.id)) || recommendedModules.value[0]
   if (nextModule) await startModule(nextModule, isCompleted(nextModule.id) ? 0 : savedStep(nextModule.id))
 }
-function resetProgress() {
-  if (!window.confirm(`确认重置${roleName.value}全部教学进度吗？`)) return
+async function resetProgress() {
+  if (!await confirmAction(`确认重置${roleName.value}全部教学进度吗？`, {
+    title: '重置教学进度',
+    hint: '重置后当前账号的引导记录会被清除，需要重新完成新手教学。',
+    confirmLabel: '重置进度',
+    tone: 'warning'
+  })) return
   modules.value.forEach(item => localStorage.removeItem(moduleKey(item.id)))
   localStorage.removeItem(storageKey('last-module'))
   activeFilter.value = 'recommended'

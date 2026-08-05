@@ -441,7 +441,7 @@ async function refreshKnowledgeClassification() {
   if (!api?.listKnowledge || !api?.listKnowledgeLibraries) return
   try {
     const [documentResponse, libraryResponse] = await Promise.all([
-      api.listKnowledge(),
+      api.listKnowledge({ reviewStatus: 'APPROVED' }),
       api.listKnowledgeLibraries()
     ])
     const documents = Array.isArray(unwrapApiResponse(documentResponse)) ? unwrapApiResponse(documentResponse) : []
