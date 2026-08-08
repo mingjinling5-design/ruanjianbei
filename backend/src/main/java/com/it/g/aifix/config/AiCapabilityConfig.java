@@ -13,6 +13,7 @@ import com.it.g.aifix.service.ai.ocr.OcrService;
 import com.it.g.aifix.service.ai.ocr.OcrSpaceService;
 import com.it.g.aifix.service.ai.ocr.QwenOcrService;
 import com.it.g.aifix.service.ai.rerank.NoopRerankService;
+import com.it.g.aifix.service.ai.rerank.LocalHttpRerankService;
 import com.it.g.aifix.service.ai.rerank.LocalLexicalRerankService;
 import com.it.g.aifix.service.ai.rerank.QwenRerankService;
 import com.it.g.aifix.service.ai.rerank.RerankService;
@@ -126,6 +127,20 @@ public class AiCapabilityConfig {
         if ("local".equalsIgnoreCase(provider) || "local-lexical".equalsIgnoreCase(provider)) {
             AiProperties.Capability embedding = aiProperties == null ? null : aiProperties.embedding();
             return new LocalLexicalRerankService(embedding == null ? null : embedding.dimensions());
+        }
+        if ("local-http".equalsIgnoreCase(provider) || "local-rerank".equalsIgnoreCase(provider) || "llama".equalsIgnoreCase(provider)) {
+            AiProperties.Capability rerankCapability = capability;
+            Integer timeout = firstNonNull(
+                    aiProperties == null || aiProperties.providers() == null || aiProperties.providers().mimo() == null
+                            ? null
+                            : aiProperties.providers().mimo().timeout(),
+                    qwenProperties == null ? null : qwenProperties.timeoutSeconds()
+            );
+            return new LocalHttpRerankService(
+                    firstNonBlank(rerankCapability == null ? null : rerankCapability.baseUrl()),
+                    timeout,
+                    objectMapper
+            );
         }
         if (isQwenEnabled(aiProperties, capability, qwenProperties)) {
             AiProperties.QwenProvider qwenProvider = aiProperties.providers() == null ? null : aiProperties.providers().qwen();

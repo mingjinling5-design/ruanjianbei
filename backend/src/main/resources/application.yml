@@ -114,6 +114,7 @@ aifix:
     rerank:
       provider: ${AIFIX_AI_RERANK_PROVIDER:local}
       model: ${QWEN_RERANK_MODEL:qwen3-rerank}
+      base-url: ${AIFIX_AI_RERANK_BASE_URL:http://127.0.0.1:18080}
     providers:
       qwen:
         api-key: ${DASHSCOPE_API_KEY:}

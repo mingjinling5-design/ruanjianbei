@@ -20,7 +20,8 @@ public record AiProperties(
             String fallbackProvider,
             String model,
             Integer dimensions,
-            Integer maxPages
+            Integer maxPages,
+            String baseUrl
     ) {
     }
 
