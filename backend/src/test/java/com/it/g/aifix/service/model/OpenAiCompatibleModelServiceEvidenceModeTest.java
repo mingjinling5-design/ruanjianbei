@@ -12,6 +12,11 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * 证据降级答案（仅模型调用失败且未输出任何 delta 时使用）必须是通用抽取：
+ * 不得硬编码 DX-2025、风扇、温升等固定词，应能覆盖通用步骤型与参数型问题，
+ * 且不得拼接明显无关证据的句子。
+ */
 class OpenAiCompatibleModelServiceEvidenceModeTest {
 
     @Test
@@ -26,12 +31,12 @@ class OpenAiCompatibleModelServiceEvidenceModeTest {
         );
 
         String answer = service.buildEvidenceModeAnswer(
-                "风扇螺钉扭矩是多少？",
+                "风扇固定螺钉扭矩是多少？",
                 new ChatGenerationOptions(null, List.of(), retrieval())
         );
 
         assertThat(answer)
-                .contains("风扇固定螺钉拧紧力矩：0.8 N·m")
+                .contains("0.8 N·m")
                 .contains("使用扭矩螺丝刀按 0.8 N·m 复核风扇固定螺钉")
                 .contains("DX-2025 控制柜维护手册（演示）");
         assertThat(answer)
@@ -52,7 +57,7 @@ class OpenAiCompatibleModelServiceEvidenceModeTest {
         );
 
         String answer = service.buildEvidenceModeAnswer(
-                "DX-2025 E03 温升异常先检查什么？",
+                "风扇温升异常怎么处理？",
                 new ChatGenerationOptions(null, List.of(), retrieval())
         );
 
@@ -62,6 +67,26 @@ class OpenAiCompatibleModelServiceEvidenceModeTest {
                 .contains("检查风扇线束和接插件")
                 .contains("打开下方引用原文复核");
         assertThat(answer).doesNotContain("联轴器对中");
+    }
+
+    @Test
+    void evidenceModeFallsBackToExplicitInsufficientMessageWhenNoEvidenceMatches() {
+        OpenAiCompatibleModelService service = new OpenAiCompatibleModelService(
+                null,
+                null,
+                new ObjectMapper(),
+                null,
+                null,
+                Runnable::run
+        );
+
+        String answer = service.buildEvidenceModeAnswer(
+                "如何校准光谱仪波长？",
+                new ChatGenerationOptions(null, List.of(), retrieval())
+        );
+
+        assertThat(answer).contains("原文片段不足以直接给出具体参数或步骤");
+        assertThat(answer).contains("DX-2025 控制柜维护手册（演示）");
     }
 
     private HybridRetrievalResponse retrieval() {

@@ -75,10 +75,10 @@ class HybridRetrievalServiceTest {
         image.setDescription("Fan bracket alignment mark and bolt sequence.");
 
         when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
-        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(2))).thenReturn(List.of(
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of(
                 new VectorSearchResult(10L, 100L, 0.91D, chunk.getChunkText())
         ));
-        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(2))).thenReturn(List.of(
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of(
                 new ImageVectorSearchResult(10L, 200L, 100L, 8, image.getImageUrl(), "diagram", 0.88D, image.getDescription(), image.getDescription())
         ));
         when(documentMapper.selectById(10L)).thenReturn(document);
@@ -145,10 +145,10 @@ class HybridRetrievalServiceTest {
         keywordChunk.setChunkText("M6 bolt tightening torque is 30N\u00b7m on EX-M units.");
 
         when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
-        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(2))).thenReturn(List.of(
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of(
                 new VectorSearchResult(10L, 100L, 0.82D, vectorChunk.getChunkText())
         ));
-        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
         when(documentMapper.selectById(10L)).thenReturn(document);
         when(chunkMapper.selectById(100L)).thenReturn(vectorChunk);
         when(chunkMapper.selectById(101L)).thenReturn(keywordChunk);
@@ -217,9 +217,9 @@ class HybridRetrievalServiceTest {
         keywordChunk.setChunkText("Spark plug replacement: remove the cap, loosen the spark plug, inspect the gap, and install the new plug.");
 
         when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
-        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(2))).thenReturn(List.of());
-        when(vectorStoreService.searchByText(any(), any(VectorSearchFilter.class), eq(2))).thenReturn(List.of());
-        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
+        when(vectorStoreService.searchByText(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
         when(documentMapper.selectById(10L)).thenReturn(document);
         when(chunkMapper.selectById(101L)).thenReturn(keywordChunk);
 
@@ -330,9 +330,9 @@ class HybridRetrievalServiceTest {
         };
 
         when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
-        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(5))).thenReturn(List.of());
-        when(vectorStoreService.searchByText(any(), any(VectorSearchFilter.class), eq(5))).thenReturn(List.of());
-        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
+        when(vectorStoreService.searchByText(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
         when(documentMapper.selectById(3L)).thenReturn(firstDocument);
         when(documentMapper.selectById(4L)).thenReturn(secondDocument);
         when(chunkMapper.selectById(301L)).thenReturn(firstChunk);
@@ -376,10 +376,10 @@ class HybridRetrievalServiceTest {
         chunk.setPageNumber(3);
 
         when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
-        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(3))).thenReturn(List.of(
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of(
                 new VectorSearchResult(10L, 100L, 0.92D, chunk.getChunkText())
         ));
-        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
         when(documentMapper.selectById(10L)).thenReturn(document);
         when(chunkMapper.selectById(100L)).thenReturn(chunk);
         when(imageMapper.selectList(any())).thenReturn(List.of());
@@ -399,6 +399,58 @@ class HybridRetrievalServiceTest {
         assertThat(response.hasEvidence()).isFalse();
         assertThat(response.textEvidences()).isEmpty();
         assertThat(response.imageEvidences()).isEmpty();
+    }
+
+    @Test
+    void retrieveDoesNotTreatInjectedDeviceModelAsUserConstraint() {
+        EmbeddingModelService embeddingModelService = mock(EmbeddingModelService.class);
+        VectorStoreService vectorStoreService = mock(VectorStoreService.class);
+        ImageVectorStoreService imageVectorStoreService = mock(ImageVectorStoreService.class);
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+        KeywordSearchService keywordSearchService = emptyKeywordSearchService(documentMapper, chunkMapper, imageMapper);
+
+        KnowledgeDocument document = new KnowledgeDocument();
+        document.setId(10L);
+        document.setDeviceId(11L);
+        document.setTitle("Pump maintenance procedure");
+
+        KnowledgeDocumentChunk chunk = new KnowledgeDocumentChunk();
+        chunk.setId(100L);
+        chunk.setDocumentId(10L);
+        chunk.setChunkText("Inspect pump bearing lubrication and vibration before restart.");
+
+        when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of(
+                new VectorSearchResult(10L, 100L, 0.92D, chunk.getChunkText())
+        ));
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20)))
+                .thenReturn(List.of());
+        when(documentMapper.selectById(10L)).thenReturn(document);
+        when(chunkMapper.selectById(100L)).thenReturn(chunk);
+        when(imageMapper.selectList(any())).thenReturn(List.of());
+
+        HybridRetrievalService service = service(
+                embeddingModelService,
+                vectorStoreService,
+                imageVectorStoreService,
+                keywordSearchService,
+                documentMapper,
+                chunkMapper,
+                imageMapper
+        );
+
+        var response = service.retrieve(
+                "pump vibration\n设备型号：DX-2025",
+                "pump vibration",
+                11L,
+                3,
+                1
+        );
+
+        assertThat(response.hasEvidence()).isTrue();
+        assertThat(response.mergedEvidences()).extracting(RagEvidence::chunkId).containsExactly(100L);
     }
 
     @Test
@@ -432,11 +484,11 @@ class HybridRetrievalServiceTest {
         unrelatedChunk.setPageNumber(8);
 
         when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
-        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(5))).thenReturn(List.of(
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of(
                 new VectorSearchResult(10L, 100L, 0.91D, dxChunk.getChunkText()),
                 new VectorSearchResult(20L, 200L, 0.89D, unrelatedChunk.getChunkText())
         ));
-        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
         when(documentMapper.selectById(10L)).thenReturn(dxDocument);
         when(documentMapper.selectById(20L)).thenReturn(unrelatedDocument);
         when(chunkMapper.selectById(100L)).thenReturn(dxChunk);
@@ -487,11 +539,11 @@ class HybridRetrievalServiceTest {
         vfChunk.setChunkText("VF-800 overload and cooling inspection procedure.");
 
         when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
-        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(5))).thenReturn(List.of(
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of(
                 new VectorSearchResult(10L, 100L, 0.91D, dxChunk.getChunkText()),
                 new VectorSearchResult(20L, 200L, 0.90D, vfChunk.getChunkText())
         ));
-        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
         when(documentMapper.selectById(10L)).thenReturn(dxDocument);
         when(documentMapper.selectById(20L)).thenReturn(vfDocument);
         when(chunkMapper.selectById(100L)).thenReturn(dxChunk);
@@ -539,11 +591,11 @@ class HybridRetrievalServiceTest {
         secondChunk.setChunkText("Reset the overload relay after checking the thermal trip.");
 
         when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
-        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(2))).thenReturn(List.of(
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of(
                 new VectorSearchResult(10L, 100L, 0.9D, firstChunk.getChunkText()),
                 new VectorSearchResult(10L, 101L, 0.7D, secondChunk.getChunkText())
         ));
-        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
         when(documentMapper.selectById(10L)).thenReturn(document);
         when(chunkMapper.selectById(100L)).thenReturn(firstChunk);
         when(chunkMapper.selectById(101L)).thenReturn(secondChunk);
@@ -597,10 +649,10 @@ class HybridRetrievalServiceTest {
         chunk.setChunkText("Inspect pressure switch wiring.");
 
         when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
-        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of(
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of(
                 new VectorSearchResult(10L, 100L, 0.9D, chunk.getChunkText())
         ));
-        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
         when(documentMapper.selectById(10L)).thenReturn(document);
         when(chunkMapper.selectById(100L)).thenReturn(chunk);
         when(imageMapper.selectList(any())).thenReturn(List.of());
@@ -622,7 +674,9 @@ class HybridRetrievalServiceTest {
 
         assertThat(response.mergedEvidences()).hasSize(1);
         assertThat(response.mergedEvidences().get(0).chunkId()).isEqualTo(100L);
-        assertThat(response.mergedEvidences().get(0).metadata()).doesNotContainKey("rerankScore");
+        // 远程 rerank 失败必须自动降级到内置 LocalLexicalRerankService，而不是返回原始 RRF 顺序。
+        assertThat(response.mergedEvidences().get(0).metadata()).containsKey("rerankScore");
+        assertThat(response.mergedEvidences().get(0).metadata()).containsKey("rerankRank");
     }
 
     @Test
@@ -645,10 +699,10 @@ class HybridRetrievalServiceTest {
         chunk.setChunkText("Inspect pressure switch wiring.");
 
         when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
-        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of(
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of(
                 new VectorSearchResult(10L, 100L, 0.9D, chunk.getChunkText())
         ));
-        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(1))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
         when(documentMapper.selectById(10L)).thenReturn(document);
         when(chunkMapper.selectById(100L)).thenReturn(chunk);
         when(imageMapper.selectList(any())).thenReturn(List.of());
@@ -670,9 +724,214 @@ class HybridRetrievalServiceTest {
             assertThat(response.mergedEvidences()).hasSize(1);
             assertThat(response.mergedEvidences().get(0).chunkId()).isEqualTo(100L);
             assertThat(response.mergedEvidences().get(0).score()).isGreaterThan(0.0D);
-            assertThat(response.mergedEvidences().get(0).metadata()).doesNotContainKey("rerankScore");
+            // DashScope rerank 返回 HTTP 错误时必须降级到内置 LocalLexicalRerankService。
+            assertThat(response.mergedEvidences().get(0).metadata()).containsKey("rerankScore");
             assertThat(server.requestCount()).isEqualTo(1);
         }
+    }
+
+    @Test
+    void retrieveMotorcycleSparkPlugKeepsManualPage3AndExcludesAiFeedbackExplosion() {
+        EmbeddingModelService embeddingModelService = mock(EmbeddingModelService.class);
+        VectorStoreService vectorStoreService = mock(VectorStoreService.class);
+        ImageVectorStoreService imageVectorStoreService = mock(ImageVectorStoreService.class);
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+
+        KnowledgeDocument manual = new KnowledgeDocument();
+        manual.setId(3L);
+        manual.setTitle("摩托车发动机维修手册");
+        manual.setSourceType("PDF_NATIVE_TEXT");
+
+        KnowledgeDocument feedback = new KnowledgeDocument();
+        feedback.setId(11L);
+        feedback.setTitle("AI修正知识：发动机爆炸反馈");
+        feedback.setSourceType("AI_FEEDBACK");
+
+        KnowledgeDocumentChunk tocChunk = chunk(3L, 3L, 1, "目录\n第一章 发动机拆装\n第二章 电气系统检修\n第三章 润滑系统");
+        KnowledgeDocumentChunk sparkPlugChunk = chunk(3L, 4L, 2, "火花塞更换步骤：\n1. 熄火并等待发动机冷却。\n2. 拆下高压帽。\n3. 使用专用火花塞套筒拆下旧火花塞。");
+        KnowledgeDocumentChunk gapChunk = chunk(3L, 5L, 3, "火花塞间隙与安装：\n检查火花塞间隙标准值 0.7～0.9 mm。\n安装火花塞拧紧扭矩 20 ± 2 N·m。");
+        KnowledgeDocumentChunk explosionChunk = chunk(11L, 89L, 1, "问题：发动机爆炸是什么原因？\n修正答案：记录爆炸时间、现象并请审核该回答。当前知识库无直接证据。");
+
+        when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of(
+                new VectorSearchResult(11L, 89L, 0.95D, explosionChunk.getChunkText()),
+                new VectorSearchResult(3L, 4L, 0.90D, sparkPlugChunk.getChunkText()),
+                new VectorSearchResult(3L, 5L, 0.88D, gapChunk.getChunkText()),
+                new VectorSearchResult(3L, 3L, 0.80D, tocChunk.getChunkText())
+        ));
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
+        when(documentMapper.selectById(3L)).thenReturn(manual);
+        when(documentMapper.selectById(11L)).thenReturn(feedback);
+        when(chunkMapper.selectById(3L)).thenReturn(tocChunk);
+        when(chunkMapper.selectById(4L)).thenReturn(sparkPlugChunk);
+        when(chunkMapper.selectById(5L)).thenReturn(gapChunk);
+        when(chunkMapper.selectById(89L)).thenReturn(explosionChunk);
+        when(imageMapper.selectList(any())).thenReturn(List.of());
+
+        KeywordSearchService keywordSearchService = new KeywordSearchService(documentMapper, chunkMapper, imageMapper) {
+            @Override
+            public boolean hasExactMatchSignal(String query) {
+                return false;
+            }
+
+            @Override
+            public List<RagEvidence> searchTextChunks(String query, VectorSearchFilter filter, int topK) {
+                return List.of(
+                        new RagEvidence(RagEvidenceType.TEXT, 3L, 5L, null,
+                                manual.getTitle(), gapChunk.getChunkText(), null, 3, 1.0D,
+                                Map.of("source", "keyword_text")),
+                        new RagEvidence(RagEvidenceType.TEXT, 11L, 89L, null,
+                                feedback.getTitle(), explosionChunk.getChunkText(), null, 1, 0.9D,
+                                Map.of("source", "keyword_text"))
+                );
+            }
+
+            @Override
+            public List<RagEvidence> searchImageDescriptions(String query, VectorSearchFilter filter, int topK) {
+                return List.of();
+            }
+        };
+
+        HybridRetrievalService service = service(
+                embeddingModelService,
+                vectorStoreService,
+                imageVectorStoreService,
+                keywordSearchService,
+                documentMapper,
+                chunkMapper,
+                imageMapper
+        );
+
+        var response = service.retrieve("摩托车火花塞如何更换", (Long) null, 5, 3);
+
+        assertThat(response.hasEvidence()).isTrue();
+        // 最终证据包含 chunk 5 / 第 3 页（火花塞间隙 0.7～0.9 mm、扭矩 20 ± 2 N·m）。
+        assertThat(response.mergedEvidences())
+                .filteredOn(evidence -> Long.valueOf(5L).equals(evidence.chunkId()))
+                .first()
+                .satisfies(evidence -> {
+                    assertThat(evidence.pageNo()).isEqualTo(3);
+                    assertThat(evidence.content()).contains("0.7～0.9 mm");
+                });
+        // AI_FEEDBACK 只能作为补充证据；存在匹配手册时不得进入最终证据集，不得采用爆炸反馈。
+        assertThat(response.mergedEvidences())
+                .extracting(RagEvidence::chunkId)
+                .contains(5L)
+                .doesNotContain(89L);
+        assertThat(response.mergedEvidences().get(0).chunkId()).isNotEqualTo(89L);
+    }
+
+    @Test
+    void retrieveHowToInstallEngineKeepsManualPage8InTopTwo() {
+        EmbeddingModelService embeddingModelService = mock(EmbeddingModelService.class);
+        VectorStoreService vectorStoreService = mock(VectorStoreService.class);
+        ImageVectorStoreService imageVectorStoreService = mock(ImageVectorStoreService.class);
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+
+        KnowledgeDocument manual = new KnowledgeDocument();
+        manual.setId(3L);
+        manual.setTitle("摩托车发动机维修手册");
+        manual.setSourceType("PDF_NATIVE_TEXT");
+
+        KnowledgeDocument feedback = new KnowledgeDocument();
+        feedback.setId(11L);
+        feedback.setTitle("AI修正知识：发动机爆炸反馈");
+        feedback.setSourceType("AI_FEEDBACK");
+
+        KnowledgeDocumentChunk tocChunk = chunk(3L, 3L, 1, "目录\n第一章 发动机拆装\n第二章 电气系统检修\n第三章 润滑系统");
+        KnowledgeDocumentChunk sparkPlugChunk = chunk(3L, 4L, 2, "火花塞更换步骤：\n1. 熄火并等待发动机冷却。\n2. 拆下高压帽。");
+        KnowledgeDocumentChunk gapChunk = chunk(3L, 5L, 3, "火花塞间隙标准值 0.7～0.9 mm。安装扭矩 20 ± 2 N·m。");
+        KnowledgeDocumentChunk valveChunk = chunk(3L, 6L, 4, "气门间隙调整步骤与测量方法。");
+        KnowledgeDocumentChunk oilChunk = chunk(3L, 7L, 5, "机油加注量检查与更换机油。");
+        KnowledgeDocumentChunk installChunk = chunk(3L, 10L, 8, "发动机安装（按拆卸反序）：\n1. 按拆卸的逆序安装发动机。\n2. 复核放油螺栓、放水螺栓拧紧扭矩。\n3. 加注规定标号机油至标准油位。");
+        KnowledgeDocumentChunk explosionChunk = chunk(11L, 89L, 1, "问题：发动机爆炸是什么原因？\n修正答案：记录爆炸时间、现象并请审核该回答。");
+
+        when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of(
+                new VectorSearchResult(11L, 89L, 0.95D, explosionChunk.getChunkText()),
+                new VectorSearchResult(3L, 4L, 0.90D, sparkPlugChunk.getChunkText()),
+                new VectorSearchResult(3L, 5L, 0.88D, gapChunk.getChunkText()),
+                new VectorSearchResult(3L, 7L, 0.85D, oilChunk.getChunkText()),
+                new VectorSearchResult(3L, 6L, 0.83D, valveChunk.getChunkText()),
+                new VectorSearchResult(3L, 10L, 0.80D, installChunk.getChunkText()),
+                new VectorSearchResult(3L, 3L, 0.70D, tocChunk.getChunkText())
+        ));
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
+        when(documentMapper.selectById(3L)).thenReturn(manual);
+        when(documentMapper.selectById(11L)).thenReturn(feedback);
+        when(chunkMapper.selectById(3L)).thenReturn(tocChunk);
+        when(chunkMapper.selectById(4L)).thenReturn(sparkPlugChunk);
+        when(chunkMapper.selectById(5L)).thenReturn(gapChunk);
+        when(chunkMapper.selectById(6L)).thenReturn(valveChunk);
+        when(chunkMapper.selectById(7L)).thenReturn(oilChunk);
+        when(chunkMapper.selectById(10L)).thenReturn(installChunk);
+        when(chunkMapper.selectById(89L)).thenReturn(explosionChunk);
+        when(imageMapper.selectList(any())).thenReturn(List.of());
+
+        KeywordSearchService keywordSearchService = new KeywordSearchService(documentMapper, chunkMapper, imageMapper) {
+            @Override
+            public boolean hasExactMatchSignal(String query) {
+                return false;
+            }
+
+            @Override
+            public List<RagEvidence> searchTextChunks(String query, VectorSearchFilter filter, int topK) {
+                return List.of(
+                        new RagEvidence(RagEvidenceType.TEXT, 3L, 10L, null,
+                                manual.getTitle(), installChunk.getChunkText(), null, 8, 1.0D,
+                                Map.of("source", "keyword_text")),
+                        new RagEvidence(RagEvidenceType.TEXT, 11L, 89L, null,
+                                feedback.getTitle(), explosionChunk.getChunkText(), null, 1, 0.9D,
+                                Map.of("source", "keyword_text"))
+                );
+            }
+
+            @Override
+            public List<RagEvidence> searchImageDescriptions(String query, VectorSearchFilter filter, int topK) {
+                return List.of();
+            }
+        };
+
+        HybridRetrievalService service = service(
+                embeddingModelService,
+                vectorStoreService,
+                imageVectorStoreService,
+                keywordSearchService,
+                documentMapper,
+                chunkMapper,
+                imageMapper
+        );
+
+        var response = service.retrieve("如何安装发动机？", (Long) null, 5, 3);
+
+        assertThat(response.hasEvidence()).isTrue();
+        // 最终前两条必须包含 chunk 10 / 第 8 页（按拆卸反序安装、扭矩复核、机油加注）。
+        assertThat(response.mergedEvidences().stream().limit(2))
+                .extracting(RagEvidence::chunkId)
+                .contains(10L);
+        assertThat(response.mergedEvidences())
+                .filteredOn(evidence -> Long.valueOf(10L).equals(evidence.chunkId()))
+                .first()
+                .satisfies(evidence -> {
+                    assertThat(evidence.pageNo()).isEqualTo(8);
+                    assertThat(evidence.content()).contains("按拆卸");
+                });
+        assertThat(response.mergedEvidences())
+                .extracting(RagEvidence::chunkId)
+                .doesNotContain(89L);
+    }
+
+    private static KnowledgeDocumentChunk chunk(Long documentId, Long chunkId, Integer pageNo, String text) {
+        KnowledgeDocumentChunk chunk = new KnowledgeDocumentChunk();
+        chunk.setId(chunkId);
+        chunk.setDocumentId(documentId);
+        chunk.setPageNumber(pageNo);
+        chunk.setChunkText(text);
+        return chunk;
     }
 
     private HybridRetrievalService service(

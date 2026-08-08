@@ -33,7 +33,8 @@ import java.util.regex.Pattern;
 public class KeywordSearchService {
 
     private static final int DEFAULT_TOP_K = 5;
-    private static final int MAX_TOP_K = 20;
+    /** 召回上限需支撑 HybridRetrievalService 的 max(20, topK*4) 候选策略。 */
+    private static final int MAX_TOP_K = 80;
     private static final int MAX_CANDIDATE_SIZE = 300;
     private static final int MAX_SQL_TERM_SIZE = 24;
     private static final Pattern TECHNICAL_TOKEN_PATTERN = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_./:#\\-+\\u00d7\\u00b7]*");

@@ -112,7 +112,9 @@ public class RagOrchestratorService {
 
         String normalizedQuery = query == null || query.isBlank() ? "" : query.strip();
         IntentClassificationService.Intent intent = classifyIntent(
-                buildRetrievalQuery(normalizedQuery, imageInsight, deviceContext),
+                // Classify only the user's question. Device metadata is retrieval context,
+                // not user intent; including it makes every workbench message look like DEVICE.
+                buildRetrievalQuery(normalizedQuery, imageInsight),
                 conversationId,
                 deviceContext
         );
@@ -144,8 +146,10 @@ public class RagOrchestratorService {
             );
         }
 
+        String constraintQuery = buildRetrievalQuery(query, imageInsight);
         String retrievalQuery = buildRetrievalQuery(query, imageInsight, deviceContext);
-        HybridRetrievalResponse retrieval = retrieve(retrievalQuery, deviceId, useKnowledge, topK, imageTopK);
+        HybridRetrievalResponse retrieval = retrieve(
+                retrievalQuery, constraintQuery, deviceId, useKnowledge, topK, imageTopK);
         if (!hasEvidence(retrieval)) {
             return streamNoEvidenceDegradation();
         }
@@ -171,7 +175,8 @@ public class RagOrchestratorService {
 
         String normalizedQuery = query == null || query.isBlank() ? "" : query.strip();
         IntentClassificationService.Intent intent = classifyIntent(
-                buildRetrievalQuery(normalizedQuery, imageInsight, deviceContext),
+                // Keep device context out of intent classification for the same reason as streamChat.
+                buildRetrievalQuery(normalizedQuery, imageInsight),
                 conversationId,
                 deviceContext
         );
@@ -206,8 +211,10 @@ public class RagOrchestratorService {
             return new RagChatResult(answer, List.of(), null);
         }
 
+        String constraintQuery = buildRetrievalQuery(query, imageInsight);
         String retrievalQuery = buildRetrievalQuery(query, imageInsight, deviceContext);
-        HybridRetrievalResponse retrieval = retrieve(retrievalQuery, deviceId, useKnowledge, topK, imageTopK);
+        HybridRetrievalResponse retrieval = retrieve(
+                retrievalQuery, constraintQuery, deviceId, useKnowledge, topK, imageTopK);
         if (!hasEvidence(retrieval)) {
             return new RagChatResult(noEvidenceDegradedAnswer(), List.of(), retrieval);
         }
@@ -223,8 +230,10 @@ public class RagOrchestratorService {
     public RagChatResult retrieveOnly(String query, Long deviceId, Boolean useKnowledge, Integer topK, Integer imageTopK) {
         String normalizedQuery = query == null || query.isBlank() ? "" : query.strip();
         DeviceContext deviceContext = resolveDeviceContext(deviceId);
+        String constraintQuery = buildRetrievalQuery(normalizedQuery, "");
         String retrievalQuery = buildRetrievalQuery(normalizedQuery, "", deviceContext);
-        HybridRetrievalResponse retrieval = retrieve(retrievalQuery, deviceId, useKnowledge, topK, imageTopK);
+        HybridRetrievalResponse retrieval = retrieve(
+                retrievalQuery, constraintQuery, deviceId, useKnowledge, topK, imageTopK);
         return new RagChatResult("", retrieval.imageEvidences(), retrieval);
     }
 
@@ -401,17 +410,24 @@ public class RagOrchestratorService {
         ).stream().anyMatch(normalized::contains);
     }
 
-    private HybridRetrievalResponse retrieve(String query, Long deviceId, Boolean useKnowledge, Integer topK, Integer imageTopK) {
+    private HybridRetrievalResponse retrieve(
+            String query,
+            String constraintQuery,
+            Long deviceId,
+            Boolean useKnowledge,
+            Integer topK,
+            Integer imageTopK
+    ) {
         if (Boolean.FALSE.equals(useKnowledge)) {
             return new HybridRetrievalResponse(query, List.of(), List.of(), List.of());
         }
         try {
-            HybridRetrievalResponse retrieval = hybridRetrievalService.retrieve(
-                    query,
-                    deviceId,
-                    topK == null ? DEFAULT_TEXT_TOP_K : topK,
-                    imageTopK == null ? DEFAULT_IMAGE_TOP_K : imageTopK
-            );
+            int resolvedTopK = topK == null ? DEFAULT_TEXT_TOP_K : topK;
+            int resolvedImageTopK = imageTopK == null ? DEFAULT_IMAGE_TOP_K : imageTopK;
+            HybridRetrievalResponse retrieval = query.equals(constraintQuery)
+                    ? hybridRetrievalService.retrieve(query, deviceId, resolvedTopK, resolvedImageTopK)
+                    : hybridRetrievalService.retrieve(
+                            query, constraintQuery, deviceId, resolvedTopK, resolvedImageTopK);
             return retrieval;
         } catch (Exception exception) {
             log.warn("RAG 混合检索失败，已降级返回空结果: {}", exception.getMessage());
@@ -427,8 +443,16 @@ public class RagOrchestratorService {
         String imageInsightBlock = (imageInsight != null && !imageInsight.isBlank())
                 ? "\n\n现场图片识别：\n" + imageInsight
                 : "";
-        String textEvidence = formatEvidences(retrieval.textEvidences(), MAX_TEXT_CHARS);
-        String imageEvidence = formatEvidences(retrieval.imageEvidences(), MAX_IMAGE_CHARS);
+        // 最终提示词只使用 mergedEvidences 的最终顺序，按 evidenceType 分组，不得再使用重排前列表。
+        List<RagEvidence> merged = retrieval.mergedEvidences() == null ? List.of() : retrieval.mergedEvidences();
+        List<RagEvidence> textMerged = merged.stream()
+                .filter(evidence -> evidence != null && evidence.evidenceType() == RagEvidenceType.TEXT)
+                .toList();
+        List<RagEvidence> imageMerged = merged.stream()
+                .filter(evidence -> evidence != null && evidence.evidenceType() == RagEvidenceType.IMAGE)
+                .toList();
+        String textEvidence = formatEvidences(textMerged, MAX_TEXT_CHARS);
+        String imageEvidence = formatEvidences(imageMerged, MAX_IMAGE_CHARS);
         String templateResult = promptTemplateService.render("rag_system", Map.of(
                 "text_evidence", textEvidence,
                 "image_evidence", imageEvidence,

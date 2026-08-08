@@ -344,8 +344,8 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
                     currentContext.conversationId(),
                     currentContext.assistantMessageId(),
                     currentContext.userMessageId(),
-                    options.safeTextEvidences(),
-                    options.safeImageEvidences()
+                    List.of(),
+                    List.of()
             ));
             List<Message> messages = buildMessages(currentContext.messages());
             StringBuilder answer = new StringBuilder();
@@ -362,7 +362,7 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
                     currentContext.conversationId(),
                     currentContext.assistantMessageId(),
                     answer.toString(),
-                    options.safeTextEvidences(),
+                    options.finalReferences(3),
                     options.safeImageEvidences()
             ));
             emitter.complete();

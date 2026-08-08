@@ -7,11 +7,13 @@ import com.it.g.aifix.service.ai.image.ImageDescriptionService;
 import com.it.g.aifix.service.model.LanguageModelService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -71,6 +73,33 @@ class RagOrchestratorServiceTest {
         assertEquals("hello answer", result.answer());
         assertTrue(result.images().isEmpty());
         assertNull(result.retrieval());
+        verify(retrieval, never()).retrieve(anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt());
+    }
+
+    @Test
+    @DisplayName("device context must not turn a greeting into a maintenance query")
+    void greetingWithDeviceContext_shouldClassifyUserQuestionOnly() {
+        PromptTemplateService templates = mock(PromptTemplateService.class);
+        when(templates.renderOrDefault(eq("conversation_simple_chat"),
+                ArgumentMatchers.<Map<String, String>>any(), anyString()))
+                .thenReturn("hello reply");
+
+        HybridRetrievalService retrieval = mock(HybridRetrievalService.class);
+        LanguageModelService model = mock(LanguageModelService.class);
+        when(model.chat(any(), any(), any())).thenReturn("hello answer");
+        ImageDescriptionService images = mock(ImageDescriptionService.class);
+        IntentClassificationService intents = mock(IntentClassificationService.class);
+        when(intents.classify(anyString())).thenReturn(IntentClassificationService.Intent.GREETING);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        when(deviceMapper.selectById(11L)).thenReturn(device("DX-2025", "DX-2025 control cabinet"));
+
+        RagOrchestratorService service = buildService(templates, retrieval, model, images, intents, deviceMapper);
+        RagChatResult result = service.chat("conv-greeting", "hello", 11L, true, null, null);
+
+        assertEquals("hello answer", result.answer());
+        ArgumentCaptor<String> classifiedQuery = ArgumentCaptor.forClass(String.class);
+        verify(intents).classify(classifiedQuery.capture());
+        assertEquals("hello", classifiedQuery.getValue());
         verify(retrieval, never()).retrieve(anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt());
     }
 
@@ -161,7 +190,8 @@ class RagOrchestratorServiceTest {
                 "DX-2025 E03", List.of(text), List.of(image), List.of(text, image));
 
         HybridRetrievalService retrieval = mock(HybridRetrievalService.class);
-        when(retrieval.retrieve(anyString(), eq(11L), eq(5), eq(3))).thenReturn(retrievalResponse);
+        when(retrieval.retrieve(anyString(), anyString(), eq(11L), eq(5), eq(3)))
+                .thenReturn(retrievalResponse);
         LanguageModelService model = mock(LanguageModelService.class);
         when(model.chat(any(), any(), any())).thenReturn("Inspect the cooling fan according to the cited manual.");
         ImageDescriptionService images = mock(ImageDescriptionService.class);
@@ -186,9 +216,13 @@ class RagOrchestratorServiceTest {
         assertEquals(2, result.retrieval().mergedEvidences().size());
         assertEquals("DX-2025 maintenance manual", result.retrieval().mergedEvidences().get(0).metadata().get("source"));
         assertEquals("device model + E03", result.retrieval().mergedEvidences().get(0).metadata().get("matchReason"));
-        verify(retrieval).retrieve(argThat(query -> query.contains("DX-2025")
+        verify(retrieval).retrieve(
+                argThat(query -> query.contains("DX-2025")
                         && query.contains("fault image: fan blade damage")
                         && query.contains("E03")),
+                argThat(constraint -> constraint.contains("DX-2025")
+                        && constraint.contains("fault image: fan blade damage")
+                        && constraint.contains("E03")),
                 eq(11L), eq(5), eq(3));
         verify(templates).render(eq("rag_system"), argThat(vars ->
                 vars.get("device_model").contains("DX-2025")
@@ -254,7 +288,7 @@ class RagOrchestratorServiceTest {
         HybridRetrievalResponse empty = new HybridRetrievalResponse(
                 "query", List.of(), List.of(), List.of());
         HybridRetrievalService retrieval = mock(HybridRetrievalService.class);
-        when(retrieval.retrieve(anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt()))
+        when(retrieval.retrieve(anyString(), anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt()))
                 .thenReturn(empty);
 
         LanguageModelService model = mock(LanguageModelService.class);
@@ -270,11 +304,60 @@ class RagOrchestratorServiceTest {
         verify(retrieval).retrieve(
                 argThat(query -> query.contains("风扇螺钉扭矩是多少？")
                         && query.contains("设备型号：DX-2025")),
+                eq("风扇螺钉扭矩是多少？"),
                 eq(11L),
                 eq(5),
                 eq(3)
         );
         verify(retrieval, never()).retrieve(anyString(), isNull(Long.class), anyInt(), anyInt());
+    }
+
+    @Test
+    @DisplayName("final prompt must use merged evidences, never pre-rerank textEvidences")
+    void buildPrompt_usesMergedEvidences_notPreRerankTextEvidences() {
+        PromptTemplateService templates = mock(PromptTemplateService.class);
+        when(templates.renderOrDefault(eq("rag_default_query"), ArgumentMatchers.isNull(), anyString()))
+                .thenReturn("query");
+        when(templates.render(eq("rag_system"), ArgumentMatchers.<Map<String, String>>any()))
+                .thenReturn("rendered template");
+
+        RagEvidence preRerank = new RagEvidence(
+                RagEvidenceType.TEXT, 1L, 10L, null,
+                "manual", "pre-rerank text evidence content", null, 3, 0.9D, Map.of());
+        RagEvidence finalEvidence = new RagEvidence(
+                RagEvidenceType.TEXT, 1L, 11L, null,
+                "manual", "final merged evidence content", null, 8, 0.95D, Map.of());
+        RagEvidence finalImage = new RagEvidence(
+                RagEvidenceType.IMAGE, 1L, null, 200L,
+                "manual", "final merged image description", "http://img", 8, 0.8D, Map.of());
+        HybridRetrievalResponse retrievalResponse = new HybridRetrievalResponse(
+                "query",
+                List.of(preRerank),
+                List.of(finalImage),
+                List.of(finalEvidence, finalImage)
+        );
+
+        HybridRetrievalService retrieval = mock(HybridRetrievalService.class);
+        when(retrieval.retrieve(anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt()))
+                .thenReturn(retrievalResponse);
+        when(retrieval.retrieve(anyString(), anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt()))
+                .thenReturn(retrievalResponse);
+        LanguageModelService model = mock(LanguageModelService.class);
+        when(model.chat(any(), any(), any())).thenReturn("answer");
+        ImageDescriptionService images = mock(ImageDescriptionService.class);
+        IntentClassificationService intents = mock(IntentClassificationService.class);
+        when(intents.classify(anyString())).thenReturn(IntentClassificationService.Intent.DEVICE);
+
+        RagOrchestratorService service = buildService(templates, retrieval, model, images, intents);
+        service.chat("conv-merged", "如何安装发动机？", null, true, 5, 3);
+
+        ArgumentCaptor<Map<String, String>> varsCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(templates).render(eq("rag_system"), varsCaptor.capture());
+        Map<String, String> vars = varsCaptor.getValue();
+        assertThat(vars.get("text_evidence"))
+                .contains("final merged evidence content")
+                .doesNotContain("pre-rerank text evidence content");
+        assertThat(vars.get("image_evidence")).contains("final merged image description");
     }
 
     private Device device(String model, String name) {

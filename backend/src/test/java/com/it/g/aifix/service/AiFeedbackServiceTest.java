@@ -3,8 +3,10 @@ package com.it.g.aifix.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.domain.AiFeedbackSeverity;
+import com.it.g.aifix.domain.AiFeedbackStatus;
 import com.it.g.aifix.domain.AiFeedbackType;
 import com.it.g.aifix.dto.AiFeedbackSubmitRequest;
+import com.it.g.aifix.dto.AuditFeedbackRequest;
 import com.it.g.aifix.dto.response.AiFeedbackResponse;
 import com.it.g.aifix.entity.AiFeedback;
 import com.it.g.aifix.mapper.AiFeedbackMapper;
@@ -20,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -112,6 +115,26 @@ class AiFeedbackServiceTest {
         )))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("feedbackType 不支持");
+    }
+
+    @Test
+    void auditApproveRejectsGenericFeedbackPhraseAsCorrection() {
+        Fixture fixture = new Fixture();
+        UserContextHolder.set(new AuthPrincipal(12L, "u12", List.of("USER")));
+        AiFeedback feedback = new AiFeedback();
+        feedback.setId(99L);
+        feedback.setFeedbackStatus(AiFeedbackStatus.PENDING);
+        feedback.setOriginalAnswer("建议先停机断电检查，再联系厂家。");
+        feedback.setCorrectedAnswer("建议先停机断电检查，再联系厂家。当前知识库无直接证据，可沉淀为知识库经验，请审核该回答。");
+        when(fixture.feedbackMapper.selectById(99L)).thenReturn(feedback);
+
+        assertThatThrownBy(() -> fixture.service.audit(
+                99L,
+                new AuditFeedbackRequest(true, null, "ok")
+        ))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("不能直接入库");
+        verify(fixture.feedbackMapper, never()).updateById(any(AiFeedback.class));
     }
 
     private static class Fixture {

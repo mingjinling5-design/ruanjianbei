@@ -11,6 +11,7 @@ import com.it.g.aifix.dto.RagEvidence;
 import com.it.g.aifix.security.AuthPrincipal;
 import com.it.g.aifix.security.UserContextHolder;
 import com.it.g.aifix.service.PromptTemplateService;
+import com.it.g.aifix.service.QueryPhraseUtil;
 import com.it.g.aifix.service.SseEventStoreService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -270,44 +271,58 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
                     currentContext.conversationId(),
                     currentContext.assistantMessageId(),
                     currentContext.userMessageId(),
-                    options.safeTextEvidences(),
-                    options.safeImageEvidences()
+                    List.of(),
+                    List.of()
             ));
 
-            if (hasRetrievalEvidence(options)) {
-                String answer = buildEvidenceModeAnswer(prompt, options);
-                conversationContextService.completeTurn(currentContext, answer, model, true, options.retrievalResponse());
+            StringBuilder answer = new StringBuilder();
+            boolean modelFailed = false;
+            try {
+                ArrayNode messages = buildMessages(currentContext.messages(), options.safeImageUrls());
+                ObjectNode body = objectMapper.createObjectNode();
+                body.put("model", model);
+                body.put("stream", true);
+                body.set("messages", messages);
+                streamChatApi(baseUrl, body.toString(), chunk -> {
+                    answer.append(chunk);
+                    sendEvent(emitter, currentContext.conversationId(), "message",
+                            new DeltaEvent(currentContext.conversationId(), currentContext.assistantMessageId(), chunk));
+                });
+            } catch (BusinessException failure) {
+                modelFailed = true;
+                log.warn("OpenAI compatible stream chat failed: conversationId={}, error={}", conversationId,
+                        failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage());
+            } catch (Exception failure) {
+                modelFailed = true;
+                log.warn("OpenAI compatible stream chat failed: conversationId={}, error={}", conversationId,
+                        failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage());
+            }
+
+            if (!modelFailed && answer.isEmpty()) {
+                modelFailed = true;
+            }
+
+            if (modelFailed && answer.isEmpty() && hasRetrievalEvidence(options)) {
+                // 仅在模型调用失败且尚未输出任何 delta 时才使用证据降级答案。
+                String fallbackAnswer = buildEvidenceModeAnswer(prompt, options);
+                conversationContextService.completeTurn(currentContext, fallbackAnswer, model, true, options.retrievalResponse());
                 sendEvent(emitter, currentContext.conversationId(), "message",
-                        new DeltaEvent(currentContext.conversationId(), currentContext.assistantMessageId(), answer));
-                sendEvent(emitter, currentContext.conversationId(), "done", new DoneEvent(
-                        currentContext.conversationId(), currentContext.assistantMessageId(),
-                        answer, options.safeTextEvidences(), options.safeImageEvidences()
-                ));
+                        new DeltaEvent(currentContext.conversationId(), currentContext.assistantMessageId(), fallbackAnswer));
+                sendDone(emitter, currentContext, options, fallbackAnswer);
                 emitter.complete();
                 return;
             }
-
-            ArrayNode messages = buildMessages(currentContext.messages(), options.safeImageUrls());
-            ObjectNode body = objectMapper.createObjectNode();
-            body.put("model", model);
-            body.put("stream", true);
-            body.set("messages", messages);
-
-            StringBuilder answer = new StringBuilder();
-            streamChatApi(baseUrl, body.toString(), chunk -> {
-                answer.append(chunk);
-                sendEvent(emitter, currentContext.conversationId(), "message",
-                        new DeltaEvent(currentContext.conversationId(), currentContext.assistantMessageId(), chunk));
-            });
-
-            if (answer.isEmpty()) {
-                throw new BusinessException(500, "模型未返回有效内容");
+            if (modelFailed) {
+                // 已输出部分内容后失败，不得再追加另一套降级答案造成混合正文。
+                String message = answer.isEmpty()
+                        ? "模型服务暂时不可用，请稍后重试。"
+                        : "模型连接中断，回答不完整，请重试。";
+                sendError(emitter, context, conversationId, message);
+                return;
             }
+
             conversationContextService.completeTurn(currentContext, answer.toString(), model, true, options.retrievalResponse());
-            sendEvent(emitter, currentContext.conversationId(), "done", new DoneEvent(
-                    currentContext.conversationId(), currentContext.assistantMessageId(),
-                    answer.toString(), options.safeTextEvidences(), options.safeImageEvidences()
-            ));
+            sendDone(emitter, currentContext, options, answer.toString());
             emitter.complete();
         } catch (BusinessException e) {
             sendError(emitter, context, conversationId, e.getMessage());
@@ -316,21 +331,41 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         }
     }
 
+    private void sendDone(
+            SseEmitter emitter,
+            ConversationContextService.ChatTurnContext currentContext,
+            ChatGenerationOptions options,
+            String answer
+    ) {
+        sendEvent(emitter, currentContext.conversationId(), "done", new DoneEvent(
+                currentContext.conversationId(), currentContext.assistantMessageId(),
+                answer, options.finalReferences(3), options.safeImageEvidences()
+        ));
+    }
+
     private boolean hasRetrievalEvidence(ChatGenerationOptions options) {
         return options != null
                 && options.retrievalResponse() != null
                 && options.retrievalResponse().hasEvidence();
     }
 
+    /**
+     * 仅作为模型调用失败且尚未输出任何 delta 时的证据降级方案。
+     * 通用抽取：从与问句动作/对象短语相关的证据行中抽取编号步骤与参数行，
+     * 不做任何型号、零件或业务词表硬编码，也不拼接明显无关证据的句子。
+     */
     String buildEvidenceModeAnswer(String prompt, ChatGenerationOptions options) {
-        List<RagEvidence> evidences = options.retrievalResponse().mergedEvidences();
+        List<RagEvidence> evidences = options == null || options.retrievalResponse() == null
+                ? List.of()
+                : options.retrievalResponse().mergedEvidences();
         RagEvidence first = evidences == null || evidences.isEmpty() ? null : evidences.get(0);
         String title = first == null || first.title() == null || first.title().isBlank()
                 ? "知识库资料"
                 : first.title().strip();
         String pageText = first != null && first.pageNo() != null ? "第" + first.pageNo() + "页" : "";
         String normalizedPrompt = prompt == null || prompt.isBlank() ? "" : prompt.strip();
-        List<String> snippets = evidenceSnippets(normalizedPrompt, evidences);
+        QueryPhraseUtil.Phrase phrase = QueryPhraseUtil.extractPhrase(normalizedPrompt);
+        List<String> snippets = evidenceSnippets(normalizedPrompt, phrase, evidences);
 
         StringBuilder answer = new StringBuilder();
         if (snippets.isEmpty()) {
@@ -345,37 +380,154 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         return answer.toString();
     }
 
-    private List<String> evidenceSnippets(String prompt, List<RagEvidence> evidences) {
+    private List<String> evidenceSnippets(String prompt, QueryPhraseUtil.Phrase phrase, List<RagEvidence> evidences) {
         if (evidences == null || evidences.isEmpty()) {
             return List.of();
         }
         Set<String> snippets = new LinkedHashSet<>();
-        boolean torqueIntent = containsAny(prompt, "扭矩", "力矩", "torque");
-        boolean stepIntent = containsAny(prompt, "先检查", "排查", "如何处理", "怎么处理", "步骤", "异常", "报警", "温升");
-        for (RagEvidence evidence : evidences) {
+        List<String> promptTerms = promptTerms(prompt, phrase);
+        int evidenceBudget = Math.min(8, evidences.size());
+        for (int evidenceIndex = 0; evidenceIndex < evidenceBudget; evidenceIndex++) {
+            RagEvidence evidence = evidences.get(evidenceIndex);
             String content = evidence == null ? "" : evidence.content();
             if (content == null || content.isBlank()) {
                 continue;
             }
             List<String> lines = normalizedEvidenceLines(content);
-            if (torqueIntent) {
-                collectMatchingLines(snippets, lines, 3, "扭矩", "力矩", "N·m", "N.m", "N-m", "Nm");
+            boolean evidenceRelevant = isEvidenceRelevant(evidence, prompt, phrase, promptTerms, lines);
+            if (!evidenceRelevant) {
+                continue;
             }
-            if (stepIntent) {
-                collectMatchingLines(snippets, lines, 5,
-                        "停机", "断电", "挂牌", "绝缘手套", "冷却",
-                        "先检查", "检查散热风扇", "检查风扇线束", "检查进风口", "检查滤网", "检查散热片",
-                        "验证温控传感器", "检查控制柜内部接线端子");
-            }
-            if (!torqueIntent && !stepIntent) {
-                collectMatchingLines(snippets, lines, 4,
-                        "故障代码", "故障现象", "安全前置", "优先排查", "复核要求", "记录");
+            collectRelevantSnippets(snippets, lines, phrase, promptTerms);
+            if (snippets.size() >= 6) {
+                break;
             }
         }
         return snippets.stream()
                 .filter(line -> !line.isBlank())
                 .limit(6)
                 .toList();
+    }
+
+    private List<String> promptTerms(String prompt, QueryPhraseUtil.Phrase phrase) {
+        Set<String> terms = new LinkedHashSet<>();
+        if (phrase != null) {
+            if (phrase.hasVerb()) {
+                terms.add(phrase.verb());
+            }
+            if (phrase.object() != null && !phrase.object().isBlank()) {
+                terms.add(phrase.object());
+                String tail = phrase.objectTail();
+                if (!tail.equals(phrase.object())) {
+                    terms.add(tail);
+                }
+            }
+            if (phrase.contiguousPhrase() != null && !phrase.contiguousPhrase().isBlank()) {
+                terms.add(phrase.contiguousPhrase());
+            }
+        }
+        if (prompt != null) {
+            for (String run : QueryPhraseUtil.cjkRuns(prompt)) {
+                if (run.length() >= 2) {
+                    terms.add(run);
+                }
+                addChineseWindows(terms, run);
+            }
+        }
+        return List.copyOf(terms);
+    }
+
+    /** 中文词段按 2~4 字窗口展开，支持“扭矩/间隙/风扇”等词元的行内命中。 */
+    private void addChineseWindows(Set<String> terms, String run) {
+        int maxWindow = Math.min(4, run.length());
+        for (int window = 2; window <= maxWindow; window++) {
+            for (int start = 0; start + window <= run.length(); start++) {
+                terms.add(run.substring(start, start + window));
+            }
+        }
+    }
+
+    private boolean isEvidenceRelevant(
+            RagEvidence evidence,
+            String prompt,
+            QueryPhraseUtil.Phrase phrase,
+            List<String> promptTerms,
+            List<String> lines
+    ) {
+        String title = evidence == null ? "" : nullToText(evidence.title());
+        String section = evidence == null || evidence.metadata() == null
+                ? ""
+                : nullToText(evidence.metadata().get("sectionTitle"));
+        if (phrase != null && phrase.hasVerb()) {
+            String fullText = String.join("\n", title, section, String.join("\n", lines));
+            String verb = phrase.verb();
+            String object = phrase.object() == null ? "" : phrase.object();
+            String objectTail = phrase.objectTail();
+            boolean hasVerb = fullText.contains(verb);
+            boolean hasObject = object.isBlank()
+                    || QueryPhraseUtil.containsObjectFragment(fullText, object)
+                    || fullText.contains(objectTail);
+            if (hasVerb && hasObject) {
+                return true;
+            }
+            if (hasObject) {
+                return true;
+            }
+        }
+        if (promptTerms.isEmpty()) {
+            return false;
+        }
+        return lines.stream().anyMatch(line -> QueryPhraseUtil.containsAnyTerm(line, promptTerms.toArray(new String[0])));
+    }
+
+    private void collectRelevantSnippets(Set<String> snippets, List<String> lines, QueryPhraseUtil.Phrase phrase, List<String> promptTerms) {
+        int limit = 6;
+        String verb = phrase == null ? "" : phrase.verb();
+        String object = phrase == null ? "" : phrase.object();
+        String objectTail = phrase == null ? "" : phrase.objectTail();
+
+        boolean paragraphCandidate = false;
+        for (String line : lines) {
+            if (snippets.size() >= limit) {
+                return;
+            }
+            if (QueryPhraseUtil.isTocLine(line) || QueryPhraseUtil.isHeadingOnlyLine(line)) {
+                continue;
+            }
+            boolean lineMatches = !verb.isBlank()
+                    && (line.contains(verb + object) || line.contains(object + verb)
+                    || (line.contains(verb) && (object.isBlank()
+                    || QueryPhraseUtil.containsObjectFragment(line, object)
+                    || line.contains(objectTail))))
+                    || (object.length() >= 2 && QueryPhraseUtil.containsObjectFragment(line, object))
+                    || (objectTail.length() >= 2 && line.contains(objectTail));
+            if (lineMatches) {
+                snippets.add(truncate(stripStepNumber(line), 120));
+                paragraphCandidate = true;
+                continue;
+            }
+            if (paragraphCandidate && QueryPhraseUtil.isNumberedStep(line)) {
+                snippets.add(truncate(stripStepNumber(line), 120));
+                continue;
+            }
+            if (QueryPhraseUtil.isNumberedStep(line) && QueryPhraseUtil.hasNumericUnit(line)
+                    && (QueryPhraseUtil.containsAnyTerm(line, promptTerms.toArray(new String[0]))
+                    || promptContainsParameterIntent(verb, object, objectTail))) {
+                snippets.add(truncate(stripStepNumber(line), 120));
+                continue;
+            }
+            if (verb.isBlank() && QueryPhraseUtil.hasNumericUnit(line)
+                    && QueryPhraseUtil.containsAnyTerm(line, promptTerms.toArray(new String[0]))) {
+                snippets.add(truncate(stripStepNumber(line), 120));
+            }
+        }
+    }
+
+    private boolean promptContainsParameterIntent(String verb, String object, String objectTail) {
+        String joined = verb + object + objectTail;
+        return joined.contains("扭矩") || joined.contains("力矩") || joined.contains("间隙")
+                || joined.contains("拧紧") || joined.contains("机油") || joined.contains("加注")
+                || joined.contains("标准值") || joined.contains("torque");
     }
 
     private List<String> normalizedEvidenceLines(String content) {
@@ -385,37 +537,18 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
             if (line.isBlank()) {
                 continue;
             }
-            line = line.replaceAll("^\\d+[.、]\\s*", "");
-            if (!line.isBlank()) {
-                lines.add(line);
-            }
+            lines.add(line);
         }
         return lines;
     }
 
-    private void collectMatchingLines(Set<String> snippets, List<String> lines, int limit, String... keywords) {
-        for (String line : lines) {
-            if (snippets.size() >= limit) {
-                return;
-            }
-            if (containsAny(line, keywords)) {
-                snippets.add(truncate(line, 120));
-            }
-        }
+    /** 插入摘要前去掉“1.”/“2、”编号前缀。 */
+    private String stripStepNumber(String line) {
+        return line == null ? "" : line.replaceFirst("^\\d+\\s*[.、)）]\\s*", "").strip();
     }
 
-    private boolean containsAny(String text, String... keywords) {
-        if (text == null || text.isBlank() || keywords == null) {
-            return false;
-        }
-        String normalized = text.toLowerCase(Locale.ROOT);
-        for (String keyword : keywords) {
-            if (keyword != null && !keyword.isBlank()
-                    && normalized.contains(keyword.toLowerCase(Locale.ROOT))) {
-                return true;
-            }
-        }
-        return false;
+    private String nullToText(Object value) {
+        return value == null ? "" : String.valueOf(value);
     }
 
     private void appendSentence(StringBuilder answer, String text) {
@@ -465,7 +598,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         }
     }
 
-    private void streamChatApi(String baseUrl, String bodyJson, Consumer<String> chunkConsumer) {
+    void streamChatApi(String baseUrl, String bodyJson, Consumer<String> chunkConsumer) {
         String apiKey = resolveApiKey();
 
         HttpClient httpClient = newTrustAllHttpClient(30);
@@ -759,7 +892,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         emitter.complete();
     }
 
-    private boolean sendEvent(SseEmitter emitter, String conversationId, String eventName, Object payload) {
+    boolean sendEvent(SseEmitter emitter, String conversationId, String eventName, Object payload) {
         try {
             String eventId = appendEvent(null, conversationId, eventName, payload);
             emitter.send(SseEmitter.event().id(eventId).name(eventName).data(objectMapper.writeValueAsString(payload)));

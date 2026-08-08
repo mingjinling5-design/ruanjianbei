@@ -593,8 +593,9 @@ async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbac
 
     if (parsed.event === 'session') {
       const normalized = normalizeSseEvent(parsed.event, parsed.data)
-      mergeReferences(references, referencesFromRecord(normalized.record))
-      mergeImages(images, imagesFromRecord(normalized.record))
+      // session 不是最终引用来源：以本事件携带的引用为准，避免把全部候选提前当最终引用。
+      references.splice(0, references.length, ...referencesFromRecord(normalized.record))
+      images.splice(0, images.length, ...imagesFromRecord(normalized.record))
       const session = normalized.record as unknown as ChatStreamSession
       conversationId = session.conversationId || conversationId
       messageId = session.messageId || messageId
@@ -604,8 +605,9 @@ async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbac
 
     if (parsed.event === 'done') {
       const normalized = normalizeSseEvent(parsed.event, parsed.data)
-      mergeReferences(references, referencesFromRecord(normalized.record))
-      mergeImages(images, imagesFromRecord(normalized.record))
+      // done 是最终引用来源：必须覆盖 session 期间累积的候选引用，而不是合并。
+      references.splice(0, references.length, ...referencesFromRecord(normalized.record))
+      images.splice(0, images.length, ...imagesFromRecord(normalized.record))
       const done = normalized.record as unknown as ChatStreamDone
       conversationId = done.conversationId || conversationId
       messageId = done.messageId || messageId

@@ -414,7 +414,11 @@ function setMessage(id: string, patch: Partial<CopilotMessage>) {
 }
 
 function setMessageReferences(id: string, references: Array<string | ChatReferenceEvidence> | undefined) {
-  if (!references?.length) return
+  // 空数组同样生效：done 无引用时必须清除旧引用（如 session 或历史会话残留）。
+  if (!references?.length) {
+    setMessage(id, { references: [] })
+    return
+  }
   setMessage(id, { references: references.map(mapChatReference) })
 }
 
@@ -467,10 +471,17 @@ async function sendMessage() {
       }
     })
     const current = messages.value.find((message) => message.id === assistantId)
+    // 请求完成时以最终返回的引用为准（modules.ts 中 done 已覆盖 session 引用），
+    // 不得再次优先恢复旧引用；引用数量随实际使用证据变化。
+    const finalReferences = result.references?.length
+      ? result.references.map(mapChatReference)
+      : current?.references?.length
+        ? current.references
+        : []
     setMessage(assistantId, {
       content: current?.content || result.reply || '已完成检索，但本轮未返回可展示的文本结果。',
       loading: false,
-      references: current?.references?.length ? current.references : result.references?.map(mapChatReference)
+      references: finalReferences
     })
     if (result.conversationId) {
       conversationId.value = result.conversationId

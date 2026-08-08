@@ -101,6 +101,7 @@ public class AiFeedbackService {
     }
 
     private void approve(AiFeedback feedback, String reviewRemark) {
+        validateCorrectionQuality(feedback);
         // 审核通过后把修正问答写成已审核TXT文档，再复用文档索引服务完成分块和向量化标记。
         KnowledgeDocument document = knowledgeDocumentService.createApprovedTextDocument(
                 buildDocumentTitle(feedback.getQuestionText()),
@@ -116,6 +117,85 @@ public class AiFeedbackService {
         feedback.setRejectReason(null);
         feedback.setReviewedAt(LocalDateTime.now());
         feedback.setIndexedDocumentId(document.getId());
+    }
+
+    /**
+     * 审核入库质量校验：避免把“原答案+通用反馈话术”直接作为 correctedAnswer 入库。
+     * 覆盖两类低质量修正：修正答案过短，或与原文案高度相似且只追加了通用审核话术。
+     */
+    private void validateCorrectionQuality(AiFeedback feedback) {
+        String corrected = feedback.getCorrectedAnswer();
+        String original = feedback.getOriginalAnswer();
+        if (corrected == null || corrected.isBlank()) {
+            throw BusinessException.badRequest("修正答案不能为空，不能把原答案或通用反馈话术直接入库");
+        }
+        if (corrected.strip().length() < 10) {
+            throw BusinessException.badRequest("修正答案过短，请补充可执行的完整结论后再审核入库");
+        }
+        if (original != null && !original.isBlank()) {
+            String core = stripGenericFeedbackPhrases(corrected);
+            String normalizedCore = compact(core);
+            String normalizedOriginal = compact(original);
+            if (!normalizedCore.isEmpty()
+                    && (normalizedOriginal.contains(normalizedCore)
+                    || normalizedCore.contains(normalizedOriginal)
+                    || overlapRatio(normalizedCore, normalizedOriginal) > 0.8D)) {
+                throw BusinessException.badRequest(
+                        "修正答案与原文案高度相似且只追加了通用反馈话术，不能直接入库；请改写为可执行的检修结论");
+            }
+        }
+    }
+
+    private String stripGenericFeedbackPhrases(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        String stripped = text;
+        for (String phrase : GENERIC_FEEDBACK_PHRASES) {
+            stripped = stripped.replace(phrase, " ").replace(compact(phrase), " ");
+        }
+        return stripped.replaceAll("\\s+", " ").strip();
+    }
+
+    private static final java.util.List<String> GENERIC_FEEDBACK_PHRASES = java.util.List.of(
+            "当前知识库无直接证据",
+            "可沉淀为知识库经验",
+            "请审核该回答",
+            "是否生成作业指导",
+            "请补充设备型号",
+            "建议以现场手册复核",
+            "以现场手册和具备资质人员复核",
+            "系统已进入保守降级模式",
+            "请在反馈中补充",
+            "原文片段不足以直接给出",
+            "请打开下方引用原文复核",
+            "仅检索到",
+            "打开下方引用原文复核"
+    );
+
+    private String compact(String text) {        if (text == null) {
+            return "";
+        }
+        return text.replaceAll("\\s+", "").toLowerCase();
+    }
+
+    private double overlapRatio(String left, String right) {
+        if (left.isEmpty() || right.isEmpty()) {
+            return 0.0D;
+        }
+        int[] dp = new int[right.length() + 1];
+        int best = 0;
+        for (int i = 1; i <= left.length(); i++) {
+            int[] next = new int[right.length() + 1];
+            for (int j = 1; j <= right.length(); j++) {
+                if (left.charAt(i - 1) == right.charAt(j - 1)) {
+                    next[j] = dp[j - 1] + 1;
+                    best = Math.max(best, next[j]);
+                }
+            }
+            dp = next;
+        }
+        return (double) best / Math.max(left.length(), right.length());
     }
 
     private void reject(AiFeedback feedback, String rejectReason, String reviewRemark) {

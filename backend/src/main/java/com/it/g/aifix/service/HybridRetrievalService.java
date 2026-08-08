@@ -50,11 +50,15 @@ public class HybridRetrievalService {
     private static final int DEFAULT_TEXT_TOP_K = 5;
     private static final int DEFAULT_IMAGE_TOP_K = 3;
     private static final int MAX_TOP_K = 20;
-    private static final int MAX_RERANK_CANDIDATES = 20;
+    /** 每种召回源（vector/keyword/exact）至少召回 max(20, topK*4) 个候选。 */
+    private static final int MIN_RECALL_CANDIDATES = 20;
+    private static final int MAX_RERANK_CANDIDATES = 60;
     private static final double HOSTED_MIN_RELEVANCE_SCORE = 0.35;
     private static final double LOCAL_MIN_RELEVANCE_SCORE = 0.08;
     private static final int RRF_K = 60;
     private static final double EXACT_SIGNAL_BOOST = 1.3;
+    private static final double PHRASE_FINAL_WEIGHT = 0.3D;
+    private static final double TRUST_FINAL_WEIGHT = 0.2D;
     private static final Pattern TECHNICAL_CONSTRAINT_PATTERN = Pattern.compile(
             "(?i)(?=[A-Z0-9_./:#\\-+\\u00d7\\u00b7]*[A-Z])(?=[A-Z0-9_./:#\\-+\\u00d7\\u00b7]*\\d)[A-Z0-9_./:#\\-+\\u00d7\\u00b7]{2,}"
     );
@@ -70,6 +74,8 @@ public class HybridRetrievalService {
     private final ObjectMapper objectMapper;
     private final RagSourceLocationFactory sourceLocationFactory;
     private KnowledgeGraphService knowledgeGraphService;
+    /** 远程/自定义 rerank 不可用时的内置确定性降级。 */
+    private final LocalLexicalRerankService localLexicalFallback = new LocalLexicalRerankService(null);
 
     public HybridRetrievalService(
             EmbeddingModelService embeddingModelService,
@@ -104,6 +110,27 @@ public class HybridRetrievalService {
         return retrieve(queryText, VectorSearchFilter.device(deviceId), textTopK, imageTopK);
     }
 
+    /**
+     * Retrieves with device context included in the recall query while applying
+     * technical constraints only to the user's actual question.
+     */
+    public HybridRetrievalResponse retrieve(
+            String queryText,
+            String constraintQuery,
+            Long deviceId,
+            Integer textTopK,
+            Integer imageTopK
+    ) {
+        return retrieve(
+                queryText,
+                VectorSearchFilter.device(deviceId),
+                textTopK,
+                imageTopK,
+                RetrievalSearchOptions.hybrid(),
+                constraintQuery
+        );
+    }
+
     public HybridRetrievalResponse retrieve(
             String queryText,
             VectorSearchFilter filter,
@@ -120,30 +147,44 @@ public class HybridRetrievalService {
             Integer imageTopK,
             RetrievalSearchOptions options
     ) {
+        return retrieve(queryText, filter, textTopK, imageTopK, options, queryText);
+    }
+
+    public HybridRetrievalResponse retrieve(
+            String queryText,
+            VectorSearchFilter filter,
+            Integer textTopK,
+            Integer imageTopK,
+            RetrievalSearchOptions options,
+            String constraintQuery
+    ) {
         String query = queryText == null ? "" : queryText.strip();
         if (query.isBlank()) {
             return empty(query);
         }
+        String technicalConstraintQuery = constraintQuery == null ? query : constraintQuery.strip();
         RetrievalSearchOptions recallOptions = options == null || !options.hasAnyRecall()
                 ? RetrievalSearchOptions.hybrid()
                 : options;
 
         int textLimit = normalizeLimit(textTopK, DEFAULT_TEXT_TOP_K);
         int imageLimit = normalizeLimit(imageTopK, DEFAULT_IMAGE_TOP_K);
+        int textRecall = recallLimit(textLimit);
+        int imageRecall = recallLimit(imageLimit);
         List<VectorSearchResult> textResults = List.of();
         List<ImageVectorSearchResult> imageResults = List.of();
 
         if (recallOptions.vector()) {
             try {
                 List<Double> queryVector = embeddingModelService.embedText(query);
-                textResults = safeTextVectorSearch(queryVector, filter, textLimit);
-                imageResults = safeImageVectorSearch(queryVector, filter, imageLimit);
+                textResults = safeTextVectorSearch(queryVector, filter, textRecall);
+                imageResults = safeImageVectorSearch(queryVector, filter, imageRecall);
             } catch (Exception exception) {
-                textResults = safeTextFallbackSearch(query, filter, textLimit);
+                textResults = safeTextFallbackSearch(query, filter, textRecall);
             }
 
             if (textResults.isEmpty()) {
-                textResults = safeTextFallbackSearch(query, filter, textLimit);
+                textResults = safeTextFallbackSearch(query, filter, textRecall);
             }
         }
 
@@ -170,10 +211,10 @@ public class HybridRetrievalService {
         }
 
         List<RagEvidence> keywordTextEvidences = recallOptions.keyword()
-                ? safeKeywordTextSearch(query, filter, textLimit)
+                ? safeKeywordTextSearch(query, filter, textRecall)
                 : List.of();
         List<RagEvidence> graphTextEvidences = recallOptions.keyword()
-                ? safeKnowledgeGraphSearch(query, filter, textLimit)
+                ? safeKnowledgeGraphSearch(query, filter, textRecall)
                 : List.of();
         if (!graphTextEvidences.isEmpty()) {
             List<RagEvidence> combined = new ArrayList<>(keywordTextEvidences);
@@ -181,43 +222,49 @@ public class HybridRetrievalService {
             keywordTextEvidences = combined;
         }
         List<RagEvidence> keywordImageEvidences = recallOptions.keyword()
-                ? safeKeywordImageSearch(query, filter, imageLimit)
+                ? safeKeywordImageSearch(query, filter, imageRecall)
                 : List.of();
         List<RagEvidence> exactTextEvidences = recallOptions.exact()
-                ? safeExactTextSearch(query, filter, textLimit)
+                ? safeExactTextSearch(query, filter, textRecall)
                 : List.of();
         List<RagEvidence> exactImageEvidences = recallOptions.exact()
-                ? safeExactImageSearch(query, filter, imageLimit)
+                ? safeExactImageSearch(query, filter, imageRecall)
                 : List.of();
 
         boolean exactSignal = keywordSearchService.hasExactMatchSignal(query);
+        // 短语加权与重排只使用用户问题本身（technicalConstraintQuery），
+        // 设备型号/名称等检索上下文不得稀释“动作+对象”信号。
         List<RagEvidence> fusedTextEvidences = uniqueBySemantic(fuseEvidence(
                 textEvidences,
                 keywordTextEvidences,
                 exactTextEvidences,
                 exactSignal,
-                textLimit
+                technicalConstraintQuery,
+                textRecall
         ));
         List<RagEvidence> fusedImageEvidences = uniqueBySemantic(fuseEvidence(
                 imageEvidences,
                 keywordImageEvidences,
                 exactImageEvidences,
                 exactSignal,
-                imageLimit
+                technicalConstraintQuery,
+                imageRecall
         ));
         fusedTextEvidences = completeEvidences(fusedTextEvidences);
         fusedImageEvidences = completeEvidences(fusedImageEvidences);
-        fusedTextEvidences = filterTextByTechnicalConstraints(query, fusedTextEvidences);
-        fusedImageEvidences = filterImagesByTechnicalConstraints(query, fusedImageEvidences, fusedTextEvidences);
+        fusedTextEvidences = filterTextByTechnicalConstraints(technicalConstraintQuery, fusedTextEvidences);
+        fusedImageEvidences = filterImagesByTechnicalConstraints(technicalConstraintQuery, fusedImageEvidences, fusedTextEvidences);
         fusedImageEvidences = alignImagesToTextEvidence(query, fusedTextEvidences, fusedImageEvidences);
 
         List<RagEvidence> merged = rerank(
-                query,
+                technicalConstraintQuery,
                 mergeAndSort(fusedTextEvidences, fusedImageEvidences),
                 Math.min(MAX_RERANK_CANDIDATES, textLimit + imageLimit)
         );
         merged = completeEvidences(merged);
-        merged = filterMergedByTechnicalConstraints(query, merged, fusedTextEvidences);
+        merged = demoteSupplementalFeedback(merged);
+        merged = applyFinalDeterministicOrder(technicalConstraintQuery, merged);
+        merged = filterMergedByTechnicalConstraints(technicalConstraintQuery, merged, fusedTextEvidences);
         double confidence = extractConfidence(merged);
         boolean hasGenuineRerank = hasGenuineRerankScore(merged);
         double minRelevanceScore = rerankService instanceof LocalLexicalRerankService
@@ -227,7 +274,7 @@ public class HybridRetrievalService {
             log.info("Retrieval confidence {} below threshold {}, returning empty evidences", confidence, minRelevanceScore);
             return new HybridRetrievalResponse(query, List.of(), List.of(), List.of(), confidence);
         }
-        if (!supportsTechnicalConstraints(query, merged)) {
+        if (!supportsTechnicalConstraints(technicalConstraintQuery, merged)) {
             log.info("Retrieval evidences do not support technical constraints in query, returning empty evidences");
             return new HybridRetrievalResponse(query, List.of(), List.of(), List.of(), confidence);
         }
@@ -501,7 +548,7 @@ public class HybridRetrievalService {
         List<RagEvidence> merged = new ArrayList<>();
         merged.addAll(textEvidences);
         merged.addAll(imageEvidences);
-        return sortAndLimit(uniqueBySemantic(unique(merged)), MAX_TOP_K);
+        return sortAndLimit(uniqueBySemantic(unique(merged)), MAX_RERANK_CANDIDATES);
     }
 
     private List<RagEvidence> fuseEvidence(
@@ -509,11 +556,17 @@ public class HybridRetrievalService {
             List<RagEvidence> keywordEvidences,
             List<RagEvidence> exactEvidences,
             boolean exactSignal,
+            String query,
             int limit
     ) {
-        List<RagEvidence> safeVector = vectorEvidences == null ? List.of() : unique(vectorEvidences);
-        List<RagEvidence> safeKeyword = keywordEvidences == null ? List.of() : unique(keywordEvidences);
-        List<RagEvidence> safeExact = exactEvidences == null ? List.of() : unique(exactEvidences);
+        List<RagEvidence> safeVector = unique(vectorEvidences);
+        List<RagEvidence> safeKeyword = unique(keywordEvidences);
+        List<RagEvidence> safeExact = unique(exactEvidences);
+
+        QueryPhraseUtil.Phrase phrase = QueryPhraseUtil.extractPhrase(query);
+        safeVector = adjustRecallScores(safeVector, phrase);
+        safeKeyword = adjustRecallScores(safeKeyword, phrase);
+        safeExact = adjustRecallScores(safeExact, phrase);
 
         List<RagEvidence> sortedVector = sortDesc(safeVector);
         List<RagEvidence> sortedKeyword = sortDesc(safeKeyword);
@@ -537,6 +590,7 @@ public class HybridRetrievalService {
         Map<String, Double> rrfScores = new LinkedHashMap<>();
         for (Map.Entry<String, RagEvidence> entry : byId.entrySet()) {
             String key = entry.getKey();
+            RagEvidence evidence = entry.getValue();
             double rrfScore = 0.0D;
             if (vectorRanks.containsKey(key)) {
                 rrfScore += 1.0D / (RRF_K + vectorRanks.get(key));
@@ -550,6 +604,10 @@ public class HybridRetrievalService {
             if (exactSignal && exactRanks.containsKey(key)) {
                 rrfScore *= EXACT_SIGNAL_BOOST;
             }
+            // 动作+对象短语与可信来源权重直接作用于融合分，避免重排前被过早裁剪。
+            double boost = phraseBoost(evidence, phrase) + tocPenalty(evidence) + genericTitlePenalty(evidence, phrase);
+            double trust = trustFactorOf(evidence);
+            rrfScore = rrfScore * Math.max(0.05D, 1.0D + boost) * trust;
             rrfScores.put(key, rrfScore);
         }
 
@@ -568,6 +626,228 @@ public class HybridRetrievalService {
                 .sorted(Comparator.comparing((RagEvidence evidence) -> safeScore(evidence.score())).reversed())
                 .limit(Math.max(0, limit))
                 .toList();
+    }
+
+    /**
+     * 调整召回分：结合可信来源权重与动作+对象短语命中，改变各召回源内的名次，
+     * 使手册/SOP/厂商资料与完整短语命中的证据在 RRF 融合前就占据更高位置。
+     */
+    private List<RagEvidence> adjustRecallScores(List<RagEvidence> evidences, QueryPhraseUtil.Phrase phrase) {
+        if (evidences == null || evidences.isEmpty()) {
+            return List.of();
+        }
+        return evidences.stream()
+                .map(evidence -> decorateEvidenceTrust(evidence, phrase))
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    private RagEvidence decorateEvidenceTrust(RagEvidence evidence, QueryPhraseUtil.Phrase phrase) {
+        if (evidence == null) {
+            return null;
+        }
+        String documentSourceType = documentSourceTypeOf(evidence.documentId());
+        boolean feedback = isAiFeedbackSource(documentSourceType, evidence.title());
+        double trust = trustFactor(documentSourceType, evidence, feedback);
+        double boost = phraseBoost(evidence, phrase) + tocPenalty(evidence) + genericTitlePenalty(evidence, phrase);
+        double adjustedScore = safeScore(evidence.score()) * Math.max(0.05D, 1.0D + boost) * trust;
+        return evidence.withScore(adjustedScore).withMetadata(withRetrievalMetadata(
+                evidence.metadata(),
+                "trustFactor", trust,
+                "isAiFeedbackEvidence", feedback
+        ));
+    }
+
+    private String documentSourceTypeOf(Long documentId) {
+        if (documentId == null) {
+            return null;
+        }
+        KnowledgeDocument document = documentMapper.selectById(documentId);
+        return document == null ? null : document.getSourceType();
+    }
+
+    private boolean isAiFeedbackSource(String documentSourceType, String title) {
+        if (documentSourceType != null && "AI_FEEDBACK".equalsIgnoreCase(documentSourceType)) {
+            return true;
+        }
+        return title != null && (title.startsWith("AI修正知识：") || title.startsWith("ai修正知识："));
+    }
+
+    private double trustFactor(String documentSourceType, RagEvidence evidence, boolean feedback) {
+        if (feedback) {
+            String content = evidence == null ? "" : nullToString(evidence.content());
+            if (QueryPhraseUtil.hasFeedbackFlowPhrase(content)) {
+                return 0.35D;
+            }
+            return 0.55D;
+        }
+        if (documentSourceType != null
+                && ("USER_EXPERIENCE".equalsIgnoreCase(documentSourceType)
+                || "CASE".equalsIgnoreCase(documentSourceType)
+                || "EXPERIENCE".equalsIgnoreCase(documentSourceType))) {
+            return 0.7D;
+        }
+        return 1.0D;
+    }
+
+    private double trustFactorOf(RagEvidence evidence) {
+        if (evidence != null && evidence.metadata() != null) {
+            Object trust = evidence.metadata().get("trustFactor");
+            if (trust instanceof Number number) {
+                return number.doubleValue();
+            }
+        }
+        return 1.0D;
+    }
+
+    private boolean isFeedbackEvidence(RagEvidence evidence) {
+        if (evidence == null) {
+            return false;
+        }
+        if (evidence.metadata() != null && Boolean.TRUE.equals(evidence.metadata().get("isAiFeedbackEvidence"))) {
+            return true;
+        }
+        String title = nullToString(evidence.title());
+        return title.startsWith("AI修正知识：") || title.startsWith("ai修正知识：");
+    }
+
+    /**
+     * 检索隔离：存在匹配的已审核手册等主来源时，AI_FEEDBACK 只能作为补充证据，
+     * 直接从最终证据集中剔除，避免其单独支撑具体参数或操作结论。
+     */
+    private List<RagEvidence> demoteSupplementalFeedback(List<RagEvidence> merged) {
+        if (merged == null || merged.isEmpty()) {
+            return merged;
+        }
+        boolean hasPrimarySource = merged.stream().anyMatch(evidence -> !isFeedbackEvidence(evidence));
+        if (!hasPrimarySource) {
+            return merged;
+        }
+        List<RagEvidence> filtered = merged.stream()
+                .filter(evidence -> !isFeedbackEvidence(evidence))
+                .toList();
+        return filtered.isEmpty() ? merged : filtered;
+    }
+
+    /**
+     * 动作+对象短语命中（正文/标题同一行出现完整短语或同行动作+对象）的明显加权。
+     */
+    private double phraseBoost(RagEvidence evidence, QueryPhraseUtil.Phrase phrase) {
+        if (evidence == null || phrase == null || !phrase.hasVerb()) {
+            return 0.0D;
+        }
+        String text = joinEvidenceText(evidence);
+        String verb = phrase.verb();
+        String object = phrase.object() == null ? "" : phrase.object();
+        String objectTail = phrase.objectTail();
+        if (object.length() >= 2
+                && (text.contains(verb + object) || text.contains(object + verb))) {
+            return 1.0D;
+        }
+        boolean hasVerb = text.contains(verb);
+        boolean hasObject = object.isBlank()
+                || QueryPhraseUtil.containsObjectFragment(text, object)
+                || (!objectTail.isBlank() && text.contains(objectTail));
+        if (hasVerb && hasObject) {
+            return 0.6D;
+        }
+        if (hasObject && !object.isBlank()) {
+            return 0.15D;
+        }
+        return 0.0D;
+    }
+
+    /** 纯目录页/纯章节标题页降权。 */
+    private double tocPenalty(RagEvidence evidence) {
+        String content = evidence == null ? "" : nullToString(evidence.content());
+        if (content.isBlank()) {
+            return 0.0D;
+        }
+        if (content.contains("目录") || content.contains("目 录")) {
+            return -0.3D;
+        }
+        List<String> lines = content.lines().map(String::strip).filter(line -> !line.isBlank()).toList();
+        if (lines.isEmpty()) {
+            return 0.0D;
+        }
+        long headingLines = lines.stream()
+                .filter(line -> QueryPhraseUtil.isTocLine(line) || QueryPhraseUtil.isHeadingOnlyLine(line))
+                .count();
+        if ((double) headingLines / lines.size() > 0.6D) {
+            return -0.5D;
+        }
+        return 0.0D;
+    }
+
+    /** 只命中文档通用标题、正文不含动作/对象的证据降权。 */
+    private double genericTitlePenalty(RagEvidence evidence, QueryPhraseUtil.Phrase phrase) {
+        if (evidence == null || phrase == null || !phrase.hasVerb()) {
+            return 0.0D;
+        }
+        String object = phrase.object() == null ? "" : phrase.object();
+        String objectTail = phrase.objectTail();
+        if (object.isBlank() && objectTail.isBlank()) {
+            return 0.0D;
+        }
+        String title = nullToString(evidence.title());
+        String content = nullToString(evidence.content());
+        boolean titleHasObject = title.contains(object)
+                || (!objectTail.isBlank() && title.contains(objectTail))
+                || QueryPhraseUtil.containsObjectFragment(title, object);
+        boolean contentHasMatch = content.contains(phrase.verb())
+                || QueryPhraseUtil.containsObjectFragment(content, object)
+                || (!objectTail.isBlank() && content.contains(objectTail));
+        if (titleHasObject && !contentHasMatch) {
+            return -0.3D;
+        }
+        return 0.0D;
+    }
+
+    private String joinEvidenceText(RagEvidence evidence) {
+        StringBuilder builder = new StringBuilder();
+        appendSearchText(builder, evidence.title());
+        appendSearchText(builder, evidence.content());
+        appendSearchText(builder, metadataText(evidence, "sectionTitle"));
+        appendSearchText(builder, metadataText(evidence, "chapterTitle"));
+        return builder.toString();
+    }
+
+    /**
+     * 最终顺序：以重排分为主，叠加动作+对象短语加权与可信来源权重，
+     * 保证短语命中与手册来源在最终证据集中获得明确优势。
+     */
+    private List<RagEvidence> applyFinalDeterministicOrder(String query, List<RagEvidence> merged) {
+        if (merged == null || merged.size() <= 1) {
+            return merged;
+        }
+        QueryPhraseUtil.Phrase phrase = QueryPhraseUtil.extractPhrase(query);
+        List<RagEvidence> ordered = new ArrayList<>(merged);
+        ordered.sort((left, right) -> Double.compare(
+                finalDeterministicScore(right, phrase),
+                finalDeterministicScore(left, phrase)
+        ));
+        return ordered;
+    }
+
+    private double finalDeterministicScore(RagEvidence evidence, QueryPhraseUtil.Phrase phrase) {
+        double rerankScore = rerankScoreOf(evidence);
+        double boost = phraseBoost(evidence, phrase) + tocPenalty(evidence) + genericTitlePenalty(evidence, phrase);
+        double trust = trustFactorOf(evidence);
+        return rerankScore + PHRASE_FINAL_WEIGHT * boost + TRUST_FINAL_WEIGHT * (trust - 1.0D);
+    }
+
+    private double rerankScoreOf(RagEvidence evidence) {
+        if (evidence != null && evidence.metadata() != null) {
+            Object rerankScore = evidence.metadata().get("rerankScore");
+            if (rerankScore instanceof Number number) {
+                return number.doubleValue();
+            }
+        }
+        return safeScore(evidence == null ? null : evidence.score());
+    }
+
+    private int recallLimit(int finalTopK) {
+        return Math.min(MAX_RERANK_CANDIDATES, Math.max(MIN_RECALL_CANDIDATES, finalTopK * 4));
     }
 
     private List<RagEvidence> sortDesc(List<RagEvidence> evidences) {
@@ -953,7 +1233,8 @@ public class HybridRetrievalService {
             }
             List<RerankResult> results = rerankService.rerank(query, candidates, Math.min(topK, limitedEvidences.size()));
             if (results == null || results.isEmpty()) {
-                return sortAndLimit(limitedEvidences, topK);
+                log.warn("Rerank 未返回结果，已降级到内置 LocalLexicalRerankService");
+                return localLexicalRerank(query, limitedEvidences, topK);
             }
             List<RagEvidence> reranked = results.stream()
                     .map(result -> {
@@ -981,8 +1262,46 @@ public class HybridRetrievalService {
             return ordered.values().stream().limit(Math.max(0, topK)).toList();
         } catch (Exception exception) {
             String message = exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
-            log.warn("Rerank 重排序失败，已降级返回原始排序结果: {}", message);
+            log.warn("Rerank 重排序失败，已降级到内置 LocalLexicalRerankService: {}", message);
             log.debug("Rerank failure details", exception);
+            return localLexicalRerank(query, evidences, topK);
+        }
+    }
+
+    /**
+     * 远程/自定义 rerank 不可用时的确定性降级：使用内置 LocalLexicalRerankService，
+     * 而不是直接返回原始 RRF 顺序。
+     */
+    private List<RagEvidence> localLexicalRerank(String query, List<RagEvidence> evidences, int topK) {
+        try {
+            List<RagEvidence> limitedEvidences = sortAndLimit(evidences, Math.min(MAX_RERANK_CANDIDATES, evidences.size()));
+            List<RerankCandidate> candidates = limitedEvidences.stream()
+                    .map(evidence -> new RerankCandidate(evidenceKey(evidence), candidateText(evidence), evidence.score()))
+                    .toList();
+            List<RerankResult> results = localLexicalFallback.rerank(query, candidates, Math.min(topK, limitedEvidences.size()));
+            if (results == null || results.isEmpty()) {
+                return sortAndLimit(limitedEvidences, topK);
+            }
+            Map<String, RagEvidence> byId = new LinkedHashMap<>();
+            for (RagEvidence evidence : limitedEvidences) {
+                byId.put(evidenceKey(evidence), evidence);
+            }
+            return results.stream()
+                    .map(result -> {
+                        RagEvidence evidence = byId.get(result.candidate().id());
+                        return evidence == null ? null : evidence.withMetadata(withRetrievalMetadata(
+                                evidence.metadata(),
+                                "candidateId", result.candidate().id(),
+                                "retrievalScore", safeScore(evidence.score()),
+                                "rerankScore", safeScore(result.score()),
+                                "rerankRank", result.rank()
+                        ));
+                    })
+                    .filter(Objects::nonNull)
+                    .toList();
+        } catch (Exception exception) {
+            String message = exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
+            log.warn("Local lexical rerank 也失败，返回原始排序结果: {}", message);
             return sortAndLimit(evidences, topK);
         }
     }
