@@ -365,10 +365,16 @@ public class RagOrchestratorService {
         if (looksLikeDeviceMaintenanceQuery(query)) {
             return IntentClassificationService.Intent.DEVICE;
         }
-        if (hasConversationContext(conversationId, deviceContext)
-                && isShortFollowUp(query)
-                && !isGreetingQuery(query)) {
-            return IntentClassificationService.Intent.DEVICE;
+        if (hasConversationContext(conversationId, deviceContext) && !isGreetingQuery(query)) {
+            // 代词式追问（这/那/怎么/多少…）任何时候都按设备追问处理；
+            // 仅靠“短问句”兜底只允许在已有会话中生效，避免首条消息把
+            // “一加一等于多少”这类无关问题误判为设备问题并挂上检索引用。
+            if (isFollowUpPronounQuery(query)) {
+                return IntentClassificationService.Intent.DEVICE;
+            }
+            if (hasOngoingConversation(conversationId) && isShortFollowUp(query)) {
+                return IntentClassificationService.Intent.DEVICE;
+            }
         }
         try {
             IntentClassificationService.Intent intent = intentClassificationService.classify(query);
@@ -377,6 +383,19 @@ public class RagOrchestratorService {
             log.warn("意图分类失败，降级执行RAG检索: {}", exception.getMessage());
             return IntentClassificationService.Intent.DEVICE;
         }
+    }
+
+    private boolean hasOngoingConversation(String conversationId) {
+        return conversationId != null && !conversationId.isBlank();
+    }
+
+    /** 代词/承接式追问前缀，视为对当前设备与话题的延续。 */
+    private boolean isFollowUpPronounQuery(String query) {
+        if (query == null || query.isBlank()) {
+            return true;
+        }
+        String normalized = query.strip();
+        return normalized.matches("^(这|那|它|该|还|是否|多少|哪里|怎么|呢|如果|然后|继续|还有).*");
     }
 
     private boolean hasConversationContext(String conversationId, DeviceContext deviceContext) {

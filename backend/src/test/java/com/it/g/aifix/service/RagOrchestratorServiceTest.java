@@ -360,6 +360,67 @@ class RagOrchestratorServiceTest {
         assertThat(vars.get("image_evidence")).contains("final merged image description");
     }
 
+    @Test
+    @DisplayName("首条消息的短无关问题即使有设备上下文也不能自动当作设备问题")
+    void firstTurnShortIrrelevantQuestion_withDeviceContext_shouldUseIrrelevantPathWithoutRetrieval() {
+        PromptTemplateService templates = mock(PromptTemplateService.class);
+        when(templates.renderOrDefault(eq("conversation_irrelevant"),
+                ArgumentMatchers.<Map<String, String>>any(), anyString()))
+                .thenReturn("irrelevant reply");
+
+        HybridRetrievalService retrieval = mock(HybridRetrievalService.class);
+        LanguageModelService model = mock(LanguageModelService.class);
+        when(model.chat(any(), any(), any())).thenReturn("scope answer");
+        ImageDescriptionService images = mock(ImageDescriptionService.class);
+        IntentClassificationService intents = mock(IntentClassificationService.class);
+        when(intents.classify(anyString())).thenReturn(IntentClassificationService.Intent.IRRELEVANT);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        when(deviceMapper.selectById(10L)).thenReturn(device("MOTO-001", "摩托车发动机"));
+
+        RagOrchestratorService service = buildService(templates, retrieval, model, images, intents, deviceMapper);
+        RagChatResult result = service.chat("", "一加一等于多少", 10L, true, 5, 3);
+
+        assertEquals("scope answer", result.answer());
+        assertNull(result.retrieval());
+        assertTrue(result.images().isEmpty());
+        // 无关问题不得触发 RAG 检索，因此不会产生引用手册。
+        verifyNoInteractions(retrieval);
+        verify(model).chat(eq(""), anyString(), argThat(options ->
+                options.effectivePrompt("x").contains("irrelevant reply")
+                        && options.safeTextEvidences().isEmpty()
+                        && options.finalReferences(3).isEmpty()));
+    }
+
+    @Test
+    @DisplayName("已有会话中的短追问仍按设备问题处理")
+    void ongoingConversationShortFollowUp_shouldStayDevice() {
+        PromptTemplateService templates = mock(PromptTemplateService.class);
+        when(templates.renderOrDefault(eq("rag_default_query"), ArgumentMatchers.isNull(), anyString()))
+                .thenReturn("query");
+        when(templates.render(eq("rag_system"), ArgumentMatchers.<Map<String, String>>any()))
+                .thenReturn("rendered template");
+
+        HybridRetrievalResponse retrievalResponse = new HybridRetrievalResponse(
+                "query", List.of(), List.of(), List.of());
+        HybridRetrievalService retrieval = mock(HybridRetrievalService.class);
+        when(retrieval.retrieve(anyString(), anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt()))
+                .thenReturn(retrievalResponse);
+        LanguageModelService model = mock(LanguageModelService.class);
+        when(model.chat(any(), any(), any())).thenReturn("answer");
+        ImageDescriptionService images = mock(ImageDescriptionService.class);
+        IntentClassificationService intents = mock(IntentClassificationService.class);
+        when(intents.classify(anyString())).thenReturn(IntentClassificationService.Intent.IRRELEVANT);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        when(deviceMapper.selectById(10L)).thenReturn(device("MOTO-001", "摩托车发动机"));
+
+        RagOrchestratorService service = buildService(templates, retrieval, model, images, intents, deviceMapper);
+        service.chat("conv-existing", "间隙是多少？", 10L, true, 5, 3);
+
+        // 已有会话 + 短问句 → 仍走 DEVICE（RAG），不咨询意图模型。
+        verify(intents, never()).classify(anyString());
+        verify(retrieval).retrieve(anyString(), anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt());
+    }
+
     private Device device(String model, String name) {
         Device device = new Device();
         device.setId(11L);

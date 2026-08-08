@@ -25,5 +25,28 @@ class IntentClassificationServiceMotorcycleTest {
                 .isEqualTo(IntentClassificationService.Intent.DEVICE);
         assertThat(service.classify("精滤芯呢？"))
                 .isEqualTo(IntentClassificationService.Intent.DEVICE);
+        // 设备关键词优先于算术规则
+        assertThat(service.classify("水泵加注机油"))
+                .isEqualTo(IntentClassificationService.Intent.DEVICE);
+    }
+
+    @Test
+    void classifiesArithmeticQuestionsAsIrrelevant() {
+        IntentClassificationService service = new IntentClassificationService(
+                null,
+                null,
+                null,
+                new ObjectMapper(),
+                false,
+                "qwen3-32b",
+                true
+        );
+
+        assertThat(service.classify("一加一等于多少"))
+                .isEqualTo(IntentClassificationService.Intent.IRRELEVANT);
+        assertThat(service.classify("3+5等于几"))
+                .isEqualTo(IntentClassificationService.Intent.IRRELEVANT);
+        assertThat(service.classify("12除以3是多少"))
+                .isEqualTo(IntentClassificationService.Intent.IRRELEVANT);
     }
 }

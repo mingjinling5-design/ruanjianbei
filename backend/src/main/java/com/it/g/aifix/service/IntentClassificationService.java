@@ -37,6 +37,11 @@ public class IntentClassificationService {
             "(天气|股票|新闻|娱乐|体育|政治|美食|旅游|购物|电影|音乐|写诗|笑话|小说|历史|文学|数学|物理|编程|代码|算法|数据库|游戏)",
             Pattern.CASE_INSENSITIVE
     );
+    /** 通用算术题（“一加一等于多少”“1+1=?”），命中即按无关问题处理。 */
+    private static final Pattern IRRELEVANT_ARITHMETIC_PATTERN = Pattern.compile(
+            "[0-9一二三四五六七八九十百千万]+(?:加|减|乘|除|乘以|除以|[＋+×*÷/])[0-9一二三四五六七八九十百千万]+",
+            Pattern.CASE_INSENSITIVE
+    );
 
     private static final String FALLBACK_CLASSIFICATION_PROMPT = """
             你是Aifix设备维修智能系统的意图分类器。你的唯一任务是判断用户问题的类别。
@@ -132,7 +137,8 @@ public class IntentClassificationService {
         if (DEVICE_KEYWORD_PATTERN.matcher(trimmed).find()) {
             return Intent.DEVICE;
         }
-        if (IRRELEVANT_KEYWORD_PATTERN.matcher(trimmed).find()) {
+        if (IRRELEVANT_KEYWORD_PATTERN.matcher(trimmed).find()
+                || IRRELEVANT_ARITHMETIC_PATTERN.matcher(trimmed).find()) {
             return Intent.IRRELEVANT;
         }
         // Keep unknown queries on the model-classification path. The orchestrator adds
