@@ -26,6 +26,7 @@ import type {
   SmartWorkOrderRequest,
   SubmitExperienceRequest,
   UploadResult,
+  VisualImageSearchResponse,
   UserRow,
   WorkOrderSummary,
   WorkOrderDetail,
@@ -864,6 +865,9 @@ export const api = {
 
   searchKnowledge: (data: FormData | Record<string, unknown>) =>
     request<SearchResultItem[]>(() => mockApi.searchKnowledge(data), () => http.post('/knowledge/search', data)),
+
+  searchKnowledgeImage: (data: FormData) =>
+    request<VisualImageSearchResponse>(() => mockApi.searchKnowledgeImage(data), () => http.post('/knowledge/search/image', data)),
 
   uploadDocument: (file: File) => {
     const formData = new FormData()

@@ -121,9 +121,11 @@
                                 <div class="flex gap-2 mb-4">
                                     <button id="textSearchModeBtn" class="search-tab-active flex items-center gap-1.5 border px-4 py-1.5 rounded-md text-sm transition"><i class="fa-solid fa-font"></i> 文本检索</button>
                                     <button id="imageSearchModeBtn" class="flex items-center gap-1.5 bg-white border border-gray-200 text-gray-600 hover:bg-gray-50 px-4 py-1.5 rounded-md text-sm transition"><i class="fa-regular fa-image"></i> 图片检索</button>
+                                    <button id="imageToImageSearchModeBtn" class="flex items-center gap-1.5 bg-white border border-gray-200 text-gray-600 hover:bg-gray-50 px-4 py-1.5 rounded-md text-sm transition"><i class="fa-solid fa-image"></i> 以图搜图</button>
                                     <button id="uploadKnowledgeBtn" class="hidden items-center gap-1.5 bg-white border border-gray-200 text-gray-600 hover:bg-gray-50 px-4 py-1.5 rounded-md text-sm transition" disabled><i class="fa-solid fa-file-pdf"></i> 上传文档</button>
                                     <input id="knowledgeUploadInput" type="file" class="hidden" accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg">
                                     <input id="imageSearchInput" type="file" class="hidden" accept=".png,.jpg,.jpeg,.webp">
+                                    <input id="imageToImageSearchInput" type="file" class="hidden" accept=".png,.jpg,.jpeg,.webp">
                                 </div>
 
                                 <div class="flex gap-3">
@@ -131,6 +133,7 @@
                                     <button id="advancedFilterBtn" class="text-gray-500 text-xs flex items-center gap-1 hover:underline"><i class="fa-solid fa-filter"></i> 高级筛选 <i class="fa-solid fa-angle-right"></i></button>
                                 </div>
                                 <div id="imageSearchInfo" class="hidden mt-3 rounded-lg border border-cyan-100 bg-cyan-50 px-3 py-2 text-xs text-cyan-700"></div>
+                                <div id="imageToImageSearchInfo" class="hidden mt-3 rounded-lg border border-violet-100 bg-violet-50 px-3 py-2 text-xs text-violet-700"></div>
                                 <div id="advancedFilterPanel" class="hidden mt-3 grid grid-cols-3 gap-2 rounded-xl border border-gray-100 bg-white/80 p-3">
                                     <label class="text-xs text-gray-500">设备类型
                                         <select id="deviceTypeFilter" class="mt-1 w-full rounded border border-gray-200 bg-white px-2 py-1.5 text-gray-700 outline-none">
@@ -235,6 +238,19 @@
                             </div>
                         </section>
 
+                        <section id="imageToImageSearchResultSection" class="hidden bg-white rounded-xl shadow-sm border border-violet-100 overflow-hidden result-located-pulse">
+                            <div class="px-5 py-4 border-b border-gray-100 bg-violet-50/70">
+                                <div class="text-xs text-gray-500 mb-2">
+                                    <a href="/user/home" class="hover:text-blue-600">首页</a>
+                                    <span class="mx-1">/</span>
+                                    <a href="/user/knowledge" class="hover:text-blue-600">知识库</a>
+                                    <span class="mx-1">/</span>
+                                    <span class="text-violet-600 font-semibold">以图搜图结果</span>
+                                </div>
+                                <div id="imageToImageSearchBanner" class="rounded-lg border border-violet-100 bg-white px-4 py-3 text-sm text-violet-700"></div>
+                            </div>
+                            <div id="imageToImageResultGrid" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4 p-5"></div>
+                        </section>
                         <div class="bg-white rounded-xl shadow-sm p-4 border border-gray-100 flex-1">
                             <h3 class="font-bold text-gray-800 text-sm mb-3">推荐知识</h3>
                             <div id="recommendedKnowledgeList" class="space-y-3">
@@ -575,6 +591,12 @@ function installKnowledgeSearchController() {
   const imageInfo = document.getElementById('imageSearchInfo')
   const textArea = document.getElementById('textSearchArea')
   const imagePanel = document.getElementById('imageSearchPanel')
+  const imageToImageModeButton = document.getElementById('imageToImageSearchModeBtn') as HTMLButtonElement | null
+  const imageToImageInput = document.getElementById('imageToImageSearchInput') as HTMLInputElement | null
+  const imageToImageInfo = document.getElementById('imageToImageSearchInfo')
+  const imageToImageResultSection = document.getElementById('imageToImageSearchResultSection')
+  const imageToImageBanner = document.getElementById('imageToImageSearchBanner')
+  const imageToImageResultGrid = document.getElementById('imageToImageResultGrid')
   if (!api?.searchKnowledge || !button || !input || !resultList || !resultDetail) return () => undefined
 
   let imageFile: File | null = null
@@ -673,6 +695,67 @@ function installKnowledgeSearchController() {
       button.innerHTML = '<i class="fa-solid fa-magnifying-glass mr-1"></i> 智能检索'
     }
   }
+  const renderImageToImageResults = (response: any) => {
+    if (!imageToImageResultSection || !imageToImageResultGrid) return
+    imageToImageResultSection.classList.remove('hidden')
+    const payload = unwrap(response) || {}
+    const items = Array.isArray(payload.items) ? payload.items : []
+    const mode = String(payload.mode || 'visual')
+    const fallback = Boolean(payload.fallbackUsed)
+    const modeLabel = mode === 'description_fallback' ? '描述向量回退' : mode === 'visual_text' ? '视觉+文本融合' : '像素级视觉'
+    if (imageToImageBanner) {
+      imageToImageBanner.textContent = fallback
+        ? `视觉模型暂不可用，已自动回退“图片描述→文本向量”检索，返回 ${items.length} 条相似图片。`
+        : `基于${modeLabel}相似度返回 ${items.length} 条相似图片，按分数排序。`
+    }
+    if (!items.length) {
+      imageToImageResultGrid.innerHTML = '<div class="col-span-full rounded-lg border border-dashed border-gray-200 p-10 text-center text-sm text-gray-400">未找到视觉相似图片，请换一张图片或稍后重试。</div>'
+      return
+    }
+    imageToImageResultGrid.innerHTML = items.map((item: any, index: number) => {
+      const score = Number(item.score ?? 0)
+      const page = item.pageNo ?? item.pageNumber
+      const src = item.imageUrl || ''
+      const target = src.startsWith('/user/') ? '_self' : '_blank'
+      const href = src || (item.documentId ? `/user/knowledge-detail?id=${encodeURIComponent(item.documentId)}${page ? `&page=${encodeURIComponent(page)}` : ''}` : '#')
+      const title = item.fileName || item.sectionTitle || `相似图片 ${index + 1}`
+      return `<div class="group overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm transition hover:border-violet-200 hover:shadow-md">
+        <a href="${escapeHtml(href)}" target="${target}" class="block">
+          <div class="relative aspect-[4/3] overflow-hidden bg-gray-100">
+            ${src ? `<img src="${escapeHtml(src)}" alt="相似图片 ${index + 1}" class="h-full w-full object-cover transition duration-200 group-hover:scale-105" loading="lazy" onerror="this.style.display='none'">` : '<div class="flex h-full items-center justify-center text-gray-300"><i class="fa-regular fa-image text-3xl"></i></div>'}
+            <span class="absolute left-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-white">${(score * 100).toFixed(0)}%</span>
+            ${page ? `<span class="absolute right-2 top-2 rounded-full bg-white/85 px-2 py-0.5 text-[10px] font-semibold text-gray-700">第 ${escapeHtml(page)} 页</span>` : ''}
+          </div>
+          <div class="p-3">
+            <div class="truncate text-sm font-bold text-gray-900">${escapeHtml(title)}</div>
+            <p class="mt-1 line-clamp-2 text-xs leading-5 text-gray-500">${escapeHtml(item.description || '')}</p>
+            <div class="mt-2 flex flex-wrap gap-1 text-[10px] text-gray-400">${item.fileType ? `<span class="rounded bg-gray-50 px-1.5 py-0.5">${escapeHtml(item.fileType)}</span>` : ''}${item.imageType ? `<span class="rounded bg-gray-50 px-1.5 py-0.5">${escapeHtml(item.imageType)}</span>` : ''}</div>
+          </div>
+        </a>
+      </div>`
+    }).join('')
+    window.setTimeout(() => imageToImageResultSection.scrollIntoView({ behavior: 'smooth', block: 'start' }), 40)
+  }
+  const runImageToImageSearch = async (file: File) => {
+    if (!api?.searchKnowledgeImage || searching) return
+    searching = true
+    if (imageToImageInfo) { imageToImageInfo.textContent = `正在以图搜图：${file.name}（提取视觉特征并检索相似图片）...`; imageToImageInfo.classList.remove('hidden') }
+    if (imageToImageBanner) imageToImageBanner.textContent = '正在提取图片视觉特征并检索相似图片...'
+    try {
+      const form = new FormData()
+      form.append('image', file)
+      const query = String(input.value ?? '').trim()
+      if (query) form.append('text', query)
+      form.append('topK', '12')
+      const response = await api.searchKnowledgeImage(form)
+      renderImageToImageResults(response)
+    } catch (error: any) {
+      if (imageToImageInfo) { imageToImageInfo.textContent = `以图搜图失败：${error?.message || '请稍后重试'}；也可使用“图片检索”走描述向量回退。`; imageToImageInfo.classList.remove('hidden') }
+      if (imageToImageBanner) imageToImageBanner.textContent = '以图搜图失败，请稍后重试。'
+    } finally {
+      searching = false
+    }
+  }
   const onResultClick = (event: Event) => {
     const target = (event.target as HTMLElement).closest<HTMLElement>('[data-search-result-index]')
     if (!target) return
@@ -696,11 +779,21 @@ function installKnowledgeSearchController() {
   const onInputKeydown = (event: KeyboardEvent) => { if (event.key === 'Enter') { event.preventDefault(); runSearch() } }
   const onTextModeClick = () => { imageFile = null; setMode('text'); imageInfo?.classList.add('hidden'); input.focus() }
   const onImageModeClick = () => { setMode('image'); imageInput?.click() }
+
+  const onImageToImageChange = () => {
+    const file = imageToImageInput?.files?.[0]
+    if (!file) return
+    imageToImageInput.value = ''
+    void runImageToImageSearch(file)
+  }
+  const onImageToImageModeClick = () => { imageToImageInput?.click() }
   button.addEventListener('click', onSearchClick)
   input.addEventListener('keydown', onInputKeydown)
   textModeButton?.addEventListener('click', onTextModeClick)
   imageModeButton?.addEventListener('click', onImageModeClick)
   imageInput?.addEventListener('change', onImageChange)
+  imageToImageModeButton?.addEventListener('click', onImageToImageModeClick)
+  imageToImageInput?.addEventListener('change', onImageToImageChange)
   resultList.addEventListener('click', onResultClick)
   window.addEventListener('aifix:knowledge-search', onPresetSearch as EventListener)
   ;(window as any).__aifixRunKnowledgeSearch = runSearch
@@ -711,6 +804,8 @@ function installKnowledgeSearchController() {
     textModeButton?.removeEventListener('click', onTextModeClick)
     imageModeButton?.removeEventListener('click', onImageModeClick)
     imageInput?.removeEventListener('change', onImageChange)
+    imageToImageModeButton?.removeEventListener('click', onImageToImageModeClick)
+    imageToImageInput?.removeEventListener('change', onImageToImageChange)
     resultList.removeEventListener('click', onResultClick)
     window.removeEventListener('aifix:knowledge-search', onPresetSearch as EventListener)
     delete (window as any).__aifixRunKnowledgeSearch

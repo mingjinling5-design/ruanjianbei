@@ -336,6 +336,31 @@ export interface SearchResultItem {
 
 export type SearchResult = SearchResultItem
 
+export interface VisualImageSearchItem {
+  documentId?: string | number
+  imageId?: string | number
+  chunkId?: string | number
+  pageNo?: number
+  imageUrl?: string
+  fileName?: string
+  fileType?: string
+  sourceType?: string
+  imageType?: string
+  sectionTitle?: string
+  description?: string
+  score?: number
+  metadata?: Record<string, unknown>
+}
+
+export interface VisualImageSearchResponse {
+  mode: string
+  visualModelAvailable: boolean
+  visualCollectionAvailable: boolean
+  fallbackUsed: boolean
+  queryText?: string
+  items: VisualImageSearchItem[]
+}
+
 export interface RepairStep {
   title: string
   risk: '低' | '中' | '高'

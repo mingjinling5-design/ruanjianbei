@@ -15,6 +15,7 @@ import type {
   SmartWorkOrderRequest,
   SubmitExperienceRequest,
   UploadResult,
+  VisualImageSearchResponse,
   UserRow,
   WorkOrderSummary,
   WorkOrderDetail,
@@ -522,5 +523,23 @@ export const mockApi = {
       { title: '跨模态相似案例', desc: '历史案例显示，温升异常常与散热通道堵塞、风扇老化或轴承润滑不足相关。', tags: ['历史工单', '经验案例'], source: '知识图谱', score: 0.89, category: '跨模态相似案例' },
       { title: '推荐作业流程', desc: '建议推送二级检修流程：停机断电、故障码复核、部件检查、试运行归档。', tags: ['作业指引', '合规提醒'], source: '标准作业库', score: 0.86, category: '推荐作业流程' }
     ])
+
+  },
+
+  searchKnowledgeImage(data: FormData) {
+    const text = String(data.get('text') || '').trim()
+    const fileName = data.get('image') instanceof File ? (data.get('image') as File).name : '上传图片'
+    return wait<VisualImageSearchResponse>({
+      mode: 'visual',
+      visualModelAvailable: true,
+      visualCollectionAvailable: true,
+      fallbackUsed: false,
+      queryText: text || undefined,
+      items: [
+        { imageId: 101, documentId: 12, pageNo: 3, imageUrl: 'https://picsum.photos/seed/aifix-visual-1/320/240', fileName: 'page-3-img-1.png', fileType: 'PDF', sourceType: 'IMAGE_VISUAL', imageType: 'PARTS_DIAGRAM', sectionTitle: '拆装示意图', description: `与「${fileName}」视觉特征相似的拆装示意图（相似度最高）`, score: 0.92 },
+        { imageId: 102, documentId: 12, pageNo: 5, imageUrl: 'https://picsum.photos/seed/aifix-visual-2/320/240', fileName: 'page-5-img-2.png', fileType: 'PDF', sourceType: 'IMAGE_VISUAL', imageType: 'TORQUE_DIAGRAM', sectionTitle: '扭矩示意图', description: '包含同类螺栓/扭矩标注的示意图', score: 0.87 },
+        { imageId: 203, documentId: 18, pageNo: 2, imageUrl: 'https://picsum.photos/seed/aifix-visual-3/320/240', fileName: 'page-2-img-1.png', fileType: 'PDF', sourceType: 'IMAGE_VISUAL', imageType: 'WIRING_DIAGRAM', sectionTitle: '接线图', description: '接线走向与端子排布相似', score: 0.81 }
+      ]
+    })
   }
 }
