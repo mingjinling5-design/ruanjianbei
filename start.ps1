@@ -158,13 +158,14 @@ function Start-DockerDesktopIfNeeded {
 
 function Test-TcpPort {
     param(
+        [string]$HostName = "127.0.0.1",
         [int]$Port,
         [int]$TimeoutMs = 1500
     )
 
     $client = New-Object System.Net.Sockets.TcpClient
     try {
-        $async = $client.BeginConnect("127.0.0.1", $Port, $null, $null)
+        $async = $client.BeginConnect($HostName, $Port, $null, $null)
         if (-not $async.AsyncWaitHandle.WaitOne($TimeoutMs)) {
             return $false
         }
@@ -177,54 +178,37 @@ function Test-TcpPort {
     }
 }
 
-function Ensure-ModelTunnel {
+function Ensure-ModelEndpoints {
     param([hashtable]$EnvMap)
 
-    # 本地后端经 SSH 隧道访问龙芯模型（约定映射：28080->18080 rerank, 18081->18081 embedding）
-    $rerankPort = 28080
-    $embedPort = 18081
-    $tunnelHost = Get-ConfigValue -EnvMap $EnvMap -Name "AIFIX_TUNNEL_HOST" -DefaultValue "***REMOVED***"
-
-    if ((Test-TcpPort -Port $rerankPort) -and (Test-TcpPort -Port $embedPort)) {
-        Write-Host "Model SSH tunnel is ready (rerank 28080, embedding 18081)."
-        return
-    }
-
     if ($SkipTunnel) {
-        Write-Warning "Model SSH tunnel is not reachable and -SkipTunnel is set. Local rerank/embedding will fail."
+        Write-Host "Skipping model endpoint check (-SkipTunnel)."
         return
     }
 
-    Write-Host "Model SSH tunnel is not reachable, checking key-based SSH access to $tunnelHost ..."
-    $previousErrorAction = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    try {
-        & ssh -o BatchMode=yes -o ConnectTimeout=8 $tunnelHost "true" 2>$null
-    } finally {
-        $ErrorActionPreference = $previousErrorAction
-    }
-    if ($LASTEXITCODE -ne 0) {
-        Write-Warning "Key-based SSH to $tunnelHost failed. Start the tunnel manually (see START_ALL.md) or fix SSH keys."
+    # 本地后端经模型网关访问龙芯模型：embedding/rerank 共用网关端口（frp 隧道），chat/vision 走 OpenAI 兼容云端
+    $embedUrl = Get-ConfigValue -EnvMap $EnvMap -Name "OPENAI_EMBEDDING_BASE_URL" -DefaultValue ""
+    $rerankUrl = Get-ConfigValue -EnvMap $EnvMap -Name "AIFIX_AI_RERANK_BASE_URL" -DefaultValue ""
+    $endpoints = @($embedUrl, $rerankUrl) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
+
+    if ($endpoints.Count -eq 0) {
+        Write-Warning "No model endpoints configured (OPENAI_EMBEDDING_BASE_URL / AIFIX_AI_RERANK_BASE_URL)."
         return
     }
 
-    Write-Host "Starting model SSH tunnel to $tunnelHost ..."
-    $proc = Start-Process ssh `
-        -ArgumentList "-N", "-L", "28080:127.0.0.1:18080", "-L", "18081:127.0.0.1:18081", `
-            "-o", "ExitOnForwardFailure=yes", $tunnelHost `
-        -WindowStyle Hidden -PassThru
-    Write-Host ("SSH tunnel process started (PID {0}), waiting for ports..." -f $proc.Id)
-
-    $deadline = (Get-Date).AddSeconds(30)
-    while ((Get-Date) -lt $deadline) {
-        if ((Test-TcpPort -Port $rerankPort) -and (Test-TcpPort -Port $embedPort)) {
-            Write-Host "Model SSH tunnel is ready."
-            return
+    foreach ($endpoint in $endpoints) {
+        try {
+            $uri = [Uri]$endpoint
+            $port = if ($uri.Port -gt 0) { $uri.Port } elseif ($uri.Scheme -eq "https") { 443 } else { 80 }
+            if (Test-TcpPort -HostName $uri.Host -Port $port) {
+                Write-Host "Model endpoint reachable: $endpoint"
+            } else {
+                Write-Warning "Model endpoint not reachable: $endpoint. Check the tunnel/gateway and try again."
+            }
+        } catch {
+            Write-Warning "Cannot parse model endpoint $endpoint : $($_.Exception.Message)"
         }
-        Start-Sleep -Seconds 2
     }
-
-    Write-Warning "Model SSH tunnel did not become ready in 30s. Check connectivity to $tunnelHost; local rerank/embedding may fail."
 }
 
 function Invoke-BackendPackage {
@@ -423,7 +407,7 @@ if ($Minimal) {
 }
 
 Start-DockerDesktopIfNeeded -TimeoutSeconds $DockerTimeoutSeconds
-Ensure-ModelTunnel -EnvMap $envMap
+Ensure-ModelEndpoints -EnvMap $envMap
 Stop-BackendJarProcesses -BackendRoot $backendRoot
 Invoke-BackendPackage -BackendRoot $backendRoot
 Start-VectorServices -BackendRoot $backendRoot -EnvFile $effectiveEnvFile

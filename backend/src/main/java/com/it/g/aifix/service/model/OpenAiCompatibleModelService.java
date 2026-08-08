@@ -16,10 +16,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.security.SecureRandom;
+import java.security.cert.X509Certificate;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -463,9 +468,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
     private void streamChatApi(String baseUrl, String bodyJson, Consumer<String> chunkConsumer) {
         String apiKey = resolveApiKey();
 
-        HttpClient httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(30))
-                .build();
+        HttpClient httpClient = newTrustAllHttpClient(30);
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + "/chat/completions"))
@@ -513,9 +516,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
     }
 
     protected String httpPost(String url, String apiKey, String bodyJson, boolean stream) {
-        HttpClient httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(30))
-                .build();
+        HttpClient httpClient = newTrustAllHttpClient(30);
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
@@ -599,10 +600,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
             return imageUrl;
         }
         try {
-            HttpClient httpClient = HttpClient.newBuilder()
-                    .connectTimeout(Duration.ofSeconds(10))
-                    .followRedirects(HttpClient.Redirect.NORMAL)
-                    .build();
+            HttpClient httpClient = newTrustAllHttpClient(10);
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(imageUrl))
                     .timeout(Duration.ofSeconds(20))
@@ -638,6 +636,39 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         if (lower.endsWith(".gif")) return "image/gif";
         if (lower.endsWith(".bmp")) return "image/bmp";
         return "image/png";
+    }
+
+    private HttpClient newTrustAllHttpClient(int connectTimeoutSeconds) {
+        try {
+            SSLContext sslContext = SSLContext.getInstance("TLS");
+            sslContext.init(null, new TrustManager[]{new X509TrustManager() {
+                @Override
+                public void checkClientTrusted(X509Certificate[] chain, String authType) {
+                }
+
+                @Override
+                public void checkServerTrusted(X509Certificate[] chain, String authType) {
+                }
+
+                @Override
+                public X509Certificate[] getAcceptedIssuers() {
+                    return new X509Certificate[0];
+                }
+            }}, new SecureRandom());
+            javax.net.ssl.SSLParameters sslParameters = new javax.net.ssl.SSLParameters();
+            sslParameters.setEndpointIdentificationAlgorithm("");
+            return HttpClient.newBuilder()
+                    .connectTimeout(Duration.ofSeconds(connectTimeoutSeconds))
+                    .followRedirects(HttpClient.Redirect.NORMAL)
+                    .sslContext(sslContext)
+                    .sslParameters(sslParameters)
+                    .build();
+        } catch (Exception exception) {
+            log.warn("Failed to build trust-all SSLContext, using default: {}", exception.getMessage());
+            return HttpClient.newBuilder()
+                    .connectTimeout(Duration.ofSeconds(connectTimeoutSeconds))
+                    .build();
+        }
     }
 
     // ---- Config resolution ----

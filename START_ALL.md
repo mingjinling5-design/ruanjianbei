@@ -17,15 +17,23 @@
 .\start.ps1 -SkipPackage          # 跳过 Maven 打包（已构建过时用）
 .\start.ps1 -NoDockerAutoStart    # 不自动拉起 Docker Desktop
 .\start.ps1 -SkipVector           # 跳过 etcd/minio/milvus（已运行时用）
-.\start.ps1 -SkipTunnel           # 不自动开启模型 SSH 隧道（自己管理时用）
+.\start.ps1 -SkipTunnel           # 跳过模型端点连通性检查（旧开关，保留兼容）
 .\start.ps1 -DockerTimeoutSeconds 300 -ServiceTimeoutSeconds 300
 ```
 
-## 模型 SSH 隧道（自动）
+## 模型网关（frp 单端口）
 
-本地后端通过 SSH 隧道访问龙芯模型（rerank 28080→龙芯 18080、embedding 18081→龙芯 18081）。`start.ps1` 启动时会自动检测隧道端口，未就绪则自动开启（免密主机 `***REMOVED***`，可用 `AIFIX_TUNNEL_HOST` 环境变量覆盖，如 `root@***REMOVED*** -p ***REMOVED***` 需先在 SSH 配置中配好免密）。
+龙芯 `127.0.0.1:18000` 运行 nginx 模型网关，单 frp 隧道（TCP + 樱花自动 TLS）共享三个模型服务：
 
-隧道断开时本地 rerank/embedding 会失败（检索降级、warn 刷屏），自动开启后即恢复。也可手动运行：`milvus-loongarch/scripts/start-tunnel-windows.ps1`。
+| 路径 | 后端 |
+|---|---|
+| `/v1/embeddings` | 18081 bge-m3（embedding） |
+| `/rerank` | 18080 bge-reranker（rerank） |
+| `/v1/image-embeddings` | 18083 图文塔（预留） |
+
+Windows 本地后端通过 `https://***REMOVED***:31780` 访问网关（`OPENAI_EMBEDDING_BASE_URL=https://***REMOVED***:31780/v1`、`AIFIX_AI_RERANK_BASE_URL=https://***REMOVED***:31780`）。`start.ps1` 启动时会检测模型端点连通性并提示。生产（龙芯）后端同机直连 `127.0.0.1:18080/18081`，不走 frp。
+
+> 注：樱花 TCP 隧道带自动 TLS，后端 HttpClient 已支持信任网关证书（trust-all SSLContext，仅影响 OpenAI 兼容模型调用）。
 
 ## 停止
 
