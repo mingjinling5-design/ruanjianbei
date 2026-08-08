@@ -1,0 +1,19 @@
+etcd:
+  endpoints: 127.0.0.1:2379
+  rootPath: by-dev-loongarch-connectivity
+minio:
+  address: 127.0.0.1:9000
+  port: 9000
+  accessKeyID: minioadmin
+  secretAccessKey: minioadmin
+  bucketName: milvus
+  rootPath: milvus-connectivity
+common:
+  storageType: remote
+localStorage:
+  path: /home/vmuser/milvus-loongarch-poc/connectivity-independent/milvus-data
+log:
+  level: debug
+  asyncWriteEnable: false
+rocksmq:
+  path: /home/vmuser/milvus-loongarch-poc/connectivity-independent/rdb_data

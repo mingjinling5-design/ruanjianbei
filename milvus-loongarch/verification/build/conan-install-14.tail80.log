@@ -1,0 +1,80 @@
+[ 99%] Building CXX object CMakeFiles/storage_v1_storage.dir/google/storage/v1/storage_resources.pb.cc.o
+[ 99%] Linking CXX static library libgoogle_storage_v1_storage_proto.a
+[ 99%] Built target storage_v1_storage
+[ 99%] Running cpp protocol buffer compiler on /home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/googleapis/cci.20221108/_/_/build/ad03750fdeed1e7a850c58f9f3a3019fbe72a12b/src/google/storage/v2/storage.proto
+[ 99%] Building CXX object CMakeFiles/storage_v2_storage.dir/google/storage/v2/storage.pb.cc.o
+[ 99%] Linking CXX static library libgoogle_storage_v2_storage_proto.a
+[ 99%] Built target storage_v2_storage
+[ 99%] Running cpp protocol buffer compiler on /home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/googleapis/cci.20221108/_/_/build/ad03750fdeed1e7a850c58f9f3a3019fbe72a12b/src/google/storagetransfer/logging/transfer_activity_log.proto
+[ 99%] Building CXX object CMakeFiles/storagetransfer_logging_logging.dir/google/storagetransfer/logging/transfer_activity_log.pb.cc.o
+[ 99%] Linking CXX static library libgoogle_storagetransfer_logging_logging_proto.a
+[ 99%] Built target storagetransfer_logging_logging
+[ 99%] Running cpp protocol buffer compiler on /home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/googleapis/cci.20221108/_/_/build/ad03750fdeed1e7a850c58f9f3a3019fbe72a12b/src/google/storagetransfer/v1/transfer_types.proto
+[ 99%] Running cpp protocol buffer compiler on /home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/googleapis/cci.20221108/_/_/build/ad03750fdeed1e7a850c58f9f3a3019fbe72a12b/src/google/storagetransfer/v1/transfer.proto
+[ 99%] Building CXX object CMakeFiles/storagetransfer_v1_storagetransfer.dir/google/storagetransfer/v1/transfer.pb.cc.o
+[ 99%] Building CXX object CMakeFiles/storagetransfer_v1_storagetransfer.dir/google/storagetransfer/v1/transfer_types.pb.cc.o
+[ 99%] Linking CXX static library libgoogle_storagetransfer_v1_storagetransfer_proto.a
+[ 99%] Built target storagetransfer_v1_storagetransfer
+[ 99%] Running cpp protocol buffer compiler on /home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/googleapis/cci.20221108/_/_/build/ad03750fdeed1e7a850c58f9f3a3019fbe72a12b/src/google/streetview/publish/v1/streetview_publish.proto
+[100%] Running cpp protocol buffer compiler on /home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/googleapis/cci.20221108/_/_/build/ad03750fdeed1e7a850c58f9f3a3019fbe72a12b/src/google/streetview/publish/v1/resources.proto
+[100%] Running cpp protocol buffer compiler on /home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/googleapis/cci.20221108/_/_/build/ad03750fdeed1e7a850c58f9f3a3019fbe72a12b/src/google/streetview/publish/v1/rpcmessages.proto
+[100%] Building CXX object CMakeFiles/streetview_publish_v1_publish.dir/google/streetview/publish/v1/resources.pb.cc.o
+[100%] Building CXX object CMakeFiles/streetview_publish_v1_publish.dir/google/streetview/publish/v1/rpcmessages.pb.cc.o
+[100%] Building CXX object CMakeFiles/streetview_publish_v1_publish.dir/google/streetview/publish/v1/streetview_publish.pb.cc.o
+[100%] Linking CXX static library libgoogle_streetview_publish_v1_publish_proto.a
+[100%] Built target streetview_publish_v1_publish
+[100%] Running cpp protocol buffer compiler on /home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/googleapis/cci.20221108/_/_/build/ad03750fdeed1e7a850c58f9f3a3019fbe72a12b/src/google/type/fraction.proto
+[100%] Building CXX object CMakeFiles/type_fraction.dir/google/type/fraction.pb.cc.o
+[100%] Linking CXX static library libgoogle_type_fraction_proto.a
+[100%] Built target type_fraction
+[100%] Running cpp protocol buffer compiler on /home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/googleapis/cci.20221108/_/_/build/ad03750fdeed1e7a850c58f9f3a3019fbe72a12b/src/google/type/month.proto
+[100%] Building CXX object CMakeFiles/type_month.dir/google/type/month.pb.cc.o
+[100%] Linking CXX static library libgoogle_type_month_proto.a
+[100%] Built target type_month
+[100%] Running cpp protocol buffer compiler on /home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/googleapis/cci.20221108/_/_/build/ad03750fdeed1e7a850c58f9f3a3019fbe72a12b/src/google/type/phone_number.proto
+[100%] Building CXX object CMakeFiles/type_phone_number.dir/google/type/phone_number.pb.cc.o
+[100%] Linking CXX static library libgoogle_type_phone_number_proto.a
+[100%] Built target type_phone_number
+[100%] Running cpp protocol buffer compiler on /home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/googleapis/cci.20221108/_/_/build/ad03750fdeed1e7a850c58f9f3a3019fbe72a12b/src/google/type/quaternion.proto
+[100%] Building CXX object CMakeFiles/type_quaternion.dir/google/type/quaternion.pb.cc.o
+[100%] Linking CXX static library libgoogle_type_quaternion_proto.a
+[100%] Built target type_quaternion
+googleapis/cci.20221108: Package 'ad03750fdeed1e7a850c58f9f3a3019fbe72a12b' built
+googleapis/cci.20221108: Build folder /home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/googleapis/cci.20221108/_/_/build/ad03750fdeed1e7a850c58f9f3a3019fbe72a12b/build/Release
+googleapis/cci.20221108: Generated conaninfo.txt
+googleapis/cci.20221108: Generated conanbuildinfo.txt
+googleapis/cci.20221108: Generating the package
+googleapis/cci.20221108: Package folder /home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/googleapis/cci.20221108/_/_/package/ad03750fdeed1e7a850c58f9f3a3019fbe72a12b
+googleapis/cci.20221108: Calling package()
+googleapis/cci.20221108: Copied 1 file: LICENSE
+googleapis/cci.20221108: Copied 4026 '.proto' files
+googleapis/cci.20221108: Copied 1193 '.h' files
+googleapis/cci.20221108: Copied 325 '.a' files
+googleapis/cci.20221108 package(): Packaged 1 file: LICENSE
+googleapis/cci.20221108 package(): Packaged 1 '.deps' file: generated_targets.deps
+googleapis/cci.20221108 package(): Packaged 4026 '.proto' files
+googleapis/cci.20221108 package(): Packaged 1193 '.h' files
+googleapis/cci.20221108 package(): Packaged 325 '.a' files
+googleapis/cci.20221108: Package 'ad03750fdeed1e7a850c58f9f3a3019fbe72a12b' created
+googleapis/cci.20221108: Created package revision 87d18eb5753935b0ddbacff4b6dc69af
+Downloading conan_sources.tgz
+grpc/1.50.1@milvus/dev: Configuring sources in /home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/grpc/1.50.1/milvus/dev/source/src
+grpc/1.50.1@milvus/dev: 
+grpc/1.50.1@milvus/dev: Copying sources to build folder
+grpc/1.50.1@milvus/dev: Building your package in /home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/grpc/1.50.1/milvus/dev/build/6110c308b77659f2137eedc9f6258e6dbbb64e0f
+grpc/1.50.1@milvus/dev: Generator txt created conanbuildinfo.txt
+grpc/1.50.1@milvus/dev: Calling generate()
+grpc/1.50.1@milvus/dev: WARN: Using the new toolchains and generators without specifying a build profile (e.g: -pr:b=default) is discouraged and might cause failures and unexpected behavior
+grpc/1.50.1@milvus/dev: Preset 'release' added to CMakePresets.json. Invoke it manually using 'cmake --preset release'
+grpc/1.50.1@milvus/dev: If your CMake version is not compatible with CMakePresets (<3.19) call cmake like: 'cmake <path> -G "Unix Makefiles" -DCMAKE_TOOLCHAIN_FILE=/home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/grpc/1.50.1/milvus/dev/build/6110c308b77659f2137eedc9f6258e6dbbb64e0f/build/Release/generators/conan_toolchain.cmake -DCMAKE_PROJECT_grpc_INCLUDE=/home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/grpc/1.50.1/milvus/dev/build/6110c308b77659f2137eedc9f6258e6dbbb64e0f/src/conan_cmake_project_include.cmake -DgRPC_BUILD_CODEGEN=ON -DgRPC_BUILD_CSHARP_EXT=OFF -DgRPC_BUILD_TESTS=OFF -DgRPC_INSTALL=ON -DgRPC_INSTALL_SHAREDIR=res/grpc -DgRPC_ZLIB_PROVIDER=package -DgRPC_CARES_PROVIDER=package -DgRPC_RE2_PROVIDER=package -DgRPC_SSL_PROVIDER=package -DgRPC_PROTOBUF_PROVIDER=package -DgRPC_ABSL_PROVIDER=package -DgRPC_BUILD_GRPC_CPP_PLUGIN=ON -DgRPC_BUILD_GRPC_CSHARP_PLUGIN=ON -DgRPC_BUILD_GRPC_NODE_PLUGIN=ON -DgRPC_BUILD_GRPC_OBJECTIVE_C_PLUGIN=ON -DgRPC_BUILD_GRPC_PHP_PLUGIN=ON -DgRPC_BUILD_GRPC_PYTHON_PLUGIN=ON -DgRPC_BUILD_GRPC_RUBY_PLUGIN=ON -DCMAKE_CXX_STANDARD=14 -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_BUILD_TYPE=Release'
+grpc/1.50.1@milvus/dev: WARN: Using the new toolchains and generators without specifying a build profile (e.g: -pr:b=default) is discouraged and might cause failures and unexpected behavior
+grpc/1.50.1@milvus/dev: Aggregating env generators
+grpc/1.50.1@milvus/dev: Calling build()
+grpc/1.50.1@milvus/dev: CMake command: cmake -G "Unix Makefiles" -DCMAKE_TOOLCHAIN_FILE="/home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/grpc/1.50.1/milvus/dev/build/6110c308b77659f2137eedc9f6258e6dbbb64e0f/build/Release/generators/conan_toolchain.cmake" -DCMAKE_INSTALL_PREFIX="/home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/grpc/1.50.1/milvus/dev/package/6110c308b77659f2137eedc9f6258e6dbbb64e0f" -DCMAKE_PROJECT_grpc_INCLUDE="/home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/grpc/1.50.1/milvus/dev/build/6110c308b77659f2137eedc9f6258e6dbbb64e0f/src/conan_cmake_project_include.cmake" -DgRPC_BUILD_CODEGEN="ON" -DgRPC_BUILD_CSHARP_EXT="OFF" -DgRPC_BUILD_TESTS="OFF" -DgRPC_INSTALL="ON" -DgRPC_INSTALL_SHAREDIR="res/grpc" -DgRPC_ZLIB_PROVIDER="package" -DgRPC_CARES_PROVIDER="package" -DgRPC_RE2_PROVIDER="package" -DgRPC_SSL_PROVIDER="package" -DgRPC_PROTOBUF_PROVIDER="package" -DgRPC_ABSL_PROVIDER="package" -DgRPC_BUILD_GRPC_CPP_PLUGIN="ON" -DgRPC_BUILD_GRPC_CSHARP_PLUGIN="ON" -DgRPC_BUILD_GRPC_NODE_PLUGIN="ON" -DgRPC_BUILD_GRPC_OBJECTIVE_C_PLUGIN="ON" -DgRPC_BUILD_GRPC_PHP_PLUGIN="ON" -DgRPC_BUILD_GRPC_PYTHON_PLUGIN="ON" -DgRPC_BUILD_GRPC_RUBY_PLUGIN="ON" -DCMAKE_CXX_STANDARD="14" -DCMAKE_POLICY_DEFAULT_CMP0091="NEW" -DCMAKE_BUILD_TYPE="Release" "/home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/grpc/1.50.1/milvus/dev/build/6110c308b77659f2137eedc9f6258e6dbbb64e0f/src"
+cmake: symbol lookup error: /usr/lib64/libldap.so.2: undefined symbol: EVP_md2, version OPENSSL_3.0.0
+grpc/1.50.1@milvus/dev: 
+grpc/1.50.1@milvus/dev: ERROR: Package '6110c308b77659f2137eedc9f6258e6dbbb64e0f' build failed
+grpc/1.50.1@milvus/dev: WARN: Build folder /home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/grpc/1.50.1/milvus/dev/build/6110c308b77659f2137eedc9f6258e6dbbb64e0f/build/Release
+ERROR: grpc/1.50.1@milvus/dev: Error in build() method, line 237
+	cmake.configure()
+	ConanException: Error 127 while executing cmake -G "Unix Makefiles" -DCMAKE_TOOLCHAIN_FILE="/home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/grpc/1.50.1/milvus/dev/build/6110c308b77659f2137eedc9f6258e6dbbb64e0f/build/Release/generators/conan_toolchain.cmake" -DCMAKE_INSTALL_PREFIX="/home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/grpc/1.50.1/milvus/dev/package/6110c308b77659f2137eedc9f6258e6dbbb64e0f" -DCMAKE_PROJECT_grpc_INCLUDE="/home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/grpc/1.50.1/milvus/dev/build/6110c308b77659f2137eedc9f6258e6dbbb64e0f/src/conan_cmake_project_include.cmake" -DgRPC_BUILD_CODEGEN="ON" -DgRPC_BUILD_CSHARP_EXT="OFF" -DgRPC_BUILD_TESTS="OFF" -DgRPC_INSTALL="ON" -DgRPC_INSTALL_SHAREDIR="res/grpc" -DgRPC_ZLIB_PROVIDER="package" -DgRPC_CARES_PROVIDER="package" -DgRPC_RE2_PROVIDER="package" -DgRPC_SSL_PROVIDER="package" -DgRPC_PROTOBUF_PROVIDER="package" -DgRPC_ABSL_PROVIDER="package" -DgRPC_BUILD_GRPC_CPP_PLUGIN="ON" -DgRPC_BUILD_GRPC_CSHARP_PLUGIN="ON" -DgRPC_BUILD_GRPC_NODE_PLUGIN="ON" -DgRPC_BUILD_GRPC_OBJECTIVE_C_PLUGIN="ON" -DgRPC_BUILD_GRPC_PHP_PLUGIN="ON" -DgRPC_BUILD_GRPC_PYTHON_PLUGIN="ON" -DgRPC_BUILD_GRPC_RUBY_PLUGIN="ON" -DCMAKE_CXX_STANDARD="14" -DCMAKE_POLICY_DEFAULT_CMP0091="NEW" -DCMAKE_BUILD_TYPE="Release" "/home/vmuser/milvus-loongarch-poc/conan-home/.conan/data/grpc/1.50.1/milvus/dev/build/6110c308b77659f2137eedc9f6258e6dbbb64e0f/src"

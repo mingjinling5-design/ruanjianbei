@@ -1,0 +1,9 @@
+--- conandata.yml
++++ conandata.yml
+@@ -12,5 +12,3 @@
+   "1.83.0":
+-    url:
+-      - "https://boostorg.jfrog.io/artifactory/main/release/1.83.0/source/boost_1_83_0.tar.bz2"
+-      - "https://sourceforge.net/projects/boost/files/boost/1.83.0/boost_1_83_0.tar.bz2"
++    url: "file:///home/vmuser/milvus-loongarch-poc/downloads/boost_1_83_0.verified.tar.bz2"
+     sha256: "6478edfe2f3305127cffe8caf73ea0176c53769f4bf1585be237eb30798c3b8e"

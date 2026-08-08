@@ -1,0 +1,5 @@
+make: 进入目录“/home/vmuser/milvus-loongarch-poc/src”
+Building Milvus ...
+ldd: /home/vmuser/milvus-loongarch-poc/src/internal/core/output/lib/libmilvus_core.so: No such file or directory
+WARN: Cannot find /home/vmuser/milvus-loongarch-poc/src/internal/core/output/lib/libjemalloc.so
+make: 离开目录“/home/vmuser/milvus-loongarch-poc/src”

@@ -1,0 +1,19 @@
+Milvus REST v2 ?????????loong64 standalone?
+???2026-08-08 00:13 ??????????? 2026-08-07 00:05?????????
+???POST http://127.0.0.1:19530/v2/vectordb/...
+
+== LIST -> HTTP 200
+   {"code":0,"data":[]}
+== CREATE -> HTTP 200
+   {"code":0,"data":{}}
+== INSERT -> HTTP 200
+   {"code":0,"cost":0,"data":{"insertCount":3,"insertIds":[1,2,3]}}
+== LOAD -> HTTP 200
+   {"code":0,"data":{}}
+== SEARCH -> HTTP 200
+   {"code":0,"cost":0,"data":[{"distance":0,"id":1,"text":"hello"},{"distance":0.44,"id":3,"text":"milvus"}],"topks":[2]}
+== QUERY_COUNT -> HTTP 200
+   {"code":0,"cost":0,"data":[{"count(*)":3}]}
+== DROP -> HTTP 200
+   {"code":0,"data":{}}
+DONE

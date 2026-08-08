@@ -1,0 +1,64 @@
+WARNING: sonic/ast only supports (go1.17~1.24 && amd64 CPU) or (go1.20~1.24 && arm64 CPU), but your environment is not suitable and will fallback to encoding/json
+[2026/08/06 21:45:43.340 +08:00] [DEBUG] [runtime/asm_loong64.s:700] ["start refreshing configurations"] [source=FileSource]
+[2026/08/06 21:45:43.341 +08:00] [DEBUG] [paramtable/base_table.go:221] ["init etcd source"] [etcdInfo="{\"UseEmbed\":false,\"EnableAuth\":false,\"UserName\":\"\",\"PassWord\":\"\",\"UseSSL\":false,\"Endpoints\":[\"127.0.0.1:2379\"],\"KeyPrefix\":\"by-dev-loongarch-connectivity\",\"CertFile\":\"/path/to/etcd-client.pem\",\"KeyFile\":\"/path/to/etcd-client-key.pem\",\"CaCertFile\":\"/path/to/ca.pem\",\"MinVersion\":\"1.3\",\"RefreshInterval\":5000000000}"]
+[2026/08/06 21:45:43.341 +08:00] [INFO] [etcd/etcd_util.go:75] ["create etcd client"] [useEmbedEtcd=false] [useSSL=false] [endpoints="[127.0.0.1:2379]"] [minVersion=1.3]
+[2026/08/06 21:45:43.342 +08:00] [DEBUG] [config/etcd_source.go:92] ["etcd refreshConfigurations"] [prefix=by-dev-loongarch-connectivity/config] [endpoints="[127.0.0.1:2379]"]
+[2026/08/06 21:45:43.342 +08:00] [DEBUG] [runtime/asm_loong64.s:700] ["start refreshing configurations"] [source=EtcdSource]
+[2026/08/06 21:45:43.350 +08:00] [INFO] [paramtable/component_param.go:6259] ["DeployModeEnv is not set, use default"] [default=0.5]
+[2026/08/06 21:45:43.352 +08:00] [INFO] [config/manager.go:349] ["Get configuration by items failed"] [error="all config files not exists, files: []"]
+[2026/08/06 21:45:43.352 +08:00] [WARN] [paramtable/base_table.go:189] ["init baseTable with file failed"] [configFile="[hook.yaml]"] [error="failed to load FileSource cause: 616c6c20636f6e6669672066696c6573206e6f74206578697374732c2066696c65733a205b5d"]
+[2026/08/06 21:45:43.352 +08:00] [INFO] [paramtable/hook_config.go:21] ["hook config"] [hook=null]
+[2026/08/06 21:45:43.352 +08:00] [INFO] [paramtable/cipher_config.go:24] ["init cipher config"]
+2026/08/06 21:45:43 maxprocs: Leaving GOMAXPROCS=4: CPU quota undefined
+Set runtime dir at /run/milvus failed, set it to /tmp/milvus directory
+
+    __  _________ _   ____  ______    
+   /  |/  /  _/ /| | / / / / / __/    
+  / /|_/ // // /_| |/ / /_/ /\ \    
+ /_/  /_/___/____/___/\____/___/     
+
+Welcome to Milvus!
+Version:   2.6.14
+Built:     2026年 07月 31日 星期五 07:43:30 UTC
+GitCommit: 8222eca
+GoVersion: go version go1.25.8 linux/loong64
+Milvus FIPS in Go: BoringCrypto false
+
+TotalMem: 12110610432
+UsedMem: 34078720
+
+open pid file: /tmp/milvus/standalone.pid
+lock pid file: /tmp/milvus/standalone.pid
+[2026/08/06 21:45:43.356 +08:00] [INFO] [roles/roles.go:374] ["starting running Milvus components"]
+[2026/08/06 21:45:43.356 +08:00] [INFO] [config/manager.go:526] ["immutable config not exist in etcd, saving to persistent storage"] [fromSource=RuntimeSource] [key=mqtype] [value=rocksmq]
+[2026/08/06 21:45:43.358 +08:00] [INFO] [config/manager.go:578] ["config atomically saved to etcd"] [etcdKey=by-dev-loongarch-connectivity/config/mqtype] [configKey=mqtype] [value=rocksmq]
+[2026/08/06 21:45:43.358 +08:00] [INFO] [config/manager.go:533] ["successfully saved immutable config to etcd"] [key=mqtype] [value=rocksmq]
+[2026/08/06 21:45:43.358 +08:00] [INFO] [config/manager.go:545] ["triggering etcd source refresh after saving immutable configs"] [savedConfigs="[mqtype]"]
+[2026/08/06 21:45:43.358 +08:00] [DEBUG] [config/manager.go:546] ["etcd refreshConfigurations"] [prefix=by-dev-loongarch-connectivity/config] [endpoints="[127.0.0.1:2379]"]
+[2026/08/06 21:45:43.359 +08:00] [DEBUG] [config/manager.go:546] ["got config from etcd"] [key=by-dev-loongarch-connectivity/config/mqtype] [value=rocksmq]
+[2026/08/06 21:45:43.359 +08:00] [INFO] [config/manager.go:429] ["receive update event"] [event="{\"EventSource\":\"EtcdSource\",\"EventType\":\"UPDATE\",\"Key\":\"mqtype\",\"Value\":\"rocksmq\",\"HasUpdated\":true}"]
+[2026/08/06 21:45:43.359 +08:00] [INFO] [config/manager.go:549] ["successfully refreshed etcd configurations after saving immutable configs"]
+[2026/08/06 21:45:43.359 +08:00] [INFO] [tracer/tracer.go:52] ["Init tracer finished"] [Exporter=noop]
+[2026/08/06 21:45:43.359 +08:00] [INFO] [logutil/logutil.go:165] ["Log directory"] [configDir=]
+[2026/08/06 21:45:43.359 +08:00] [INFO] [logutil/logutil.go:166] ["Set log file to "] [path=]
+[2026/08/06 21:45:43.359 +08:00] [INFO] [roles/roles.go:323] [setupPrometheusHTTPServer]
+[2026/08/06 21:45:43.359 +08:00] [INFO] [http/server.go:284] ["management listen"] [addr=:9091]
+[2026/08/06 21:45:43.360 +08:00] [INFO] [gc/gc_tuner.go:135] ["GC Helper initialized."] ["Initial GoGC"=100] [minimumGOGC=30] [maximumGOGC=200] [memoryThreshold=10899549388]
+[2026/08/06 21:45:43.360 +08:00] [INFO] [etcd/etcd_util.go:75] ["create etcd client"] [useEmbedEtcd=false] [useSSL=false] [endpoints="[127.0.0.1:2379]"] [minVersion=1.3]
+[2026/08/06 21:45:43.360 +08:00] [WARN] [grpclog/grpclog.go:155] ["[core]Adjusting keepalive ping interval to minimum period of 10s"]
+[2026/08/06 21:45:43.361 +08:00] [INFO] [hookutil/cipher.go:425] ["empty so path for cipher plugin, skip to load plugin"]
+[2026/08/06 21:45:43.361 +08:00] [INFO] [resolver/resolver_with_discoverer.go:152] ["service discover task started, listening..."] [prefix=by-dev-loongarch-connectivity/meta/session/mixcoord] [exclusive=true] [semver=">=2.6.0-dev"] [component=grpc-resolver] [scheme=milvus-session]
+[2026/08/06 21:45:43.361 +08:00] [INFO] [assignment/watcher_impl.go:40] ["assignment watcher start"]
+[2026/08/06 21:45:43.361 +08:00] [INFO] [resolver/resolver_with_discoverer.go:152] ["service discover task started, listening..."] [component=grpc-resolver] [scheme=channel-assignment]
+[2026/08/06 21:45:43.361 +08:00] [INFO] [rootcoord/root_coord.go:160] ["update rootcoord state"] [state=Abnormal]
+[2026/08/06 21:45:43.361 +08:00] [INFO] [querycoordv2/server.go:599] ["update querycoord state"] [state=Abnormal]
+[2026/08/06 21:45:43.361 +08:00] [INFO] [resolver/resolver_with_discoverer.go:157] ["new grpc resolver registered"] [prefix=by-dev-loongarch-connectivity/meta/session/mixcoord] [exclusive=true] [semver=">=2.6.0-dev"] [component=grpc-resolver] [scheme=milvus-session] [id=1]
+[2026/08/06 21:45:43.361 +08:00] [INFO] [resolver/resolver_with_discoverer.go:189] ["service discover update, update resolver"] [component=grpc-resolver] [scheme=channel-assignment] [state="Version: -1/-1, Addrs: "] [resolver_count=0]
+[2026/08/06 21:45:43.361 +08:00] [INFO] [resolver/resolver_with_discoverer.go:199] ["update resolver done"] [component=grpc-resolver] [scheme=channel-assignment]
+[2026/08/06 21:45:43.361 +08:00] [INFO] [resolver/resolver_with_discoverer.go:157] ["new grpc resolver registered"] [component=grpc-resolver] [scheme=channel-assignment] [id=2]
+[2026/08/06 21:45:43.361 +08:00] [INFO] [mixcoord/service.go:107] ["MixCoord listen on"] [address="[::]:22125"] [port=22125]
+[2026/08/06 21:45:43.361 +08:00] [WARN] [resolver/watch_based_grpc_resolver.go:54] ["fail to update resolver state"] [component=grpc-resolver] [scheme=channel-assignment] [id=2] [state="Version: -1/-1, Addrs: "] [error="bad resolver state"]
+[2026/08/06 21:45:43.361 +08:00] [INFO] [resolver/resolver_with_discoverer.go:189] ["service discover update, update resolver"] [prefix=by-dev-loongarch-connectivity/meta/session/mixcoord] [exclusive=true] [semver=">=2.6.0-dev"] [component=grpc-resolver] [scheme=milvus-session] [state="Version: 7, Addrs: "] [resolver_count=1]
+[2026/08/06 21:45:43.361 +08:00] [WARN] [resolver/watch_based_grpc_resolver.go:54] ["fail to update resolver state"] [prefix=by-dev-loongarch-connectivity/meta/session/mixcoord] [exclusive=true] [semver=">=2.6.0-dev"] [component=grpc-resolver] [scheme=milvus-session] [id=1] [state="Version: 7, Addrs: "] [error="bad resolver state"]
+[2026/08/06 21:45:43.361 +08:00] [INFO] [resolver/resolver_with_discoverer.go:199] ["update resolver done"] [prefix=by-dev-loongarch-connectivity/meta/session/mixcoord] [exclusive=true] [semver=">=2.6.0-dev"] [component=grpc-resolver] [scheme=milvus-session]
+[2026/08/06 21:45:43.362 +08:00] [INFO] [mixcoord/service.go:132] ["init params done.."]

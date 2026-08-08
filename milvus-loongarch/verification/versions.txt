@@ -1,0 +1,32 @@
+=== os ===
+NAME="Kylin Linux Advanced Server"
+VERSION="V11 (Swan25)"
+ID="kylin"
+=== uname ===
+loongarch64
+=== go ===
+go version go1.25.8 linux/loong64
+=== gcc ===
+gcc (GCC) 12.3.1 (kylin 12.3.1-62.p04.ky11)
+=== cmake ===
+cmake version 3.27.9
+=== milvus binary ===
+-rwxr-xr-x 1 vmuser vmuser 254303728  7月31日 15:43 /home/vmuser/milvus-loongarch-poc/src/bin/milvus
+WARNING: sonic/ast only supports (go1.17~1.24 && amd64 CPU) or (go1.20~1.24 && arm64 CPU), but your environment is not suitable and will fallback to encoding/json
+[2026/08/08 11:23:58.156 +08:00] [DEBUG] [runtime/asm_loong64.s:700] ["start refreshing configurations"] [source=FileSource]
+[2026/08/08 11:23:58.156 +08:00] [DEBUG] [paramtable/base_table.go:221] ["init etcd source"] [etcdInfo="{\"UseEmbed\":false,\"EnableAuth\":false,\"UserName\":\"\",\"PassWord\":\"\",\"UseSSL\":false,\"Endpoints\":[\"localhost:2379\"],\"KeyPrefix\":\"by-dev\",\"CertFile\":\"/path/to/etcd-client.pem\",\"KeyFile\":\"/path/to/etcd-client-key.pem\",\"CaCertFile\":\"/path/to/ca.pem\",\"MinVersion\":\"1.3\",\"RefreshInterval\":5000000000}"]
+[2026/08/08 11:23:58.157 +08:00] [INFO] [etcd/etcd_util.go:75] ["create etcd client"] [useEmbedEtcd=false] [useSSL=false] [endpoints="[localhost:2379]"] [minVersion=1.3]
+[2026/08/08 11:23:58.158 +08:00] [DEBUG] [config/etcd_source.go:92] ["etcd refreshConfigurations"] [prefix=by-dev/config] [endpoints="[localhost:2379]"]
+[2026/08/08 11:23:58.158 +08:00] [DEBUG] [runtime/asm_loong64.s:700] ["start refreshing configurations"] [source=EtcdSource]
+[2026/08/08 11:23:58.163 +08:00] [INFO] [paramtable/component_param.go:6259] ["DeployModeEnv is not set, use default"] [default=0.5]
+[2026/08/08 11:23:58.165 +08:00] [INFO] [paramtable/hook_config.go:21] ["hook config"] [hook={}]
+=== etcd ===
+{"level":"error","ts":"2026-08-08T11:23:58.180110+0800","caller":"etcdmain/etcd.go:486","msg":"running etcd on unsupported architecture since ETCD_UNSUPPORTED_ARCH is set","arch":"loong64","stacktrace":"go.etcd.io/etcd/server/v3/etcdmain.checkSupportArch\n\tgo.etcd.io/etcd/server/v3/etcdmain/etcd.go:486\ngo.etcd.io/etcd/server/v3/etcdmain.Main\n\tgo.etcd.io/etcd/server/v3/etcdmain/main.go:26\nmain.main\n\tgo.etcd.io/etcd/server/v3/main.go:31\nruntime.main\n\truntime/proc.go:285"}
+=== minio ===
+minio version DEVELOPMENT.GOGET (commit-id=DEVELOPMENT.GOGET)
+Runtime: go1.25.8 linux/loong64
+=== running procs ===
+    PID USER         ELAPSED CMD
+  28496 vmuser    1-13:46:57 /home/vmuser/milvus-loongarch-poc/tools/etcd/etcd --name default --data-dir /home/vmuser/milvus-loongarch-poc/connectivity-independent/etcd-data --listen-client-urls http://127.0.0.1:2379 --advertise-client-urls http://127.0.0.1:2379 --listen-peer-urls http://127.0.0.1:2380 --initial-advertise-peer-urls http://127.0.0.1:2380 --initial-cluster default=http://127.0.0.1:2380 --initial-cluster-state new
+  28652 vmuser    1-13:46:35 /home/vmuser/milvus-loongarch-poc/tools/minio/minio server /home/vmuser/milvus-loongarch-poc/connectivity-independent/minio-data --address 127.0.0.1:9000 --console-address 127.0.0.1:9001
+  74391 vmuser    1-11:11:01 /home/vmuser/milvus-loongarch-poc/src/bin/milvus run standalone

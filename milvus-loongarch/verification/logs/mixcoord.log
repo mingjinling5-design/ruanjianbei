@@ -1,0 +1,449 @@
+WARNING: sonic/ast only supports (go1.17~1.24 && amd64 CPU) or (go1.20~1.24 && arm64 CPU), but your environment is not suitable and will fallback to encoding/json
+[2026/08/06 21:45:08.360 +08:00] [DEBUG] [runtime/asm_loong64.s:700] ["start refreshing configurations"] [source=FileSource]
+[2026/08/06 21:45:08.362 +08:00] [DEBUG] [paramtable/base_table.go:221] ["init etcd source"] [etcdInfo="{\"UseEmbed\":false,\"EnableAuth\":false,\"UserName\":\"\",\"PassWord\":\"\",\"UseSSL\":false,\"Endpoints\":[\"127.0.0.1:2379\"],\"KeyPrefix\":\"by-dev-loongarch-connectivity\",\"CertFile\":\"/path/to/etcd-client.pem\",\"KeyFile\":\"/path/to/etcd-client-key.pem\",\"CaCertFile\":\"/path/to/ca.pem\",\"MinVersion\":\"1.3\",\"RefreshInterval\":5000000000}"]
+[2026/08/06 21:45:08.362 +08:00] [INFO] [etcd/etcd_util.go:75] ["create etcd client"] [useEmbedEtcd=false] [useSSL=false] [endpoints="[127.0.0.1:2379]"] [minVersion=1.3]
+[2026/08/06 21:45:08.364 +08:00] [DEBUG] [config/etcd_source.go:92] ["etcd refreshConfigurations"] [prefix=by-dev-loongarch-connectivity/config] [endpoints="[127.0.0.1:2379]"]
+[2026/08/06 21:45:08.364 +08:00] [DEBUG] [runtime/asm_loong64.s:700] ["start refreshing configurations"] [source=EtcdSource]
+[2026/08/06 21:45:08.365 +08:00] [DEBUG] [config/etcd_source.go:92] ["got config from etcd"] [key=by-dev-loongarch-connectivity/config/mqtype] [value=rocksmq]
+[2026/08/06 21:45:08.369 +08:00] [INFO] [paramtable/component_param.go:6259] ["DeployModeEnv is not set, use default"] [default=0.5]
+[2026/08/06 21:45:08.371 +08:00] [INFO] [config/manager.go:349] ["Get configuration by items failed"] [error="all config files not exists, files: []"]
+[2026/08/06 21:45:08.371 +08:00] [WARN] [paramtable/base_table.go:189] ["init baseTable with file failed"] [configFile="[hook.yaml]"] [error="failed to load FileSource cause: 616c6c20636f6e6669672066696c6573206e6f74206578697374732c2066696c65733a205b5d"]
+[2026/08/06 21:45:08.371 +08:00] [INFO] [paramtable/hook_config.go:21] ["hook config"] [hook=null]
+[2026/08/06 21:45:08.371 +08:00] [INFO] [paramtable/cipher_config.go:24] ["init cipher config"]
+2026/08/06 21:45:08 maxprocs: Leaving GOMAXPROCS=4: CPU quota undefined
+Set runtime dir at /run/milvus failed, set it to /tmp/milvus directory
+
+    __  _________ _   ____  ______    
+   /  |/  /  _/ /| | / / / / / __/    
+  / /|_/ // // /_| |/ / /_/ /\ \    
+ /_/  /_/___/____/___/\____/___/     
+
+Welcome to Milvus!
+Version:   2.6.14
+Built:     2026年 07月 31日 星期五 07:43:30 UTC
+GitCommit: 8222eca
+GoVersion: go version go1.25.8 linux/loong64
+Milvus FIPS in Go: BoringCrypto false
+
+TotalMem: 12110610432
+UsedMem: 35651584
+
+open pid file: /tmp/milvus/mixcoord.pid
+lock pid file: /tmp/milvus/mixcoord.pid
+[2026/08/06 21:45:08.375 +08:00] [INFO] [roles/roles.go:374] ["starting running Milvus components"]
+[2026/08/06 21:45:08.376 +08:00] [INFO] [metrics/thread.go:77] ["thread watcher exit"]
+[2026/08/06 21:45:08.376 +08:00] [INFO] [roles/roles.go:350] ["All cleanup done, handleSignals goroutine quit"]
+panic: mq rocksmq is only valid in standalone mode
+
+goroutine 1 gp=0xc0000021c0 m=0 mp=0x12ac17700 [running]:
+panic({0x1269a1420?, 0xc000f829d8?})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/panic.go:802 +0x130 fp=0xc000dbf458 sp=0xc000dbf3b0 pc=0x122494d30
+github.com/milvus-io/milvus/internal/util/streamingutil/util.mustSelectWALName(0xb0?, {0xc002012150?, 0x10?}, {0x1, 0x1, 0x1, 0x1})
+	/home/vmuser/milvus-loongarch-poc/src/internal/util/streamingutil/util/wal_selector.go:50 +0xf0 fp=0xc000dbf4b0 sp=0xc000dbf458 pc=0x124f04810
+github.com/milvus-io/milvus/internal/util/streamingutil/util.MustSelectWALName()
+	/home/vmuser/milvus-loongarch-poc/src/internal/util/streamingutil/util/wal_selector.go:37 +0x158 fp=0xc000dbf500 sp=0xc000dbf4b0 pc=0x124f04708
+github.com/milvus-io/milvus/internal/util/streamingutil/util.InitAndSelectWALName()
+	/home/vmuser/milvus-loongarch-poc/src/internal/util/streamingutil/util/wal_selector.go:24 +0x1c fp=0xc000dbf548 sp=0xc000dbf500 pc=0x124f044ec
+github.com/milvus-io/milvus/cmd/roles.(*MilvusRoles).Run(0xc001019810)
+	/home/vmuser/milvus-loongarch-poc/src/cmd/roles/roles.go:422 +0x424 fp=0xc000dbfbd0 sp=0xc000dbf548 pc=0x125cc80e4
+github.com/milvus-io/milvus/cmd/milvus.(*run).execute(0x12ac659c0, {0xc000120900, 0x3, 0x3}, 0xc001134700)
+	/home/vmuser/milvus-loongarch-poc/src/cmd/milvus/run.go:49 +0x250 fp=0xc000dbfc88 sp=0xc000dbfbd0 pc=0x125cd3130
+github.com/milvus-io/milvus/cmd/milvus.RunMilvus({0xc000120900, 0x3, 0x3})
+	/home/vmuser/milvus-loongarch-poc/src/cmd/milvus/milvus.go:61 +0x230 fp=0xc000dbfcf0 sp=0xc000dbfc88 pc=0x125cd2e50
+main.main()
+	/home/vmuser/milvus-loongarch-poc/src/cmd/main.go:102 +0x200 fp=0xc000dbff68 sp=0xc000dbfcf0 pc=0x125cd6a30
+runtime.main()
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:285 +0x270 fp=0xc000dbffd8 sp=0xc000dbff68 pc=0x12245a290
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc000dbffd8 sp=0xc000dbffd8 pc=0x12249f234
+
+goroutine 2 gp=0xc000002c40 m=nil [force gc (idle)]:
+runtime.gopark(0x12ac03520?, 0x0?, 0x0?, 0x0?, 0x0?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc00009efa8 sp=0xc00009ef90 pc=0x122495968
+runtime.goparkunlock(...)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:466
+runtime.forcegchelper()
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:373 +0xe0 fp=0xc00009efd8 sp=0xc00009efa8 pc=0x12245a640
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc00009efd8 sp=0xc00009efd8 pc=0x12249f234
+created by runtime.init.6 in goroutine 1
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:361 +0x24
+
+goroutine 18 gp=0xc000102380 m=nil [GC sweep wait]:
+runtime.gopark(0x12ac08e40?, 0x0?, 0x0?, 0x0?, 0x0?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc00009a788 sp=0xc00009a770 pc=0x122495968
+runtime.goparkunlock(...)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:466
+runtime.bgsweep(0xc0000c8000)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgcsweep.go:323 +0x11c fp=0xc00009a7c8 sp=0xc00009a788 pc=0x12243ee5c
+runtime.gcenable.gowrap1()
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgc.go:212 +0x3c fp=0xc00009a7d8 sp=0xc00009a7c8 pc=0x1224319ec
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc00009a7d8 sp=0xc00009a7d8 pc=0x12249f234
+created by runtime.gcenable in goroutine 1
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgc.go:212 +0x6c
+
+goroutine 19 gp=0xc000102540 m=nil [GC scavenge wait]:
+runtime.gopark(0x12ac13320?, 0x12776f720?, 0x0?, 0x0?, 0x0?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc00009af88 sp=0xc00009af70 pc=0x122495968
+runtime.goparkunlock(...)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:466
+runtime.(*scavengerState).park(0x12ac13320)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgcscavenge.go:425 +0x5c fp=0xc00009afb0 sp=0xc00009af88 pc=0x12243c3dc
+runtime.bgscavenge(0xc0000c8000)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgcscavenge.go:658 +0x6c fp=0xc00009afc8 sp=0xc00009afb0 pc=0x12243c9ac
+runtime.gcenable.gowrap2()
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgc.go:213 +0x3c fp=0xc00009afd8 sp=0xc00009afc8 pc=0x12243198c
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc00009afd8 sp=0xc00009afd8 pc=0x12249f234
+created by runtime.gcenable in goroutine 1
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgc.go:213 +0xac
+
+goroutine 20 gp=0xc000102700 m=nil [GOMAXPROCS updater (idle)]:
+runtime.gopark(0x12ac03480?, 0x0?, 0x0?, 0x0?, 0x0?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc00009b788 sp=0xc00009b770 pc=0x122495968
+runtime.goparkunlock(...)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:466
+runtime.updateMaxProcsGoroutine()
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:6720 +0x120 fp=0xc00009b7d8 sp=0xc00009b788 pc=0x122469bf0
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc00009b7d8 sp=0xc00009b7d8 pc=0x12249f234
+created by runtime.defaultGOMAXPROCSUpdateEnable in goroutine 1
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:6708 +0x4c
+
+goroutine 21 gp=0xc000102c40 m=nil [finalizer wait]:
+runtime.gopark(0x12ac66200?, 0x12242784c?, 0x30?, 0x0?, 0x429dd73ecf3d68e4?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc00009e590 sp=0xc00009e578 pc=0x122495968
+runtime.runFinalizers()
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mfinal.go:210 +0x110 fp=0xc00009e7d8 sp=0xc00009e590 pc=0x1224308b0
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc00009e7d8 sp=0xc00009e7d8 pc=0x12249f234
+created by runtime.createfing in goroutine 1
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mfinal.go:172 +0x9c
+
+goroutine 22 gp=0xc000102e00 m=nil [GC worker (idle)]:
+runtime.gopark(0xc0008e17b0?, 0x1?, 0x42?, 0x72?, 0x0?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc0001b5f38 sp=0xc0001b5f20 pc=0x122495968
+runtime.gcBgMarkWorker(0xc000116150)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgc.go:1463 +0xec fp=0xc0001b5fc8 sp=0xc0001b5f38 pc=0x12243425c
+runtime.gcBgMarkStartWorkers.gowrap1()
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgc.go:1373 +0x3c fp=0xc0001b5fd8 sp=0xc0001b5fc8 pc=0x12243414c
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc0001b5fd8 sp=0xc0001b5fd8 pc=0x12249f234
+created by runtime.gcBgMarkStartWorkers in goroutine 1
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgc.go:1373 +0x148
+
+goroutine 34 gp=0xc0008da000 m=nil [GC worker (idle)]:
+runtime.gopark(0xc0008e07b0?, 0x0?, 0x0?, 0x0?, 0x0?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc0008e0738 sp=0xc0008e0720 pc=0x122495968
+runtime.gcBgMarkWorker(0xc000116150)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgc.go:1463 +0xec fp=0xc0008e07c8 sp=0xc0008e0738 pc=0x12243425c
+runtime.gcBgMarkStartWorkers.gowrap1()
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgc.go:1373 +0x3c fp=0xc0008e07d8 sp=0xc0008e07c8 pc=0x12243414c
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc0008e07d8 sp=0xc0008e07d8 pc=0x12249f234
+created by runtime.gcBgMarkStartWorkers in goroutine 1
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgc.go:1373 +0x148
+
+goroutine 35 gp=0xc0008da1c0 m=nil [GC worker (idle)]:
+runtime.gopark(0xc0008e0fb0?, 0x0?, 0x0?, 0x0?, 0x0?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc0008e0f38 sp=0xc0008e0f20 pc=0x122495968
+runtime.gcBgMarkWorker(0xc000116150)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgc.go:1463 +0xec fp=0xc0008e0fc8 sp=0xc0008e0f38 pc=0x12243425c
+runtime.gcBgMarkStartWorkers.gowrap1()
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgc.go:1373 +0x3c fp=0xc0008e0fd8 sp=0xc0008e0fc8 pc=0x12243414c
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc0008e0fd8 sp=0xc0008e0fd8 pc=0x12249f234
+created by runtime.gcBgMarkStartWorkers in goroutine 1
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgc.go:1373 +0x148
+
+goroutine 3 gp=0xc000003500 m=nil [GC worker (idle)]:
+runtime.gopark(0xc0001b6fb0?, 0x3?, 0x69?, 0x1b?, 0x0?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc0008def38 sp=0xc0008def20 pc=0x122495968
+runtime.gcBgMarkWorker(0xc000116150)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgc.go:1463 +0xec fp=0xc0008defc8 sp=0xc0008def38 pc=0x12243425c
+runtime.gcBgMarkStartWorkers.gowrap1()
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgc.go:1373 +0x3c fp=0xc0008defd8 sp=0xc0008defc8 pc=0x12243414c
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc0008defd8 sp=0xc0008defd8 pc=0x12249f234
+created by runtime.gcBgMarkStartWorkers in goroutine 1
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mgc.go:1373 +0x148
+
+goroutine 4 gp=0xc000ef7a40 m=nil [select]:
+runtime.gopark(0xc0000b0f88?, 0x2?, 0xd0?, 0xa0?, 0xc0000b0f44?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc0000b0de0 sp=0xc0000b0dc8 pc=0x122495968
+runtime.selectgo(0xc0000b0f88, 0xc0000b0f40, 0x0?, 0x0, 0x0?, 0x1)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/select.go:351 +0x76c fp=0xc0000b0f00 sp=0xc0000b0de0 pc=0x12246f6fc
+github.com/panjf2000/ants/v2.(*poolCommon).purgeStaleWorkers(0xc000e63040)
+	/home/vmuser/go/pkg/mod/github.com/panjf2000/ants/v2@v2.11.3/ants.go:253 +0xc8 fp=0xc0000b0fc8 sp=0xc0000b0f00 pc=0x124888338
+github.com/panjf2000/ants/v2.(*poolCommon).goPurge.gowrap1()
+	/home/vmuser/go/pkg/mod/github.com/panjf2000/ants/v2@v2.11.3/ants.go:317 +0x3c fp=0xc0000b0fd8 sp=0xc0000b0fc8 pc=0x12488885c
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc0000b0fd8 sp=0xc0000b0fd8 pc=0x12249f234
+created by github.com/panjf2000/ants/v2.(*poolCommon).goPurge in goroutine 1
+	/home/vmuser/go/pkg/mod/github.com/panjf2000/ants/v2@v2.11.3/ants.go:317 +0xb4
+
+goroutine 5 gp=0xc000ef7c00 m=nil [select]:
+runtime.gopark(0xc00009d788?, 0x2?, 0xd0?, 0x0?, 0xc00009d74c?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc0001b7de8 sp=0xc0001b7dd0 pc=0x122495968
+runtime.selectgo(0xc0001b7f88, 0xc00009d748, 0x0?, 0x0, 0x0?, 0x1)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/select.go:351 +0x76c fp=0xc0001b7f08 sp=0xc0001b7de8 pc=0x12246f6fc
+github.com/panjf2000/ants/v2.(*poolCommon).ticktock(0xc000e63040)
+	/home/vmuser/go/pkg/mod/github.com/panjf2000/ants/v2@v2.11.3/ants.go:296 +0x108 fp=0xc0001b7fc8 sp=0xc0001b7f08 pc=0x124888658
+github.com/panjf2000/ants/v2.(*poolCommon).goTicktock.gowrap1()
+	/home/vmuser/go/pkg/mod/github.com/panjf2000/ants/v2@v2.11.3/ants.go:323 +0x3c fp=0xc0001b7fd8 sp=0xc0001b7fc8 pc=0x1248889cc
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc0001b7fd8 sp=0xc0001b7fd8 pc=0x12249f234
+created by github.com/panjf2000/ants/v2.(*poolCommon).goTicktock in goroutine 1
+	/home/vmuser/go/pkg/mod/github.com/panjf2000/ants/v2@v2.11.3/ants.go:323 +0xe8
+
+goroutine 6 gp=0xc000f2c000 m=nil [cleanup wait]:
+runtime.gopark(0x12ac14020?, 0x0?, 0xf0?, 0x8?, 0x7fff92742a00?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc00009df50 sp=0xc00009df38 pc=0x122495968
+runtime.goparkunlock(...)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:466
+runtime.(*cleanupQueue).dequeue(0x12ac13f60)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mcleanup.go:439 +0xe0 fp=0xc00009df90 sp=0xc00009df50 pc=0x12242c800
+runtime.runCleanups()
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mcleanup.go:635 +0x5c fp=0xc00009dfd8 sp=0xc00009df90 pc=0x12242d04c
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc00009dfd8 sp=0xc00009dfd8 pc=0x12249f234
+created by runtime.(*cleanupQueue).createGs in goroutine 1
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/mcleanup.go:589 +0xf0
+
+goroutine 7 gp=0xc000f2c8c0 m=nil [select]:
+runtime.gopark(0xc00009ff60?, 0x3?, 0x0?, 0x0?, 0xc00009ff1a?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc00009fdb0 sp=0xc00009fd98 pc=0x122495968
+runtime.selectgo(0xc00009ff60, 0xc00009ff14, 0x0?, 0x0, 0x0?, 0x1)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/select.go:351 +0x76c fp=0xc00009fed0 sp=0xc00009fdb0 pc=0x12246f6fc
+mosn.io/pkg/log.(*Logger).handler(0xc000f46b80)
+	/home/vmuser/go/pkg/mod/mosn.io/pkg@v0.0.0-20211217101631-d914102d1baf/log/logger.go:225 +0xa0 fp=0xc00009ffc8 sp=0xc00009fed0 pc=0x12558d570
+mosn.io/pkg/log.(*Logger).start.gowrap1()
+	/home/vmuser/go/pkg/mod/mosn.io/pkg@v0.0.0-20211217101631-d914102d1baf/log/logger.go:211 +0x3c fp=0xc00009ffd8 sp=0xc00009ffc8 pc=0x12558d4ac
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc00009ffd8 sp=0xc00009ffd8 pc=0x12249f234
+created by mosn.io/pkg/log.(*Logger).start in goroutine 1
+	/home/vmuser/go/pkg/mod/mosn.io/pkg@v0.0.0-20211217101631-d914102d1baf/log/logger.go:211 +0x250
+
+goroutine 8 gp=0xc000f2ca80 m=nil [IO wait]:
+runtime.gopark(0x0?, 0x0?, 0x0?, 0x0?, 0x0?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc000043a88 sp=0xc000043a70 pc=0x122495968
+runtime.netpollblock(0x0?, 0x0?, 0x0?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/netpoll.go:575 +0x1a4 fp=0xc000043ab8 sp=0xc000043a88 pc=0x122452604
+internal/poll.runtime_pollWait(0x7fff99218e00, 0x72)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/netpoll.go:351 +0xcc fp=0xc000043ad8 sp=0xc000043ab8 pc=0x12249428c
+internal/poll.(*pollDesc).wait(0xc000f46f00?, 0xc000f52de0?, 0x0)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/internal/poll/fd_poll_runtime.go:84 +0x28 fp=0xc000043b00 sp=0xc000043ad8 pc=0x12252a078
+internal/poll.(*pollDesc).waitRead(...)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).ReadMsg(0xc000f46f00, {0xc000f52de0, 0x10, 0x10}, {0xc001000028, 0x1000, 0x1000}, 0x40000000)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/internal/poll/fd_unix.go:295 +0x29c fp=0xc000043be8 sp=0xc000043b00 pc=0x12252c64c
+net.(*netFD).readMsg(0xc000f46f00, {0xc000f52de0?, 0x8d07000097?, 0x1?}, {0xc001000028?, 0xb?, 0x0?}, 0x1?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/net/fd_posix.go:91 +0x2c fp=0xc000043c68 sp=0xc000043be8 pc=0x1227aa33c
+net.(*UnixConn).readMsg(0xc0001250c0, {0xc000f52de0?, 0xc?, 0x1261d05e0?}, {0xc001000028?, 0x1260fad40?, 0xf00f52d1c?})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/net/unixsock_posix.go:115 +0x34 fp=0xc000043cf0 sp=0xc000043c68 pc=0x1227cc994
+net.(*UnixConn).ReadMsgUnix(0xc0001250c0, {0xc000f52de0?, 0x122492450?, 0x12249272c?}, {0xc001000028?, 0x12670ba80?, 0x300000069?})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/net/unixsock.go:143 +0x30 fp=0xc000043d60 sp=0xc000043cf0 pc=0x1227cace0
+github.com/godbus/dbus.(*oobReader).Read(0xc001000008, {0xc000f52de0?, 0x12779b8e0?, 0x12477e074?})
+	/home/vmuser/go/pkg/mod/github.com/godbus/dbus@v0.0.0-20190726142602-4481cbc300e2/transport_unix.go:21 +0x3c fp=0xc000043dd0 sp=0xc000043d60 pc=0x12477db5c
+io.ReadAtLeast({0x1277c6b80, 0xc001000008}, {0xc000f52de0, 0x10, 0x10}, 0x10)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/io/io.go:335 +0x9c fp=0xc000043e10 sp=0xc000043dd0 pc=0x1224f477c
+io.ReadFull(...)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/io/io.go:354
+github.com/godbus/dbus.(*unixTransport).ReadMessage(0xc000f267b0)
+	/home/vmuser/go/pkg/mod/github.com/godbus/dbus@v0.0.0-20190726142602-4481cbc300e2/transport_unix.go:91 +0xdc fp=0xc000043f68 sp=0xc000043e10 pc=0x12477e10c
+github.com/godbus/dbus.(*Conn).inWorker(0xc000f0a630)
+	/home/vmuser/go/pkg/mod/github.com/godbus/dbus@v0.0.0-20190726142602-4481cbc300e2/conn.go:294 +0x38 fp=0xc000043fc8 sp=0xc000043f68 pc=0x124769fc8
+github.com/godbus/dbus.(*Conn).Auth.gowrap1()
+	/home/vmuser/go/pkg/mod/github.com/godbus/dbus@v0.0.0-20190726142602-4481cbc300e2/auth.go:118 +0x3c fp=0xc000043fd8 sp=0xc000043fc8 pc=0x1247673ec
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc000043fd8 sp=0xc000043fd8 pc=0x12249f234
+created by github.com/godbus/dbus.(*Conn).Auth in goroutine 1
+	/home/vmuser/go/pkg/mod/github.com/godbus/dbus@v0.0.0-20190726142602-4481cbc300e2/auth.go:118 +0x714
+
+goroutine 139 gp=0xc000f2cc40 m=nil [select]:
+runtime.gopark(0xc0001b8ef0?, 0x2?, 0x0?, 0x0?, 0xc0001b8ebc?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc0001b8d60 sp=0xc0001b8d48 pc=0x122495968
+runtime.selectgo(0xc0001b8ef0, 0xc0001b8eb8, 0x7070e0910100402?, 0x0, 0x122b0ba20?, 0x1)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/select.go:351 +0x76c fp=0xc0001b8e80 sp=0xc0001b8d60 pc=0x12246f6fc
+google.golang.org/grpc/internal/transport.(*controlBuffer).get(0xc0020042c0, 0x1)
+	/home/vmuser/go/pkg/mod/google.golang.org/grpc@v1.79.3/internal/transport/controlbuf.go:420 +0x13c fp=0xc0001b8f10 sp=0xc0001b8e80 pc=0x122aec7cc
+google.golang.org/grpc/internal/transport.(*loopyWriter).run(0xc0018823c0)
+	/home/vmuser/go/pkg/mod/google.golang.org/grpc@v1.79.3/internal/transport/controlbuf.go:597 +0x7c fp=0xc0001b8f68 sp=0xc0001b8f10 pc=0x122aed05c
+google.golang.org/grpc/internal/transport.NewHTTP2Client.func6()
+	/home/vmuser/go/pkg/mod/google.golang.org/grpc@v1.79.3/internal/transport/http2_client.go:469 +0xb8 fp=0xc0001b8fd8 sp=0xc0001b8f68 pc=0x122af6588
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc0001b8fd8 sp=0xc0001b8fd8 pc=0x12249f234
+created by google.golang.org/grpc/internal/transport.NewHTTP2Client in goroutine 147
+	/home/vmuser/go/pkg/mod/google.golang.org/grpc@v1.79.3/internal/transport/http2_client.go:467 +0x1aa8
+
+goroutine 125 gp=0xc000f91180 m=nil [select]:
+runtime.gopark(0xc000087f68?, 0x2?, 0x0?, 0x0?, 0xc000087eb4?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc000087d48 sp=0xc000087d30 pc=0x122495968
+runtime.selectgo(0xc000087f68, 0xc000087eb0, 0x12241d9bc?, 0x0, 0x1?, 0x1)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/select.go:351 +0x76c fp=0xc000087e68 sp=0xc000087d48 pc=0x12246f6fc
+github.com/milvus-io/milvus/pkg/v2/config.(*refresher).refreshPeriodically(0xc00017b8b0, {0x126ebd84e, 0xa})
+	/home/vmuser/milvus-loongarch-poc/src/pkg/config/refresher.go:71 +0x17c fp=0xc000087fb8 sp=0xc000087e68 pc=0x1231ccd2c
+github.com/milvus-io/milvus/pkg/v2/config.(*refresher).start.func1.gowrap1()
+	/home/vmuser/milvus-loongarch-poc/src/pkg/config/refresher.go:52 +0x44 fp=0xc000087fd8 sp=0xc000087fb8 pc=0x1231ccad4
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc000087fd8 sp=0xc000087fd8 pc=0x12249f234
+created by github.com/milvus-io/milvus/pkg/v2/config.(*refresher).start.func1 in goroutine 1
+	/home/vmuser/milvus-loongarch-poc/src/pkg/config/refresher.go:52 +0x98
+
+goroutine 126 gp=0xc001414540 m=nil [chan receive]:
+runtime.gopark(0xc0019cfcd8?, 0xc00174d100?, 0x4c?, 0x78?, 0x10?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc001ff8eb8 sp=0xc001ff8ea0 pc=0x122495968
+runtime.chanrecv(0xc0019cfc70, 0xc001ff8fa0, 0x1)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/chan.go:667 +0x490 fp=0xc001ff8f30 sp=0xc001ff8eb8 pc=0x12241e810
+runtime.chanrecv2(0x1277f12f0?, 0xc001f8f1d0?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/chan.go:514 +0x14 fp=0xc001ff8f50 sp=0xc001ff8f30 pc=0x12241e364
+google.golang.org/grpc/internal/grpcsync.(*CallbackSerializer).run(0xc001fe6c70, {0x1277f12f0, 0xc001f8f1d0})
+	/home/vmuser/go/pkg/mod/google.golang.org/grpc@v1.79.3/internal/grpcsync/callback_serializer.go:88 +0xe0 fp=0xc001ff8fb8 sp=0xc001ff8f50 pc=0x122a75150
+google.golang.org/grpc/internal/grpcsync.NewCallbackSerializer.gowrap1()
+	/home/vmuser/go/pkg/mod/google.golang.org/grpc@v1.79.3/internal/grpcsync/callback_serializer.go:52 +0x44 fp=0xc001ff8fd8 sp=0xc001ff8fb8 pc=0x122a74f84
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc001ff8fd8 sp=0xc001ff8fd8 pc=0x12249f234
+created by google.golang.org/grpc/internal/grpcsync.NewCallbackSerializer in goroutine 1
+	/home/vmuser/go/pkg/mod/google.golang.org/grpc@v1.79.3/internal/grpcsync/callback_serializer.go:52 +0x118
+
+goroutine 127 gp=0xc001414700 m=nil [chan receive]:
+runtime.gopark(0xc0019cfd48?, 0xe?, 0x0?, 0x0?, 0x0?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc0020ffeb8 sp=0xc0020ffea0 pc=0x122495968
+runtime.chanrecv(0xc0019cfce0, 0xc0020fffa0, 0x1)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/chan.go:667 +0x490 fp=0xc0020fff30 sp=0xc0020ffeb8 pc=0x12241e810
+runtime.chanrecv2(0x1277f12f0?, 0xc001f8f220?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/chan.go:514 +0x14 fp=0xc0020fff50 sp=0xc0020fff30 pc=0x12241e364
+google.golang.org/grpc/internal/grpcsync.(*CallbackSerializer).run(0xc001fe6ca0, {0x1277f12f0, 0xc001f8f220})
+	/home/vmuser/go/pkg/mod/google.golang.org/grpc@v1.79.3/internal/grpcsync/callback_serializer.go:88 +0xe0 fp=0xc0020fffb8 sp=0xc0020fff50 pc=0x122a75150
+google.golang.org/grpc/internal/grpcsync.NewCallbackSerializer.gowrap1()
+	/home/vmuser/go/pkg/mod/google.golang.org/grpc@v1.79.3/internal/grpcsync/callback_serializer.go:52 +0x44 fp=0xc0020fffd8 sp=0xc0020fffb8 pc=0x122a74f84
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc0020fffd8 sp=0xc0020fffd8 pc=0x12249f234
+created by google.golang.org/grpc/internal/grpcsync.NewCallbackSerializer in goroutine 1
+	/home/vmuser/go/pkg/mod/google.golang.org/grpc@v1.79.3/internal/grpcsync/callback_serializer.go:52 +0x118
+
+goroutine 128 gp=0xc0014148c0 m=nil [chan receive]:
+runtime.gopark(0xc0019cfdb8?, 0x122b74d70?, 0x0?, 0x0?, 0x0?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc0020f7eb8 sp=0xc0020f7ea0 pc=0x122495968
+runtime.chanrecv(0xc0019cfd50, 0xc0020f7fa0, 0x1)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/chan.go:667 +0x490 fp=0xc0020f7f30 sp=0xc0020f7eb8 pc=0x12241e810
+runtime.chanrecv2(0x1277f12f0?, 0xc001f8f270?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/chan.go:514 +0x14 fp=0xc0020f7f50 sp=0xc0020f7f30 pc=0x12241e364
+google.golang.org/grpc/internal/grpcsync.(*CallbackSerializer).run(0xc001fe6cd0, {0x1277f12f0, 0xc001f8f270})
+	/home/vmuser/go/pkg/mod/google.golang.org/grpc@v1.79.3/internal/grpcsync/callback_serializer.go:88 +0xe0 fp=0xc0020f7fb8 sp=0xc0020f7f50 pc=0x122a75150
+google.golang.org/grpc/internal/grpcsync.NewCallbackSerializer.gowrap1()
+	/home/vmuser/go/pkg/mod/google.golang.org/grpc@v1.79.3/internal/grpcsync/callback_serializer.go:52 +0x44 fp=0xc0020f7fd8 sp=0xc0020f7fb8 pc=0x122a74f84
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc0020f7fd8 sp=0xc0020f7fd8 pc=0x12249f234
+created by google.golang.org/grpc/internal/grpcsync.NewCallbackSerializer in goroutine 1
+	/home/vmuser/go/pkg/mod/google.golang.org/grpc@v1.79.3/internal/grpcsync/callback_serializer.go:52 +0x118
+
+goroutine 141 gp=0xc000f90a80 m=nil [select]:
+runtime.gopark(0xc0001b9f68?, 0x2?, 0x0?, 0x0?, 0xc0001b9eb4?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc0001b9d48 sp=0xc0001b9d30 pc=0x122495968
+runtime.selectgo(0xc0001b9f68, 0xc0001b9eb0, 0xc000db5098?, 0x0, 0x1?, 0x1)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/select.go:351 +0x76c fp=0xc0001b9e68 sp=0xc0001b9d48 pc=0x12246f6fc
+github.com/milvus-io/milvus/pkg/v2/config.(*refresher).refreshPeriodically(0xc00141a0f0, {0x126ebd844, 0xa})
+	/home/vmuser/milvus-loongarch-poc/src/pkg/config/refresher.go:71 +0x17c fp=0xc0001b9fb8 sp=0xc0001b9e68 pc=0x1231ccd2c
+github.com/milvus-io/milvus/pkg/v2/config.(*refresher).start.func1.gowrap1()
+	/home/vmuser/milvus-loongarch-poc/src/pkg/config/refresher.go:52 +0x44 fp=0xc0001b9fd8 sp=0xc0001b9fb8 pc=0x1231ccad4
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc0001b9fd8 sp=0xc0001b9fd8 pc=0x12249f234
+created by github.com/milvus-io/milvus/pkg/v2/config.(*refresher).start.func1 in goroutine 1
+	/home/vmuser/milvus-loongarch-poc/src/pkg/config/refresher.go:52 +0x98
+
+goroutine 150 gp=0xc000f90c40 m=nil [IO wait]:
+runtime.gopark(0xc001032000?, 0x127799bf8?, 0xf0?, 0x79?, 0x26206400?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc0020f5b60 sp=0xc0020f5b48 pc=0x122495968
+runtime.netpollblock(0xffffffffffffffff?, 0x2252b69c?, 0x1?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/netpoll.go:575 +0x1a4 fp=0xc0020f5b90 sp=0xc0020f5b60 pc=0x122452604
+internal/poll.runtime_pollWait(0x7fff99218c00, 0x72)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/netpoll.go:351 +0xcc fp=0xc0020f5bb0 sp=0xc0020f5b90 pc=0x12249428c
+internal/poll.(*pollDesc).wait(0xc001440180?, 0xc000dc0000?, 0x0)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/internal/poll/fd_poll_runtime.go:84 +0x28 fp=0xc0020f5bd8 sp=0xc0020f5bb0 pc=0x12252a078
+internal/poll.(*pollDesc).waitRead(...)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0xc001440180, {0xc000dc0000, 0x8000, 0x8000})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/internal/poll/fd_unix.go:165 +0x224 fp=0xc0020f5c70 sp=0xc0020f5bd8 pc=0x12252b674
+net.(*netFD).Read(0xc001440180, {0xc000dc0000?, 0x126aa47a0?, 0x7fff980661c8?})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/net/fd_posix.go:68 +0x28 fp=0xc0020f5cb0 sp=0xc0020f5c70 pc=0x1227a9f68
+net.(*conn).Read(0xc000f9e028, {0xc000dc0000?, 0xc0011127e0?, 0x122afc3d4?})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/net/net.go:196 +0x34 fp=0xc0020f5cf0 sp=0xc0020f5cb0 pc=0x1227bc1d4
+bufio.(*Reader).Read(0xc0020141e0, {0xc001024044, 0x9, 0x122ab0a0c?})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/bufio/bufio.go:245 +0x1a8 fp=0xc0020f5d20 sp=0xc0020f5cf0 pc=0x1225d20c8
+io.ReadAtLeast({0x1277a0840, 0xc0020141e0}, {0xc001024044, 0x9, 0x9}, 0x9)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/io/io.go:335 +0x9c fp=0xc0020f5d60 sp=0xc0020f5d20 pc=0x1224f477c
+io.ReadFull(...)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/io/io.go:354
+golang.org/x/net/http2.readFrameHeader({0xc001024044, 0x9, 0x100000000?}, {0x1277a0840?, 0xc0020141e0?})
+	/home/vmuser/go/pkg/mod/golang.org/x/net@v0.48.0/http2/frame.go:242 +0x58 fp=0xc0020f5da8 sp=0xc0020f5d60 pc=0x122aafac8
+golang.org/x/net/http2.(*Framer).ReadFrameHeader(0xc001024000)
+	/home/vmuser/go/pkg/mod/golang.org/x/net@v0.48.0/http2/frame.go:505 +0x60 fp=0xc0020f5e28 sp=0xc0020f5da8 pc=0x122ab06a0
+google.golang.org/grpc/internal/transport.(*framer).readFrame(0xc001440200)
+	/home/vmuser/go/pkg/mod/google.golang.org/grpc@v1.79.3/internal/transport/http_util.go:480 +0x44 fp=0xc0020f5e60 sp=0xc0020f5e28 pc=0x122b0c4a4
+google.golang.org/grpc/internal/transport.(*http2Client).reader(0xc000dae248, 0xc0020002a0)
+	/home/vmuser/go/pkg/mod/google.golang.org/grpc@v1.79.3/internal/transport/http2_client.go:1659 +0x184 fp=0xc0020f5fc0 sp=0xc0020f5e60 pc=0x122aff9c4
+google.golang.org/grpc/internal/transport.NewHTTP2Client.gowrap4()
+	/home/vmuser/go/pkg/mod/google.golang.org/grpc@v1.79.3/internal/transport/http2_client.go:411 +0x40 fp=0xc0020f5fd8 sp=0xc0020f5fc0 pc=0x122af66b0
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc0020f5fd8 sp=0xc0020f5fd8 pc=0x12249f234
+created by google.golang.org/grpc/internal/transport.NewHTTP2Client in goroutine 147
+	/home/vmuser/go/pkg/mod/google.golang.org/grpc@v1.79.3/internal/transport/http2_client.go:411 +0x1668
+
+goroutine 151 gp=0xc000f91500 m=nil [select]:
+runtime.gopark(0xc00009cf88?, 0x2?, 0xb0?, 0xe1?, 0xc00009cf74?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc00009ce10 sp=0xc00009cdf8 pc=0x122495968
+runtime.selectgo(0xc00009cf88, 0xc00009cf70, 0x0?, 0x0, 0x0?, 0x1)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/select.go:351 +0x76c fp=0xc00009cf30 sp=0xc00009ce10 pc=0x12246f6fc
+github.com/hashicorp/golang-lru/v2/expirable.NewLRU[...].func1()
+	/home/vmuser/go/pkg/mod/github.com/hashicorp/golang-lru/v2@v2.0.7/expirable/expirable_lru.go:86 +0xd8 fp=0xc00009cfc8 sp=0xc00009cf30 pc=0x125451b78
+github.com/hashicorp/golang-lru/v2/expirable.NewLRU[...].gowrap1()
+	/home/vmuser/go/pkg/mod/github.com/hashicorp/golang-lru/v2@v2.0.7/expirable/expirable_lru.go:93 +0x44 fp=0xc00009cfd8 sp=0xc00009cfc8 pc=0x125451a84
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc00009cfd8 sp=0xc00009cfd8 pc=0x12249f234
+created by github.com/hashicorp/golang-lru/v2/expirable.NewLRU[...] in goroutine 1
+	/home/vmuser/go/pkg/mod/github.com/hashicorp/golang-lru/v2@v2.0.7/expirable/expirable_lru.go:82 +0x27c
+
+goroutine 152 gp=0xc000f91880 m=nil [select]:
+runtime.gopark(0xc00009bf20?, 0x2?, 0x0?, 0x0?, 0xc00009bf1c?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc00009bdc0 sp=0xc00009bda8 pc=0x122495968
+runtime.selectgo(0xc00009bf20, 0xc00009bf18, 0x898?, 0x0, 0xc00009bed7?, 0x1)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/select.go:351 +0x76c fp=0xc00009bee0 sp=0xc00009bdc0 pc=0x12246f6fc
+github.com/milvus-io/milvus/pkg/v2/util/syncutil.(*Future[...]).GetWithContext(0x0, {0x1277f12f0?, 0xc0013afe00})
+	/home/vmuser/milvus-loongarch-poc/src/pkg/util/syncutil/future.go:28 +0x64 fp=0xc00009bf40 sp=0xc00009bee0 pc=0x124ded124
+github.com/milvus-io/milvus/internal/streamingcoord/server/balancer/balance.GetWithContext(...)
+	/home/vmuser/milvus-loongarch-poc/src/internal/streamingcoord/server/balancer/balance/singleton.go:17
+github.com/milvus-io/milvus/internal/coordinator/snmanager.(*StreamingNodeManager).execute(0xc001aef9e0)
+	/home/vmuser/milvus-loongarch-poc/src/internal/coordinator/snmanager/streaming_node_manager.go:175 +0x80 fp=0xc00009bfc8 sp=0xc00009bf40 pc=0x124dee140
+github.com/milvus-io/milvus/internal/coordinator/snmanager.newStreamingNodeManager.gowrap1()
+	/home/vmuser/milvus-loongarch-poc/src/internal/coordinator/snmanager/streaming_node_manager.go:31 +0x3c fp=0xc00009bfd8 sp=0xc00009bfc8 pc=0x124ded7ac
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc00009bfd8 sp=0xc00009bfd8 pc=0x12249f234
+created by github.com/milvus-io/milvus/internal/coordinator/snmanager.newStreamingNodeManager in goroutine 1
+	/home/vmuser/milvus-loongarch-poc/src/internal/coordinator/snmanager/streaming_node_manager.go:31 +0x1cc
+
+goroutine 180 gp=0xc001414000 m=nil [select, locked to thread]:
+runtime.gopark(0xc0000a1fb0?, 0x2?, 0x40?, 0xd8?, 0xc0000a1f9c?)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/proc.go:460 +0xd8 fp=0xc0000a1e38 sp=0xc0000a1e20 pc=0x122495968
+runtime.selectgo(0xc0000a1fb0, 0xc0000a1f98, 0xc000178120?, 0x0, 0x0?, 0x1)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/select.go:351 +0x76c fp=0xc0000a1f58 sp=0xc0000a1e38 pc=0x12246f6fc
+runtime.ensureSigM.func1()
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/signal_unix.go:1085 +0x198 fp=0xc0000a1fd8 sp=0xc0000a1f58 pc=0x12248eab8
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc0000a1fd8 sp=0xc0000a1fd8 pc=0x12249f234
+created by runtime.ensureSigM in goroutine 1
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/signal_unix.go:1068 +0xd8
+
+goroutine 129 gp=0xc001414a80 m=7 mp=0xc000101008 [syscall]:
+runtime.notetsleepg(0x12ac69100, 0xffffffffffffffff)
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/lock_futex.go:123 +0x34 fp=0xc0000a0fa8 sp=0xc0000a0f88 pc=0x122424914
+os/signal.signal_recv()
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/sigqueue.go:152 +0x40 fp=0xc0000a0fc0 sp=0xc0000a0fa8 pc=0x122498180
+os/signal.loop()
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/os/signal/signal_unix.go:23 +0x24 fp=0xc0000a0fd8 sp=0xc0000a0fc0 pc=0x122576614
+runtime.goexit({})
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/runtime/asm_loong64.s:700 +0x4 fp=0xc0000a0fd8 sp=0xc0000a0fd8 pc=0x12249f234
+created by os/signal.Notify.func1.1 in goroutine 1
+	/home/vmuser/milvus-loongarch-poc/tools/go/src/os/signal/signal.go:152 +0x28
+timeout: 被监视的命令已核心转储

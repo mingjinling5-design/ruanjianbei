@@ -1,0 +1,12 @@
+--- conanfile.py
++++ conanfile.py
+@@ -73,5 +73,9 @@
+     def build(self):
+         apply_conandata_patches(self)
++        if str(self.settings.arch) == "loongarch64":
++            config_dir = os.path.join(self.source_folder, "build-aux")
++            copy(self, "config.guess", src="/usr/share/automake-1.16", dst=config_dir)
++            copy(self, "config.sub", src="/usr/share/automake-1.16", dst=config_dir)
+         autotools = Autotools(self)
+         autotools.configure()
+         autotools.make()
