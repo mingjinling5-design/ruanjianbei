@@ -142,6 +142,9 @@ aifix:
         language: ${OCR_SPACE_LANGUAGE:chs}
         engine: ${OCR_SPACE_ENGINE:2}
         timeout: ${OCR_SPACE_TIMEOUT_SECONDS:30}
+  task:
+    concurrency: ${AIFIX_TASK_CONCURRENCY:4}
+    queue-capacity: ${AIFIX_TASK_QUEUE_CAPACITY:200}
   rag:
     intent-classification:
       enabled: ${AIFIX_RAG_INTENT_CLASSIFICATION_ENABLED:true}

@@ -23,6 +23,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -50,6 +52,7 @@ public class DocumentIndexingService {
     private final List<DocumentImageExtractor> imageExtractors;
     private final ObjectMapper objectMapper;
     private KnowledgeGraphService knowledgeGraphService;
+    private DocumentIndexingAsyncService documentIndexingAsyncService;
 
     public DocumentIndexingService(
             KnowledgeDocumentMapper documentMapper,
@@ -78,6 +81,11 @@ public class DocumentIndexingService {
     @Autowired(required = false)
     void setKnowledgeGraphService(KnowledgeGraphService knowledgeGraphService) {
         this.knowledgeGraphService = knowledgeGraphService;
+    }
+
+    @Autowired(required = false)
+    void setDocumentIndexingAsyncService(DocumentIndexingAsyncService documentIndexingAsyncService) {
+        this.documentIndexingAsyncService = documentIndexingAsyncService;
     }
 
     @Transactional
@@ -122,14 +130,32 @@ public class DocumentIndexingService {
         document.setParseStatus("PARSED");
         document.setChunkCount(chunks.size());
         documentMapper.updateById(document);
-        if (knowledgeGraphService != null) {
-            try {
-                Map<String, Object> graph = knowledgeGraphService.rebuildDocument(documentId);
-                log.info("Rebuilt knowledge graph for document {}: {} entities, {} relations",
-                        documentId, graph.get("entityCount"), graph.get("relationCount"));
-            } catch (Exception exception) {
-                log.warn("Knowledge graph rebuild failed for document {}: {}", documentId, exception.getMessage());
+        scheduleKnowledgeGraphRebuild(documentId);
+    }
+
+    private void scheduleKnowledgeGraphRebuild(Long documentId) {
+        if (knowledgeGraphService == null) {
+            return;
+        }
+        if (documentIndexingAsyncService != null) {
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        documentIndexingAsyncService.rebuildKnowledgeGraph(documentId);
+                    }
+                });
+            } else {
+                documentIndexingAsyncService.rebuildKnowledgeGraph(documentId);
             }
+            return;
+        }
+        try {
+            Map<String, Object> graph = knowledgeGraphService.rebuildDocument(documentId);
+            log.info("Rebuilt knowledge graph for document {}: {} entities, {} relations",
+                    documentId, graph.get("entityCount"), graph.get("relationCount"));
+        } catch (Exception exception) {
+            log.warn("Knowledge graph rebuild failed for document {}: {}", documentId, exception.getMessage());
         }
     }
 
@@ -142,7 +168,6 @@ public class DocumentIndexingService {
                 .toList();
     }
 
-    @Transactional
     public void describeImage(Long imageId) throws Exception {
         existingImage(imageId);
         knowledgeDocumentImageService.regenerateDescription(imageId);

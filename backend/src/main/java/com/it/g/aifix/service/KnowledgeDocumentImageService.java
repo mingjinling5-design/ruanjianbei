@@ -1,6 +1,10 @@
 package com.it.g.aifix.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.support.TransactionTemplate;
 import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.config.StorageProperties;
 import com.it.g.aifix.domain.VectorStatus;
@@ -38,17 +42,22 @@ public class KnowledgeDocumentImageService {
     private final ImageDescriptionService imageDescriptionService;
     private final ImageVectorIndexService imageVectorIndexService;
     private final StorageProperties storageProperties;
+    private final TransactionTemplate transactionTemplate;
 
     public KnowledgeDocumentImageService(
             KnowledgeDocumentImageMapper imageMapper,
             ImageDescriptionService imageDescriptionService,
             ImageVectorIndexService imageVectorIndexService,
-            StorageProperties storageProperties
+            StorageProperties storageProperties,
+            PlatformTransactionManager transactionManager
     ) {
         this.imageMapper = imageMapper;
         this.imageDescriptionService = imageDescriptionService;
         this.imageVectorIndexService = imageVectorIndexService;
         this.storageProperties = storageProperties;
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setPropagationBehavior(Propagation.REQUIRES_NEW.value());
+        this.transactionTemplate = template;
     }
 
     @Transactional
@@ -133,32 +142,71 @@ public class KnowledgeDocumentImageService {
         }
     }
 
-    @Transactional
     public KnowledgeDocumentImageResponse regenerateDescription(Long imageId) {
-        KnowledgeDocumentImage image = getById(imageId);
-        image.setParseStatus(PARSE_STATUS_DESCRIBING);
-        image.setErrorMessage(null);
-        imageMapper.updateById(image);
+        KnowledgeDocumentImage image = claimDescribing(imageId);
+        if (image == null) {
+            // Another invocation is already describing this image (or the image was deleted):
+            // keep the current state and do not start a duplicate vision call.
+            return getResponseById(imageId);
+        }
 
         try {
             String imageInput = toModelImageInput(image);
             String description = imageDescriptionService.describe(imageInput, IMAGE_DESCRIPTION_PROMPT);
             String normalizedDescription = truncateUtf8(description == null ? "" : description.strip(), TEXT_COLUMN_SAFE_BYTES);
+            completeDescription(imageId, normalizedDescription, resolveImageType(normalizedDescription));
+            return getResponseById(imageId);
+        } catch (Exception exception) {
+            failDescription(imageId, exception);
+            String message = exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
+            throw BusinessException.internalError("Image description generation failed: " + truncate(message, 300));
+        }
+    }
+
+    private KnowledgeDocumentImage claimDescribing(Long imageId) {
+        return transactionTemplate.execute(status -> {
+            UpdateWrapper<KnowledgeDocumentImage> wrapper = new UpdateWrapper<>();
+            wrapper.eq("id", imageId)
+                    .eq("deleted", 0)
+                    .and(condition -> condition.ne("parse_status", PARSE_STATUS_DESCRIBING).or().isNull("parse_status"))
+                    .set("parse_status", PARSE_STATUS_DESCRIBING)
+                    .set("error_message", null);
+            int updated = imageMapper.update(null, wrapper);
+            if (updated != 1) {
+                return null;
+            }
+            return imageMapper.selectById(imageId);
+        });
+    }
+
+    private KnowledgeDocumentImage completeDescription(Long imageId, String description, String imageType) {
+        return transactionTemplate.execute(status -> {
+            KnowledgeDocumentImage image = imageMapper.selectById(imageId);
+            if (image == null) {
+                return null;
+            }
+            String normalizedDescription = truncateUtf8(description == null ? "" : description.strip(), TEXT_COLUMN_SAFE_BYTES);
             image.setDescription(normalizedDescription);
-            image.setImageType(resolveImageType(normalizedDescription));
+            image.setImageType(imageType);
             image.setSearchableText(truncateUtf8(buildSearchableText(image, normalizedDescription), TEXT_COLUMN_SAFE_BYTES));
             image.setVectorStatus(VectorStatus.NOT_INDEXED);
             image.setParseStatus(PARSE_STATUS_PARSED);
             image.setErrorMessage(null);
             imageMapper.updateById(image);
-            return toResponse(image);
-        } catch (Exception exception) {
+            return image;
+        });
+    }
+
+    private void failDescription(Long imageId, Exception exception) {
+        transactionTemplate.executeWithoutResult(status -> {
+            KnowledgeDocumentImage image = imageMapper.selectById(imageId);
+            if (image == null) {
+                return;
+            }
             image.setParseStatus(PARSE_STATUS_DESCRIPTION_FAILED);
             image.setErrorMessage(truncate(exception.getMessage(), ERROR_MESSAGE_MAX_LENGTH));
             imageMapper.updateById(image);
-            String message = exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
-            throw BusinessException.internalError("Image description generation failed: " + truncate(message, 300));
-        }
+        });
     }
 
     @Transactional
