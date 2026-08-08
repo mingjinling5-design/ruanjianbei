@@ -13,6 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -48,8 +49,88 @@ public class ImageVectorIndexService {
                 .orderByAsc(KnowledgeDocumentImage::getPageNo)
                 .orderByAsc(KnowledgeDocumentImage::getImageIndex)
                 .orderByAsc(KnowledgeDocumentImage::getId));
+        indexImages(images);
+    }
+
+    /**
+     * 批量索引图片向量：一次批量 embedding（失败时逐条回退），逐条写入图片向量集合，
+     * 失败条目记录具体 imageId 与错误信息后继续，不整体丢失。
+     */
+    public void indexImages(List<KnowledgeDocumentImage> images) {
+        if (images == null || images.isEmpty()) {
+            return;
+        }
+        List<KnowledgeDocumentImage> candidates = new ArrayList<>(images.size());
         for (KnowledgeDocumentImage image : images) {
-            indexImage(image);
+            if (image == null || image.getId() == null) {
+                continue;
+            }
+            String vectorText = vectorText(image);
+            if (vectorText.isBlank()) {
+                image.setVectorId(null);
+                image.setVectorStatus(VectorStatus.NOT_INDEXED);
+                image.setErrorMessage(null);
+                imageMapper.updateById(image);
+                continue;
+            }
+            KnowledgeDocument document = documentMapper.selectById(image.getDocumentId());
+            if (document == null || Integer.valueOf(1).equals(document.getDeleted())) {
+                markFailed(image, "Knowledge document does not exist");
+                continue;
+            }
+            image.setVectorStatus(VectorStatus.INDEXING);
+            image.setErrorMessage(null);
+            imageMapper.updateById(image);
+            candidates.add(image);
+        }
+        if (candidates.isEmpty()) {
+            return;
+        }
+
+        List<String> texts = candidates.stream().map(this::vectorText).toList();
+        List<List<Double>> embeddings = null;
+        try {
+            embeddings = embeddingModelService.embedTexts(texts);
+        } catch (Exception batchException) {
+            log.warn("Batch image embedding failed for {} images: {}; falling back to per-image embedding",
+                    texts.size(), messageOf(batchException));
+        }
+
+        for (int index = 0; index < candidates.size(); index++) {
+            KnowledgeDocumentImage image = candidates.get(index);
+            List<Double> embedding = embeddings != null && index < embeddings.size()
+                    ? embeddings.get(index)
+                    : null;
+            if (embedding == null || embedding.isEmpty()) {
+                try {
+                    embedding = embeddingModelService.embedText(vectorText(image));
+                } catch (Exception embeddingException) {
+                    log.warn("Failed to embed image {}: {}", image.getId(), messageOf(embeddingException));
+                    markFailed(image, embeddingException.getMessage());
+                    continue;
+                }
+            }
+            if (embedding == null || embedding.isEmpty()) {
+                markFailed(image, "Empty image embedding");
+                continue;
+            }
+
+            KnowledgeDocument document = documentMapper.selectById(image.getDocumentId());
+            if (document == null || Integer.valueOf(1).equals(document.getDeleted())) {
+                markFailed(image, "Knowledge document does not exist");
+                continue;
+            }
+            try {
+                String vectorId = buildVectorId(image.getId());
+                imageVectorStoreService.upsertImage(document, image, embedding, vectorText(image), vectorId);
+                image.setVectorId(vectorId);
+                image.setVectorStatus(VectorStatus.INDEXED);
+                image.setErrorMessage(null);
+                imageMapper.updateById(image);
+            } catch (Exception exception) {
+                log.warn("Failed to index image vector for image {}", image.getId(), exception);
+                markFailed(image, exception.getMessage());
+            }
         }
     }
 
@@ -126,6 +207,12 @@ public class ImageVectorIndexService {
             throw new BusinessException("Image id is required");
         }
         return "img-" + imageId;
+    }
+
+    private String messageOf(Exception exception) {
+        return exception == null || exception.getMessage() == null
+                ? (exception == null ? "unknown" : exception.getClass().getSimpleName())
+                : exception.getMessage();
     }
 
     private String truncate(String value) {

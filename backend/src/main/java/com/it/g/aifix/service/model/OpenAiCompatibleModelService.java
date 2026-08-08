@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ForkJoinPool;
@@ -137,6 +138,60 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
             List<Double> result = new ArrayList<>(embedding.size());
             for (JsonNode val : embedding) {
                 result.add(val.asDouble());
+            }
+            return result;
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BusinessException(500, "向量模型服务暂时不可用");
+        }
+    }
+
+
+    @Override
+    public List<List<Double>> embedTexts(List<String> texts) {
+        if (texts == null || texts.isEmpty()) {
+            return List.of();
+        }
+        String apiKey = resolveApiKey();
+        String baseUrl = resolveBaseUrl();
+        String model = resolveEmbeddingModel();
+
+        ArrayNode input = objectMapper.createArrayNode();
+        for (String text : texts) {
+            input.add(text == null ? "" : text);
+        }
+        ObjectNode body = objectMapper.createObjectNode();
+        body.put("model", model);
+        body.set("input", input);
+
+        String response = httpPost(baseUrl + "/embeddings", apiKey, body.toString(), false);
+
+        try {
+            JsonNode root = objectMapper.readTree(response);
+            JsonNode data = root.get("data");
+            if (data == null || !data.isArray() || data.isEmpty()) {
+                throw new BusinessException(500, "向量模型未返回 embedding 结果");
+            }
+            Map<Integer, JsonNode> byIndex = new TreeMap<>();
+            for (JsonNode item : data) {
+                int index = item.path("index").asInt(-1);
+                if (index >= 0) {
+                    byIndex.put(index, item);
+                }
+            }
+            List<List<Double>> result = new ArrayList<>(texts.size());
+            for (int i = 0; i < texts.size(); i++) {
+                JsonNode item = byIndex.get(i);
+                JsonNode embedding = item == null ? null : item.get("embedding");
+                if (embedding == null || !embedding.isArray()) {
+                    throw new BusinessException(500, "向量模型未返回 embedding 结果");
+                }
+                List<Double> vector = new ArrayList<>(embedding.size());
+                for (JsonNode val : embedding) {
+                    vector.add(val.asDouble());
+                }
+                result.add(vector);
             }
             return result;
         } catch (BusinessException e) {
@@ -453,7 +508,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         }
     }
 
-    private String httpPost(String url, String apiKey, String bodyJson, boolean stream) {
+    protected String httpPost(String url, String apiKey, String bodyJson, boolean stream) {
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(30))
                 .build();

@@ -109,21 +109,123 @@ public class MilvusVectorStoreService implements VectorStoreService {
             throw new BusinessException("知识库文档不存在，无法写入向量库");
         }
 
-        List<VectorRow> rows = new ArrayList<>(chunks.size());
-        for (KnowledgeDocumentChunk chunk : chunks) {
-            if (chunk.getChunkText() == null || chunk.getChunkText().isBlank()) {
-                continue;
-            }
-            List<Double> embedding = embeddingModelService.embedText(chunk.getChunkText());
-            ensureCollection(embedding.size());
-            String vectorId = buildVectorId(documentId, chunk.getChunkIndex());
-            rows.add(new VectorRow(chunk, vectorId, embedding));
-        }
-
+        List<VectorRow> rows = embedChunks(chunks);
         if (rows.isEmpty()) {
             throw new BusinessException("有效文档分块为空，无法写入向量库");
         }
 
+        List<VectorRow> failedRows = upsertRows(document, rows);
+        Set<Long> failedChunkIds = failedRows.stream()
+                .map(row -> row.chunk().getId())
+                .collect(Collectors.toSet());
+
+        for (VectorRow row : rows) {
+            if (failedChunkIds.contains(row.chunk().getId())) {
+                continue;
+            }
+            KnowledgeDocumentChunk chunk = row.chunk();
+            chunk.setVectorId(row.vectorId());
+            chunk.setVectorStatus(VectorStatus.INDEXED);
+            chunkMapper.updateById(chunk);
+        }
+
+        if (!failedRows.isEmpty()) {
+            String failedDetails = failedRows.stream()
+                    .map(row -> "chunkId=" + row.chunk().getId()
+                            + "(index=" + row.chunk().getChunkIndex() + ")")
+                    .collect(Collectors.joining(", "));
+            throw new BusinessException("Milvus upsert partially failed for document " + documentId + ": " + failedDetails);
+        }
+
+        document.setVectorStatus(VectorStatus.INDEXED);
+        document.setVectorCollection(milvusProperties.resolvedCollection());
+        document.setVectorDocKey("doc-" + documentId);
+        documentMapper.updateById(document);
+    }
+
+    /**
+     * 批量生成 chunk 向量：优先一次批量 embedding；批量失败时逐条回退，
+     * 失败条目记录具体 chunkId/chunkIndex 后跳过，不因单条失败丢失整篇索引。
+     */
+    List<VectorRow> embedChunks(List<KnowledgeDocumentChunk> chunks) {
+        List<KnowledgeDocumentChunk> candidates = new ArrayList<>(chunks.size());
+        for (KnowledgeDocumentChunk chunk : chunks) {
+            if (chunk.getChunkText() != null && !chunk.getChunkText().isBlank()) {
+                candidates.add(chunk);
+            } else {
+                log.warn("Skipping blank chunk id={} index={} for document {}",
+                        chunk.getId(), chunk.getChunkIndex(), chunk.getDocumentId());
+            }
+        }
+        if (candidates.isEmpty()) {
+            return List.of();
+        }
+
+        List<String> texts = candidates.stream()
+                .map(KnowledgeDocumentChunk::getChunkText)
+                .toList();
+        List<List<Double>> embeddings = null;
+        try {
+            embeddings = embeddingModelService.embedTexts(texts);
+        } catch (Exception batchException) {
+            log.warn("Batch embedding failed for document {} ({} chunks): {}; falling back to per-chunk embedding",
+                    candidates.get(0).getDocumentId(), texts.size(), messageOf(batchException));
+        }
+
+        List<VectorRow> rows = new ArrayList<>(candidates.size());
+        for (int index = 0; index < candidates.size(); index++) {
+            KnowledgeDocumentChunk chunk = candidates.get(index);
+            List<Double> embedding = embeddings != null && index < embeddings.size()
+                    ? embeddings.get(index)
+                    : null;
+            if (embedding == null || embedding.isEmpty()) {
+                try {
+                    embedding = embeddingModelService.embedText(chunk.getChunkText());
+                } catch (Exception embeddingException) {
+                    log.error("Failed to embed chunk id={} index={} for document {}: {}",
+                            chunk.getId(), chunk.getChunkIndex(), chunk.getDocumentId(), messageOf(embeddingException));
+                    continue;
+                }
+            }
+            if (embedding == null || embedding.isEmpty()) {
+                log.warn("Empty embedding for chunk id={} index={} of document {}; skipped",
+                        chunk.getId(), chunk.getChunkIndex(), chunk.getDocumentId());
+                continue;
+            }
+            rows.add(new VectorRow(chunk, buildVectorId(chunk.getDocumentId(), chunk.getChunkIndex()), embedding));
+        }
+        return rows;
+    }
+
+    /**
+     * 批量 upsert 到 Milvus；批量请求失败时逐条回退并记录失败 chunk，成功条目不回滚丢失。
+     */
+    List<VectorRow> upsertRows(KnowledgeDocument document, List<VectorRow> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        try {
+            ensureCollection(rows.get(0).embedding().size());
+            upsertRowsInMilvus(document, rows);
+            return List.of();
+        } catch (Exception bulkException) {
+            log.warn("Bulk Milvus upsert failed for document {} ({} chunks): {}; falling back to per-row upsert",
+                    document.getId(), rows.size(), messageOf(bulkException));
+            List<VectorRow> failedRows = new ArrayList<>();
+            for (VectorRow row : rows) {
+                try {
+                    upsertRowsInMilvus(document, List.of(row));
+                } catch (Exception rowException) {
+                    log.error("Failed to upsert chunk id={} index={} for document {}: {}",
+                            row.chunk().getId(), row.chunk().getChunkIndex(), document.getId(), messageOf(rowException));
+                    failedRows.add(row);
+                }
+            }
+            return failedRows;
+        }
+    }
+
+    protected void upsertRowsInMilvus(KnowledgeDocument document, List<VectorRow> rows) {
         var upsertBuilder = UpsertReq.builder()
                 .collectionName(milvusProperties.resolvedCollection())
                 .data(rows.stream()
@@ -133,18 +235,12 @@ public class MilvusVectorStoreService implements VectorStoreService {
             upsertBuilder.databaseName(milvusProperties.resolvedDatabase());
         }
         client().upsert(upsertBuilder.build());
+    }
 
-        for (VectorRow row : rows) {
-            KnowledgeDocumentChunk chunk = row.chunk();
-            chunk.setVectorId(row.vectorId());
-            chunk.setVectorStatus(VectorStatus.INDEXED);
-            chunkMapper.updateById(chunk);
-        }
-
-        document.setVectorStatus(VectorStatus.INDEXED);
-        document.setVectorCollection(milvusProperties.resolvedCollection());
-        document.setVectorDocKey("doc-" + documentId);
-        documentMapper.updateById(document);
+    private String messageOf(Exception exception) {
+        return exception == null || exception.getMessage() == null
+                ? (exception == null ? "unknown" : exception.getClass().getSimpleName())
+                : exception.getMessage();
     }
 
     @Override
@@ -306,7 +402,7 @@ public class MilvusVectorStoreService implements VectorStoreService {
         return score;
     }
 
-    private void ensureCollection(int vectorDimension) {
+    protected void ensureCollection(int vectorDimension) {
         if (vectorDimension <= 0) {
             throw new BusinessException("向量维度异常，无法初始化向量集合");
         }
@@ -727,7 +823,7 @@ public class MilvusVectorStoreService implements VectorStoreService {
         }
     }
 
-    private record VectorRow(KnowledgeDocumentChunk chunk, String vectorId, List<Double> embedding) {
+    record VectorRow(KnowledgeDocumentChunk chunk, String vectorId, List<Double> embedding) {
     }
 
     public record CollectionStatus(
