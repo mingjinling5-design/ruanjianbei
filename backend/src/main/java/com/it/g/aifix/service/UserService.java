@@ -152,6 +152,11 @@ public class UserService {
         if (user == null || Integer.valueOf(1).equals(user.getDeleted())) {
             throw new BusinessException("用户不存在");
         }
+        if (body.containsKey("status")
+                && !enabledStatus(body.get("status"))
+                && Objects.equals(UserContextHolder.get().userId(), user.getId())) {
+            throw new BusinessException("不能停用当前登录账号");
+        }
 
         Long previousTeamId = user.getTeamId();
         String previousGroupName = text(user.getGroupName(), "");

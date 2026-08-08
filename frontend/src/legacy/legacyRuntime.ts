@@ -1,5 +1,5 @@
 import type { Router } from 'vue-router'
-import * as echarts from 'echarts'
+import { echarts } from '@/charts/echarts'
 
 declare global {
   interface Window {

@@ -45,7 +45,7 @@ const userModules: TourModule[] = [
       { selector: 'main', title: '工作台整体流程', purpose: '把设备信息、故障描述、多模态材料和 智能建议组合成可执行检修流程。', action: '先选设备，再描述现象，最后发起诊断。不要跳过设备型号和现场参数。', success: '当前会话中显示正确设备和故障上下文。' },
       { selector: 'select, [data-device-selector]', title: '选择真实设备', purpose: '让智能系统使用正确的设备型号、状态和历史记录。', action: '从设备台账选择目标设备，核对名称、型号和区域。', success: '页面显示的设备与现场铭牌一致。', caution: '设备选择错误会导致知识引用和检修步骤偏离。' },
       { selector: 'textarea, input[placeholder*="故障"], input[placeholder*="问题"]', title: '描述故障现象', purpose: '给检索和诊断提供足够的可验证条件。', action: '写明报警码、温度、振动、电流、发生时间、工况和已采取措施。', success: '描述至少包含“设备 + 现象 + 参数或报警 + 时间/工况”。' },
-      { selector: '.chat-composer, button[type="submit"]', title: '提交诊断并核对依据', purpose: '获得带知识来源、风险提醒和处理步骤的建议。', action: '提交后先阅读风险提醒，再核对引用来源，最后决定是否生成或更新工单。', success: '建议包含可追溯知识来源，且高风险操作未被直接执行。', caution: '智能建议是辅助信息，涉及高风险作业必须按许可证和 标准作业指引 执行。' }
+      { selector: '.chat-composer, button[type="submit"]', title: '提交诊断并核对依据', purpose: '获得带知识来源、风险提醒和处理步骤的建议。', action: '提交后先阅读风险提醒，再核对引用来源，最后决定是否生成或更新工单。', success: '建议包含可追溯知识来源，且高风险操作未被直接执行。', caution: '智能建议是辅助信息，涉及高风险作业必须按许可证和现场安全规程执行。' }
     ]
   },
   {
@@ -74,11 +74,10 @@ const userModules: TourModule[] = [
     ]
   },
   {
-    id: 'user-workorder-detail', title: '工单现场闭环', summary: '完成接单、安全许可、标准作业指引、备件、维修历史和提交确认。', route: '/user/tasks', icon: 'fa-screwdriver-wrench',
+    id: 'user-workorder-detail', title: '工单现场闭环', summary: '完成接单、安全许可、备件、维修历史和提交确认。', route: '/user/tasks', icon: 'fa-screwdriver-wrench',
     steps: [
       { selector: '#acceptOrderBtn', navigateFromSelector: 'a[href*="workorder-detail"]', detailRoutePrefix: '/user/workorder-detail', emptyHint: '当前任务中心暂无可演示工单。请先由管理员创建并分派一条工单，再重新开始本章节。', title: '先接单并核对责任', purpose: '确认当前工单确实分派给本人，并启动设备检修状态。', action: '进入任一待接单工单，核对设备、班组、优先级和 服务时限 后点击“接单”。', success: '工单进入“处理中”，设备显示“检修中”。', caution: '本章节需要从任务中心打开一条真实工单后继续。' },
       { selector: '#submitSafetyPermitBtn', navigateFromSelector: 'a[href*="workorder-detail"]', detailRoutePrefix: '/user/workorder-detail', emptyHint: '当前没有可打开的工单详情，因此无法演示安全作业许可证。', title: '高风险作业许可证', purpose: '记录停机断电、挂牌上锁、零能量验证、个人防护装备、签名和现场证据。', action: '逐项确认后提交许可证，等待管理员复核；批准前不得开始高风险操作。', success: '许可证状态变为“待复核”或“已批准”。' },
-      { selector: '#sopSteps', navigateFromSelector: 'a[href*="workorder-detail"]', detailRoutePrefix: '/user/workorder-detail', emptyHint: '当前没有可打开的工单详情，因此无法演示步骤化 标准作业指引。', title: '按型号执行 标准作业指引', purpose: '使用设备型号和检修等级对应的标准作业步骤。', action: '加载 标准作业指引，逐步勾选完成项、安全确认并填写检测数据。', success: '所有必填步骤完成并成功提交 标准作业指引 记录。' },
       { selector: '#workOrderSparePart', navigateFromSelector: 'a[href*="workorder-detail"]', detailRoutePrefix: '/user/workorder-detail', emptyHint: '当前没有可打开的工单详情，因此无法演示备件领用与退库。', title: '领用与退回设备备件', purpose: '从管理员配置的设备物料清单中选择适配备件并同步库存。', action: '选择备件、领用数量和用途；剩余材料使用“退库”，不能超过尚未退回数量。', success: '流水显示领用/退库前后库存和本工单编号。' },
       { selector: '#saveMaintenanceEventBtn', navigateFromSelector: 'a[href*="workorder-detail"]', detailRoutePrefix: '/user/workorder-detail', emptyHint: '当前没有可打开的工单详情，因此无法演示维修历史归档。', title: '维修历史与提交确认', purpose: '形成 平均故障间隔、平均修复时间、停机时间和可审核的处理结论。', action: '填写故障模式、根因、维修动作、复测结果和起止时间，然后归档。', success: '工单进入“待确认”，管理员可以完成最终闭环。', caution: '维修人员不能直接关闭工单，必须由管理员确认结果。' }
     ]
@@ -86,7 +85,7 @@ const userModules: TourModule[] = [
   {
     id: 'user-device-detail', title: '设备检测与维护协同', summary: '录入检测值并查看管理员维护计划、工单和可靠性指标。', route: '/user/devices', icon: 'fa-chart-line',
     steps: [
-      { selector: '#measurementForm', navigateFromSelector: 'a[href*="device-detail"]', detailRoutePrefix: '/user/device-detail', emptyHint: '当前设备台账暂无可演示设备。请先由管理员建立设备档案，再重新开始本章节。', title: '录入真实检测值', purpose: '让健康分基于温度、振动、电流等真实测量，而不是固定状态估算。', action: '从设备台账进入详情，填写指标名称、编码、数值、单位、上下限和说明。', success: '提交后趋势和健康状态更新，数据来源显示真实检测。' },
+      { selector: '#measurementForm', navigateFromSelector: 'a[href*="device-detail"]', detailRoutePrefix: '/user/device-detail', emptyHint: '当前设备台账暂无可演示设备。请先由管理员建立设备档案，再重新开始本章节。', title: '录入真实检测值', purpose: '让健康分基于温度、振动、电流等真实测量，并结合设备状态、检修和保养台账。', action: '从设备台账进入详情，填写指标名称、编码、数值、单位、上下限和说明。', success: '提交后趋势和健康状态更新，评分来源会明确显示检测数据与台账数据。' },
       { selector: '#maintenancePlanList', navigateFromSelector: 'a[href*="device-detail"]', detailRoutePrefix: '/user/device-detail', emptyHint: '当前没有可打开的设备详情，因此无法演示维护计划。', title: '查看管理员维护计划', purpose: '了解周期、检修等级、责任班组和下次执行时间。', action: '核对当前设备是否有启用计划，以及计划责任人是否为本人。', success: '能够找到下次维护日期和对应自动工单。' },
       { selector: '#reliabilityStats', navigateFromSelector: 'a[href*="device-detail"]', detailRoutePrefix: '/user/device-detail', emptyHint: '当前没有可打开的设备详情，因此无法演示可靠性指标。', title: '可靠性与设备物料清单', purpose: '利用平均故障间隔、平均修复时间、停机时间和库存判断维修重点。', action: '结合历史故障与库存不足提醒，提前反馈备件或维护周期问题。', success: '能够解释设备的主要可靠性风险。' }
     ]
@@ -105,7 +104,7 @@ const adminModules: TourModule[] = [
   {
     id: 'admin-overview', title: '管理总览', summary: '掌握待审核、开放工单、服务时限、异常设备和班组负载。', route: '/admin/overview', icon: 'fa-gauge-high',
     steps: [
-      { selector: 'nav', title: '后台主导航', purpose: '在审核、工单、知识、设备、用户和日志之间切换。', action: '使用顶部菜单进入治理区域；运维功能从“运维驾驶舱”进入。', success: '能够找到七个后台主模块和运维驾驶舱。' },
+      { selector: 'nav', title: '后台主导航', purpose: '在审核、工单、知识、设备、用户和日志之间切换。', action: '使用顶部一级标签进入治理区域，再通过二级标签进入运维和专业操作。', success: '能够找到七个后台主模块，并能识别二级业务入口。' },
       { selector: '#overview .metric-card', title: '关键指标', purpose: '快速识别待审核、打开工单、时限风险、异常设备和闭环率。', action: '点击有风险的指标直接跳转到对应列表，不要只查看数字。', success: '能够从指标进入具体待办。' },
       { selector: '#priorityQueueList, #overview', title: '优先处置队列', purpose: '按超时、优先级和进度确定管理顺序。', action: '先处理安全风险和超时工单，再处理知识审核和一般异常。', success: '能解释当前第一优先事项及原因。' },
       { selector: '#teamLoadPanel, #riskHotspotPanel', title: '班组负载与风险热区', purpose: '发现人员负荷不均、区域异常聚集和维护资源不足。', action: '结合工单数量、服务时限 和设备异常决定转派、补充班组或调整维护计划。', success: '能够指出需要重点关注的班组或区域。' }
@@ -149,7 +148,7 @@ const adminModules: TourModule[] = [
       { selector: 'form', title: '创建维护计划', purpose: '把周期保养转化为可自动执行的真实任务。', action: '选择设备、周期、等级、下次执行时间、班组、责任人、优先级和作业说明。', success: '计划保存后设备下次维护日期同步。' },
       { selector: 'form select', title: '班组与责任人联动', purpose: '防止计划指向不存在、停用或不属于班组的人员。', action: '必须先选班组，再从班组内启用人员中选择责任人。', success: '责任人与班组一致，自动工单可被维修人员收到。' },
       { selector: 'table', title: '周期计划与自动工单', purpose: '查看下次执行、最近工单、状态和计划是否启用。', action: '需要立即验证时点击“生成到期工单”；修改周期后核对新的下次执行时间。', success: '到期计划只生成一次工单，工单显示真实班组和责任人。' },
-        { selector: 'section:last-of-type', title: '可靠性指标辅助决策', purpose: '用平均故障间隔、平均修复时间、停机和重复故障率调整周期。', action: '高频故障或平均故障间隔下降时缩短周期，并检查备件库存和标准作业指引。', success: '维护周期有历史数据依据，而不是固定经验值。' }
+        { selector: 'section:last-of-type', title: '可靠性指标辅助决策', purpose: '用平均故障间隔、平均修复时间、停机和重复故障率调整周期。', action: '高频故障或平均故障间隔下降时缩短周期，并检查备件库存和关联维修知识。', success: '维护周期有历史数据依据，而不是固定经验值。' }
     ]
   },
   {
@@ -190,14 +189,6 @@ const adminModules: TourModule[] = [
       { selector: '#users', title: '用户权限表', purpose: '查看账号、姓名、角色、班组、联系方式和启停状态。', action: '使用真实人员账号，不要多人共享同一维修账号。', success: '每名维修人员都有独立账号和正确角色。' },
       { selector: '#users [data-admin-user-edit], #users', title: '编辑角色与班组', purpose: '让管理员功能和维修人员任务范围保持一致。', action: '维修人员必须加入真实班组；管理员不应被错误分派维修任务。', success: '保存后班组页面和工单分派显示一致。' },
       { selector: '#users [data-user-toggle], #users', title: '停用与密码重置', purpose: '安全处理离岗、账号异常或忘记密码。', action: '停用前先转派开放工单并更换维护计划责任人；需要重置密码时由管理员在用户管理中执行，并通知本人及时修改。', success: '停用、角色变更或密码重置后，该用户的旧登录会话立即失效。', caution: '系统仅支持管理员和维修人员两种正式角色，不使用审核员或共享账号。' }
-    ]
-  },
-  {
-    id: 'admin-quality', title: '检索质量回归', summary: '查看固定用例的通过率、关键词覆盖、来源覆盖和失败明细。', route: '/admin/quality', icon: 'fa-flask-vial',
-    steps: [
-      { selector: '.latest-strip, .quality-main', title: '最新质量结论', purpose: '确认当前知识检索在固定用例集上是否达到验收门槛。', action: '先看最新结果、通过用例数、通过率和完成时间；未通过时不要只刷新页面，应进入失败明细定位。', success: '能够说清本次回归是否通过以及采用的验收门槛。' },
-      { selector: '.runs-panel, .quality-main', title: '比较回归历史', purpose: '识别模型、知识或检索配置变化带来的质量波动。', action: '选择不同运行记录，比较通过率和失败数量；运行记录由后端脚本生成，页面不手工修改结果。', success: '能够找到最近一次质量下降发生在哪次运行。' },
-      { selector: '.detail-panel, .quality-main', title: '定位失败用例', purpose: '用具体 caseId、失败原因和耗时定位问题，而不是只看汇总数字。', action: '切换“仅失败”，检查关键词、来源和禁用文本等失败原因，再回到知识或检索配置修复。', success: '每个改进结论都有具体失败用例支持。' }
     ]
   },
   {

@@ -55,9 +55,6 @@ services:
         BACKEND_BASE_IMAGE: ${BACKEND_BASE_IMAGE:-m.daocloud.io/docker.io/library/eclipse-temurin:17-jre-jammy}
     container_name: aifix-backend
     restart: unless-stopped
-    dns:
-      - ${AIFIX_DNS_PRIMARY:-223.5.5.5}
-      - ${AIFIX_DNS_SECONDARY:-119.29.29.29}
     depends_on:
       mysql-setup:
         condition: service_completed_successfully

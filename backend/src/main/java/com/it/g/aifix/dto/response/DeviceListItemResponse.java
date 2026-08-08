@@ -26,7 +26,9 @@ public record DeviceListItemResponse(
         String lastInspectionAt,
         String nextMaintenanceAt,
         String attachmentOriginalName,
-        String attachmentUrl
+        String attachmentUrl,
+        String description,
+        String updatedAt
 ) {
     public DeviceListItemResponse(
             Long id,
@@ -40,6 +42,6 @@ public record DeviceListItemResponse(
     ) {
         this(id, deviceCode, deviceName, model, type, manufacturer, level, status,
                 manufacturer, "", Integer.valueOf(1).equals(status) ? "运行中" : "停用",
-                "", "", "", "");
+                "", "", "", "", "", "");
     }
 }

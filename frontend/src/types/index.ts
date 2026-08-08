@@ -39,9 +39,17 @@ export interface RegisterRequest {
 
 export interface NotificationRow {
   id: string | number
-  type?: 'ANNOUNCEMENT' | 'SYSTEM_ALERT' | string
+  type?: 'ANNOUNCEMENT' | 'SYSTEM_ALERT' | 'MAINTENANCE_PLAN' | string
   announcementId?: string | number
   taskId?: string | number
+  maintenancePlanNotificationId?: string | number
+  planId?: string | number
+  workOrderId?: string | number
+  notificationType?: 'PLAN_ASSIGNMENT' | 'WORK_ORDER' | string
+  assignmentType?: 'USER' | 'TEAM' | string
+  planName?: string
+  deviceName?: string
+  actionPath?: string
   taskStatus?: string
   title?: string
   message?: string

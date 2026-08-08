@@ -90,7 +90,7 @@
 
   async function refreshItems() {
     if (!window.MaintenanceApi?.listKnowledge) return items;
-    const response = await window.MaintenanceApi.listKnowledge();
+    const response = await window.MaintenanceApi.listKnowledge({ reviewStatus: 'APPROVED' });
     const rows = unwrap(response);
     items = Array.isArray(rows) ? rows.map(normalizeKnowledgeItem) : [];
     window.KnowledgeBaseData.items = items;

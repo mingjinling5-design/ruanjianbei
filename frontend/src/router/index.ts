@@ -10,7 +10,6 @@ const AdminTeamsView = () => import('@/views/admin/AdminTeamsView.vue')
 const AdminSafetyPermitsView = () => import('@/views/admin/AdminSafetyPermitsView.vue')
 const AdminSparePartsView = () => import('@/views/admin/AdminSparePartsView.vue')
 const AdminMaintenancePlansView = () => import('@/views/admin/AdminMaintenancePlansView.vue')
-const AdminQualityRunsView = () => import('@/views/admin/AdminQualityRunsView.vue')
 const UserHomeCompleteView = () => import('@/views/user/UserHomeCompleteView.vue')
 const UserWorkbenchCompleteView = () => import('@/views/user/UserWorkbenchCompleteView.vue')
 const UserTasksCompleteView = () => import('@/views/user/UserTasksCompleteView.vue')
@@ -98,7 +97,6 @@ const router = createRouter({
     { path: '/admin/profile', name: 'AdminProfile', component: AdminCompleteView, meta: { role: 'admin', adminView: 'profile' } },
     { path: '/admin/settings', name: 'AdminSettings', component: AdminCompleteView, meta: { role: 'admin', adminView: 'settings' } },
     { path: '/admin/logs', name: 'AdminLogs', component: AdminCompleteView, meta: { role: 'admin', adminView: 'logs' } },
-    { path: '/admin/quality', name: 'AdminQualityRuns', component: AdminQualityRunsView, meta: { role: 'admin' } },
     { path: '/admin/operations', name: 'AdminOperations', component: AdminOperationsView, meta: { role: 'admin' } },
     { path: '/admin/orders/dispatch', name: 'AdminWorkDispatch', component: AdminWorkDispatchView, meta: { role: 'admin' } },
     { path: '/admin/users/teams', name: 'AdminTeams', component: AdminTeamsView, meta: { role: 'admin' } },

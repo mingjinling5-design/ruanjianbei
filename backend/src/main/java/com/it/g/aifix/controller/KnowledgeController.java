@@ -36,6 +36,7 @@ public class KnowledgeController {
      * 查询知识库列表。
      *
      * @param keyword 知识关键字
+     * @param reviewStatus 审核状态，可用于只返回已审核知识
      * @return 统一响应包装的知识库列表
      */
     @GetMapping
@@ -50,9 +51,11 @@ public class KnowledgeController {
     )
     public ApiResponse<List<KnowledgeListItemResponse>> list(
             @Parameter(description = "知识标题/文件名/来源类型关键字", example = "DX-2025")
-            @RequestParam(required = false) String keyword
+            @RequestParam(required = false) String keyword,
+            @Parameter(description = "审核状态", example = "APPROVED")
+            @RequestParam(required = false) String reviewStatus
     ) {
-        return ApiResponse.success(knowledgeDocumentService.listForMvp(keyword));
+        return ApiResponse.success(knowledgeDocumentService.listForMvp(keyword, reviewStatus));
     }
 
     @PostMapping("/upload")

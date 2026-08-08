@@ -10,8 +10,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -122,18 +124,40 @@ public class DeviceConditionService {
                 WHERE m.deleted = 0 AND m.device_id = ?
                 ORDER BY m.metric_code
                 """, deviceId, deviceId);
-        int score;
-        if (latest.isEmpty()) {
-            score = Integer.valueOf(1).equals(device.getStatus()) ? 78 : 45;
-        } else {
-            score = 100;
-            for (Map<String, Object> item : latest) {
-                String quality = text(item.get("quality"), "GOOD");
-                if ("ALERT".equals(quality)) score -= 22;
-                else if ("WARNING".equals(quality)) score -= 12;
-            }
-            score = Math.max(0, score);
+        ProfileAssessment profile = profileAssessment(device);
+        if (latest.isEmpty() && profile.score() != null) {
+            return profileHealth(device, profile);
         }
+        if (latest.isEmpty()) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("deviceId", device.getId());
+            result.put("deviceCode", device.getDeviceCode());
+            result.put("deviceName", device.getDeviceName());
+            result.put("score", null);
+            result.put("status", "NO_DATA");
+            result.put("riskLevel", "unknown");
+            result.put("dataMode", "NO_MEASUREMENT");
+            result.put("measurementCount", 0);
+            result.put("profileFactorCount", profile.factors().size());
+            result.put("profileFactors", profile.factors());
+            result.put("scoreComponents", scoreComponents(null, profile.score()));
+            result.put("indicators", List.of());
+            result.put("alerts", List.of());
+            result.put("recommendation", "暂无有效测量数据，不能判定设备健康风险，请录入温度、振动、电流或压力等现场测量值。");
+            result.put("updatedAt", device.getUpdatedAt());
+            return result;
+        }
+
+        int measurementScore = 100;
+        for (Map<String, Object> item : latest) {
+            String quality = text(item.get("quality"), "GOOD");
+            if ("ALERT".equals(quality)) measurementScore -= 22;
+            else if ("WARNING".equals(quality)) measurementScore -= 12;
+        }
+        measurementScore = Math.max(0, measurementScore);
+        int score = profile.score() == null
+                ? measurementScore
+                : combineScores(measurementScore, profile.score());
         String status = score >= 85 ? "HEALTHY" : score >= 60 ? "ATTENTION" : "RISK";
         String riskLevel = score >= 85 ? "low" : score >= 60 ? "medium" : "high";
         Map<String, Object> result = new LinkedHashMap<>();
@@ -143,12 +167,130 @@ public class DeviceConditionService {
         result.put("score", score);
         result.put("status", status);
         result.put("riskLevel", riskLevel);
-        result.put("dataMode", latest.isEmpty() ? "STATUS_FALLBACK" : "MEASUREMENT");
+        result.put("dataMode", profile.score() == null ? "MEASUREMENT" : "MEASUREMENT_AND_PROFILE");
+        result.put("measurementCount", latest.size());
+        result.put("assessedMeasurementCount", latest.size());
+        result.put("profileFactorCount", profile.factors().size());
+        result.put("profileFactors", profile.factors());
+        result.put("scoreComponents", scoreComponents(measurementScore, profile.score()));
+        result.put("healthBasis", healthBasis(profile.score() != null));
         result.put("indicators", latest);
         result.put("alerts", latest.stream().filter(item -> !"GOOD".equals(text(item.get("quality"), "GOOD"))).toList());
         result.put("recommendation", recommendation(status, latest));
-        result.put("updatedAt", latest.isEmpty() ? device.getUpdatedAt() : latest.get(0).get("measuredAt"));
+        result.put("updatedAt", latest.get(0).get("measuredAt"));
         return result;
+    }
+
+    private Map<String, Object> profileHealth(Device device, ProfileAssessment profile) {
+        int score = profile.score();
+        String status = score >= 85 ? "HEALTHY" : score >= 60 ? "ATTENTION" : "RISK";
+        String riskLevel = score >= 85 ? "low" : score >= 60 ? "medium" : "high";
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("deviceId", device.getId());
+        result.put("deviceCode", device.getDeviceCode());
+        result.put("deviceName", device.getDeviceName());
+        result.put("score", score);
+        result.put("status", status);
+        result.put("riskLevel", riskLevel);
+        result.put("dataMode", "PROFILE");
+        result.put("measurementCount", 0);
+        result.put("assessedMeasurementCount", 0);
+        result.put("profileFactorCount", profile.factors().size());
+        result.put("profileFactors", profile.factors());
+        result.put("scoreComponents", scoreComponents(null, score));
+        result.put("healthBasis", "依据运行状态、最近检修、下次保养等真实台账数据计算；补充说明文本不参与评分");
+        result.put("indicators", List.of());
+        result.put("alerts", List.of());
+        result.put("recommendation", profileRecommendation(status, profile));
+        result.put("updatedAt", device.getUpdatedAt());
+        return result;
+    }
+
+    private ProfileAssessment profileAssessment(Device device) {
+        List<Map<String, Object>> factors = new ArrayList<>();
+        Integer statusScore = runningStatusScore(device.getRunningStatus());
+        if (statusScore != null) {
+            factors.add(factor("RUNNING_STATUS", "运行状态", text(device.getRunningStatus(), ""), statusScore));
+        }
+        Integer inspectionScore = inspectionScore(device.getLastInspectionAt());
+        if (inspectionScore != null) {
+            factors.add(factor("LAST_INSPECTION", "最近检修", device.getLastInspectionAt(), inspectionScore));
+        }
+        Integer maintenanceScore = maintenanceScore(device.getNextMaintenanceAt());
+        if (maintenanceScore != null) {
+            factors.add(factor("NEXT_MAINTENANCE", "下次保养", device.getNextMaintenanceAt(), maintenanceScore));
+        }
+        boolean adverseStatus = statusScore != null && statusScore < 60;
+        Integer score = factors.size() >= 2 || adverseStatus
+                ? (int) Math.round(factors.stream()
+                .mapToInt(item -> ((Number) item.get("score")).intValue())
+                .average()
+                .orElse(0))
+                : null;
+        return new ProfileAssessment(score, factors);
+    }
+
+    private Map<String, Object> factor(String code, String name, Object value, int score) {
+        Map<String, Object> factor = new LinkedHashMap<>();
+        factor.put("code", code);
+        factor.put("name", name);
+        factor.put("value", value);
+        factor.put("score", score);
+        return factor;
+    }
+
+    private Integer runningStatusScore(String value) {
+        String status = text(value, "").toUpperCase(Locale.ROOT);
+        if (status.isBlank()) return null;
+        if (status.contains("异常") || status.contains("ABNORMAL") || status.contains("FAULT") || status.contains("ERROR")) return 35;
+        if (status.contains("停用") || status.contains("DISABLED") || status.contains("STOPPED")) return 45;
+        if (status.contains("检修") || status.contains("维修") || status.contains("MAINTENANCE") || status.contains("REPAIR")) return 65;
+        if (status.contains("运行") || status.contains("启用") || status.contains("RUNNING") || status.contains("ENABLED") || status.contains("NORMAL")) return 100;
+        return null;
+    }
+
+    private Integer inspectionScore(LocalDate inspectionDate) {
+        if (inspectionDate == null) return null;
+        long days = Math.max(0, ChronoUnit.DAYS.between(inspectionDate, LocalDate.now()));
+        if (days <= 30) return 100;
+        if (days <= 90) return 85;
+        if (days <= 180) return 65;
+        return 40;
+    }
+
+    private Integer maintenanceScore(LocalDate maintenanceDate) {
+        if (maintenanceDate == null) return null;
+        long days = ChronoUnit.DAYS.between(LocalDate.now(), maintenanceDate);
+        if (days < 0) return 25;
+        if (days <= 7) return 60;
+        if (days <= 30) return 85;
+        return 100;
+    }
+
+    private int combineScores(int measurementScore, int profileScore) {
+        return (int) Math.round(measurementScore * 0.7D + profileScore * 0.3D);
+    }
+
+    private Map<String, Object> scoreComponents(Integer measurementScore, Integer profileScore) {
+        Map<String, Object> components = new LinkedHashMap<>();
+        components.put("measurementScore", measurementScore);
+        components.put("profileScore", profileScore);
+        components.put("measurementWeight", measurementScore != null && profileScore != null ? 0.7D : measurementScore != null ? 1.0D : 0.0D);
+        components.put("profileWeight", profileScore != null && measurementScore != null ? 0.3D : profileScore != null ? 1.0D : 0.0D);
+        return components;
+    }
+
+    private String healthBasis(boolean includesProfile) {
+        return includesProfile
+                ? "最新检测指标占70%，运行状态、最近检修、下次保养台账数据占30%"
+                : "依据最新真实检测指标计算";
+    }
+
+    private String profileRecommendation(String status, ProfileAssessment profile) {
+        if ("RISK".equals(status)) return "台账信息显示设备存在异常或保养逾期，建议立即复核设备并创建检修工单。";
+        if (profile.factors().size() < 3) return "健康分已依据已登记的台账字段计算，建议补齐最近检修或下次保养日期以提高判断完整性。";
+        if ("ATTENTION".equals(status)) return "台账信息显示设备接近检修或保养风险，建议缩短巡检周期并关注最新检测指标。";
+        return "设备运行状态、检修和保养台账处于正常范围，建议继续按计划维护。";
     }
 
     public Map<String, Object> overview() {
@@ -159,15 +301,30 @@ public class DeviceConditionService {
         long healthy = rows.stream().filter(row -> "HEALTHY".equals(row.get("status"))).count();
         long attention = rows.stream().filter(row -> "ATTENTION".equals(row.get("status"))).count();
         long risk = rows.stream().filter(row -> "RISK".equals(row.get("status"))).count();
-        double average = rows.stream().mapToInt(row -> ((Number) row.get("score")).intValue()).average().orElse(0);
-        return Map.of(
-                "total", rows.size(),
-                "healthy", healthy,
-                "attention", attention,
-                "risk", risk,
-                "averageScore", Math.round(average),
-                "devices", rows
-        );
+        long noData = rows.stream().filter(row -> "NO_DATA".equals(row.get("status"))).count();
+        List<Integer> scores = rows.stream()
+                .map(row -> row.get("score"))
+                .filter(Number.class::isInstance)
+                .map(value -> ((Number) value).intValue())
+                .toList();
+        Object averageScore = scores.isEmpty()
+                ? null
+                : Math.round(scores.stream().mapToInt(Integer::intValue).average().orElse(0));
+        long coverageRate = rows.isEmpty() ? 0 : Math.round(scores.size() * 100.0 / rows.size());
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("total", rows.size());
+        result.put("healthy", healthy);
+        result.put("attention", attention);
+        result.put("risk", risk);
+        result.put("noData", noData);
+        result.put("coverageRate", coverageRate);
+        result.put("averageScore", averageScore);
+        result.put("devices", rows);
+        return result;
+    }
+
+    private record ProfileAssessment(Integer score, List<Map<String, Object>> factors) {
     }
 
     private Device requireDevice(Long deviceId) {

@@ -35,6 +35,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 @Service
 public class FrontendIntegrationService {
@@ -308,6 +309,7 @@ public class FrontendIntegrationService {
     @Transactional
     public Map<String, Object> submitExperience(Map<String, Object> body) {
         String title = requiredText(body, "title", "经验标题不能为空");
+        validateRelatedWorkOrder(body);
         String content = experienceContent(body);
         KnowledgeDocument document = knowledgeDocumentService.createPendingTextDocument(
                 title, "CASE", UserContextHolder.get().userId(), activeDeviceId(body.get("deviceId")), content, title + ".txt");
@@ -572,6 +574,37 @@ public class FrontendIntegrationService {
         appendSection(sections, "人工修正", text(body, "manualCorrection", ""));
         appendSection(sections, "关联工单", text(body, "relatedOrder", ""));
         return String.join("\n\n", sections);
+    }
+
+    private void validateRelatedWorkOrder(Map<String, Object> body) {
+        String relatedOrder = text(body, "relatedOrder", "").trim();
+        if (relatedOrder.isBlank()) return;
+
+        WorkOrder workOrder = findWorkOrder(relatedOrder);
+        if (workOrder == null || Integer.valueOf(1).equals(workOrder.getDeleted())) {
+            throw BusinessException.badRequest("关联工单不存在");
+        }
+        if (workOrder.getAcceptedAt() == null) {
+            throw BusinessException.badRequest("工单必须先接单后才能提交经验审核");
+        }
+
+        AuthPrincipal principal = UserContextHolder.get();
+        if (!isAdministratorOrReviewer(principal)
+                && !Objects.equals(workOrder.getAssignedUserId(), principal.userId())) {
+            throw BusinessException.forbidden("只能提交本人已接单工单的经验审核");
+        }
+    }
+
+    private WorkOrder findWorkOrder(String value) {
+        try {
+            WorkOrder byId = workOrderMapper.selectById(Long.valueOf(value));
+            if (byId != null) return byId;
+        } catch (NumberFormatException ignored) {
+            // 允许前端使用工单编号关联经验记录。
+        }
+        return workOrderMapper.selectOne(new LambdaQueryWrapper<WorkOrder>()
+                .eq(WorkOrder::getWorkOrderNo, value)
+                .last("LIMIT 1"));
     }
 
     private void appendSection(List<String> sections, String label, String value) {

@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -45,6 +47,73 @@ class DeviceConditionServiceTest {
         assertThat(result.get("dataMode")).isEqualTo("MEASUREMENT");
         assertThat(result.get("score")).isEqualTo(78);
         assertThat(result.get("status")).isEqualTo("ATTENTION");
+    }
+
+    @Test
+    void healthUsesDeviceLedgerFieldsWhenMeasurementsAreMissing() {
+        Device device = device();
+        device.setRunningStatus("检修中");
+        device.setLastInspectionAt(LocalDate.now().minusDays(10));
+        device.setNextMaintenanceAt(LocalDate.now().plusDays(5));
+        when(deviceMapper.selectById(1L)).thenReturn(device);
+        when(jdbcTemplate.queryForList(anyString(), any(Object[].class))).thenReturn(List.of());
+
+        Map<String, Object> result = service.health(1L);
+
+        assertThat(result.get("dataMode")).isEqualTo("PROFILE");
+        assertThat(result.get("score")).isEqualTo(75);
+        assertThat(result.get("status")).isEqualTo("ATTENTION");
+        assertThat(result.get("profileFactorCount")).isEqualTo(3);
+    }
+
+    @Test
+    void healthCombinesMeasurementsWithDeviceLedgerFields() {
+        Device device = device();
+        device.setRunningStatus("异常");
+        device.setLastInspectionAt(LocalDate.now().minusDays(10));
+        device.setNextMaintenanceAt(LocalDate.now().plusDays(20));
+        when(deviceMapper.selectById(1L)).thenReturn(device);
+        when(jdbcTemplate.queryForList(anyString(), any(Object[].class))).thenReturn(List.of(
+                Map.of("metricCode", "temperature", "metricName", "温度", "value", new BigDecimal("92"),
+                        "quality", "ALERT", "measuredAt", LocalDateTime.now())
+        ));
+
+        Map<String, Object> result = service.health(1L);
+
+        assertThat(result.get("dataMode")).isEqualTo("MEASUREMENT_AND_PROFILE");
+        assertThat(result.get("score")).isEqualTo(77);
+        assertThat(((Map<?, ?>) result.get("scoreComponents")).get("measurementWeight")).isEqualTo(0.7D);
+        assertThat(((Map<?, ?>) result.get("scoreComponents")).get("profileWeight")).isEqualTo(0.3D);
+    }
+
+    @Test
+    void healthDoesNotInventScoreWhenThereAreNoMeasurements() {
+        Device device = device();
+        when(deviceMapper.selectById(1L)).thenReturn(device);
+        when(jdbcTemplate.queryForList(anyString(), any(Object[].class))).thenReturn(List.of());
+
+        Map<String, Object> result = service.health(1L);
+
+        assertThat(result.get("dataMode")).isEqualTo("NO_MEASUREMENT");
+        assertThat(result.get("score")).isNull();
+        assertThat(result.get("status")).isEqualTo("NO_DATA");
+        assertThat(result.get("riskLevel")).isEqualTo("unknown");
+    }
+
+    @Test
+    void overviewDoesNotTreatMissingMeasurementsAsHealthyOrRisky() {
+        when(deviceMapper.selectList(isNull())).thenReturn(List.of(device()));
+        when(deviceMapper.selectById(1L)).thenReturn(device());
+        when(jdbcTemplate.queryForList(anyString(), any(Object[].class))).thenReturn(List.of());
+
+        Map<String, Object> result = service.overview();
+
+        assertThat(result.get("total")).isEqualTo(1);
+        assertThat(result.get("healthy")).isEqualTo(0L);
+        assertThat(result.get("risk")).isEqualTo(0L);
+        assertThat(result.get("noData")).isEqualTo(1L);
+        assertThat(result.get("coverageRate")).isEqualTo(0L);
+        assertThat(result.get("averageScore")).isNull();
     }
 
     @Test

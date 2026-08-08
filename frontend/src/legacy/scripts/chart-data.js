@@ -3,6 +3,17 @@
   const devices = [];
   const knowledgeItems = [];
   const searchLogs = [];
+  const healthOverview = {
+    total: 0,
+    healthy: 0,
+    attention: 0,
+    risk: 0,
+    noData: 0,
+    coverageRate: 0,
+    averageScore: null,
+    devices: [],
+    loaded: false
+  };
 
   function unwrap(response) {
     return response && response.data !== undefined ? response.data : response;
@@ -29,23 +40,40 @@
     return new Date().toISOString().slice(5, 10);
   }
 
-  function normalizeStatus(value) {
+  function normalizeStatus(value, acceptedAt) {
+    if (window.AifixWorkOrderStatus?.normalize) {
+      return window.AifixWorkOrderStatus.normalize(value, acceptedAt);
+    }
     const status = text(value, '待处理');
     const aliases = {
+      PENDING_ASSIGNMENT: '待分派',
+      UNASSIGNED: '待分派',
       PENDING: '待处理',
+      ASSIGNED: '待接单',
+      PENDING_ACCEPT: '待接单',
       PROCESSING: '处理中',
       IN_PROGRESS: '处理中',
+      PAUSED: '已暂停',
+      WAITING_PARTS: '等待备件',
       CONFIRMING: '待确认',
       TO_CONFIRM: '待确认',
       CLOSED: '已关闭',
-      COMPLETED: '已关闭'
+      COMPLETED: '已完成'
     };
-    return aliases[status] || status;
+    let normalized = aliases[status.toUpperCase()] || status;
+    if (acceptedAt && ['待分派', '待接单', '待处理'].includes(normalized)) normalized = '处理中';
+    return ['待分派', '待接单', '待处理', '处理中', '已暂停', '等待备件', '待确认', '已完成', '已关闭'].includes(normalized)
+      ? normalized
+      : '待处理';
   }
 
   function normalizeWorkOrder(row = {}) {
-    const status = normalizeStatus(row.status);
-    const progressByStatus = { '待分派': 5, '待接单': 10, '待处理': 20, '处理中': 55, '已暂停': 55, '等待备件': 55, '待确认': 90, '已完成': 100, '已关闭': 100 };
+    const acceptedAt = text(row.acceptedAt || row.accepted_at || row.acceptedTime || row.accepted_time);
+    const status = normalizeStatus(row.status, acceptedAt);
+    const progressForStatus = window.AifixWorkOrderStatus?.progress || ((value, explicit) => {
+      const map = { '待分派': 5, '待接单': 10, '待处理': 20, '处理中': 55, '已暂停': 55, '等待备件': 55, '待确认': 90, '已完成': 100, '已关闭': 100 };
+      return map[value] ?? (Number.isFinite(Number(explicit)) ? Math.min(100, Math.max(0, Number(explicit))) : 0);
+    });
     return {
       id: text(row.code || row.workOrderNo || row.id),
       backendId: text(row.id),
@@ -57,7 +85,7 @@
       status,
       team: text(row.assigneeName || row.assignedTeam || row.contact || row.team, '未分派'),
       assignedUserId: row.assignedUserId == null ? '' : text(row.assignedUserId),
-      acceptedAt: text(row.acceptedAt),
+      acceptedAt,
       dueAt: text(row.dueAt),
       pausedAt: text(row.pausedAt),
       pauseReason: text(row.pauseReason),
@@ -65,13 +93,13 @@
       submittedAt: text(row.submitTime || row.submittedAt || row.createdAt),
       closedAt: text(row.finishTime || row.closedAt),
       hours: row.hours === undefined ? null : row.hours,
-      progress: Number(row.progress ?? progressByStatus[status] ?? 0)
+      progress: progressForStatus(status, row.progress, acceptedAt)
     };
   }
 
   function normalizeDeviceStatus(row = {}) {
     const raw = row.deviceStatus ?? row.statusText ?? row.runStatus ?? row.runningStatus ?? row.status;
-    if (raw === undefined || raw === null || raw === '') return '运行中';
+    if (raw === undefined || raw === null || raw === '') return '未知';
     if (typeof raw === 'number') {
       if (raw === 0) return '停用';
       if (raw === 2) return '检修中';
@@ -86,7 +114,7 @@
       RUNNING: '运行中',
       NORMAL: '运行中',
       DISABLED: '停用',
-       STOPPED: '停用',
+      STOPPED: '停用',
       REPAIRING: '检修中',
       MAINTENANCE: '检修中',
       FAULT: '异常',
@@ -121,7 +149,8 @@
 
   function normalizeDevice(row = {}) {
     const status = normalizeDeviceStatus(row);
-    const healthFromRow = row.health === undefined || row.health === null || row.health === '' ? null : Number(row.health);
+    const healthValue = row.health === undefined || row.health === null || row.health === '' ? null : Number(row.health);
+    const healthFromRow = Number.isFinite(healthValue) ? healthValue : null;
     const nextMaintenance = text(row.nextMaintenance || row.nextMaintenanceDate || row.maintenanceDate, '--');
     return {
       id: text(row.deviceCode || row.code || row.id),
@@ -133,12 +162,14 @@
       status,
       area: text(row.area || row.region || row.manufacturer, '未分配'),
       dept: text(row.dept || row.department || row.useDepartment, '--'),
-      health: healthFromRow === null ? (status.includes('异常') ? 45 : status.includes('检修') ? 72 : status.includes('停用') ? 0 : 100) : healthFromRow,
+      health: healthFromRow,
       nextMaintenanceDays: row.nextMaintenanceDays == null ? daysUntil(nextMaintenance) : Number(row.nextMaintenanceDays),
       lastRepair: text(row.lastRepair || row.lastMaintenanceDate || row.lastInspectionAt || row.updatedAt, '--'),
       nextMaintenance,
-      risk: row.risk || (status.includes('异常') || status.includes('停用') ? '高' : status.includes('检修') ? '中' : '低'),
-      runtime: [status.includes('停用') ? 0 : status.includes('检修') ? 68 : status.includes('异常') ? 42 : 100]
+      risk: row.risk ?? row.riskLevel ?? null,
+      runtime: Array.isArray(row.runtime)
+        ? row.runtime.map(value => Number(value)).filter(value => Number.isFinite(value))
+        : []
     };
   }
 
@@ -158,23 +189,62 @@
 
   async function refresh() {
     const api = window.MaintenanceApi;
-    if (!api) return { workOrders, devices, knowledgeItems, searchLogs };
+    if (!api) {
+      healthOverview.loaded = true;
+      return { workOrders, devices, knowledgeItems, searchLogs, healthOverview };
+    }
     const orderLoader = localStorage.getItem('role') === 'user' && typeof api.listMyWorkOrders === 'function'
       ? () => api.listMyWorkOrders()
       : () => api.listWorkOrders();
-    const [orderResponse, deviceResponse, knowledgeResponse] = await Promise.allSettled([
+    const healthLoader = typeof api.getDeviceHealthOverview === 'function'
+      ? () => api.getDeviceHealthOverview()
+      : () => Promise.reject(new Error('设备健康总览接口不可用'));
+    healthOverview.loaded = false;
+    const [orderResponse, deviceResponse, knowledgeResponse, healthResponse] = await Promise.allSettled([
       orderLoader(),
       api.listDevices(),
-      api.listKnowledge()
+      api.listKnowledge({ reviewStatus: 'APPROVED' }),
+      healthLoader()
     ]);
     if (orderResponse.status === 'fulfilled') replaceRows(workOrders, rows(orderResponse.value).map(normalizeWorkOrder));
-    if (deviceResponse.status === 'fulfilled') replaceRows(devices, rows(deviceResponse.value).map(normalizeDevice));
+    if (healthResponse.status === 'fulfilled') {
+      const payload = unwrap(healthResponse.value) || {};
+      Object.assign(healthOverview, {
+        total: Number(payload.total || 0),
+        healthy: Number(payload.healthy || 0),
+        attention: Number(payload.attention || 0),
+        risk: Number(payload.risk || 0),
+        noData: Number(payload.noData || 0),
+        coverageRate: Number(payload.coverageRate || 0),
+        averageScore: payload.averageScore == null ? null : Number(payload.averageScore),
+        devices: Array.isArray(payload.devices) ? payload.devices : []
+      });
+    }
+    if (deviceResponse.status === 'fulfilled') {
+      const normalized = rows(deviceResponse.value).map(normalizeDevice);
+      const healthByKey = new Map();
+      healthOverview.devices.forEach(item => {
+        [item.deviceId, item.deviceCode].forEach(key => {
+          if (key !== undefined && key !== null && key !== '') healthByKey.set(String(key), item);
+        });
+      });
+      normalized.forEach(device => {
+        const condition = healthByKey.get(String(device.backendId)) || healthByKey.get(String(device.code));
+        if (!condition || condition.score == null || !Number.isFinite(Number(condition.score))) return;
+        device.health = Number(condition.score);
+        device.risk = condition.riskLevel || null;
+        device.healthStatus = condition.status || null;
+        device.healthDataMode = condition.dataMode || null;
+      });
+      replaceRows(devices, normalized);
+    }
     if (knowledgeResponse.status === 'fulfilled') replaceRows(knowledgeItems, rows(knowledgeResponse.value).map(normalizeKnowledge));
     replaceRows(searchLogs, []);
+    healthOverview.loaded = true;
     if (orderResponse.status === 'rejected' && deviceResponse.status === 'rejected') {
       throw orderResponse.reason || deviceResponse.reason;
     }
-    return { workOrders, devices, knowledgeItems, searchLogs };
+    return { workOrders, devices, knowledgeItems, searchLogs, healthOverview };
   }
 
   function countBy(items, selector) {
@@ -204,7 +274,7 @@
   }
 
   function statusDistribution(orders = workOrders) {
-    const statuses = ['待处理', '处理中', '待确认', '已关闭'];
+    const statuses = ['待分派', '待接单', '待处理', '处理中', '已暂停', '等待备件', '待确认', '已完成', '已关闭'];
     const counts = countBy(orders, 'status');
     return statuses.map(status => ({ name: status, value: counts[status] || 0 }));
   }
@@ -236,9 +306,18 @@
   }
 
   function maintenanceBuckets() {
+    const values = [0, 0, 0, 0];
+    devices.forEach(device => {
+      const days = Number(device.nextMaintenanceDays);
+      if (!Number.isFinite(days)) return;
+      if (days <= 7) values[0] += 1;
+      else if (days <= 15) values[1] += 1;
+      else if (days <= 30) values[2] += 1;
+      else values[3] += 1;
+    });
     return {
       labels: ['0-7天', '8-15天', '16-30天', '30天以上'],
-      values: [0, 0, 0, 0]
+      values
     };
   }
 
@@ -257,12 +336,18 @@
   }
 
   function healthScore() {
-    if (!devices.length) return 0;
-    return Math.round(devices.filter(device => device.status === '运行中').length / devices.length * 100);
+    const overviewScore = Number(healthOverview.averageScore);
+    if (Number.isFinite(overviewScore)) return overviewScore;
+    const scores = devices
+      .map(device => Number(device.health))
+      .filter(value => Number.isFinite(value));
+    return scores.length ? Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length) : null;
   }
 
   function miniRuntimeTrend() {
-    return devices.map(device => Number(device.health || 0));
+    return devices
+      .map(device => Number(device.health))
+      .filter(value => Number.isFinite(value));
   }
 
   function knowledgeHitTrend() {
@@ -302,6 +387,7 @@
     devices,
     knowledgeItems,
     searchLogs,
+    healthOverview,
     refresh,
     normalizeWorkOrder,
     normalizeDevice,

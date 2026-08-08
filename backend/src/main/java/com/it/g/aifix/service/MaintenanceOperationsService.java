@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.domain.RoleCodes;
+import com.it.g.aifix.domain.WorkOrderStatus;
 import com.it.g.aifix.entity.Device;
 import com.it.g.aifix.entity.User;
 import com.it.g.aifix.entity.WorkOrder;
@@ -13,6 +14,7 @@ import com.it.g.aifix.mapper.UserMapper;
 import com.it.g.aifix.mapper.WorkOrderMapper;
 import com.it.g.aifix.security.AuthPrincipal;
 import com.it.g.aifix.security.UserContextHolder;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -29,6 +31,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -41,14 +45,23 @@ public class MaintenanceOperationsService {
     private final DeviceMapper deviceMapper;
     private final UserMapper userMapper;
     private final ObjectMapper objectMapper;
+    private final NotificationService notificationService;
 
+    @Autowired
     public MaintenanceOperationsService(JdbcTemplate jdbcTemplate, WorkOrderMapper workOrderMapper,
-                                        DeviceMapper deviceMapper, UserMapper userMapper, ObjectMapper objectMapper) {
+                                         DeviceMapper deviceMapper, UserMapper userMapper, ObjectMapper objectMapper,
+                                         NotificationService notificationService) {
         this.jdbcTemplate = jdbcTemplate;
         this.workOrderMapper = workOrderMapper;
         this.deviceMapper = deviceMapper;
         this.userMapper = userMapper;
         this.objectMapper = objectMapper;
+        this.notificationService = notificationService;
+    }
+
+    public MaintenanceOperationsService(JdbcTemplate jdbcTemplate, WorkOrderMapper workOrderMapper,
+                                         DeviceMapper deviceMapper, UserMapper userMapper, ObjectMapper objectMapper) {
+        this(jdbcTemplate, workOrderMapper, deviceMapper, userMapper, objectMapper, null);
     }
 
     @Transactional
@@ -242,7 +255,46 @@ public class MaintenanceOperationsService {
         if (List.of("已关闭", "已完成").contains(order.getStatus())) {
             throw BusinessException.badRequest("已完成或已关闭工单不能再次分派");
         }
-        Long assigneeId = longValue(body.get("assigneeUserId"), "责任人用户ID不能为空");
+        Map<String, Object> request = body == null ? Map.of() : body;
+        String assignmentType = text(request.get("assignmentType"), "").toUpperCase(Locale.ROOT);
+        if (assignmentType.isBlank()) {
+            assignmentType = nullableLong(request.get("assigneeUserId")) != null ? "USER"
+                    : nullableLong(request.get("teamId")) != null ? "TEAM" : "";
+        }
+        if (!List.of("USER", "TEAM").contains(assignmentType)) {
+            throw BusinessException.badRequest("请选择个人或整个班组作为责任对象");
+        }
+
+        Long previous = order.getAssignedUserId();
+        boolean previouslyAssigned = previous != null || !text(order.getAssignedTeam(), "").isBlank();
+        LocalDateTime plannedStartAt = dateTime(request.get("plannedStartAt"), order.getPlannedStartAt() == null ? LocalDateTime.now() : order.getPlannedStartAt());
+        LocalDateTime dueAt = dateTime(request.get("dueAt"), defaultDue(order.getPriority()));
+        if (dueAt != null && plannedStartAt != null && dueAt.isBefore(plannedStartAt)) {
+            throw BusinessException.badRequest("SLA截止时间不能早于计划开始时间");
+        }
+
+        if ("TEAM".equals(assignmentType)) {
+            Long teamId = nullableLong(request.get("teamId"));
+            validateActiveTeam(teamId);
+            validateTeamHasActiveMembers(teamId);
+            String assignedTeam = text(request.get("assignedTeam"), teamNameById(teamId));
+            if (assignedTeam.isBlank()) {
+                throw BusinessException.badRequest("所选班组信息不完整，请重新选择");
+            }
+            order.setAssignedUserId(null);
+            order.setAssignedTeam(assignedTeam);
+            order.setPlannedStartAt(plannedStartAt);
+            order.setDueAt(dueAt);
+            order.setAcceptedAt(null);
+            order.setStatus("待接单");
+            workOrderMapper.updateById(order);
+            String comment = text(request.get("comment"), "");
+            String teamComment = "责任班组：" + assignedTeam + (comment.isBlank() ? "" : "；" + comment);
+            assignmentEvent(order.getId(), previouslyAssigned ? "TRANSFER" : "ASSIGN", previous, null, teamComment);
+            return orderView(order);
+        }
+
+        Long assigneeId = longValue(request.get("assigneeUserId"), "责任人用户ID不能为空");
         User assignee = userMapper.selectById(assigneeId);
         if (assignee == null || Integer.valueOf(1).equals(assignee.getDeleted()) || !Integer.valueOf(1).equals(assignee.getStatus())) {
             throw BusinessException.badRequest("责任人不存在或未启用");
@@ -250,17 +302,11 @@ public class MaintenanceOperationsService {
         if (assignee.getTeamId() == null) {
             throw BusinessException.badRequest("责任人尚未加入维修班组，请先完成班组设置");
         }
-        Long previous = order.getAssignedUserId();
-        LocalDateTime plannedStartAt = dateTime(body.get("plannedStartAt"), order.getPlannedStartAt() == null ? LocalDateTime.now() : order.getPlannedStartAt());
-        LocalDateTime dueAt = dateTime(body.get("dueAt"), defaultDue(order.getPriority()));
-        if (dueAt != null && plannedStartAt != null && dueAt.isBefore(plannedStartAt)) {
-            throw BusinessException.badRequest("SLA截止时间不能早于计划开始时间");
-        }
         order.setAssignedUserId(assigneeId);
-        String assignedTeam = text(body.get("assignedTeam"), assignee.getGroupName());
+        String assignedTeam = text(request.get("assignedTeam"), assignee.getGroupName());
         if (assignedTeam.isBlank()) throw BusinessException.badRequest("责任人所属班组信息不完整，请重新设置班组");
         if (assignee.getGroupName() != null && !assignee.getGroupName().isBlank()
-                && body.containsKey("assignedTeam") && !assignedTeam.equals(assignee.getGroupName())) {
+                && request.containsKey("assignedTeam") && !assignedTeam.equals(assignee.getGroupName())) {
             throw BusinessException.badRequest("责任人与所选班组不一致，请重新选择");
         }
         order.setAssignedTeam(assignedTeam);
@@ -269,7 +315,7 @@ public class MaintenanceOperationsService {
         order.setAcceptedAt(null);
         order.setStatus("待接单");
         workOrderMapper.updateById(order);
-        assignmentEvent(order.getId(), previous == null ? "ASSIGN" : "TRANSFER", previous, assigneeId, text(body.get("comment"), ""));
+        assignmentEvent(order.getId(), previouslyAssigned ? "TRANSFER" : "ASSIGN", previous, assigneeId, text(request.get("comment"), ""));
         return orderView(order);
     }
 
@@ -280,11 +326,17 @@ public class MaintenanceOperationsService {
             throw BusinessException.badRequest("工单当前状态不允许接单");
         }
         Long currentUserId = UserContextHolder.get().userId();
-        if (order.getAssignedUserId() == null || !order.getAssignedUserId().equals(currentUserId)) {
-            throw BusinessException.forbidden("只有当前责任人可以接单");
-        }
         User assignee = validateAssignee(currentUserId);
-        if (order.getAcceptedAt() != null) return orderView(order);
+        boolean personalAssignment = order.getAssignedUserId() != null;
+        boolean teamAssignment = !personalAssignment && sameTeam(order, assignee);
+        if ((personalAssignment && !order.getAssignedUserId().equals(currentUserId)) || (!personalAssignment && !teamAssignment)) {
+            throw BusinessException.forbidden("只有计划负责人或所属班组成员可以接单");
+        }
+        if (order.getAcceptedAt() != null) {
+            repairAcceptedOrderState(order);
+            return orderView(order);
+        }
+        order.setAssignedUserId(currentUserId);
         order.setAcceptedAt(LocalDateTime.now());
         order.setAssignedTeam(text(assignee.getGroupName(), order.getAssignedTeam()));
         order.setStatus("处理中");
@@ -298,6 +350,7 @@ public class MaintenanceOperationsService {
     public Map<String, Object> pauseWorkOrder(String id, Map<String, Object> body) {
         WorkOrder order = requireOrder(id);
         ensureAssigneeOrAdmin(order);
+        repairAcceptedOrderState(order);
         if (order.getAcceptedAt() == null || !"处理中".equals(order.getStatus())) {
             throw BusinessException.badRequest("只有已接单且正在处理的工单可以暂停");
         }
@@ -342,10 +395,12 @@ public class MaintenanceOperationsService {
     public Map<String, Object> saveMaintenanceEvent(String id, Map<String, Object> body) {
         WorkOrder order = requireOrder(id);
         ensureAssigneeOrAdmin(order);
+        repairAcceptedOrderState(order);
         if (order.getDeviceId() == null) throw BusinessException.badRequest("工单未关联设备，不能形成可靠性记录");
         if (order.getAcceptedAt() == null || !"处理中".equals(order.getStatus())) {
             throw BusinessException.badRequest("维修人员必须先接单并保持处理中状态，才能提交维修结果");
         }
+        ensureNoActivePermitBeforeResult(order.getId());
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime downtimeStart = dateTime(body.get("downtimeStartedAt"),
                 order.getSubmitTime() == null ? now : order.getSubmitTime());
@@ -654,52 +709,139 @@ public class MaintenanceOperationsService {
         int cycleDays = intValue(body.get("cycleDays"), "周期天数不能为空");
         if (cycleDays < 1 || cycleDays > 3650) throw BusinessException.badRequest("周期天数必须在1到3650之间");
         LocalDateTime nextRunAt = dateTime(body.get("nextRunAt"), LocalDateTime.now().plusDays(cycleDays));
-        Long assigneeId = nullableLong(body.get("assigneeUserId"));
-        validateAssignee(assigneeId);
+        PlanAssignment assignment = resolvePlanAssignment(body, null);
         int autoCreateOrder = bool(first(body, "autoCreateOrder", 1));
         int enabled = bool(first(body, "enabled", 1));
-        if (autoCreateOrder == 1 && enabled == 1 && assigneeId == null) {
-            throw BusinessException.badRequest("启用自动生成工单时必须选择班组内责任人");
+        if (autoCreateOrder == 1 && enabled == 1 && assignment.isUnassigned()) {
+            throw BusinessException.badRequest("启用自动生成工单时必须选择个人或班组负责人");
         }
         jdbcTemplate.update("""
                 INSERT INTO preventive_maintenance_plans
                 (device_id, plan_name, inspection_level, cycle_days, next_run_at, auto_create_order,
-                 enabled, priority, assignee_user_id, instructions, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 enabled, priority, assignee_user_id, assignment_type, assignee_team_id, instructions, created_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, deviceId, required(body, "planName", "计划名称不能为空"), text(body.get("inspectionLevel"), "A"),
-                cycleDays, Timestamp.valueOf(nextRunAt), autoCreateOrder, enabled,
-                text(body.get("priority"), "中"), assigneeId, text(body.get("instructions"), ""), UserContextHolder.get().userId());
+                 cycleDays, Timestamp.valueOf(nextRunAt), autoCreateOrder, enabled,
+                 text(body.get("priority"), "中"), assignment.userId(), assignment.type(), assignment.teamId(),
+                 text(body.get("instructions"), ""), UserContextHolder.get().userId());
+        Long planId = jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
         refreshDeviceNextMaintenanceAt(deviceId);
-        return jdbcTemplate.queryForMap("SELECT * FROM preventive_maintenance_plans WHERE device_id=? ORDER BY id DESC LIMIT 1", deviceId);
+        if (notificationService != null && planId != null) notificationService.syncMaintenancePlanNotifications(planId);
+        return planId == null ? Map.of() : requirePreventivePlan(planId);
     }
 
     @Transactional
     public Map<String, Object> updatePreventivePlan(Long planId, Map<String, Object> body) {
         Map<String, Object> plan = requirePreventivePlan(planId);
+        Long previousDeviceId = nullableLong(plan.get("device_id"));
+        Long deviceId = body != null && body.containsKey("deviceId")
+                ? longValue(body.get("deviceId"), "deviceId cannot be empty")
+                : previousDeviceId;
+        requireDevice(deviceId);
         int cycleDays = body != null && body.containsKey("cycleDays")
                 ? intValue(body.get("cycleDays"), "周期天数不能为空")
                 : ((Number) plan.get("cycle_days")).intValue();
         if (cycleDays < 1 || cycleDays > 3650) throw BusinessException.badRequest("周期天数必须在1到3650之间");
-        Long assigneeId = body != null && body.containsKey("assigneeUserId")
-                ? nullableLong(body.get("assigneeUserId")) : nullableLong(plan.get("assignee_user_id"));
-        validateAssignee(assigneeId);
+        PlanAssignment assignment = resolvePlanAssignment(body, plan);
         int autoCreateOrder = bool(first(body, "autoCreateOrder", plan.get("auto_create_order")));
         int enabled = bool(first(body, "enabled", plan.get("enabled")));
-        if (autoCreateOrder == 1 && enabled == 1 && assigneeId == null) {
-            throw BusinessException.badRequest("启用自动生成工单时必须选择班组内责任人");
+        if (autoCreateOrder == 1 && enabled == 1 && assignment.isUnassigned()) {
+            throw BusinessException.badRequest("启用自动生成工单时必须选择个人或班组负责人");
         }
         LocalDateTime nextRunAt = dateTime(body == null ? null : body.get("nextRunAt"), toDateTime(plan.get("next_run_at")));
         jdbcTemplate.update("""
-                UPDATE preventive_maintenance_plans SET plan_name=?, inspection_level=?, cycle_days=?, next_run_at=?,
-                auto_create_order=?, enabled=?, priority=?, assignee_user_id=?, instructions=?
+                UPDATE preventive_maintenance_plans SET device_id=?, plan_name=?, inspection_level=?, cycle_days=?, next_run_at=?,
+                auto_create_order=?, enabled=?, priority=?, assignee_user_id=?, assignment_type=?, assignee_team_id=?, instructions=?
                 WHERE id=? AND deleted=0
-                """, text(first(body, "planName", plan.get("plan_name")), ""),
-                text(first(body, "inspectionLevel", plan.get("inspection_level")), "A"), cycleDays,
-                Timestamp.valueOf(nextRunAt), autoCreateOrder, enabled,
-                text(first(body, "priority", plan.get("priority")), "中"), assigneeId,
-                text(first(body, "instructions", plan.get("instructions")), ""), planId);
-        refreshDeviceNextMaintenanceAt(((Number) plan.get("device_id")).longValue());
-        return requirePreventivePlan(planId);
+                """, deviceId, text(first(body, "planName", plan.get("plan_name")), ""),
+                 text(first(body, "inspectionLevel", plan.get("inspection_level")), "A"), cycleDays,
+                 Timestamp.valueOf(nextRunAt), autoCreateOrder, enabled,
+                 text(first(body, "priority", plan.get("priority")), "中"), assignment.userId(), assignment.type(), assignment.teamId(),
+                 text(first(body, "instructions", plan.get("instructions")), ""), planId);
+         syncOpenPreventiveWorkOrders(planId, deviceId,
+                 text(first(body, "planName", plan.get("plan_name")), ""),
+                 text(first(body, "inspectionLevel", plan.get("inspection_level")), "A"),
+                 cycleDays, nextRunAt,
+                 text(first(body, "priority", plan.get("priority")), text(plan.get("priority"), "")),
+                 text(first(body, "instructions", plan.get("instructions")), ""),
+                 assignment, enabled, autoCreateOrder);
+         refreshDeviceNextMaintenanceAt(nullableLong(plan.get("device_id")));
+         if (!Objects.equals(nullableLong(plan.get("device_id")), deviceId)) refreshDeviceNextMaintenanceAt(deviceId);
+         if (notificationService != null) {
+             notificationService.syncMaintenancePlanNotifications(planId);
+             notificationService.syncMaintenancePlanWorkOrderNotifications(planId);
+         }
+         return requirePreventivePlan(planId);
+    }
+
+    /**
+     * Propagate edits to generated work orders that are still actionable. Historical
+     * repair records are intentionally left unchanged once an employee has submitted,
+     * completed, or closed the order.
+     */
+    private void syncOpenPreventiveWorkOrders(Long planId, Long deviceId, String planName,
+                                              String inspectionLevel, int cycleDays,
+                                              LocalDateTime nextRunAt, String priority,
+                                              String instructions, PlanAssignment assignment,
+                                              int enabled, int autoCreateOrder) {
+        List<Long> orderIds = jdbcTemplate.query("""
+                SELECT r.work_order_id
+                FROM preventive_maintenance_runs r
+                JOIN work_order w ON w.id=r.work_order_id
+                WHERE r.plan_id=? AND r.run_status='COMPLETED' AND w.deleted=0
+                  AND w.status NOT IN ('待确认', '已完成', '已关闭')
+                ORDER BY w.id DESC
+                """, (rs, rowNum) -> rs.getLong(1), planId);
+        if (orderIds.isEmpty()) return;
+
+        Device device = requireDevice(deviceId);
+        String assignedTeam = "";
+        User assignee = null;
+        if ("TEAM".equals(assignment.type())) {
+            assignedTeam = teamNameById(assignment.teamId());
+        } else if ("USER".equals(assignment.type())) {
+            assignee = validateAssignee(assignment.userId());
+            assignedTeam = assignee == null ? "" : text(assignee.getGroupName(), teamNameById(assignment.teamId()));
+        }
+        boolean canSyncAssignment = enabled == 1 && autoCreateOrder == 1 && !assignment.isUnassigned();
+        Set<String> activeStatuses = Set.of("处理中", "已暂停");
+        for (Long orderId : orderIds) {
+            WorkOrder order = workOrderMapper.selectById(orderId);
+            if (order == null || Integer.valueOf(1).equals(order.getDeleted())) continue;
+
+            String oldStatus = text(order.getStatus(), "待分派");
+            boolean activeOrder = activeStatuses.contains(oldStatus);
+            order.setTitle("预防性维护：" + text(planName, device.getDeviceName()));
+            order.setDeviceId(device.getId());
+            order.setDeviceName(device.getDeviceName());
+            order.setDeviceModel(device.getDeviceModel());
+            order.setProblemDesc(text(instructions, "按计划执行周期性检查与保养"));
+            order.setPriority(priority);
+            order.setPlannedStartAt(nextRunAt);
+            order.setDueAt(defaultDue(priority));
+
+            if (canSyncAssignment) {
+                boolean assignmentChanged = !Objects.equals(order.getAssignedUserId(), assignment.userId())
+                        || !Objects.equals(text(order.getAssignedTeam(), ""), assignedTeam);
+                order.setAssignedUserId(assignment.userId());
+                order.setAssignedTeam(assignedTeam);
+                if (assignmentChanged && !activeOrder) {
+                    order.setAcceptedAt(null);
+                    order.setStatus(assignment.userId() != null || !assignedTeam.isBlank() ? "待接单" : "待分派");
+                }
+            }
+
+            Map<String, Object> metadata = metadataObject(order.getMetadataJson());
+            metadata.put("preventivePlanId", planId);
+            metadata.put("planName", planName);
+            metadata.put("inspectionLevel", inspectionLevel);
+            metadata.put("cycleDays", cycleDays);
+            metadata.put("priority", priority);
+            metadata.put("scheduledFor", nextRunAt.toString());
+            order.setMetadataJson(json(metadata));
+            order.setUpdatedAt(LocalDateTime.now());
+            workOrderMapper.updateById(order);
+        }
     }
 
     @Transactional
@@ -707,6 +849,7 @@ public class MaintenanceOperationsService {
         Map<String, Object> plan = requirePreventivePlan(planId);
         jdbcTemplate.update("UPDATE preventive_maintenance_plans SET deleted=1, enabled=0 WHERE id=?", planId);
         refreshDeviceNextMaintenanceAt(((Number) plan.get("device_id")).longValue());
+        if (notificationService != null) notificationService.archiveMaintenancePlanNotifications(planId);
     }
 
     public List<Map<String, Object>> preventivePlans(Long deviceId, Boolean dueOnly) {
@@ -716,10 +859,12 @@ public class MaintenanceOperationsService {
     private List<Map<String, Object>> queryPreventivePlans(Long deviceId, Boolean dueOnly, boolean applyUserScope) {
         StringBuilder sql = new StringBuilder("""
                 SELECT p.*, d.device_code AS deviceCode, d.device_name AS deviceName, d.device_model AS deviceModel,
-                       u.real_name AS assigneeName, u.group_name AS assignedTeam, u.team_id AS teamId,
+                       u.real_name AS assigneeName, COALESCE(t.team_name, u.group_name) AS assignedTeam,
+                       COALESCE(p.assignee_team_id, u.team_id) AS teamId,
                        lw.work_order_no AS lastWorkOrderNo, lw.status AS lastWorkOrderStatus
                 FROM preventive_maintenance_plans p JOIN devices d ON d.id=p.device_id
                 LEFT JOIN users u ON u.id=p.assignee_user_id
+                LEFT JOIN maintenance_teams t ON t.id=p.assignee_team_id
                 LEFT JOIN work_order lw ON lw.id=p.last_work_order_id
                 WHERE p.deleted=0
                 """);
@@ -728,8 +873,15 @@ public class MaintenanceOperationsService {
         if (applyUserScope) {
             AuthPrincipal principal = UserContextHolder.get();
             if (!isAdministratorOrReviewer(principal) && deviceId == null) {
-                sql.append(" AND p.assignee_user_id=?");
-                args.add(principal.userId());
+                User currentUser = userMapper.selectById(principal.userId());
+                if (currentUser != null && currentUser.getTeamId() != null) {
+                    sql.append(" AND (p.assignee_user_id=? OR p.assignee_team_id=?)");
+                    args.add(principal.userId());
+                    args.add(currentUser.getTeamId());
+                } else {
+                    sql.append(" AND p.assignee_user_id=?");
+                    args.add(principal.userId());
+                }
             }
         }
         if (Boolean.TRUE.equals(dueOnly)) sql.append(" AND p.enabled=1 AND p.next_run_at<=NOW()");
@@ -742,7 +894,7 @@ public class MaintenanceOperationsService {
         return processDuePreventivePlans(UserContextHolder.get().userId(), "USER");
     }
 
-    @Scheduled(initialDelay = 120_000L, fixedDelay = 3_600_000L)
+    @Scheduled(initialDelay = 30_000L, fixedDelay = 60_000L)
     @Transactional
     public void scheduledPreventivePlans() {
         processDuePreventivePlans(null, "SYSTEM");
@@ -781,6 +933,9 @@ public class MaintenanceOperationsService {
                 assignmentEvent(order.getId(), "AUTO_ASSIGN", null, order.getAssignedUserId(),
                         actorUserId, actorType, "预防性维护计划自动分派");
             }
+            if (notificationService != null) {
+                notificationService.notifyMaintenancePlanWorkOrder(planId, order.getId(), order.getWorkOrderNo(), scheduledFor);
+            }
             createdOrders.add(order.getWorkOrderNo());
         }
         return Map.of("processedPlans", due.size(), "createdCount", createdOrders.size(),
@@ -797,13 +952,15 @@ public class MaintenanceOperationsService {
         order.setDeviceName(device.getDeviceName());
         order.setDeviceModel(device.getDeviceModel());
         order.setProblemDesc(text(plan.get("instructions"), "按计划执行周期性检查与保养"));
-        order.setStatus(plan.get("assignee_user_id") == null ? "待分派" : "待接单");
         order.setPriority(text(plan.get("priority"), "中"));
         order.setSource("预防性维护");
         Long assigneeId = nullableLong(plan.get("assignee_user_id"));
         User assignee = assigneeId == null ? null : validateAssignee(assigneeId);
         order.setAssignedUserId(assigneeId);
-        order.setAssignedTeam(assignee == null ? "" : text(assignee.getGroupName(), ""));
+        String teamName = text(plan.get("assignedTeam"), "");
+        if (teamName.isBlank()) teamName = teamNameById(nullableLong(plan.get("assignee_team_id")));
+        order.setAssignedTeam(assignee == null ? teamName : text(assignee.getGroupName(), teamName));
+        order.setStatus(assigneeId != null || !teamName.isBlank() ? "待接单" : "待分派");
         order.setPlannedStartAt(scheduledFor);
         order.setDueAt(defaultDue(order.getPriority()));
         order.setMetadataJson(json(Map.of("preventivePlanId", plan.get("id"), "scheduledFor", scheduledFor.toString())));
@@ -831,6 +988,9 @@ public class MaintenanceOperationsService {
     private void ensureAssigneeOrAdmin(WorkOrder order) {
         AuthPrincipal principal = UserContextHolder.get();
         if (isAdministratorOrReviewer(principal)) return;
+        if (order.getAssignedUserId() != null && order.getAssignedUserId().equals(principal.userId())) return;
+        User currentUser = userMapper.selectById(principal.userId());
+        if (order.getAssignedUserId() == null && sameTeam(order, currentUser)) return;
         if (order.getAssignedUserId() == null || !order.getAssignedUserId().equals(principal.userId())) {
             throw BusinessException.forbidden("只有当前责任人或管理员可以操作该工单");
         }
@@ -842,6 +1002,17 @@ public class MaintenanceOperationsService {
         Object operatorId = permit.get("operator_id");
         if (!(operatorId instanceof Number number) || !principal.userId().equals(number.longValue())) {
             throw BusinessException.forbidden("只有许可证操作人或管理员可以执行该操作");
+        }
+    }
+
+    private void ensureNoActivePermitBeforeResult(Long workOrderId) {
+        Integer activePermits = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM safety_permits
+                WHERE work_order_id=? AND deleted=0
+                  AND permit_status IN ('DRAFT','PENDING_REVIEW','APPROVED')
+                """, Integer.class, workOrderId);
+        if (activePermits != null && activePermits > 0) {
+            throw BusinessException.badRequest("请先关闭安全作业许可证，再提交维修结果");
         }
     }
 
@@ -858,7 +1029,13 @@ public class MaintenanceOperationsService {
         AuthPrincipal principal = UserContextHolder.get();
         if (isAdministratorOrReviewer(principal)) return;
         if (order.getAssignedUserId() != null && order.getAssignedUserId().equals(principal.userId())) return;
+        if (order.getAssignedUserId() == null && sameTeam(order, userMapper.selectById(principal.userId()))) return;
         throw BusinessException.forbidden(message);
+    }
+
+    private boolean sameTeam(WorkOrder order, User user) {
+        return user != null && !text(order.getAssignedTeam(), "").isBlank()
+                && text(order.getAssignedTeam(), "").equals(text(user.getGroupName(), ""));
     }
 
     private boolean isAdministratorOrReviewer(AuthPrincipal principal) {
@@ -881,6 +1058,73 @@ public class MaintenanceOperationsService {
         }
     }
 
+    private PlanAssignment resolvePlanAssignment(Map<String, Object> body, Map<String, Object> existing) {
+        Map<String, Object> request = body == null ? Map.of() : body;
+        String existingType = existing == null ? "NONE" : text(existing.get("assignment_type"),
+                nullableLong(existing.get("assignee_user_id")) != null ? "USER" :
+                        nullableLong(existing.get("assignee_team_id")) != null ? "TEAM" : "NONE");
+        boolean assignmentProvided = request.containsKey("assignmentType")
+                || request.containsKey("assigneeUserId")
+                || request.containsKey("assigneeTeamId");
+        String type = assignmentProvided
+                ? text(request.get("assignmentType"), "").toUpperCase(Locale.ROOT)
+                : existingType.toUpperCase(Locale.ROOT);
+        if (assignmentProvided && type.isBlank()) {
+            if (nullableLong(request.get("assigneeUserId")) != null) {
+                type = "USER";
+            } else if (nullableLong(request.get("assigneeTeamId")) != null) {
+                type = "TEAM";
+            } else {
+                type = "NONE";
+            }
+        }
+        if (!List.of("NONE", "USER", "TEAM").contains(type)) {
+            throw BusinessException.badRequest("分配类型必须是个人或班组");
+        }
+        if ("USER".equals(type)) {
+            Long userId = assignmentProvided && request.containsKey("assigneeUserId")
+                    ? nullableLong(request.get("assigneeUserId"))
+                    : nullableLong(existing == null ? null : existing.get("assignee_user_id"));
+            User assignee = validateAssignee(userId);
+            if (assignee == null) throw BusinessException.badRequest("请选择有效的个人负责人");
+            return new PlanAssignment("USER", userId, assignee.getTeamId());
+        }
+        if ("TEAM".equals(type)) {
+            Long teamId = assignmentProvided && request.containsKey("assigneeTeamId")
+                    ? nullableLong(request.get("assigneeTeamId"))
+                    : nullableLong(existing == null ? null : existing.get("assignee_team_id"));
+            validateActiveTeam(teamId);
+            return new PlanAssignment("TEAM", null, teamId);
+        }
+        return new PlanAssignment("NONE", null, null);
+    }
+
+    private void validateActiveTeam(Long teamId) {
+        if (teamId == null) throw BusinessException.badRequest("请选择有效的维护班组");
+        Integer count = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM maintenance_teams
+                WHERE id=? AND deleted=0 AND team_status='ACTIVE'
+                """, Integer.class, teamId);
+        if (count == null || count == 0) throw BusinessException.badRequest("维护班组不存在或已停用");
+    }
+
+    private void validateTeamHasActiveMembers(Long teamId) {
+        Integer count = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM users
+                WHERE team_id=? AND status=1 AND deleted=0
+                """, Integer.class, teamId);
+        if (count == null || count == 0) throw BusinessException.badRequest("所选班组暂无启用维修人员");
+    }
+
+    private String teamNameById(Long teamId) {
+        if (teamId == null) return "";
+        List<String> names = jdbcTemplate.query("""
+                SELECT team_name FROM maintenance_teams
+                WHERE id=? AND deleted=0
+                """, (rs, rowNum) -> rs.getString(1), teamId);
+        return names.isEmpty() ? "" : text(names.get(0), "");
+    }
+
     private User validateAssignee(Long assigneeId) {
         if (assigneeId == null) return null;
         User user = userMapper.selectById(assigneeId);
@@ -893,6 +1137,12 @@ public class MaintenanceOperationsService {
         return user;
     }
 
+    private record PlanAssignment(String type, Long userId, Long teamId) {
+        private boolean isUnassigned() {
+            return "NONE".equals(type);
+        }
+    }
+
     private void refreshDeviceNextMaintenanceAt(Long deviceId) {
         if (deviceId == null) return;
         Device device = requireDevice(deviceId);
@@ -903,6 +1153,20 @@ public class MaintenanceOperationsService {
         device.setNextMaintenanceAt(nextRunAt == null ? null : nextRunAt.toLocalDateTime().toLocalDate());
         device.setUpdatedAt(LocalDateTime.now());
         deviceMapper.updateById(device);
+    }
+
+    /**
+     * Repairs legacy rows where accepted_at was written but the workflow status
+     * stayed at 待接单, 待分派 or the legacy 待处理 state. The accepted
+     * timestamp is authoritative.
+     */
+    private void repairAcceptedOrderState(WorkOrder order) {
+        if (order.getAcceptedAt() == null
+                || !WorkOrderStatus.PROCESSING.equals(WorkOrderStatus.normalize(order.getStatus(), order.getAcceptedAt()))
+                || WorkOrderStatus.PROCESSING.equals(order.getStatus())) return;
+        order.setStatus(WorkOrderStatus.PROCESSING);
+        workOrderMapper.updateById(order);
+        markDeviceUnderMaintenance(order.getDeviceId());
     }
 
     private void markDeviceUnderMaintenance(Long deviceId) {
@@ -942,10 +1206,16 @@ public class MaintenanceOperationsService {
 
     private Map<String, Object> orderView(WorkOrder order) {
         Map<String, Object> result = new LinkedHashMap<>();
+        String status = WorkOrderStatus.normalize(order.getStatus(), order.getAcceptedAt());
         result.put("id", order.getId());
         result.put("workOrderNo", order.getWorkOrderNo());
         result.put("title", order.getTitle());
-        result.put("status", order.getStatus());
+        result.put("deviceId", order.getDeviceId());
+        result.put("deviceName", order.getDeviceName());
+        result.put("deviceModel", order.getDeviceModel());
+        result.put("problemDesc", order.getProblemDesc());
+        result.put("status", status);
+        result.put("progress", WorkOrderStatus.progress(status, null, order.getAcceptedAt()));
         result.put("assignedUserId", order.getAssignedUserId());
         result.put("assignedTeam", order.getAssignedTeam());
         result.put("acceptedAt", order.getAcceptedAt());
@@ -953,6 +1223,8 @@ public class MaintenanceOperationsService {
         result.put("dueAt", order.getDueAt());
         result.put("pausedAt", order.getPausedAt());
         result.put("pauseReason", order.getPauseReason());
+        result.put("record", order.getRecord());
+        result.put("finalResult", order.getFinalResult());
         if (order.getAssignedUserId() != null) {
             User user = userMapper.selectById(order.getAssignedUserId());
             result.put("assigneeName", user == null ? "" : text(user.getRealName(), user.getUsername()));
@@ -960,7 +1232,7 @@ public class MaintenanceOperationsService {
             result.put("assigneeName", "");
         }
         result.put("overdue", order.getDueAt() != null && LocalDateTime.now().isAfter(order.getDueAt())
-                && !List.of("已关闭", "已完成").contains(order.getStatus()));
+                && !WorkOrderStatus.isClosed(status));
         return result;
     }
 
@@ -1053,6 +1325,18 @@ public class MaintenanceOperationsService {
         if (value instanceof String string) return string.isBlank() ? "[]" : string;
         try { return objectMapper.writeValueAsString(value); }
         catch (JsonProcessingException exception) { throw BusinessException.badRequest("证据数据格式错误"); }
+    }
+
+    private Map<String, Object> metadataObject(String raw) {
+        if (raw == null || raw.isBlank()) return new LinkedHashMap<>();
+        try {
+            Map<?, ?> parsed = objectMapper.readValue(raw, Map.class);
+            Map<String, Object> result = new LinkedHashMap<>();
+            if (parsed != null) parsed.forEach((key, value) -> result.put(String.valueOf(key), value));
+            return result;
+        } catch (Exception ignored) {
+            return new LinkedHashMap<>();
+        }
     }
 
     private String text(Object value, String fallback) {

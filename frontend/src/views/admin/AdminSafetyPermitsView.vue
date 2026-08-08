@@ -35,6 +35,7 @@
 import { onMounted, ref } from 'vue'
 import { api } from '@/api/modules'
 import AdminOperationsNav from '@/components/admin/AdminOperationsNav.vue'
+import { useAutoRefresh } from '@/composables/useAutoRefresh'
 
 const filters = [{ label: '待复核', value: 'PENDING_REVIEW' }, { label: '已批准', value: 'APPROVED' }, { label: '已驳回', value: 'REJECTED' }, { label: '全部', value: '' }]
 const status = ref('PENDING_REVIEW')
@@ -65,4 +66,5 @@ function statusLabel(value: string) { return ({ DRAFT: '草稿', PENDING_REVIEW:
 function statusClass(value: string) { if (value === 'APPROVED') return 'border-green-200 bg-green-50 text-green-700'; if (value === 'REJECTED') return 'border-red-200 bg-red-50 text-red-700'; if (value === 'PENDING_REVIEW') return 'border-amber-200 bg-amber-50 text-amber-700'; return 'border-gray-200 bg-gray-50 text-gray-600' }
 function evidenceText(value: unknown) { try { const rows = typeof value === 'string' ? JSON.parse(value) : value; return Array.isArray(rows) ? rows.map(item => item.value || item.url || item.type).filter(Boolean).join('；') || '--' : '--' } catch { return String(value || '--') } }
 onMounted(() => { load().catch(err => showError(err.message || '许可证加载失败')) })
+useAutoRefresh(() => load(false))
 </script>

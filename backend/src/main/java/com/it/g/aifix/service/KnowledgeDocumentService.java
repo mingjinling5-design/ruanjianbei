@@ -138,14 +138,21 @@ public class KnowledgeDocumentService {
         LambdaQueryWrapper<KnowledgeDocument> wrapper = new LambdaQueryWrapper<KnowledgeDocument>()
                 .eq(KnowledgeDocument::getDeleted, 0)
                 .orderByDesc(KnowledgeDocument::getId);
-        if (reviewStatus != null && !reviewStatus.isBlank()) {
-            wrapper.eq(KnowledgeDocument::getReviewStatus, reviewStatus);
+        String effectiveReviewStatus = currentUserIsAdministrator()
+                ? reviewStatus
+                : ReviewStatus.APPROVED;
+        if (effectiveReviewStatus != null && !effectiveReviewStatus.isBlank()) {
+            wrapper.eq(KnowledgeDocument::getReviewStatus, effectiveReviewStatus.strip().toUpperCase(Locale.ROOT));
         }
         return documentMapper.selectList(wrapper);
     }
 
     public KnowledgeDocument detail(Long documentId) {
-        return getDocument(documentId);
+        KnowledgeDocument document = getDocument(documentId);
+        if (!currentUserIsAdministrator() && !ReviewStatus.APPROVED.equalsIgnoreCase(document.getReviewStatus())) {
+            throw BusinessException.forbidden("知识文档尚未通过审核");
+        }
+        return document;
     }
 
     @Transactional
@@ -219,9 +226,19 @@ public class KnowledgeDocumentService {
     }
 
     public List<KnowledgeListItemResponse> listForMvp(String keyword) {
+        return listForMvp(keyword, null);
+    }
+
+    public List<KnowledgeListItemResponse> listForMvp(String keyword, String reviewStatus) {
         LambdaQueryWrapper<KnowledgeDocument> wrapper = new LambdaQueryWrapper<KnowledgeDocument>()
                 .eq(KnowledgeDocument::getDeleted, 0)
                 .orderByDesc(KnowledgeDocument::getId);
+        String effectiveReviewStatus = currentUserIsAdministrator()
+                ? reviewStatus
+                : ReviewStatus.APPROVED;
+        if (effectiveReviewStatus != null && !effectiveReviewStatus.isBlank()) {
+            wrapper.eq(KnowledgeDocument::getReviewStatus, effectiveReviewStatus.strip().toUpperCase(Locale.ROOT));
+        }
         if (keyword != null && !keyword.isBlank()) {
             wrapper.and(condition -> condition
                     .like(KnowledgeDocument::getTitle, keyword)
@@ -553,6 +570,10 @@ public class KnowledgeDocumentService {
             throw new BusinessException("知识库文档不存在");
         }
         return document;
+    }
+
+    private boolean currentUserIsAdministrator() {
+        return UserContextHolder.get().roles().contains(RoleCodes.ADMINISTRATOR);
     }
 
     private KnowledgeDocument findActiveDuplicate(String contentHash, Long deviceId) {

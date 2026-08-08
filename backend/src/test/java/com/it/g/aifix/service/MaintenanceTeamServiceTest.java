@@ -19,6 +19,32 @@ class MaintenanceTeamServiceTest {
     private final MaintenanceTeamService service = new MaintenanceTeamService(jdbcTemplate);
 
     @Test
+    void createsActiveTeamAndReturnsCreatedRecord() {
+        when(jdbcTemplate.queryForObject(anyString(), any(Class.class), any(Object[].class))).thenReturn(12L);
+        when(jdbcTemplate.queryForList(anyString(), any(Object[].class)))
+                .thenReturn(java.util.List.of(Map.of(
+                        "id", 12L,
+                        "team_code", "MECHANICAL",
+                        "team_name", "机修班组",
+                        "team_status", "ACTIVE"
+                )))
+                .thenReturn(java.util.List.of());
+
+        Map<String, Object> result = service.createTeam(Map.of(
+                "teamCode", "mechanical",
+                "teamName", "机修班组",
+                "specialty", "机械"
+        ));
+
+        org.assertj.core.api.Assertions.assertThat(result)
+                .containsEntry("id", 12L)
+                .containsEntry("teamCode", "MECHANICAL")
+                .containsEntry("teamName", "机修班组")
+                .containsEntry("status", "ACTIVE");
+        verify(jdbcTemplate).update(anyString(), any(Object[].class));
+    }
+
+    @Test
     void cannotDisableTeamWithActiveMembers() {
         when(jdbcTemplate.queryForList(anyString(), any(Object[].class))).thenReturn(java.util.List.of(Map.of(
                 "id", 3L, "team_code", "MECH", "team_name", "机修班", "team_status", "ACTIVE"

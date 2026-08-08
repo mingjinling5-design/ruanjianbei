@@ -11,6 +11,7 @@ import com.it.g.aifix.mapper.SystemAnnouncementMapper;
 import com.it.g.aifix.mapper.TaskAlertMapper;
 import com.it.g.aifix.security.AuthPrincipal;
 import com.it.g.aifix.security.UserContextHolder;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,15 +36,18 @@ public class NotificationService {
     private final TaskAlertMapper taskAlertMapper;
     private final SystemAnnouncementMapper announcementMapper;
     private final AnnouncementReceiptMapper receiptMapper;
+    private final JdbcTemplate jdbcTemplate;
 
     public NotificationService(
             TaskAlertMapper taskAlertMapper,
             SystemAnnouncementMapper announcementMapper,
-            AnnouncementReceiptMapper receiptMapper
+            AnnouncementReceiptMapper receiptMapper,
+            JdbcTemplate jdbcTemplate
     ) {
         this.taskAlertMapper = taskAlertMapper;
         this.announcementMapper = announcementMapper;
         this.receiptMapper = receiptMapper;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     public List<Map<String, Object>> listNotifications(String status) {
@@ -81,6 +85,8 @@ public class NotificationService {
             if (matchesStatus(requestedStatus, read)) rows.add(announcementNotificationRow(announcement, read));
         }
 
+        rows.addAll(listMaintenancePlanNotifications(principal.userId(), requestedStatus));
+
         if (admin) {
             List<TaskAlert> alerts = taskAlertMapper.selectList(new LambdaQueryWrapper<TaskAlert>()
                     .eq(TaskAlert::getDeleted, 0)
@@ -98,6 +104,9 @@ public class NotificationService {
 
     @Transactional
     public Map<String, Object> markNotificationRead(String notificationId) {
+        if (notificationId != null && notificationId.startsWith(MAINTENANCE_PLAN_PREFIX)) {
+            return markMaintenancePlanNotificationRead(notificationId);
+        }
         if (notificationId != null && notificationId.startsWith(ANNOUNCEMENT_PREFIX)) {
             Long announcementId = parseId(notificationId.substring(ANNOUNCEMENT_PREFIX.length()), "公告不存在");
             SystemAnnouncement announcement = requireAnnouncement(announcementId);
@@ -125,6 +134,256 @@ public class NotificationService {
         alert.setHandledAt(LocalDateTime.now());
         taskAlertMapper.updateById(alert);
         return taskAlertNotificationRow(alert);
+    }
+
+    private static final String MAINTENANCE_PLAN_PREFIX = "maintenance-plan-";
+
+    @Transactional
+    public void syncMaintenancePlanNotifications(Long planId) {
+        Map<String, Object> plan;
+        try {
+            plan = jdbcTemplate.queryForMap("""
+                    SELECT p.id, p.plan_name, p.inspection_level, p.cycle_days, p.next_run_at,
+                           p.priority, p.instructions, p.assignment_type, p.assignee_user_id,
+                           p.assignee_team_id, d.device_name AS device_name,
+                           u.real_name AS assignee_name, t.team_name AS team_name
+                    FROM preventive_maintenance_plans p
+                    JOIN devices d ON d.id=p.device_id
+                    LEFT JOIN users u ON u.id=p.assignee_user_id
+                    LEFT JOIN maintenance_teams t ON t.id=p.assignee_team_id
+                    WHERE p.id=? AND p.deleted=0
+                    """, planId);
+        } catch (Exception exception) {
+            return;
+        }
+
+        String assignmentType = normalizeAssignmentType(plan.get("assignment_type"), plan.get("assignee_user_id"), plan.get("assignee_team_id"));
+        List<Long> recipients = maintenancePlanRecipients(assignmentType,
+                nullableLong(plan.get("assignee_user_id")), nullableLong(plan.get("assignee_team_id")));
+        archivePlanNotificationsForOtherRecipients(planId, recipients);
+        if (recipients.isEmpty()) return;
+
+        String targetLabel = "USER".equals(assignmentType)
+                ? "个人：" + text(plan.get("assignee_name"), "责任人")
+                : "班组：" + text(plan.get("team_name"), "维护班组");
+        String message = "设备「" + text(plan.get("device_name"), "未命名设备") + "」的维护计划「"
+                + text(plan.get("plan_name"), "未命名计划") + "」已分配给" + targetLabel + "。"
+                + "执行时间：" + formatDateTime(plan.get("next_run_at")) + "；"
+                + "周期：每" + text(plan.get("cycle_days"), "--") + "天；"
+                + "工作内容：" + text(plan.get("instructions"), "按计划完成设备检查与保养") + "。";
+        for (Long recipientId : recipients) {
+            String dedupeKey = "PM_ASSIGNMENT:" + planId + ":" + recipientId;
+            jdbcTemplate.update("""
+                    INSERT INTO maintenance_plan_notifications
+                    (plan_id, user_id, dedupe_key, notification_type, assignment_type, title, message, severity, status)
+                    VALUES (?, ?, ?, 'PLAN_ASSIGNMENT', ?, ?, ?, ?, 'OPEN')
+                    ON DUPLICATE KEY UPDATE
+                      title=VALUES(title), message=VALUES(message), assignment_type=VALUES(assignment_type),
+                      severity=VALUES(severity), status='OPEN', read_at=NULL, deleted=0
+                    """, planId, recipientId, dedupeKey, assignmentType,
+                    "维护计划已分配：" + text(plan.get("plan_name"), "未命名计划"), message,
+                    prioritySeverity(plan.get("priority")));
+        }
+    }
+
+    @Transactional
+    public void notifyMaintenancePlanWorkOrder(Long planId, Long workOrderId, String workOrderNo,
+                                                LocalDateTime scheduledFor) {
+        Map<String, Object> plan;
+        try {
+            plan = jdbcTemplate.queryForMap("""
+                    SELECT p.plan_name, p.assignment_type, p.assignee_user_id, p.assignee_team_id,
+                           d.device_name AS device_name, u.real_name AS assignee_name, t.team_name AS team_name
+                    FROM preventive_maintenance_plans p
+                    JOIN devices d ON d.id=p.device_id
+                    LEFT JOIN users u ON u.id=p.assignee_user_id
+                    LEFT JOIN maintenance_teams t ON t.id=p.assignee_team_id
+                    WHERE p.id=? AND p.deleted=0
+                    """, planId);
+        } catch (Exception exception) {
+            return;
+        }
+        String assignmentType = normalizeAssignmentType(plan.get("assignment_type"), plan.get("assignee_user_id"), plan.get("assignee_team_id"));
+        List<Long> recipients = maintenancePlanRecipients(assignmentType,
+                nullableLong(plan.get("assignee_user_id")), nullableLong(plan.get("assignee_team_id")));
+        String message = "设备「" + text(plan.get("device_name"), "未命名设备") + "」维护计划「"
+                + text(plan.get("plan_name"), "未命名计划") + "」已生成工单 " + text(workOrderNo, "--")
+                + "，计划执行时间：" + formatDateTime(scheduledFor) + "。请按通知进入工作台处理。";
+        for (Long recipientId : recipients) {
+            String dedupeKey = "PM_RUN:" + planId + ":" + recipientId + ":" + workOrderId;
+            jdbcTemplate.update("""
+                    INSERT INTO maintenance_plan_notifications
+                    (plan_id, user_id, dedupe_key, notification_type, assignment_type, work_order_id, title, message, severity, status)
+                    VALUES (?, ?, ?, 'WORK_ORDER', ?, ?, ?, ?, 'HIGH', 'OPEN')
+                    ON DUPLICATE KEY UPDATE
+                      title=VALUES(title), message=VALUES(message), assignment_type=VALUES(assignment_type),
+                      work_order_id=VALUES(work_order_id), severity=VALUES(severity), status='OPEN', read_at=NULL, deleted=0
+                    """, planId, recipientId, dedupeKey, assignmentType, workOrderId,
+                    "维护工单待处理：" + text(plan.get("plan_name"), "预防性维护"), message);
+        }
+    }
+
+    /**
+     * Rebuild open work-order notifications after a maintenance plan edit. The
+     * generated order remains the same, but its recipients and message may change.
+     */
+    @Transactional
+    public void syncMaintenancePlanWorkOrderNotifications(Long planId) {
+        List<Map<String, Object>> openOrders = jdbcTemplate.queryForList("""
+                SELECT r.work_order_id AS work_order_id, w.work_order_no AS work_order_no,
+                       COALESCE(w.planned_start_at, r.scheduled_for) AS scheduled_for
+                FROM preventive_maintenance_runs r
+                JOIN work_order w ON w.id=r.work_order_id
+                WHERE r.plan_id=? AND r.run_status='COMPLETED' AND w.deleted=0
+                  AND w.status NOT IN ('待确认', '已完成', '已关闭')
+                ORDER BY w.id DESC
+                """, planId);
+        if (openOrders.isEmpty()) return;
+
+        String placeholders = String.join(",", openOrders.stream().map(item -> "?").toList());
+        List<Object> args = new ArrayList<>();
+        args.add(planId);
+        openOrders.forEach(item -> args.add(item.get("work_order_id")));
+        jdbcTemplate.update("""
+                UPDATE maintenance_plan_notifications
+                SET deleted=1
+                WHERE plan_id=? AND notification_type='WORK_ORDER' AND deleted=0
+                  AND work_order_id IN (""" + placeholders + ")", args.toArray());
+
+        for (Map<String, Object> order : openOrders) {
+            notifyMaintenancePlanWorkOrder(
+                    planId,
+                    nullableLong(order.get("work_order_id")),
+                    text(order.get("work_order_no"), "--"),
+                    notificationDateTime(order.get("scheduled_for")));
+        }
+    }
+
+    @Transactional
+    public void archiveMaintenancePlanNotifications(Long planId) {
+        jdbcTemplate.update("UPDATE maintenance_plan_notifications SET deleted=1 WHERE plan_id=?", planId);
+    }
+
+    private List<Map<String, Object>> listMaintenancePlanNotifications(Long userId, String requestedStatus) {
+        String statusClause = requestedStatus == null ? "" : "READ".equals(requestedStatus)
+                ? " AND n.status IN ('READ','HANDLED')" : " AND n.status NOT IN ('READ','HANDLED')";
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                SELECT n.*, p.plan_name, d.device_name
+                FROM maintenance_plan_notifications n
+                JOIN preventive_maintenance_plans p ON p.id=n.plan_id
+                JOIN devices d ON d.id=p.device_id
+                WHERE n.user_id=? AND n.deleted=0
+                """ + statusClause + " ORDER BY n.created_at DESC LIMIT 100", userId);
+        return rows.stream().map(this::maintenancePlanNotificationRow).toList();
+    }
+
+    private Map<String, Object> markMaintenancePlanNotificationRead(String notificationId) {
+        Long notificationIdValue = parseId(notificationId.substring(MAINTENANCE_PLAN_PREFIX.length()), "通知不存在");
+        AuthPrincipal principal = UserContextHolder.get();
+        int updated = jdbcTemplate.update("""
+                UPDATE maintenance_plan_notifications
+                SET status='READ', read_at=NOW()
+                WHERE id=? AND user_id=? AND deleted=0
+                """, notificationIdValue, principal.userId());
+        if (updated == 0) throw new BusinessException("通知不存在");
+        return maintenancePlanNotificationRow(jdbcTemplate.queryForMap("""
+                SELECT n.*, p.plan_name, d.device_name
+                FROM maintenance_plan_notifications n
+                JOIN preventive_maintenance_plans p ON p.id=n.plan_id
+                JOIN devices d ON d.id=p.device_id
+                WHERE n.id=? AND n.user_id=? AND n.deleted=0
+                """, notificationIdValue, principal.userId()));
+    }
+
+    private Map<String, Object> maintenancePlanNotificationRow(Map<String, Object> item) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", MAINTENANCE_PLAN_PREFIX + item.get("id"));
+        row.put("maintenancePlanNotificationId", item.get("id"));
+        row.put("planId", item.get("plan_id"));
+        row.put("workOrderId", item.get("work_order_id"));
+        row.put("planName", item.get("plan_name"));
+        row.put("deviceName", item.get("device_name"));
+        row.put("type", "MAINTENANCE_PLAN");
+        row.put("category", "MAINTENANCE");
+        row.put("notificationType", item.get("notification_type"));
+        row.put("assignmentType", item.get("assignment_type"));
+        row.put("title", item.get("title"));
+        row.put("message", item.get("message"));
+        row.put("severity", item.get("severity"));
+        row.put("status", item.get("status"));
+        row.put("createdAt", item.get("created_at"));
+        row.put("updatedAt", item.get("updated_at"));
+        row.put("readAt", item.get("read_at"));
+        Object workOrderId = item.get("work_order_id");
+        row.put("actionPath", workOrderId == null ? "/user/tasks" : "/user/workorder-detail?id=" + workOrderId);
+        return row;
+    }
+
+    private List<Long> maintenancePlanRecipients(String assignmentType, Long assigneeUserId, Long assigneeTeamId) {
+        if ("USER".equals(assignmentType) && assigneeUserId != null) {
+            return jdbcTemplate.query("""
+                    SELECT id FROM users WHERE id=? AND status=1 AND deleted=0
+                    """, (rs, rowNum) -> rs.getLong(1), assigneeUserId);
+        }
+        if ("TEAM".equals(assignmentType) && assigneeTeamId != null) {
+            return jdbcTemplate.query("""
+                    SELECT id FROM users WHERE team_id=? AND status=1 AND deleted=0 ORDER BY id
+                    """, (rs, rowNum) -> rs.getLong(1), assigneeTeamId);
+        }
+        return List.of();
+    }
+
+    private void archivePlanNotificationsForOtherRecipients(Long planId, List<Long> recipients) {
+        if (recipients.isEmpty()) {
+            jdbcTemplate.update("UPDATE maintenance_plan_notifications SET deleted=1 WHERE plan_id=? AND deleted=0", planId);
+            return;
+        }
+        String placeholders = String.join(",", recipients.stream().map(item -> "?").toList());
+        List<Object> args = new ArrayList<>();
+        args.add(planId);
+        args.addAll(recipients);
+        jdbcTemplate.update("UPDATE maintenance_plan_notifications SET deleted=1 WHERE plan_id=? AND user_id NOT IN (" + placeholders + ") AND deleted=0", args.toArray());
+    }
+
+    private String normalizeAssignmentType(Object raw, Object assigneeUserId, Object assigneeTeamId) {
+        String value = text(raw).toUpperCase(Locale.ROOT);
+        if (Set.of("USER", "TEAM", "NONE").contains(value)) return value;
+        if (nullableLong(assigneeUserId) != null) return "USER";
+        if (nullableLong(assigneeTeamId) != null) return "TEAM";
+        return "NONE";
+    }
+
+    private String prioritySeverity(Object value) {
+        String priority = text(value).toUpperCase(Locale.ROOT);
+        if (priority.contains("URGENT") || priority.contains("HIGH") || priority.contains("高") || priority.contains("紧")) return "HIGH";
+        if (priority.contains("LOW") || priority.contains("低")) return "LOW";
+        return "MEDIUM";
+    }
+
+    private String formatDateTime(Object value) {
+        if (value == null) return "待定";
+        return String.valueOf(value).replace('T', ' ');
+    }
+
+    private Long nullableLong(Object value) {
+        if (value == null || String.valueOf(value).isBlank()) return null;
+        if (value instanceof Number number) return number.longValue();
+        try {
+            return Long.valueOf(String.valueOf(value).strip());
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private LocalDateTime notificationDateTime(Object value) {
+        if (value instanceof LocalDateTime localDateTime) return localDateTime;
+        String raw = text(value).replace(' ', 'T');
+        if (raw.isBlank()) return null;
+        try {
+            return LocalDateTime.parse(raw);
+        } catch (DateTimeParseException ignored) {
+            return null;
+        }
     }
 
     public List<Map<String, Object>> listAdminAnnouncements(String status) {
@@ -287,6 +546,11 @@ public class NotificationService {
 
     private String text(Object value) {
         return value == null ? "" : String.valueOf(value).strip();
+    }
+
+    private String text(Object value, String fallback) {
+        String result = text(value);
+        return result.isBlank() ? fallback : result;
     }
 
     private boolean booleanValue(Object value) {

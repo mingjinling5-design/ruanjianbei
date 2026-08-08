@@ -33,19 +33,22 @@ public class DashboardService {
     private final DeviceMapper deviceMapper;
     private final TaskAlertMapper taskAlertMapper;
     private final KnowledgeDocumentService knowledgeDocumentService;
+    private final DeviceConditionService deviceConditionService;
 
     public DashboardService(
             WorkOrderMapper workOrderMapper,
             KnowledgeDocumentMapper knowledgeDocumentMapper,
             DeviceMapper deviceMapper,
             TaskAlertMapper taskAlertMapper,
-            KnowledgeDocumentService knowledgeDocumentService
+            KnowledgeDocumentService knowledgeDocumentService,
+            DeviceConditionService deviceConditionService
     ) {
         this.workOrderMapper = workOrderMapper;
         this.knowledgeDocumentMapper = knowledgeDocumentMapper;
         this.deviceMapper = deviceMapper;
         this.taskAlertMapper = taskAlertMapper;
         this.knowledgeDocumentService = knowledgeDocumentService;
+        this.deviceConditionService = deviceConditionService;
     }
 
     public Map<String, Object> dashboard() {
@@ -57,10 +60,9 @@ public class DashboardService {
         long totalDocuments = knowledgeDocumentMapper.selectCount(
                 new LambdaQueryWrapper<KnowledgeDocument>()
                         .eq(KnowledgeDocument::getDeleted, 0));
-        long highRiskDevices = deviceMapper.selectCount(
-                new LambdaQueryWrapper<Device>()
-                        .eq(Device::getStatus, 1)
-                        .eq(Device::getDeleted, 0));
+        Map<String, Object> healthOverview = deviceConditionService.overview();
+        Object riskValue = healthOverview.get("risk");
+        long highRiskDevices = riskValue instanceof Number ? ((Number) riskValue).longValue() : 0;
         String avgResponse = computeAverageResponseTime();
 
         List<Map<String, String>> stats = List.of(
@@ -74,7 +76,7 @@ public class DashboardService {
 
         // charts data
         Map<String, Object> daysAndBars = buildDaysAndBars();
-        List<Map<String, Object>> assets = buildAssets();
+        List<Map<String, Object>> assets = buildAssets(healthOverview);
         List<Map<String, Object>> risks = buildRisks();
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -89,7 +91,7 @@ public class DashboardService {
 
     public Map<String, Object> charts() {
         Map<String, Object> daysAndBars = buildDaysAndBars();
-        List<Map<String, Object>> assets = buildAssets();
+        List<Map<String, Object>> assets = buildAssets(deviceConditionService.overview());
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("days", daysAndBars.get("days"));
         result.put("bars", daysAndBars.get("bars"));
@@ -151,18 +153,34 @@ public class DashboardService {
         return result;
     }
 
-    private List<Map<String, Object>> buildAssets() {
+    private List<Map<String, Object>> buildAssets(Map<String, Object> healthOverview) {
         List<Device> topDevices = deviceMapper.selectList(
                 new LambdaQueryWrapper<Device>()
                         .eq(Device::getDeleted, 0)
                         .orderByAsc(Device::getId)
                         .last("LIMIT 3"));
+        Map<Long, Map<String, Object>> healthByDevice = new LinkedHashMap<>();
+        Object healthRows = healthOverview == null ? null : healthOverview.get("devices");
+        if (healthRows instanceof List<?> rows) {
+            for (Object row : rows) {
+                if (!(row instanceof Map<?, ?> value)) continue;
+                Object deviceId = value.get("deviceId");
+                if (deviceId instanceof Number number) {
+                    Map<String, Object> health = new LinkedHashMap<>();
+                    value.forEach((key, item) -> health.put(String.valueOf(key), item));
+                    healthByDevice.put(number.longValue(), health);
+                }
+            }
+        }
         return topDevices.stream()
                 .map(d -> {
                     Map<String, Object> m = new LinkedHashMap<>();
+                    Map<String, Object> health = healthByDevice.get(d.getId());
                     m.put("name", d.getDeviceName());
                     m.put("site", d.getCategory() != null ? d.getCategory() : "\u672a\u5206\u914d");
-                    m.put("health", 80);
+                    m.put("health", health == null ? null : health.get("score"));
+                    m.put("healthStatus", health == null ? "NO_DATA" : health.get("status"));
+                    m.put("dataMode", health == null ? "NO_MEASUREMENT" : health.get("dataMode"));
                     return m;
                 })
                 .toList();

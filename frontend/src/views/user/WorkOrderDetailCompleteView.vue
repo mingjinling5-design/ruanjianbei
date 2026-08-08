@@ -77,19 +77,19 @@
               <h2 class="text-lg font-bold">故障与维修历史归档</h2>
               <p class="mt-1 text-xs text-gray-500">形成平均故障间隔、平均修复时间、停机时间和重复故障率指标。</p>
               <div class="mt-4 grid grid-cols-2 gap-3 text-sm">
-                <input id="failureMode" class="rounded-lg border border-blue-100 bg-white px-3 py-2" placeholder="故障模式，如轴承振动" />
-                <input id="failureComponent" class="rounded-lg border border-blue-100 bg-white px-3 py-2" placeholder="故障部件" />
-                <textarea id="rootCause" class="col-span-2 h-20 rounded-lg border border-blue-100 bg-white p-3" placeholder="根本原因"></textarea>
-                <textarea id="repairAction" class="col-span-2 h-20 rounded-lg border border-blue-100 bg-white p-3" placeholder="维修动作与复测结果"></textarea>
-                <label class="text-xs text-gray-500">停机开始<input id="downtimeStartedAt" type="datetime-local" class="mt-1 w-full rounded-lg border border-blue-100 bg-white px-3 py-2"></label>
-                <label class="text-xs text-gray-500">设备恢复<input id="restoredAt" type="datetime-local" class="mt-1 w-full rounded-lg border border-blue-100 bg-white px-3 py-2"></label>
-                <label class="text-xs text-gray-500">维修开始<input id="repairStartedAt" type="datetime-local" class="mt-1 w-full rounded-lg border border-blue-100 bg-white px-3 py-2"></label>
-                <label class="text-xs text-gray-500">维修完成<input id="repairCompletedAt" type="datetime-local" class="mt-1 w-full rounded-lg border border-blue-100 bg-white px-3 py-2"></label>
-                <select id="maintenanceEffectiveness" class="rounded-lg border border-blue-100 bg-white px-3 py-2"><option value="RESOLVED">已解决</option><option value="PARTIAL">部分解决</option><option value="MONITORING">持续观察</option><option value="FAILED">未解决</option></select>
-                <label class="flex items-center gap-2 text-xs text-gray-600"><input id="repeatFailure" type="checkbox">属于重复故障</label>
-                <button id="saveMaintenanceEventBtn" type="button" class="rounded-lg bg-blue-600 px-4 py-2 font-bold text-white">归档维修历史</button>
+                <input id="failureMode" autocomplete="off" class="rounded-lg border border-blue-100 bg-white px-3 py-2 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400" placeholder="故障模式，如轴承振动" />
+                <input id="failureComponent" autocomplete="off" class="rounded-lg border border-blue-100 bg-white px-3 py-2 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400" placeholder="故障部件" />
+                <textarea id="rootCause" autocomplete="off" class="col-span-2 h-20 rounded-lg border border-blue-100 bg-white p-3 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400" placeholder="根本原因"></textarea>
+                <textarea id="repairAction" autocomplete="off" class="col-span-2 h-20 rounded-lg border border-blue-100 bg-white p-3 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400" placeholder="维修动作与复测结果"></textarea>
+                <label class="text-xs text-gray-500">停机开始<input id="downtimeStartedAt" autocomplete="off" type="datetime-local" class="mt-1 w-full rounded-lg border border-blue-100 bg-white px-3 py-2 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"></label>
+                <label class="text-xs text-gray-500">设备恢复<input id="restoredAt" autocomplete="off" type="datetime-local" class="mt-1 w-full rounded-lg border border-blue-100 bg-white px-3 py-2 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"></label>
+                <label class="text-xs text-gray-500">维修开始<input id="repairStartedAt" autocomplete="off" type="datetime-local" class="mt-1 w-full rounded-lg border border-blue-100 bg-white px-3 py-2 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"></label>
+                <label class="text-xs text-gray-500">维修完成<input id="repairCompletedAt" autocomplete="off" type="datetime-local" class="mt-1 w-full rounded-lg border border-blue-100 bg-white px-3 py-2 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"></label>
+                <select id="maintenanceEffectiveness" autocomplete="off" class="rounded-lg border border-blue-100 bg-white px-3 py-2 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"><option value="RESOLVED">已解决</option><option value="PARTIAL">部分解决</option><option value="MONITORING">持续观察</option><option value="FAILED">未解决</option></select>
+                <label class="flex items-center gap-2 text-xs text-gray-600"><input id="repeatFailure" type="checkbox" class="disabled:cursor-not-allowed">属于重复故障</label>
+                <button id="saveMaintenanceEventBtn" type="button" class="rounded-lg bg-blue-600 px-4 py-2 font-bold text-white disabled:cursor-not-allowed disabled:bg-slate-400">归档维修历史</button>
               </div>
-              <p id="maintenanceEventHint" class="mt-2 text-xs text-gray-500"></p>
+              <p id="maintenanceEventHint" aria-live="polite" class="mt-2 text-xs text-gray-500">请先接单，使工单进入“处理中”状态，再填写并归档维修历史。</p>
             </section>
 
             <section class="mt-8 rounded-xl border border-teal-100 bg-teal-50/40 p-5">
@@ -123,27 +123,6 @@
               <button id="closeSafetyPermitBtn" type="button" class="mt-2 hidden w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm font-bold text-amber-700">作业结束并关闭许可证</button>
               <p id="safetyPermitHint" class="mt-2 text-[11px] leading-5 text-gray-500"></p>
             </section>
-            <section class="rounded-xl border border-emerald-100 bg-emerald-50/50 p-4">
-              <div class="flex items-start justify-between gap-3">
-                <div>
-                  <h2 class="text-lg font-bold">标准作业指引</h2>
-                  <p class="mt-1 text-xs leading-5 text-gray-600">按设备型号和检修等级加载标准作业指引，完成安全确认后提交执行记录。</p>
-                </div>
-                <span id="sopStatusTag" class="rounded-full border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-bold text-gray-500">未加载</span>
-              </div>
-              <div class="mt-3 grid grid-cols-[1fr_auto] gap-2">
-                <select id="sopLevelSelect" class="rounded-lg border border-emerald-100 bg-white px-3 py-2 text-sm text-gray-700 outline-none focus:border-emerald-400">
-                  <option value="A">一级检修</option>
-                  <option value="B">二级检修</option>
-                  <option value="C">三级检修</option>
-                </select>
-                <button id="loadSopBtn" type="button" class="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700">加载作业指引</button>
-              </div>
-              <p id="sopMeta" class="mt-2 text-[11px] text-gray-500">等待选择检修等级</p>
-              <div id="sopSteps" class="mt-3 space-y-3"></div>
-              <button id="submitSopBtn" type="button" class="mt-4 hidden w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-700">提交作业指引执行记录</button>
-              <p id="sopHint" class="mt-2 text-[11px] leading-5 text-gray-500"></p>
-            </section>
             <h2 class="text-lg font-bold">处理进度</h2>
             <div id="timeline" class="mt-4 space-y-5 text-sm"></div>
             <div id="stepActionPanel" class="mt-6 rounded-lg border border-blue-100 bg-blue-50/60 p-4"></div>
@@ -162,6 +141,7 @@ import legacy_chart_data_js from '@/legacy/scripts/chart-data.js?raw'
 import legacy_api_interface_js from '@/legacy/scripts/api-interface.js?raw'
 import legacy_workorder_detail_controller_js from '@/legacy/scripts/workorder-detail-controller.js?raw'
 import legacy_workorder_operations_controller_js from '@/legacy/scripts/workorder-operations-controller.js?raw'
+import { useAutoRefresh } from '@/composables/useAutoRefresh'
 
 const router = useRouter()
 let cleanupLegacyNavigation: (() => void) | undefined
@@ -174,6 +154,12 @@ const legacyScripts = [
   { name: "workorder-operations-controller.js", source: legacy_workorder_operations_controller_js }
 ]
 
+declare global {
+  interface Window {
+    AifixWorkOrderDetail?: { refresh: () => void | Promise<unknown> }
+  }
+}
+
 onMounted(() => {
   cleanupLegacyNavigation = installLegacyNavigation(router)
   runLegacyScripts(legacyScripts)
@@ -182,6 +168,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   cleanupLegacyNavigation?.()
 })
+
+useAutoRefresh(() => window.AifixWorkOrderDetail?.refresh?.())
 </script>
 
 <style>

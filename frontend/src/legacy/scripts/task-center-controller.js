@@ -12,9 +12,14 @@
 
   function statusClass(status) {
     return {
+      '待分派': 'border-gray-200 bg-gray-50 text-gray-600',
+      '待接单': 'border-cyan-200 bg-cyan-50 text-cyan-700',
       '待处理': 'border-orange-200 bg-orange-50 text-orange-600',
       '处理中': 'border-blue-200 bg-blue-50 text-blue-600',
+      '已暂停': 'border-orange-200 bg-orange-50 text-orange-700',
+      '等待备件': 'border-orange-200 bg-orange-50 text-orange-700',
       '待确认': 'border-purple-200 bg-purple-50 text-purple-600',
+      '已完成': 'border-green-200 bg-green-50 text-green-600',
       '已关闭': 'border-green-200 bg-green-50 text-green-600'
     }[status] || 'border-gray-200 bg-gray-50 text-gray-600';
   }
@@ -95,7 +100,7 @@
     statusChart ||= echarts.init(byId('statusChart'));
     trendChart ||= echarts.init(byId('trendChart'));
     statusChart.setOption({ tooltip: { trigger: 'item' }, legend: { bottom: 0 }, series: [{ type: 'pie', radius: ['44%', '68%'], data: distribution }] });
-    trendChart.setOption({ tooltip: { trigger: 'axis' }, grid: { left: 35, right: 18, top: 15, bottom: 25 }, xAxis: { type: 'category', data: trend.days }, yAxis: { type: 'value', minInterval: 1 }, series: [{ name: '提交工单', type: 'line', smooth: true, data: trend.submitted, itemStyle: { color: '#2563eb' } }] });
+    trendChart.setOption({ tooltip: { trigger: 'axis' }, grid: { left: 35, right: 18, top: 15, bottom: 25 }, xAxis: { type: 'category', data: trend.days }, yAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: '#e5e7eb' } } }, series: [{ name: '提交工单', type: 'bar', barMaxWidth: 26, data: trend.submitted, itemStyle: { color: '#2563eb', borderRadius: [6, 6, 0, 0] } }] });
   }
 
   function renderDevices() {
@@ -202,6 +207,7 @@
   byId('closeCreateBtn').addEventListener('click', () => toggleModal(false));
   byId('cancelCreateBtn').addEventListener('click', () => toggleModal(false));
   byId('createForm').addEventListener('submit', createOrder);
+  window.AifixTaskCenter = { refresh };
   window.addEventListener('resize', () => { if (typeof echarts !== 'undefined') { statusChart?.resize(); trendChart?.resize(); } });
   refresh().catch(error => { byId('emptyState').textContent = `工单加载失败：${error.message || '未知错误'}`; byId('emptyState').classList.remove('hidden'); });
 })();

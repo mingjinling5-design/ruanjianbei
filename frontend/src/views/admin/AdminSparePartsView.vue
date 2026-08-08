@@ -31,6 +31,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '@/api/modules'
 import AdminOperationsNav from '@/components/admin/AdminOperationsNav.vue'
+import { useAutoRefresh } from '@/composables/useAutoRefresh'
+import { requestConfirm as confirmAction } from '@/services/confirmDialog'
 
 const parts = ref<any[]>([]), devices = ref<any[]>([]), orders = ref<any[]>([]), transactions = ref<any[]>([]), bomItems = ref<any[]>([])
 const keyword = ref(''), message = ref(''), saving = ref(false)
@@ -45,13 +47,14 @@ function notify(text: string) { message.value = text; setTimeout(() => { if (mes
 function resetPart() { Object.assign(partForm, { id: '', partCode: '', partName: '', specification: '', stockQuantity: 0, safetyStock: 0, unit: '件', storageLocation: '' }) }
 function selectPart(item: any) { Object.assign(partForm, { id: item.id, partCode: item.part_code, partName: item.part_name, specification: item.specification || '', safetyStock: Number(item.safety_stock || 0), unit: item.unit || '件', storageLocation: item.storage_location || '' }); transaction.sparePartId = String(item.id); void loadTransactions() }
 async function savePart() { saving.value = true; try { if (partForm.id) await api.updateSparePart(partForm.id, { partName: partForm.partName, specification: partForm.specification, safetyStock: partForm.safetyStock, unit: partForm.unit, storageLocation: partForm.storageLocation }); else await api.createSparePart({ ...partForm }); notify('备件档案已保存'); resetPart(); await load() } catch (err) { notify(err instanceof Error ? err.message : '备件保存失败') } finally { saving.value = false } }
-async function deletePart() { if (!confirm('确认删除该备件吗？被物料清单引用时系统会阻止删除。')) return; try { await api.deleteSparePart(partForm.id); resetPart(); await load(); notify('备件已删除') } catch (err) { notify(err instanceof Error ? err.message : '备件删除失败') } }
+async function deletePart() { if (!await confirmAction('确认删除该备件吗？', { title: '删除备件', hint: '被设备物料清单引用时系统会阻止删除；确认后将从备件台账中移除。', confirmLabel: '删除备件' })) return; try { await api.deleteSparePart(partForm.id); resetPart(); await load(); notify('备件已删除') } catch (err) { notify(err instanceof Error ? err.message : '备件删除失败') } }
 async function saveTransaction() { try { if (['OUT', 'RETURN'].includes(transaction.transactionType) && !transaction.workOrderId) throw new Error('出库领用或退库必须选择活动工单'); await api.inventoryTransaction(transaction.sparePartId, { ...transaction, workOrderId: transaction.workOrderId || undefined }); await Promise.all([load(), loadTransactions()]); notify('库存流水已登记') } catch (err) { notify(err instanceof Error ? err.message : '库存操作失败') } }
 async function loadTransactions() { transactions.value = transaction.sparePartId ? await api.inventoryTransactions(transaction.sparePartId, { limit: 100 }) as any[] : [] }
 async function loadBom() { bomItems.value = bom.deviceId ? await api.getDeviceBom(bom.deviceId) as any[] : [] }
 async function saveBom() { try { await api.addDeviceBom(bom.deviceId, { sparePartId: Number(bom.sparePartId), substitutePartId: bom.substitutePartId ? Number(bom.substitutePartId) : null, requiredQuantity: bom.requiredQuantity, note: bom.note }); await loadBom(); notify('设备物料清单已保存') } catch (err) { notify(err instanceof Error ? err.message : '物料清单保存失败') } }
-async function removeBom(item: any) { if (!confirm('确认移除该物料清单条目吗？')) return; try { await api.removeDeviceBom(bom.deviceId, item.id); await loadBom(); notify('物料清单条目已移除') } catch (err) { notify(err instanceof Error ? err.message : '物料清单移除失败') } }
+async function removeBom(item: any) { if (!await confirmAction('确认移除该物料清单条目吗？', { title: '移除物料清单条目', hint: '移除只会解除该设备与备件的适配关系，不会删除备件台账。', confirmLabel: '移除条目' })) return; try { await api.removeDeviceBom(bom.deviceId, item.id); await loadBom(); notify('物料清单条目已移除') } catch (err) { notify(err instanceof Error ? err.message : '物料清单移除失败') } }
 function isLow(item: any) { return Number(item.stock_quantity) <= Number(item.safety_stock) }
 function transactionLabel(value: string) { return ({ IN: '入库', OUT: '出库', RETURN: '退库', ADJUST: '盘点调整' } as Record<string, string>)[value] || value }
 onMounted(() => { load().catch(err => notify(err.message || '数据加载失败')) })
+useAutoRefresh(() => load())
 </script>

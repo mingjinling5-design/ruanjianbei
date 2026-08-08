@@ -59,10 +59,6 @@
       getRepairSteps: 'GET /api/workflow/repair-steps',
       generateGuideFromSearch: 'POST /api/workflow/generate-guide'
     },
-    sop: {
-      getSopTemplate: 'GET /api/sop/template',
-      submitSopRecord: 'POST /api/sop/record'
-    },
     devices: {
       listDevices: 'GET /api/devices',
       getDeviceDetail: 'GET /api/devices/{id}',
@@ -74,6 +70,7 @@
       getDeviceStatistics: 'GET /api/devices/statistics',
       uploadDeviceAttachment: 'POST /api/devices/{id}/attachments',
       listEquipmentModels: 'GET /api/equipment/models',
+      getDeviceHealthOverview: 'GET /api/devices/health/overview',
       getDeviceHealth: 'GET /api/devices/{id}/health',
       getDeviceMeasurements: 'GET /api/devices/{id}/measurements',
       addDeviceMeasurement: 'POST /api/devices/{id}/measurements',
@@ -316,10 +313,53 @@
     return unwrapPayload(payload);
   }
 
+  function fileNameFromContentDisposition(value) {
+    const header = String(value || '');
+    const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(header);
+    if (utf8Match && utf8Match[1]) {
+      try {
+        return decodeURIComponent(utf8Match[1]);
+      } catch {
+        return utf8Match[1];
+      }
+    }
+    const quotedMatch = /filename="?([^";]+)"?/i.exec(header);
+    return quotedMatch && quotedMatch[1] ? quotedMatch[1] : '';
+  }
+
+  async function fetchAuthenticatedFile(path, retried = false) {
+    const token = await ensureAuthToken();
+    const response = await fetch(apiUrl(path), {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+
+    if (!response.ok) {
+      const payload = await readResponsePayload(response);
+      if (response.status === 401 && !retried) {
+        clearAuthToken();
+        return fetchAuthenticatedFile(path, true);
+      }
+      if (response.status === 401) clearAuthToken();
+      throw new Error(errorMessageFromPayload(payload, `文件请求失败：HTTP ${response.status}`));
+    }
+
+    return {
+      blob: await response.blob(),
+      contentType: response.headers.get('content-type') || '',
+      fileName: fileNameFromContentDisposition(response.headers.get('content-disposition'))
+    };
+  }
+
   function asPositiveInteger(value) {
     if (typeof value === 'number' && Number.isInteger(value) && value > 0) return value;
     if (typeof value === 'string' && /^\d+$/.test(value.trim())) return Number(value.trim());
     return undefined;
+  }
+
+  function requireDeviceId(value) {
+    const id = asPositiveInteger(value);
+    if (!id) throw new Error('设备标识无效，请从设备台账重新选择设备');
+    return id;
   }
 
   function normalizeLookupValue(value) {
@@ -687,7 +727,7 @@
     },
 
     getDeviceDetail(id) {
-      return requestEndpoint('getDeviceDetail', { pathParams: { id } });
+      return requestEndpoint('getDeviceDetail', { pathParams: { id: requireDeviceId(id) } });
     },
 
     listWorkOrders(params = {}) {
@@ -723,7 +763,8 @@
     },
 
     async listKnowledge(params = {}) {
-      return requestEndpoint({ method: 'GET', path: '/api/knowledge/documents' }, { params });
+      const query = Object.keys(params || {}).length ? params : { reviewStatus: 'APPROVED' };
+      return requestEndpoint({ method: 'GET', path: '/api/knowledge/documents' }, { params: query });
     },
 
     getKnowledgeList(params = {}) {
@@ -827,6 +868,12 @@
       return apiUrl(fillPath(route.path.replace(/^\/api/, ''), { id }));
     },
 
+    getKnowledgeDocumentFile(id) {
+      const route = routeDefinition('getKnowledgeDocumentFile');
+      const path = fillPath(route.path.replace(/^\/api/, ''), { id });
+      return fetchAuthenticatedFile(path);
+    },
+
     multimodalSearch(payload = {}) {
       return requestEndpoint('multimodalSearch', { data: payload });
     },
@@ -841,16 +888,6 @@
 
     generateGuideFromSearch(payload = {}) {
       return requestEndpoint('generateGuideFromSearch', { data: payload });
-    },
-
-    getSopTemplate(deviceModel, inspectionLevel) {
-      return requestEndpoint('getSopTemplate', {
-        params: { deviceModel, inspectionLevel }
-      });
-    },
-
-    submitSopRecord(payload = {}) {
-      return requestEndpoint('submitSopRecord', { data: payload });
     },
 
     async sendChatMessage(payload, handlers) {
@@ -973,11 +1010,11 @@
     },
 
     updateDevice(id, payload = {}) {
-      return requestEndpoint('updateDevice', { pathParams: { id }, data: sanitizeDevicePayload(payload, true) });
+      return requestEndpoint('updateDevice', { pathParams: { id: requireDeviceId(id) }, data: sanitizeDevicePayload(payload, true) });
     },
 
     deleteDevice(id) {
-      return requestEndpoint('deleteDevice', { pathParams: { id } });
+      return requestEndpoint('deleteDevice', { pathParams: { id: requireDeviceId(id) } });
     },
 
     batchDevices(payload = {}) {
@@ -991,7 +1028,7 @@
     async uploadDeviceAttachment(id, file) {
       const form = new FormData();
       if (file) form.append('file', file);
-      return requestEndpoint('uploadDeviceAttachment', { pathParams: { id }, data: form });
+      return requestEndpoint('uploadDeviceAttachment', { pathParams: { id: requireDeviceId(id) }, data: form });
     },
 
     getDeviceExportUrl(params = {}) {
@@ -1008,23 +1045,27 @@
     },
 
     getDeviceHealth(id, params = {}) {
-      return requestEndpoint('getDeviceHealth', { pathParams: { id }, params });
+      return requestEndpoint('getDeviceHealth', { pathParams: { id: requireDeviceId(id) }, params });
+    },
+
+    getDeviceHealthOverview() {
+      return requestEndpoint('getDeviceHealthOverview');
     },
 
     getDeviceMeasurements(id, params = {}) {
-      return requestEndpoint('getDeviceMeasurements', { pathParams: { id }, params });
+      return requestEndpoint('getDeviceMeasurements', { pathParams: { id: requireDeviceId(id) }, params });
     },
 
     addDeviceMeasurement(id, payload = {}) {
-      return requestEndpoint('addDeviceMeasurement', { pathParams: { id }, data: payload });
+      return requestEndpoint('addDeviceMeasurement', { pathParams: { id: requireDeviceId(id) }, data: payload });
     },
 
     getDeviceReliability(id) {
-      return requestEndpoint('getDeviceReliability', { pathParams: { id } });
+      return requestEndpoint('getDeviceReliability', { pathParams: { id: requireDeviceId(id) } });
     },
 
     getDeviceBom(id) {
-      return requestEndpoint('getDeviceBom', { pathParams: { id } });
+      return requestEndpoint('getDeviceBom', { pathParams: { id: requireDeviceId(id) } });
     },
 
     createSafetyPermit(payload = {}) {

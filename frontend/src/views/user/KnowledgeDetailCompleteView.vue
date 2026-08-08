@@ -77,6 +77,7 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { installLegacyNavigation, runLegacyScripts } from '@/legacy/legacyRuntime'
+import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import legacy_cdn_compat_js from '@/legacy/scripts/cdn-compat.js?raw'
 import legacy_api_interface_js from '@/legacy/scripts/api-interface.js?raw'
 
@@ -97,6 +98,8 @@ onMounted(() => {
     if (backButton) backButton.onclick = () => { void router.push('/user/knowledge') }
   }, 0)
 })
+
+useAutoRefresh(() => window.location.reload(), { intervalMs: 60_000 })
 
 onBeforeUnmount(() => {
   cleanupLegacyNavigation?.()

@@ -5,9 +5,21 @@
   let detail = null;
   let permit = null;
   let bomParts = [];
+  let maintenanceEventHydrated = false;
+  let actionBusy = false;
 
   function unwrap(response) {
     return response && Object.prototype.hasOwnProperty.call(response, 'data') ? response.data : response;
+  }
+
+  function normalizeAcceptedOrder(value) {
+    const row = value && typeof value === 'object' ? value : {};
+    const acceptedAt = row.acceptedAt || row.accepted_at || row.acceptedTime || row.accepted_time || '';
+    const normalized = acceptedAt && !row.acceptedAt ? { ...row, acceptedAt } : row;
+    const status = window.AifixWorkOrderStatus?.normalize
+      ? window.AifixWorkOrderStatus.normalize(normalized.status, acceptedAt)
+      : String(normalized.status || '').trim();
+    return { ...normalized, status };
   }
 
   function escapeHtml(value) {
@@ -21,16 +33,94 @@
     node.className = `mt-2 text-xs ${error ? 'text-red-600' : 'text-gray-500'}`;
   }
 
+  const maintenanceFieldIds = [
+    'failureMode', 'failureComponent', 'rootCause', 'repairAction',
+    'downtimeStartedAt', 'restoredAt', 'repairStartedAt', 'repairCompletedAt',
+    'maintenanceEffectiveness', 'repeatFailure'
+  ];
+
+  function maintenanceValue(event, camelCase, snakeCase) {
+    return event && event[camelCase] != null ? event[camelCase] : event?.[snakeCase];
+  }
+
+  function toDateTimeLocal(value) {
+    const raw = String(value == null ? '' : value).trim().replace(' ', 'T');
+    if (!raw || /^000[0-1]-/.test(raw)) return '';
+    const match = raw.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})/);
+    return match ? match[1] : '';
+  }
+
+  function clearMaintenanceForm() {
+    maintenanceFieldIds.forEach(id => {
+      const node = byId(id);
+      if (!node) return;
+      if (node.type === 'checkbox') node.checked = false;
+      else if (node.tagName === 'SELECT') node.selectedIndex = 0;
+      else node.value = '';
+    });
+  }
+
+  function renderMaintenanceEvent(event) {
+    if (maintenanceEventHydrated) return;
+    maintenanceEventHydrated = true;
+    if (!event) {
+      clearMaintenanceForm();
+      return;
+    }
+    [
+      ['failureMode', 'failureMode', 'failure_mode'],
+      ['failureComponent', 'failureComponent', 'failure_component'],
+      ['rootCause', 'rootCause', 'root_cause'],
+      ['repairAction', 'repairAction', 'repair_action']
+    ].forEach(([id, camelCase, snakeCase]) => {
+      const node = byId(id);
+      if (node) node.value = String(maintenanceValue(event, camelCase, snakeCase) || '');
+    });
+    ['downtimeStartedAt', 'restoredAt', 'repairStartedAt', 'repairCompletedAt'].forEach(id => {
+      const node = byId(id);
+      const snakeCase = id.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`);
+      if (node) node.value = toDateTimeLocal(maintenanceValue(event, id, snakeCase));
+    });
+    const effectiveness = maintenanceValue(event, 'effectiveness', 'effectiveness');
+    if (effectiveness && byId('maintenanceEffectiveness')) byId('maintenanceEffectiveness').value = String(effectiveness);
+    const repeatFailure = maintenanceValue(event, 'repeatFailure', 'repeat_failure');
+    if (byId('repeatFailure')) byId('repeatFailure').checked = repeatFailure === true || Number(repeatFailure) === 1;
+  }
+
+  function setMaintenanceFormAvailability(status, acceptedAt) {
+    const normalizedStatus = window.AifixWorkOrderStatus?.normalize
+      ? window.AifixWorkOrderStatus.normalize(status, acceptedAt)
+      : status;
+    const editable = normalizedStatus === '\u5904\u7406\u4e2d' && Boolean(acceptedAt);
+    maintenanceFieldIds.forEach(id => {
+      const node = byId(id);
+      if (node) node.disabled = !editable;
+    });
+    const button = byId('saveMaintenanceEventBtn');
+    if (button) button.disabled = !editable;
+    if (editable) {
+      setHint('maintenanceEventHint', '工单已接单并进入处理中，请填写维修结果后归档维修历史。');
+      return;
+    }
+    if (normalizedStatus === '\u5f85\u786e\u8ba4') {
+      setHint('maintenanceEventHint', '\u7ef4\u4fee\u7ed3\u679c\u5df2\u63d0\u4ea4\uff0c\u5386\u53f2\u8bb0\u5f55\u5df2\u5f52\u6863\uff0c\u7b49\u5f85\u7ba1\u7406\u5458\u786e\u8ba4\u3002');
+    } else if (acceptedAt && ['\u5f85\u63a5\u5355', '\u5f85\u5206\u6d3e'].includes(normalizedStatus)) {
+      setHint('maintenanceEventHint', '\u68c0\u6d4b\u5230\u5de5\u5355\u5df2\u63a5\u5355\u4f46\u72b6\u6001\u672a\u540c\u6b65\uff0c\u8bf7\u5148\u70b9\u51fb\u201c\u63a5\u5355\u201d\u4fee\u590d\u72b6\u6001\u3002');
+    } else {
+      setHint('maintenanceEventHint', '\u8bf7\u5148\u63a5\u5355\uff0c\u4f7f\u5de5\u5355\u8fdb\u5165\u201c\u5904\u7406\u4e2d\u201d\u72b6\u6001\uff0c\u518d\u5f52\u6863\u7ef4\u4fee\u5386\u53f2\u3002');
+    }
+  }
+
   function currentName() {
     return localStorage.getItem('user_display_name') || localStorage.getItem('username') || '';
   }
 
   async function refreshDetail() {
     try {
-      detail = unwrap(await window.MaintenanceApi.getWorkOrderDetail(queryId)) || {};
+      detail = normalizeAcceptedOrder(unwrap(await window.MaintenanceApi.getWorkOrderDetail(queryId)));
       window.AifixOfflineCache?.put(`work-order:${queryId}`, detail);
     } catch (error) {
-      detail = window.AifixOfflineCache?.get(`work-order:${queryId}`) || null;
+      detail = normalizeAcceptedOrder(window.AifixOfflineCache?.get(`work-order:${queryId}`) || null);
       if (!detail) throw error;
       setHint('assignmentHint', '当前使用离线缓存工单，联网后将自动同步现场记录。');
     }
@@ -45,6 +135,8 @@
     const due = detail.dueAt ? `，截止 ${detail.dueAt}` : '';
     const hint = byId('assignmentHint');
     if (hint) hint.textContent = `责任人：${assignee}${due}${detail.overdue ? '（已超时）' : ''}`;
+    renderMaintenanceEvent(detail.maintenanceEvent || detail.maintenance_event);
+    setMaintenanceFormAvailability(status, detail.acceptedAt);
   }
 
   async function loadPermit() {
@@ -107,7 +199,16 @@
   }
 
   async function closePermit() {
-    if (!permit || !confirm('确认现场作业结束并关闭该安全许可证吗？')) return;
+    if (!permit) return;
+    const confirmed = window.AifixConfirm?.open
+      ? await window.AifixConfirm.open('确认现场作业结束并关闭该安全许可证吗？', {
+        title: '关闭安全作业许可证',
+        hint: '关闭后才能提交维修结果并完成工单闭环，当前许可证将结束现场作业状态。',
+        confirmLabel: '关闭许可证',
+        tone: 'warning'
+      })
+      : false;
+    if (!confirmed) return;
     try {
       permit = unwrap(await window.MaintenanceApi.closeSafetyPermit(permit.id, { notes: '现场作业结束，许可证关闭' }));
       await loadPermit();
@@ -129,6 +230,11 @@
   }
 
   async function acceptOrder() {
+    if (actionBusy) return;
+    actionBusy = true;
+    const button = byId('acceptOrderBtn');
+    if (button) button.disabled = true;
+    setHint('assignmentHint', '正在接单并同步工单状态...');
     try {
       await window.MaintenanceApi.acceptWorkOrder(queryId);
       setHint('assignmentHint', '接单成功，工单已进入处理中。');
@@ -136,32 +242,63 @@
       setTimeout(() => location.reload(), 300);
     } catch (error) {
       setHint('assignmentHint', error.message || '接单失败', true);
+    } finally {
+      actionBusy = false;
+      if (button) button.disabled = false;
     }
   }
 
   async function pauseOrder() {
-    const reason = window.prompt('请输入暂停原因，例如等待备件、等待停机窗口：');
+    const reason = window.AifixPrompt?.open
+      ? await window.AifixPrompt.open('请输入暂停原因，例如等待备件、等待停机窗口：', '', {
+        title: '暂停工单',
+        inputLabel: '暂停原因',
+        placeholder: '例如：等待备件、等待停机窗口',
+        hint: '暂停原因会写入工单流转记录，恢复处理时仍可继续使用当前工单。'
+      })
+      : null;
     if (!reason) return;
+    if (actionBusy) return;
+    actionBusy = true;
+    const button = byId('pauseOrderBtn');
+    if (button) button.disabled = true;
+    setHint('assignmentHint', '正在保存暂停状态...');
     try {
       await window.MaintenanceApi.pauseWorkOrder(queryId, reason);
       await refreshDetail();
       setHint('assignmentHint', '工单已暂停。');
     } catch (error) {
       setHint('assignmentHint', error.message || '暂停失败', true);
+    } finally {
+      actionBusy = false;
+      if (button) button.disabled = false;
     }
   }
 
   async function resumeOrder() {
+    if (actionBusy) return;
+    actionBusy = true;
+    const button = byId('resumeOrderBtn');
+    if (button) button.disabled = true;
+    setHint('assignmentHint', '正在恢复工单状态...');
     try {
       await window.MaintenanceApi.resumeWorkOrder(queryId);
       await refreshDetail();
       setHint('assignmentHint', '工单已恢复处理。');
     } catch (error) {
       setHint('assignmentHint', error.message || '恢复失败', true);
+    } finally {
+      actionBusy = false;
+      if (button) button.disabled = false;
     }
   }
 
   async function saveMaintenanceEvent() {
+    const saveButton = byId('saveMaintenanceEventBtn');
+    if (saveButton?.disabled) {
+      setHint('maintenanceEventHint', '请先接单，使工单进入“处理中”状态，再归档维修历史。', true);
+      return;
+    }
     const payload = {
       failureMode: byId('failureMode').value.trim(),
       failureComponent: byId('failureComponent').value.trim(),
@@ -178,6 +315,9 @@
       submitForConfirmation: true
     };
     if (!payload.failureMode || !payload.repairAction) return setHint('maintenanceEventHint', '请填写故障模式和维修动作。', true);
+    if (actionBusy) return;
+    actionBusy = true;
+    if (saveButton) saveButton.disabled = true;
     try {
       if (!navigator.onLine && window.AifixOfflineQueue) {
         window.AifixOfflineQueue.enqueue({ type: 'maintenance-event', workOrderId: queryId, payload });
@@ -188,6 +328,9 @@
       setTimeout(() => location.reload(), 450);
     } catch (error) {
       setHint('maintenanceEventHint', error.message || '维修历史归档失败', true);
+    } finally {
+      actionBusy = false;
+      if (saveButton) setMaintenanceFormAvailability(detail?.status || '', detail?.acceptedAt);
     }
   }
 
@@ -292,6 +435,13 @@
     await refreshDetail();
     await Promise.allSettled([loadPermit(), loadAssignmentHistory(), loadWorkOrderSpareParts()]);
   }
+
+  window.AifixWorkOrderDetail = {
+    refresh: async () => {
+      await refreshDetail();
+      await Promise.allSettled([loadPermit(), loadAssignmentHistory(), loadWorkOrderSpareParts()]);
+    }
+  };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(init, 180));
   else setTimeout(init, 180);

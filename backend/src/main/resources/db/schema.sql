@@ -667,6 +667,8 @@ CREATE TABLE IF NOT EXISTS preventive_maintenance_plans (
     enabled TINYINT NOT NULL DEFAULT 1,
     priority VARCHAR(20) NOT NULL DEFAULT '中',
     assignee_user_id BIGINT NULL,
+    assignment_type VARCHAR(20) NOT NULL DEFAULT 'NONE',
+    assignee_team_id BIGINT NULL,
     instructions VARCHAR(1000) NULL,
     created_by BIGINT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -674,12 +676,38 @@ CREATE TABLE IF NOT EXISTS preventive_maintenance_plans (
     deleted TINYINT NOT NULL DEFAULT 0,
     KEY idx_pm_plan_due (enabled, next_run_at),
     KEY idx_pm_plan_device (device_id),
+    KEY idx_pm_plan_assignee_team (assignee_team_id),
     KEY idx_pm_plan_last_order (last_work_order_id),
     CONSTRAINT fk_pm_plan_device FOREIGN KEY (device_id) REFERENCES devices(id),
     CONSTRAINT fk_pm_plan_assignee FOREIGN KEY (assignee_user_id) REFERENCES users(id),
+    CONSTRAINT fk_pm_plan_assignee_team FOREIGN KEY (assignee_team_id) REFERENCES maintenance_teams(id),
     CONSTRAINT fk_pm_plan_creator FOREIGN KEY (created_by) REFERENCES users(id),
     CONSTRAINT fk_pm_plan_last_order FOREIGN KEY (last_work_order_id) REFERENCES work_order(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='预防性维护计划';
+
+CREATE TABLE IF NOT EXISTS maintenance_plan_notifications (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    plan_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    dedupe_key VARCHAR(180) NOT NULL,
+    notification_type VARCHAR(30) NOT NULL DEFAULT 'PLAN_ASSIGNMENT',
+    assignment_type VARCHAR(20) NOT NULL DEFAULT 'USER',
+    work_order_id BIGINT NULL,
+    title VARCHAR(180) NOT NULL,
+    message VARCHAR(1000) NOT NULL,
+    severity VARCHAR(20) NOT NULL DEFAULT 'MEDIUM',
+    status VARCHAR(20) NOT NULL DEFAULT 'OPEN',
+    read_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    deleted TINYINT NOT NULL DEFAULT 0,
+    UNIQUE KEY uk_pm_notification_dedupe (dedupe_key),
+    KEY idx_pm_notification_user_status (user_id, status, deleted, created_at),
+    KEY idx_pm_notification_plan (plan_id, created_at),
+    CONSTRAINT fk_pm_notification_plan FOREIGN KEY (plan_id) REFERENCES preventive_maintenance_plans(id),
+    CONSTRAINT fk_pm_notification_user FOREIGN KEY (user_id) REFERENCES users(id),
+    CONSTRAINT fk_pm_notification_order FOREIGN KEY (work_order_id) REFERENCES work_order(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='维护计划账户通知';
 
 CREATE TABLE IF NOT EXISTS preventive_maintenance_runs (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,

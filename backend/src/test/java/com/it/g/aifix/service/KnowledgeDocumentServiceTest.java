@@ -5,6 +5,7 @@ import com.it.g.aifix.config.StorageProperties;
 import com.it.g.aifix.domain.RoleCodes;
 import com.it.g.aifix.domain.ReviewStatus;
 import com.it.g.aifix.domain.VectorStatus;
+import com.it.g.aifix.entity.AuditRecord;
 import com.it.g.aifix.entity.KnowledgeDocument;
 import com.it.g.aifix.mapper.AuditRecordMapper;
 import com.it.g.aifix.mapper.DeviceMapper;
@@ -63,6 +64,33 @@ class KnowledgeDocumentServiceTest {
         ArgumentCaptor<KnowledgeDocument> documentCaptor = ArgumentCaptor.forClass(KnowledgeDocument.class);
         verify(fixture.documentMapper).insert(documentCaptor.capture());
         assertThat(documentCaptor.getValue().getSourceType()).isEqualTo("FRONTEND_UPLOAD");
+    }
+
+    @Test
+    void contestChain_fieldMaterialMustBeReviewedBeforeItIsQueuedForIndexing() {
+        Fixture fixture = new Fixture(uploadDir);
+        fixture.assignInsertedId(90L);
+        UserContextHolder.set(new AuthPrincipal(7L, "field-worker", List.of(RoleCodes.USER)));
+
+        KnowledgeDocument uploaded = fixture.service.upload(
+                "field temperature-rise record",
+                "FRONTEND_UPLOAD",
+                3L,
+                file()
+        );
+
+        assertThat(uploaded.getReviewStatus()).isEqualTo(ReviewStatus.PENDING);
+        verify(fixture.documentIndexTaskService, never()).createDocumentParseTask(any());
+
+        when(fixture.documentMapper.selectById(90L)).thenReturn(uploaded);
+        UserContextHolder.set(new AuthPrincipal(8L, "reviewer", List.of(RoleCodes.ADMINISTRATOR)));
+        KnowledgeDocument approved = fixture.service.approve(90L, "现场资料审核通过");
+
+        assertThat(approved.getReviewStatus()).isEqualTo(ReviewStatus.APPROVED);
+        assertThat(approved.getApprovedAt()).isNotNull();
+        assertThat(approved.getVectorStatus()).isEqualTo(VectorStatus.NOT_INDEXED);
+        verify(fixture.documentIndexTaskService).createDocumentParseTask(90L);
+        verify(fixture.auditRecordMapper).insert(any(AuditRecord.class));
     }
 
     @Test
@@ -181,6 +209,7 @@ class KnowledgeDocumentServiceTest {
 
     private static class Fixture {
         private final KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        private final AuditRecordMapper auditRecordMapper = mock(AuditRecordMapper.class);
         private final DocumentIndexTaskService documentIndexTaskService = mock(DocumentIndexTaskService.class);
         private final DocumentIndexingService documentIndexingService = mock(DocumentIndexingService.class);
         private final KnowledgeDocumentService service;
@@ -188,7 +217,7 @@ class KnowledgeDocumentServiceTest {
         private Fixture(Path uploadDir) {
             service = new KnowledgeDocumentService(
                     documentMapper,
-                    mock(AuditRecordMapper.class),
+                    auditRecordMapper,
                     mock(DeviceMapper.class),
                     mock(UserMapper.class),
                     new StorageProperties(uploadDir.toString(), "/uploads"),

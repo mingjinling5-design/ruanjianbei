@@ -103,6 +103,40 @@ class ChatControllerTest {
     }
 
     @Test
+    void chatReturnsExplicitNoEvidenceDegradationWhenModelAndKnowledgeAreUnavailable() throws Exception {
+        RagOrchestratorService service = mock(RagOrchestratorService.class);
+        HybridRetrievalResponse noEvidence = new HybridRetrievalResponse(
+                "DX-2025 E03", List.of(), List.of(), List.of(), 0D
+        );
+        when(service.chat(eq("conv-3"), eq("DX-2025 E03"), any(), eq(true), eq(3), eq(2), eq(List.of())))
+                .thenThrow(new BusinessException(500, "model unavailable"));
+        when(service.retrieveOnly(eq("DX-2025 E03"), any(), eq(true), eq(3), eq(2)))
+                .thenReturn(new RagChatResult("", List.of(), noEvidence));
+
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new ChatController(service)).build();
+
+        mockMvc.perform(post("/api/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "conversationId": "conv-3",
+                                  "question": "DX-2025 E03",
+                                  "useKnowledge": true,
+                                  "topK": 3,
+                                  "imageTopK": 2
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.degraded").value(true))
+                .andExpect(jsonPath("$.data.references").isEmpty())
+                .andExpect(jsonPath("$.data.answer").value(org.hamcrest.Matchers.containsString("未生成维修结论")))
+                .andExpect(jsonPath("$.data.answer").value(org.hamcrest.Matchers.containsString("保守降级模式")));
+
+        verify(service).retrieveOnly(eq("DX-2025 E03"), any(), eq(true), eq(3), eq(2));
+    }
+
+    @Test
     void chatPreservesBusinessErrorsInsteadOfReturningFakeDegradedAnswer() {
         RagOrchestratorService service = mock(RagOrchestratorService.class);
         when(service.chat(eq(null), eq("invalid request"), eq(null), eq(null), eq(null), eq(null), eq(List.of())))
