@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# ?? Milvus v2.6.14 LoongArch64 ??????? V11 / loongarch64?
-# ???
+# 复现 Milvus v2.6.14 LoongArch64 构建（银河麒麟 V11 / loongarch64）
+# 用法：
 #   bash build-milvus-loong64.sh [milvus-src-dir] [patch-dir]
-# ?????? docs/build-guide.md??
-#   Go 1.25.8 linux/loong64?gcc 12?cmake 3.27.9?conan 1.x venv?ccache
+# 环境要求（见 docs/build-guide.md）：
+#   Go 1.25.8 linux/loong64、gcc 12、cmake 3.27.9、conan 1.x venv、ccache
 set -euo pipefail
 
 BASE="${MILVUS_POC_BASE:-/home/vmuser/milvus-loongarch-poc}"
@@ -19,25 +19,25 @@ export CONAN_USER_HOME="$BASE/conan-home"
 
 cd "$SRC"
 
-echo "[1/4] ??/?? milvus-loongarch.patch"
+echo "[1/4] 校验/应用 milvus-loongarch.patch"
 if git apply --check "$PATCH_DIR/milvus-loongarch.patch" 2>/dev/null; then
     git apply "$PATCH_DIR/milvus-loongarch.patch"
-    echo "?????"
+    echo "已应用补丁"
 else
-    echo "????????????????????????git checkout . && git apply?"
+    echo "补丁已应用或与工作区不一致，跳过（如需强制重置：git checkout . && git apply）"
 fi
 
-echo "[2/4] ???????? (etcd/minio)"
+echo "[2/4] 检查依赖构建产物 (etcd/minio)"
 "$BASE/tools/etcd/etcd" --version >/dev/null 2>&1 || {
-    echo "?? etcd???? scripts/build-deps.sh"
+    echo "缺少 etcd，先执行 scripts/build-deps.sh"
     exit 1
 }
 
-echo "[3/4] ?? C++ ?? (cmake, ? make milvus ??)"
-echo "[4/4] ?? Go ?????? bin/milvus"
+echo "[3/4] 构建 C++ 核心 (cmake, 由 make milvus 触发)"
+echo "[4/4] 构建 Go 二进制并产出 bin/milvus"
 make milvus
 
 echo
-echo "=== ???? ==="
+echo "=== 构建完成 ==="
 ls -lh bin/milvus
 file bin/milvus

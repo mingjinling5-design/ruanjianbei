@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ?? MinIO (loong64)
+# 启动 MinIO (loong64)
 set -euo pipefail
 
 BASE="${MILVUS_POC_BASE:-/home/vmuser/milvus-loongarch-poc}"
@@ -10,11 +10,11 @@ PID_FILE="${MINIO_PID_FILE:-$BASE/connectivity-independent/minio.pid}"
 mkdir -p "$DATA_DIR" "$(dirname "$LOG_FILE")"
 
 if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
-    echo "minio ???? (pid $(cat "$PID_FILE"))"
+    echo "minio 已在运行 (pid $(cat "$PID_FILE"))"
     exit 0
 fi
 
-echo "?? minio ..."
+echo "启动 minio ..."
 nohup "$BASE/tools/minio/minio" server "$DATA_DIR" \
     --address 127.0.0.1:9000 --console-address 127.0.0.1:9001 \
     >> "$LOG_FILE" 2>&1 &

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ?? etcd 3.5.17 (loong64)????? ETCD_UNSUPPORTED_ARCH=loong64
+# 启动 etcd 3.5.17 (loong64)，必须设置 ETCD_UNSUPPORTED_ARCH=loong64
 set -euo pipefail
 
 BASE="${MILVUS_POC_BASE:-/home/vmuser/milvus-loongarch-poc}"
@@ -10,18 +10,18 @@ PID_FILE="${ETCD_PID_FILE:-$BASE/connectivity-independent/etcd.pid}"
 mkdir -p "$(dirname "$DATA_DIR")" "$(dirname "$LOG_FILE")"
 
 if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
-    echo "etcd ???? (pid $(cat "$PID_FILE"))"
+    echo "etcd 已在运行 (pid $(cat "$PID_FILE"))"
     exit 0
 fi
 
-# ?????? existing?????? new
+# 已有数据时用 existing，全新目录用 new
 if [ -d "$DATA_DIR/member" ]; then
     INITIAL_STATE=existing
 else
     INITIAL_STATE=new
 fi
 
-echo "?? etcd (state=$INITIAL_STATE) ..."
+echo "启动 etcd (state=$INITIAL_STATE) ..."
 ETCD_UNSUPPORTED_ARCH=loong64 nohup "$BASE/tools/etcd/etcd" \
     --name default \
     --data-dir "$DATA_DIR" \

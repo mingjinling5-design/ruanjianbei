@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# ?????etcd/minio/milvus ?? + ?? + REST v2 ??????
+# 一键验收：etcd/minio/milvus 健康 + 端口 + REST v2 全链路连通性
 set -uo pipefail
 
 BASE="${MILVUS_POC_BASE:-/home/vmuser/milvus-loongarch-poc}"
 FAIL=0
 
-echo "===== 1. ?? ====="
+echo "===== 1. 进程 ====="
 ps -o pid,user,etime,cmd -C milvus,etcd,minio 2>/dev/null | cut -c1-110 || true
 
 echo
-echo "===== 2. ?? ====="
-ss -ltnp | grep -E ':19530|:9091|:2379|:9000|:9001' || { echo "[FAIL] ????"; FAIL=1; }
+echo "===== 2. 端口 ====="
+ss -ltnp | grep -E ':19530|:9091|:2379|:9000|:9001' || { echo "[FAIL] 端口缺失"; FAIL=1; }
 
 echo
-echo "===== 3. etcd ?? ====="
+echo "===== 3. etcd 健康 ====="
 "$BASE/tools/etcd/etcdctl" --endpoints=http://127.0.0.1:2379 endpoint health 2>&1 | head -2 || FAIL=1
 
 echo
-echo "===== 4. MinIO ?? ====="
+echo "===== 4. MinIO 健康 ====="
 curl -s -o /dev/null -w "minio/live  %{http_code}\n" http://127.0.0.1:9000/minio/health/live || FAIL=1
 curl -s -o /dev/null -w "minio/ready %{http_code}\n" http://127.0.0.1:9000/minio/health/ready || FAIL=1
 
@@ -27,7 +27,7 @@ curl -s http://127.0.0.1:9091/healthz || FAIL=1
 echo
 
 echo
-echo "===== 6. REST v2 ????list/create/insert/load/search/query/drop?====="
+echo "===== 6. REST v2 全链路（list/create/insert/load/search/query/drop）====="
 python3 - <<'PY'
 import json, urllib.request, time
 BASE = "http://127.0.0.1:19530"
@@ -91,8 +91,8 @@ REST_RC=$?
 
 echo
 if [ $FAIL -eq 0 ]; then
-    echo "===== ???? ? ====="
+    echo "===== 验收通过 ✅ ====="
 else
-    echo "===== ??????? ? ====="
+    echo "===== 验收存在失败项 ❌ ====="
 fi
 exit $FAIL
