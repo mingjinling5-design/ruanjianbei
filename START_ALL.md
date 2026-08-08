@@ -17,8 +17,15 @@
 .\start.ps1 -SkipPackage          # 跳过 Maven 打包（已构建过时用）
 .\start.ps1 -NoDockerAutoStart    # 不自动拉起 Docker Desktop
 .\start.ps1 -SkipVector           # 跳过 etcd/minio/milvus（已运行时用）
+.\start.ps1 -SkipTunnel           # 不自动开启模型 SSH 隧道（自己管理时用）
 .\start.ps1 -DockerTimeoutSeconds 300 -ServiceTimeoutSeconds 300
 ```
+
+## 模型 SSH 隧道（自动）
+
+本地后端通过 SSH 隧道访问龙芯模型（rerank 28080→龙芯 18080、embedding 18081→龙芯 18081）。`start.ps1` 启动时会自动检测隧道端口，未就绪则自动开启（免密主机 `***REMOVED***`，可用 `AIFIX_TUNNEL_HOST` 环境变量覆盖，如 `root@***REMOVED*** -p ***REMOVED***` 需先在 SSH 配置中配好免密）。
+
+隧道断开时本地 rerank/embedding 会失败（检索降级、warn 刷屏），自动开启后即恢复。也可手动运行：`milvus-loongarch/scripts/start-tunnel-windows.ps1`。
 
 ## 停止
 

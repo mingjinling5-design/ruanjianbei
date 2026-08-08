@@ -1,8 +1,9 @@
-param(
+﻿param(
     [switch]$SkipPackage,
     [switch]$NoDockerAutoStart,
     [switch]$Minimal,
     [switch]$SkipVector,
+    [switch]$SkipTunnel,
     [int]$DockerTimeoutSeconds = 240,
     [int]$ServiceTimeoutSeconds = 300
 )
@@ -153,6 +154,77 @@ function Start-DockerDesktopIfNeeded {
     }
 
     throw "Timed out waiting for Docker. Open Docker Desktop manually and make sure the Linux engine is running."
+}
+
+function Test-TcpPort {
+    param(
+        [int]$Port,
+        [int]$TimeoutMs = 1500
+    )
+
+    $client = New-Object System.Net.Sockets.TcpClient
+    try {
+        $async = $client.BeginConnect("127.0.0.1", $Port, $null, $null)
+        if (-not $async.AsyncWaitHandle.WaitOne($TimeoutMs)) {
+            return $false
+        }
+        $client.EndConnect($async)
+        return $true
+    } catch {
+        return $false
+    } finally {
+        $client.Dispose()
+    }
+}
+
+function Ensure-ModelTunnel {
+    param([hashtable]$EnvMap)
+
+    # 本地后端经 SSH 隧道访问龙芯模型（约定映射：28080->18080 rerank, 18081->18081 embedding）
+    $rerankPort = 28080
+    $embedPort = 18081
+    $tunnelHost = Get-ConfigValue -EnvMap $EnvMap -Name "AIFIX_TUNNEL_HOST" -DefaultValue "***REMOVED***"
+
+    if ((Test-TcpPort -Port $rerankPort) -and (Test-TcpPort -Port $embedPort)) {
+        Write-Host "Model SSH tunnel is ready (rerank 28080, embedding 18081)."
+        return
+    }
+
+    if ($SkipTunnel) {
+        Write-Warning "Model SSH tunnel is not reachable and -SkipTunnel is set. Local rerank/embedding will fail."
+        return
+    }
+
+    Write-Host "Model SSH tunnel is not reachable, checking key-based SSH access to $tunnelHost ..."
+    $previousErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & ssh -o BatchMode=yes -o ConnectTimeout=8 $tunnelHost "true" 2>$null
+    } finally {
+        $ErrorActionPreference = $previousErrorAction
+    }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "Key-based SSH to $tunnelHost failed. Start the tunnel manually (see START_ALL.md) or fix SSH keys."
+        return
+    }
+
+    Write-Host "Starting model SSH tunnel to $tunnelHost ..."
+    $proc = Start-Process ssh `
+        -ArgumentList "-N", "-L", "28080:127.0.0.1:18080", "-L", "18081:127.0.0.1:18081", `
+            "-o", "ExitOnForwardFailure=yes", $tunnelHost `
+        -WindowStyle Hidden -PassThru
+    Write-Host ("SSH tunnel process started (PID {0}), waiting for ports..." -f $proc.Id)
+
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $deadline) {
+        if ((Test-TcpPort -Port $rerankPort) -and (Test-TcpPort -Port $embedPort)) {
+            Write-Host "Model SSH tunnel is ready."
+            return
+        }
+        Start-Sleep -Seconds 2
+    }
+
+    Write-Warning "Model SSH tunnel did not become ready in 30s. Check connectivity to $tunnelHost; local rerank/embedding may fail."
 }
 
 function Invoke-BackendPackage {
@@ -351,6 +423,7 @@ if ($Minimal) {
 }
 
 Start-DockerDesktopIfNeeded -TimeoutSeconds $DockerTimeoutSeconds
+Ensure-ModelTunnel -EnvMap $envMap
 Stop-BackendJarProcesses -BackendRoot $backendRoot
 Invoke-BackendPackage -BackendRoot $backendRoot
 Start-VectorServices -BackendRoot $backendRoot -EnvFile $effectiveEnvFile
