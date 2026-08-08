@@ -180,7 +180,10 @@ public class DocumentIndexingService {
         vectorStoreService.upsertChunks(documentId);
     }
 
-    @Transactional
+    /**
+     * 单图索引进度每个子步骤（描述向量/视觉向量）独立提交：描述向量失败抛出异常
+     * 不应回滚已写入的视觉向量状态（视觉向量与描述向量相互独立，生命周期由任务编排保证）。
+     */
     public void indexImage(Long imageId) {
         KnowledgeDocumentImage image = existingImage(imageId);
         imageVectorIndexService.indexImage(image);

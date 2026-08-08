@@ -27,6 +27,8 @@ public class KnowledgeDocumentImage {
     private String metadataJson;
     private String vectorId;
     private String vectorStatus;
+    private String visualVectorId;
+    private String visualVectorStatus;
     private String parseStatus;
     private String errorMessage;
     private LocalDateTime createdAt;
@@ -161,6 +163,23 @@ public class KnowledgeDocumentImage {
         this.vectorId = vectorId;
     }
 
+
+    public String getVisualVectorId() {
+        return visualVectorId;
+    }
+
+    public void setVisualVectorId(String visualVectorId) {
+        this.visualVectorId = visualVectorId;
+    }
+
+    public String getVisualVectorStatus() {
+        return visualVectorStatus;
+    }
+
+    public void setVisualVectorStatus(String visualVectorStatus) {
+        this.visualVectorStatus = visualVectorStatus;
+    }
+
     public String getVectorStatus() {
         return vectorStatus;
     }
@@ -209,3 +228,4 @@ public class KnowledgeDocumentImage {
         this.deleted = deleted;
     }
 }
+

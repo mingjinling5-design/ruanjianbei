@@ -1,11 +1,14 @@
 package com.it.g.aifix.service;
 
+import com.it.g.aifix.config.StorageProperties;
 import com.it.g.aifix.entity.KnowledgeDocument;
 import com.it.g.aifix.entity.KnowledgeDocumentImage;
 import com.it.g.aifix.mapper.KnowledgeDocumentImageMapper;
 import com.it.g.aifix.mapper.KnowledgeDocumentMapper;
+import com.it.g.aifix.service.ai.visual.VisualEmbeddingModelService;
 import com.it.g.aifix.service.model.EmbeddingModelService;
 import com.it.g.aifix.service.vector.ImageVectorStoreService;
+import com.it.g.aifix.service.vector.VisualVectorStoreService;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -27,11 +30,14 @@ class ImageVectorIndexServiceTest {
         KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
         EmbeddingModelService embedding = mock(EmbeddingModelService.class);
         ImageVectorStoreService imageStore = mock(ImageVectorStoreService.class);
+        VisualEmbeddingModelService visualEmbedding = mock(VisualEmbeddingModelService.class);
+        VisualVectorStoreService visualStore = mock(VisualVectorStoreService.class);
         KnowledgeDocument document = document();
         when(documentMapper.selectById(10L)).thenReturn(document);
         when(embedding.embedTexts(anyList())).thenReturn(List.of(List.of(0.1D), List.of(0.2D)));
 
-        ImageVectorIndexService service = new ImageVectorIndexService(documentMapper, imageMapper, embedding, imageStore);
+        ImageVectorIndexService service = new ImageVectorIndexService(
+                documentMapper, imageMapper, embedding, imageStore, visualEmbedding, visualStore, mock(StorageProperties.class));
 
         List<KnowledgeDocumentImage> images = List.of(image(1L, "first text"), image(2L, "second text"));
         service.indexImages(images);
@@ -39,9 +45,11 @@ class ImageVectorIndexServiceTest {
         verify(embedding).embedTexts(anyList());
         verify(embedding, never()).embedText(any());
         verify(imageStore, times(2)).upsertImage(any(), any(), any(), any(), any());
+        verify(visualStore, never()).upsertVisual(any(), any(), anyList(), any());
         verify(imageMapper, times(4)).updateById(any(KnowledgeDocumentImage.class));
         assertThat(images).allSatisfy(updated -> {
             assertThat(updated.getVectorStatus()).isEqualTo("INDEXED");
+            assertThat(updated.getVisualVectorStatus()).isEqualTo("NOT_INDEXED");
         });
     }
 
@@ -51,13 +59,16 @@ class ImageVectorIndexServiceTest {
         KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
         EmbeddingModelService embedding = mock(EmbeddingModelService.class);
         ImageVectorStoreService imageStore = mock(ImageVectorStoreService.class);
+        VisualEmbeddingModelService visualEmbedding = mock(VisualEmbeddingModelService.class);
+        VisualVectorStoreService visualStore = mock(VisualVectorStoreService.class);
         KnowledgeDocument document = document();
         when(documentMapper.selectById(10L)).thenReturn(document);
         when(embedding.embedTexts(anyList())).thenThrow(new RuntimeException("batch down"));
         when(embedding.embedText("first text")).thenReturn(List.of(0.1D));
         when(embedding.embedText("second text")).thenReturn(List.of(0.2D));
 
-        ImageVectorIndexService service = new ImageVectorIndexService(documentMapper, imageMapper, embedding, imageStore);
+        ImageVectorIndexService service = new ImageVectorIndexService(
+                documentMapper, imageMapper, embedding, imageStore, visualEmbedding, visualStore, mock(StorageProperties.class));
 
         List<KnowledgeDocumentImage> images = List.of(image(1L, "first text"), image(2L, "second text"));
         service.indexImages(images);
@@ -75,12 +86,15 @@ class ImageVectorIndexServiceTest {
         KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
         EmbeddingModelService embedding = mock(EmbeddingModelService.class);
         ImageVectorStoreService imageStore = mock(ImageVectorStoreService.class);
+        VisualEmbeddingModelService visualEmbedding = mock(VisualEmbeddingModelService.class);
+        VisualVectorStoreService visualStore = mock(VisualVectorStoreService.class);
         KnowledgeDocument document = document();
         when(documentMapper.selectById(10L)).thenReturn(document);
         when(embedding.embedTexts(anyList())).thenReturn(List.of(List.of(0.1D)));
         when(embedding.embedText("second text")).thenThrow(new RuntimeException("embed fail"));
 
-        ImageVectorIndexService service = new ImageVectorIndexService(documentMapper, imageMapper, embedding, imageStore);
+        ImageVectorIndexService service = new ImageVectorIndexService(
+                documentMapper, imageMapper, embedding, imageStore, visualEmbedding, visualStore, mock(StorageProperties.class));
 
         List<KnowledgeDocumentImage> images = List.of(image(1L, "first text"), image(2L, "second text"));
         service.indexImages(images);

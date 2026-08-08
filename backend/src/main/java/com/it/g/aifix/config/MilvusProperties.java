@@ -11,6 +11,7 @@ public record MilvusProperties(
         String database,
         String collection,
         String imageCollection,
+        String visualImageCollection,
         Boolean autoCreateCollection,
         Long connectTimeoutMs,
         Long rpcDeadlineMs
@@ -48,6 +49,12 @@ public record MilvusProperties(
 
     public String resolvedImageCollection() {
         return imageCollection == null || imageCollection.isBlank() ? "aifix_knowledge_images" : imageCollection;
+    }
+
+    public String resolvedVisualImageCollection() {
+        return visualImageCollection == null || visualImageCollection.isBlank()
+                ? "aifix_knowledge_images_visual_1024"
+                : visualImageCollection;
     }
 
     public boolean shouldAutoCreateCollection() {

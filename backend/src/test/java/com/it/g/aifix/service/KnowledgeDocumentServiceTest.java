@@ -229,6 +229,7 @@ class KnowledgeDocumentServiceTest {
                             "default",
                             "test_chunks",
                             "test_images",
+                            "aifix_knowledge_images_visual_1024",
                             false,
                             1_000L,
                             1_000L
@@ -248,3 +249,6 @@ class KnowledgeDocumentServiceTest {
         }
     }
 }
+
+
+

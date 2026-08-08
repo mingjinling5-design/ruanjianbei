@@ -177,6 +177,7 @@ class MilvusVectorStoreServiceTest {
                 "default",
                 "aifix_knowledge_chunks",
                 "aifix_knowledge_images",
+                "aifix_knowledge_images_visual_1024",
                 true,
                 1000L,
                 1000L
@@ -233,3 +234,4 @@ class MilvusVectorStoreServiceTest {
         }
     }
 }
+

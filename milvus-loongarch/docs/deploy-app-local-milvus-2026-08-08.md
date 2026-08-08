@@ -69,7 +69,25 @@ MILVUS_AUTO_CREATE_COLLECTION="true"
 - 本地 Milvus：19530/9091 监听，进程 PID 未变；etcd 前缀 `by-dev-loongarch-connectivity` 键数为新增集合元数据（未删除任何键）
 - `rdb_data/`、`milvus-data/` 目录时间戳未变——**未覆盖本地向量数据库**
 
-## 6. 回滚
+## 6. 以图搜图（视觉向量）扩展配置（新部署）
+
+在 `/opt/aifix/shared/aifix.env` 增加（密钥复用 `DASHSCOPE_API_KEY`，不新增明文密钥入库）：
+
+```ini
+# 以图搜图：DashScope qwen2.5-vl-embedding（HTTP，跨架构；注：官方无 multimodal-embedding-v3，可选 qwen2.5-vl-embedding / qwen3-vl-embedding / multimodal-embedding-v1 等），1024 维独立视觉集合
+AIFIX_AI_VISUAL_EMBEDDING_PROVIDER="dashscope"
+VISUAL_EMBEDDING_BASE_URL="https://dashscope.aliyuncs.com/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding"
+VISUAL_EMBEDDING_MODEL="qwen2.5-vl-embedding"
+VISUAL_EMBEDDING_DIMENSIONS="1024"
+AIFIX_AI_VISUAL_EMBEDDING_FALLBACK_TO_DESCRIPTION="true"
+MILVUS_VISUAL_IMAGE_COLLECTION="aifix_knowledge_images_visual_1024"
+```
+
+- 新增**独立视觉集合** `aifix_knowledge_images_visual_1024`（FloatVector 1024 / COSINE / AUTOINDEX / enableDynamicField=true），字段与现有图片集合一致：`id/embedding/document_id/image_id/chunk_id/device_id/page_no/image_url/file_name/file_type/source_type/image_type/section_title/description/searchable_text`。首次视觉索引写入时自动建集合，**不会覆盖/清空**现有描述向量集合与数据。
+- 视觉向量与描述文本向量属于不同向量空间，查询接口 `POST /api/knowledge/search/image` 只搜视觉集合；视觉模型不可用或集合为空时按 `AIFIX_AI_VISUAL_EMBEDDING_FALLBACK_TO_DESCRIPTION=true` 自动回退描述向量检索（图片先云视觉描述，再 bge-m3 文本检索）。
+- 重解析/reindex 与描述向量同生命周期：`IMAGE_INDEX` 任务同步写视觉向量，删除文档时同步删除视觉向量。
+- `/api/health` 新增 `milvusVisualImage` 组件；该组件缺失/不可用**不影响**整体 `status=UP`（视觉检索是增量能力）。
+## 7. 回滚
 
 ```bash
 # 1) 恢复环境变量备份

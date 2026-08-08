@@ -13,6 +13,9 @@ import com.it.g.aifix.service.ai.ocr.NoopOcrService;
 import com.it.g.aifix.service.ai.ocr.OcrService;
 import com.it.g.aifix.service.ai.ocr.OcrSpaceService;
 import com.it.g.aifix.service.ai.ocr.QwenOcrService;
+import com.it.g.aifix.service.ai.visual.DashScopeVisualEmbeddingService;
+import com.it.g.aifix.service.ai.visual.NoopVisualEmbeddingService;
+import com.it.g.aifix.service.ai.visual.VisualEmbeddingModelService;
 import com.it.g.aifix.service.ai.rerank.NoopRerankService;
 import com.it.g.aifix.service.ai.rerank.LocalHttpRerankService;
 import com.it.g.aifix.service.ai.rerank.LocalLexicalRerankService;
@@ -25,11 +28,15 @@ import com.it.g.aifix.service.model.LocalHashEmbeddingModelService;
 import com.it.g.aifix.service.model.OpenAiCompatibleModelService;
 import com.it.g.aifix.service.model.QwenModelService;
 import com.it.g.aifix.service.model.VisionModelService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
 public class AiCapabilityConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(AiCapabilityConfig.class);
 
     @Bean
     public QwenModelService qwenModelService(
@@ -222,6 +229,38 @@ public class AiCapabilityConfig {
             return new QwenOcrService(qwenModelService, firstNonBlank(model(capability), qwenProperties.visionModel()));
         }
         return new NoopOcrService();
+    }
+
+    @Bean
+    public VisualEmbeddingModelService visualEmbeddingModelService(
+            VisualEmbeddingProperties properties,
+            AiProperties aiProperties,
+            QwenProperties qwenProperties,
+            ObjectMapper objectMapper
+    ) {
+        AiProperties.QwenProvider qwenProvider = aiProperties == null || aiProperties.providers() == null
+                ? null
+                : aiProperties.providers().qwen();
+        String apiKey = firstNonBlank(
+                qwenProvider == null ? null : qwenProvider.apiKey(),
+                qwenProperties == null ? null : qwenProperties.apiKey()
+        );
+        log.info("Visual embedding config: enabled={}, provider={}, model={}, dimensions={}, apiKeyPresent={}",
+                properties.enabled(), properties.resolvedProvider(), properties.resolvedModel(),
+                properties.resolvedDimensions(), apiKey != null && !apiKey.isBlank());
+        if (!properties.enabled()) {
+            return new NoopVisualEmbeddingService(properties);
+        }
+        String provider = properties.resolvedProvider();
+        if (VisualEmbeddingProperties.PROVIDER_DASHSCOPE.equalsIgnoreCase(provider)) {
+            return new DashScopeVisualEmbeddingService(
+                    properties,
+                    apiKey,
+                    qwenProperties == null ? null : qwenProperties.timeoutSeconds(),
+                    objectMapper
+            );
+        }
+        return new NoopVisualEmbeddingService(properties);
     }
 
     private String firstNonBlank(String... values) {

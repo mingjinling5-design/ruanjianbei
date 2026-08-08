@@ -4,6 +4,7 @@ import com.it.g.aifix.common.ApiResponse;
 import com.it.g.aifix.service.RedisHealthService;
 import com.it.g.aifix.service.vector.MilvusImageVectorStoreService;
 import com.it.g.aifix.service.vector.MilvusVectorStoreService;
+import com.it.g.aifix.service.vector.MilvusVisualVectorStoreService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,6 +24,7 @@ public class HealthController {
     private final RedisHealthService redisHealthService;
     private final MilvusVectorStoreService milvusVectorStoreService;
     private final MilvusImageVectorStoreService milvusImageVectorStoreService;
+    private final MilvusVisualVectorStoreService milvusVisualVectorStoreService;
 
     /**
      * Dependency checks must never hold the health endpoint open for the full
@@ -34,11 +36,13 @@ public class HealthController {
     public HealthController(
             RedisHealthService redisHealthService,
             MilvusVectorStoreService milvusVectorStoreService,
-            MilvusImageVectorStoreService milvusImageVectorStoreService
+            MilvusImageVectorStoreService milvusImageVectorStoreService,
+            MilvusVisualVectorStoreService milvusVisualVectorStoreService
     ) {
         this.redisHealthService = redisHealthService;
         this.milvusVectorStoreService = milvusVectorStoreService;
         this.milvusImageVectorStoreService = milvusImageVectorStoreService;
+        this.milvusVisualVectorStoreService = milvusVisualVectorStoreService;
     }
 
     @GetMapping("/api/health/live")
@@ -56,6 +60,8 @@ public class HealthController {
                 CompletableFuture.supplyAsync(milvusVectorStoreService::checkCollection);
         CompletableFuture<MilvusImageVectorStoreService.CollectionStatus> imageVectorFuture =
                 CompletableFuture.supplyAsync(milvusImageVectorStoreService::checkCollection);
+        CompletableFuture<MilvusVisualVectorStoreService.CollectionStatus> visualVectorFuture =
+                CompletableFuture.supplyAsync(milvusVisualVectorStoreService::checkCollection);
 
         RedisHealthService.RedisHealthStatus redis = await(
                 redisFuture,
@@ -85,6 +91,19 @@ public class HealthController {
                         "Health check timed out"
                 )
         );
+        MilvusVisualVectorStoreService.CollectionStatus visualVector = await(
+                visualVectorFuture,
+                new MilvusVisualVectorStoreService.CollectionStatus(
+                        "DOWN",
+                        false,
+                        "unknown",
+                        null,
+                        "unknown",
+                        null,
+                        "Health check timed out"
+                )
+        );
+        // 视觉集合是增量能力：缺失/不可用只影响“以图搜图”，不拉低整体健康状态。
         String overallStatus = redis.available() && textVector.available() && imageVector.available() ? "UP" : "DEGRADED";
 
         Map<String, Object> components = new LinkedHashMap<>();
@@ -92,6 +111,7 @@ public class HealthController {
         components.put("redis", redis);
         components.put("milvusText", textVector);
         components.put("milvusImage", imageVector);
+        components.put("milvusVisualImage", visualVector);
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("status", overallStatus);

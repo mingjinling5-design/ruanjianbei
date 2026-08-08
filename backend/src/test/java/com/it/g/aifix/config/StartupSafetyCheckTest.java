@@ -22,7 +22,7 @@ class StartupSafetyCheckTest {
                 new QwenProperties("", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen3.6-flash",
                         "qwen3-omni-flash", "qwen-vl-plus", "qwen-image-edit-plus", "text-embedding-v4",
                         "qwen3-rerank", "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank", 5, 0),
-                new MilvusProperties("", "localhost", 19530, "", "default", "chunks", "images", true, 1000L, 1000L)
+                new MilvusProperties("", "localhost", 19530, "", "default", "chunks", "images", "aifix_knowledge_images_visual_1024", true, 1000L, 1000L)
         );
 
         assertThatThrownBy(check::validate)
@@ -75,7 +75,7 @@ class StartupSafetyCheckTest {
                 new JwtProperties("please-change-this-secret-before-production", 24L),
                 qwenAiProperties(""),
                 safeQwenProperties(),
-                new MilvusProperties("", "localhost", 19530, "", "default", "chunks", "images", true, 1000L, 1000L)
+                new MilvusProperties("", "localhost", 19530, "", "default", "chunks", "images", "aifix_knowledge_images_visual_1024", true, 1000L, 1000L)
         );
 
         assertThatCode(check::validate).doesNotThrowAnyException();
@@ -143,7 +143,7 @@ class StartupSafetyCheckTest {
                 new JwtProperties("safe-jwt-secret-for-prod-tests", 24L),
                 disabledAiProperties(),
                 new QwenProperties("", "", "", "", "", "", "", "", "", 5, 0),
-                new MilvusProperties("", "localhost", 19530, "", "default", "chunks", "images", true, 1000L, 1000L)
+                new MilvusProperties("", "localhost", 19530, "", "default", "chunks", "images", "aifix_knowledge_images_visual_1024", true, 1000L, 1000L)
         );
 
         assertThatCode(check::validate).doesNotThrowAnyException();
@@ -203,6 +203,8 @@ class StartupSafetyCheckTest {
 
     private MilvusProperties safeMilvusProperties() {
         return new MilvusProperties("https://example-milvus.invalid", "localhost", 19530,
-                "milvus-test-token", "default", "chunks", "images", true, 1000L, 1000L);
+                "milvus-test-token", "default", "chunks", "images", "aifix_knowledge_images_visual_1024", true, 1000L, 1000L);
     }
 }
+
+

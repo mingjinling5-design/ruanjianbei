@@ -106,6 +106,12 @@ aifix:
       model: ${QWEN_VISION_MODEL:qwen-vl-plus}
       max-pages: ${AIFIX_AI_OCR_MAX_PAGES:100}
       base-url: ${AIFIX_AI_OCR_BASE_URL:http://127.0.0.1:18082}
+    visual-embedding:
+      provider: ${AIFIX_AI_VISUAL_EMBEDDING_PROVIDER:none}
+      model: ${VISUAL_EMBEDDING_MODEL:qwen2.5-vl-embedding}
+      base-url: ${VISUAL_EMBEDDING_BASE_URL:https://dashscope.aliyuncs.com/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding}
+      dimensions: ${VISUAL_EMBEDDING_DIMENSIONS:1024}
+      fallback-to-description: ${AIFIX_AI_VISUAL_EMBEDDING_FALLBACK_TO_DESCRIPTION:true}
     image-description:
       provider: ${AIFIX_AI_IMAGE_DESCRIPTION_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
       model: ${QWEN_MULTIMODAL_MODEL:qwen3.5-omni-flash-2026-03-15}
@@ -179,6 +185,7 @@ aifix:
     database: ${MILVUS_DATABASE:default}
     collection: ${MILVUS_COLLECTION:aifix_knowledge_chunks_local_hash_v1_1024}
     image-collection: ${MILVUS_IMAGE_COLLECTION:aifix_knowledge_images_local_hash_v1_1024}
+    visual-image-collection: ${MILVUS_VISUAL_IMAGE_COLLECTION:aifix_knowledge_images_visual_1024}
     auto-create-collection: ${MILVUS_AUTO_CREATE_COLLECTION:true}
     connect-timeout-ms: ${MILVUS_CONNECT_TIMEOUT_MS:10000}
     rpc-deadline-ms: ${MILVUS_RPC_DEADLINE_MS:60000}
