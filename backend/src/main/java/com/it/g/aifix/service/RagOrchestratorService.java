@@ -6,7 +6,9 @@ import com.it.g.aifix.dto.RagChatResult;
 import com.it.g.aifix.dto.RagEvidence;
 import com.it.g.aifix.dto.RagEvidenceType;
 import com.it.g.aifix.entity.Device;
+import com.it.g.aifix.entity.WorkOrder;
 import com.it.g.aifix.mapper.DeviceMapper;
+import com.it.g.aifix.mapper.WorkOrderMapper;
 import com.it.g.aifix.service.ai.image.ImageDescriptionService;
 import com.it.g.aifix.service.model.LanguageModelService;
 import org.slf4j.Logger;
@@ -59,6 +61,9 @@ public class RagOrchestratorService {
             %s
             %s
 
+            现场工单：
+            %s
+
             用户问题：
             %s
             """;
@@ -81,6 +86,7 @@ public class RagOrchestratorService {
     private final PromptTemplateService promptTemplateService;
     private final IntentClassificationService intentClassificationService;
     private final DeviceMapper deviceMapper;
+    private final WorkOrderMapper workOrderMapper;
 
     public RagOrchestratorService(
             HybridRetrievalService hybridRetrievalService,
@@ -90,12 +96,27 @@ public class RagOrchestratorService {
             IntentClassificationService intentClassificationService,
             DeviceMapper deviceMapper
     ) {
+        this(hybridRetrievalService, languageModelService, imageDescriptionService,
+                promptTemplateService, intentClassificationService, deviceMapper, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public RagOrchestratorService(
+            HybridRetrievalService hybridRetrievalService,
+            LanguageModelService languageModelService,
+            ImageDescriptionService imageDescriptionService,
+            PromptTemplateService promptTemplateService,
+            IntentClassificationService intentClassificationService,
+            DeviceMapper deviceMapper,
+            WorkOrderMapper workOrderMapper
+    ) {
         this.hybridRetrievalService = hybridRetrievalService;
         this.languageModelService = languageModelService;
         this.imageDescriptionService = imageDescriptionService;
         this.promptTemplateService = promptTemplateService;
         this.intentClassificationService = intentClassificationService;
         this.deviceMapper = deviceMapper;
+        this.workOrderMapper = workOrderMapper;
     }
 
     public SseEmitter streamChat(String conversationId, String query, Long deviceId,
@@ -106,9 +127,16 @@ public class RagOrchestratorService {
     public SseEmitter streamChat(String conversationId, String query, Long deviceId,
                                  Boolean useKnowledge, Integer topK, Integer imageTopK,
                                  List<String> imageUrls) {
+        return streamChat(conversationId, query, deviceId, useKnowledge, topK, imageTopK, imageUrls, null);
+    }
+
+    public SseEmitter streamChat(String conversationId, String query, Long deviceId,
+                                 Boolean useKnowledge, Integer topK, Integer imageTopK,
+                                 List<String> imageUrls, Long workOrderId) {
         List<String> safeImageUrls = sanitizeImageUrls(imageUrls);
         String imageInsight = extractImageInsights(safeImageUrls);
         DeviceContext deviceContext = resolveDeviceContext(deviceId);
+        WorkOrderContext workOrderContext = resolveWorkOrderContext(workOrderId);
 
         String normalizedQuery = query == null || query.isBlank() ? "" : query.strip();
         IntentClassificationService.Intent intent = classifyIntent(
@@ -147,13 +175,13 @@ public class RagOrchestratorService {
         }
 
         String constraintQuery = buildRetrievalQuery(query, imageInsight);
-        String retrievalQuery = buildRetrievalQuery(query, imageInsight, deviceContext);
+        String retrievalQuery = buildRetrievalQuery(query, imageInsight, deviceContext, workOrderContext);
         HybridRetrievalResponse retrieval = retrieve(
                 retrievalQuery, constraintQuery, deviceId, useKnowledge, topK, imageTopK);
         if (!hasEvidence(retrieval)) {
             return streamNoEvidenceDegradation();
         }
-        String modelPrompt = buildPrompt(query, imageInsight, retrieval, deviceContext);
+        String modelPrompt = buildPrompt(query, imageInsight, retrieval, deviceContext, workOrderContext);
         return languageModelService.streamChat(
                 conversationId,
                 query,
@@ -169,9 +197,16 @@ public class RagOrchestratorService {
     public RagChatResult chat(String conversationId, String query, Long deviceId,
                               Boolean useKnowledge, Integer topK, Integer imageTopK,
                               List<String> imageUrls) {
+        return chat(conversationId, query, deviceId, useKnowledge, topK, imageTopK, imageUrls, null);
+    }
+
+    public RagChatResult chat(String conversationId, String query, Long deviceId,
+                              Boolean useKnowledge, Integer topK, Integer imageTopK,
+                              List<String> imageUrls, Long workOrderId) {
         List<String> safeImageUrls = sanitizeImageUrls(imageUrls);
         String imageInsight = extractImageInsights(safeImageUrls);
         DeviceContext deviceContext = resolveDeviceContext(deviceId);
+        WorkOrderContext workOrderContext = resolveWorkOrderContext(workOrderId);
 
         String normalizedQuery = query == null || query.isBlank() ? "" : query.strip();
         IntentClassificationService.Intent intent = classifyIntent(
@@ -212,13 +247,13 @@ public class RagOrchestratorService {
         }
 
         String constraintQuery = buildRetrievalQuery(query, imageInsight);
-        String retrievalQuery = buildRetrievalQuery(query, imageInsight, deviceContext);
+        String retrievalQuery = buildRetrievalQuery(query, imageInsight, deviceContext, workOrderContext);
         HybridRetrievalResponse retrieval = retrieve(
                 retrievalQuery, constraintQuery, deviceId, useKnowledge, topK, imageTopK);
         if (!hasEvidence(retrieval)) {
             return new RagChatResult(noEvidenceDegradedAnswer(), List.of(), retrieval);
         }
-        String modelPrompt = buildPrompt(query, imageInsight, retrieval, deviceContext);
+        String modelPrompt = buildPrompt(query, imageInsight, retrieval, deviceContext, workOrderContext);
         String answer = languageModelService.chat(
                 conversationId,
                 query,
@@ -284,15 +319,59 @@ public class RagOrchestratorService {
     }
 
     private String buildRetrievalQuery(String query, String imageInsight, DeviceContext deviceContext) {
+        return buildRetrievalQuery(query, imageInsight, deviceContext, WorkOrderContext.empty());
+    }
+
+    private String buildRetrievalQuery(String query, String imageInsight, DeviceContext deviceContext, WorkOrderContext workOrderContext) {
         String retrievalQuery = buildRetrievalQuery(query, imageInsight);
         String deviceBlock = buildDeviceContextBlock(deviceContext, retrievalQuery);
-        if (deviceBlock.isBlank()) {
-            return retrievalQuery;
+        if (!deviceBlock.isBlank()) {
+            retrievalQuery = retrievalQuery.isBlank() ? deviceBlock : retrievalQuery + "\n" + deviceBlock;
         }
-        if (retrievalQuery.isBlank()) {
-            return deviceBlock;
+        if (workOrderContext != null && !workOrderContext.isBlank()) {
+            // 引用工单只进召回，不作为“动作+对象”短语约束，避免稀释用户问题本身。
+            retrievalQuery = retrievalQuery.isBlank()
+                    ? "现场工单：" + workOrderContext.text()
+                    : retrievalQuery + "\n现场工单：" + workOrderContext.text();
         }
-        return retrievalQuery + "\n" + deviceBlock;
+        return retrievalQuery;
+    }
+
+    /**
+     * 加载引用工单上下文：单号 + 故障现象，缺省/不存在时返回空上下文，行为与旧版一致。
+     */
+    private WorkOrderContext resolveWorkOrderContext(Long workOrderId) {
+        if (workOrderId == null || workOrderMapper == null) {
+            return WorkOrderContext.empty();
+        }
+        try {
+            WorkOrder workOrder = workOrderMapper.selectById(workOrderId);
+            if (workOrder == null || Integer.valueOf(1).equals(workOrder.getDeleted())) {
+                return WorkOrderContext.empty();
+            }
+            String orderNo = firstNonBlankText(workOrder.getWorkOrderNo(), String.valueOf(workOrder.getId()));
+            String problem = firstNonBlankText(
+                    workOrder.getProblemDesc(),
+                    workOrder.getFaultPhenomenon(),
+                    workOrder.getTitle()
+            );
+            if (problem == null || problem.isBlank()) {
+                problem = "现场问题待核实";
+            }
+            return new WorkOrderContext(orderNo, problem);
+        } catch (Exception exception) {
+            log.warn("引用工单上下文加载失败，已降级忽略: workOrderId={}, error={}", workOrderId, exception.getMessage());
+            return WorkOrderContext.empty();
+        }
+    }
+
+    private String firstNonBlankText(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value.strip();
+            }
+        }
+        return null;
     }
 
     private String buildDeviceContextBlock(DeviceContext deviceContext, String existingQuery) {
@@ -455,12 +534,19 @@ public class RagOrchestratorService {
     }
 
     private String buildPrompt(String query, String imageInsight, HybridRetrievalResponse retrieval, DeviceContext deviceContext) {
+        return buildPrompt(query, imageInsight, retrieval, deviceContext, WorkOrderContext.empty());
+    }
+
+    private String buildPrompt(String query, String imageInsight, HybridRetrievalResponse retrieval, DeviceContext deviceContext, WorkOrderContext workOrderContext) {
         String normalizedQuery = query == null || query.isBlank()
                 ? promptTemplateService.renderOrDefault("rag_default_query", null, FALLBACK_DEFAULT_QUERY)
                 : query.strip();
 
         String imageInsightBlock = (imageInsight != null && !imageInsight.isBlank())
                 ? "\n\n现场图片识别：\n" + imageInsight
+                : "";
+        String workOrderBlock = (workOrderContext != null && !workOrderContext.isBlank())
+                ? "\n当前引用工单：" + workOrderContext.text()
                 : "";
         // 最终提示词只使用 mergedEvidences 的最终顺序，按 evidenceType 分组，不得再使用重排前列表。
         List<RagEvidence> merged = retrieval.mergedEvidences() == null ? List.of() : retrieval.mergedEvidences();
@@ -476,6 +562,7 @@ public class RagOrchestratorService {
                 "text_evidence", textEvidence,
                 "image_evidence", imageEvidence,
                 "image_insight_block", imageInsightBlock,
+                "work_order_block", workOrderBlock,
                 "query", normalizedQuery,
                 "device_model", deviceContext == null ? "" : nullToText(deviceContext.model()),
                 "device_name", deviceContext == null ? "" : nullToText(deviceContext.name())
@@ -483,7 +570,7 @@ public class RagOrchestratorService {
         if (templateResult != null) {
             return templateResult;
         }
-        return FALLBACK_RAG_SYSTEM.formatted(textEvidence, imageEvidence, imageInsightBlock, normalizedQuery);
+        return FALLBACK_RAG_SYSTEM.formatted(textEvidence, imageEvidence, imageInsightBlock, workOrderBlock, normalizedQuery);
     }
 
     private String formatEvidences(List<RagEvidence> evidences, int maxContentChars) {
@@ -587,6 +674,29 @@ public class RagOrchestratorService {
 
         boolean isEmpty() {
             return (model == null || model.isBlank()) && (name == null || name.isBlank());
+        }
+    }
+
+    private record WorkOrderContext(String orderNo, String problem) {
+
+        static WorkOrderContext empty() {
+            return new WorkOrderContext("", "");
+        }
+
+        boolean isBlank() {
+            return (orderNo == null || orderNo.isBlank()) && (problem == null || problem.isBlank());
+        }
+
+        String text() {
+            String orderText = orderNo == null || orderNo.isBlank() ? "" : orderNo;
+            String problemText = problem == null || problem.isBlank() ? "" : problem;
+            if (orderText.isBlank()) {
+                return problemText;
+            }
+            if (problemText.isBlank()) {
+                return orderText;
+            }
+            return orderText + "，故障现象：" + problemText;
         }
     }
 }

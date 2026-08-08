@@ -8,9 +8,14 @@
           <p><span class="copilot-online-dot" aria-hidden="true"></span>{{ serviceStatus }}</p>
         </div>
       </div>
-      <button class="copilot-icon-button" type="button" title="历史对话记录" aria-label="打开历史对话记录" @click="historyOpen = true">
-        <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
-      </button>
+      <div class="copilot-header-actions">
+        <button class="copilot-icon-button" type="button" title="新对话" aria-label="新对话" @click="startNewConversation">
+          <i class="fa-solid fa-plus" aria-hidden="true"></i>
+        </button>
+        <button class="copilot-icon-button" type="button" title="历史对话记录" aria-label="打开历史对话记录" @click="historyOpen = true">
+          <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+        </button>
+      </div>
     </header>
 
     <div class="copilot-context-wrap">
@@ -24,49 +29,48 @@
           <option v-if="!devices.length" value="">暂无可用设备</option>
         </select>
         <span class="copilot-context-divider" aria-hidden="true"></span>
-        <span class="copilot-risk" :class="{ 'is-high': isHighRisk }">
-          <i class="fa-solid fa-fire" aria-hidden="true"></i>{{ isHighRisk ? '高风险' : '常规风险' }}
-        </span>
+        <button v-if="!referencedOrder" class="copilot-order-ref" type="button" title="从任务中心选择工单引用到当前对话" @click="openOrderHistory">
+          <i class="fa-solid fa-file-invoice" aria-hidden="true"></i>引用工单
+        </button>
+        <button v-else class="copilot-order-chip" type="button" :title="orderCode(referencedOrder)" aria-label="打开引用工单" @click="openWorkOrder(referencedOrder)">
+          <i class="fa-solid fa-file-invoice" aria-hidden="true"></i>工单：{{ shortOrderCode(referencedOrder) }}
+          <span class="copilot-order-chip-remove" title="取消引用工单" aria-label="取消引用工单" @click.stop="referencedOrder = null"><i class="fa-solid fa-xmark" aria-hidden="true"></i></span>
+        </button>
       </div>
     </div>
 
     <div ref="chatScroller" class="copilot-chat-stream" aria-live="polite">
-      <section class="copilot-proactive">
-        <div class="copilot-turn-label">
-          <span><i class="fa-solid fa-robot" aria-hidden="true"></i></span>
-          <strong>主动推送</strong>
-        </div>
-        <div class="copilot-bubble copilot-assistant-bubble">
-          <h3>{{ greeting }}，已为您聚合今日焦点任务。</h3>
-          <p v-if="focusOrder">当前设备有需要关注的工单，请优先核实：</p>
-          <p v-else>当前设备暂无进行中的工单，可以直接描述故障现象开始检索。</p>
-          <button v-if="focusOrder" class="copilot-alert-row" type="button" @click="openWorkOrder(focusOrder)">
-            <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
-            <span>{{ deviceModel }} {{ orderProblem(focusOrder) }}</span>
-            <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
-          </button>
-        </div>
-      </section>
+      <section v-if="!messages.length" class="copilot-welcome" aria-label="欢迎">
+        <div class="copilot-welcome-icon"><i class="fa-solid fa-wrench" aria-hidden="true"></i></div>
+        <h3>{{ greeting }}，我是检修 Copilot</h3>
+        <p v-if="!devices.length">暂无可用设备，请先在设备台账中登记设备。</p>
+        <p v-else-if="!selectedDeviceId">请先选择设备，再开始对话：</p>
+        <p v-else>已就绪，可结合{{ deviceModel }}的知识库与现场工单给出检修建议。</p>
 
-      <section v-if="!messages.length && focusOrder" class="copilot-bootstrap-turn">
-        <div class="copilot-user-turn">
-          <span>我</span>
-          <div>调出这个设备的工单，{{ orderProblem(focusOrder) }}，该怎么查？</div>
+        <div v-if="devices.length" class="copilot-welcome-device">
+          <label for="copilot-welcome-device">当前设备</label>
+          <select id="copilot-welcome-device" v-model="selectedDeviceId" aria-label="选择当前设备" @change="handleDeviceChange">
+            <option v-for="device in devices" :key="deviceKey(device)" :value="deviceKey(device)">
+              {{ deviceDisplayName(device) }}
+            </option>
+          </select>
         </div>
 
-        <div class="copilot-turn-label">
-          <span><i class="fa-solid fa-sparkles" aria-hidden="true"></i></span>
-          <strong>已检索设备知识与工单信息</strong>
-        </div>
-        <div class="copilot-bubble copilot-assistant-bubble">
-          <div v-if="bootstrapReferences.length" class="copilot-source-strip" aria-label="关联资料">
-            <button v-for="reference in bootstrapReferences" :key="reference.id" type="button" @click="openReference(reference)">
-              <i :class="reference.icon" aria-hidden="true"></i>
-              <span><strong>{{ reference.title }}</strong><small>{{ reference.subtitle }}</small></span>
+        <template v-if="selectedDeviceId">
+          <div class="copilot-welcome-suggestions">
+            <button v-for="suggestion in welcomeSuggestions" :key="suggestion" type="button" @click="sendQuestion(suggestion)">
+              <i class="fa-solid fa-circle-question" aria-hidden="true"></i>{{ suggestion }}
             </button>
           </div>
-          <p class="copilot-answer">{{ bootstrapAnswer }}</p>
-        </div>
+
+          <div v-if="recommendedOrders.length" class="copilot-welcome-orders" aria-label="推荐工单">
+            <button v-for="order in recommendedOrders" :key="orderCode(order)" type="button" :title="orderCode(order)" @click="useRecommendedOrder(order)">
+              <i class="fa-solid fa-file-invoice" aria-hidden="true"></i>
+              <span><strong>推荐工单：{{ shortOrderCode(order) }}</strong><small>{{ orderProblem(order) }}</small></span>
+              <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+            </button>
+          </div>
+        </template>
       </section>
 
       <template v-for="message in messages" :key="message.id">
@@ -217,6 +221,7 @@ const contextError = ref('')
 const chatError = ref('')
 const streaming = ref(false)
 const historyOpen = ref(false)
+const referencedOrder = ref<DataRow | null>(null)
 const chatScroller = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -235,11 +240,6 @@ const relatedOrders = computed(() => {
   })
 })
 const focusOrder = computed(() => relatedOrders.value.find((order) => !isClosedOrder(order)) || relatedOrders.value[0] || workOrders.value.find((order) => !isClosedOrder(order)) || workOrders.value[0] || null)
-const isHighRisk = computed(() => {
-  const priority = rowText(focusOrder.value, ['priority'], '')
-  const problem = orderProblem(focusOrder.value)
-  return priority.includes('高') || /过流|短路|泄漏|高温|超温|停机|报警|故障/.test(problem)
-})
 const serviceStatus = computed(() => contextError.value ? '业务数据连接异常' : loadingContext.value ? '正在连接业务数据' : '模型服务在线')
 const greeting = computed(() => {
   const hour = new Date().getHours()
@@ -256,17 +256,24 @@ const relatedKnowledge = computed(() => {
   })
   return (matches.length ? matches : knowledgeDocuments.value).slice(0, 2)
 })
-const bootstrapReferences = computed<CopilotReference[]>(() => {
-  const documentReferences = relatedKnowledge.value.map(documentReference)
-  const orderReference = focusOrder.value ? workOrderReference(focusOrder.value) : null
-  return [...documentReferences, ...(orderReference ? [orderReference] : [])]
+const BASE_WELCOME_QUESTIONS = [
+  '如何更换火花塞？',
+  '发动机安装有哪些步骤？'
+]
+const EXTRA_WELCOME_QUESTIONS = [
+  '气门间隙标准值是多少？',
+  '机油加注量是多少？'
+]
+const recommendedOrders = computed<DataRow[]>(() => {
+  const candidates = relatedOrders.value.length ? relatedOrders.value : workOrders.value
+  const active = candidates.filter((order) => !isClosedOrder(order))
+  return (active.length ? active : candidates).slice(0, 2)
 })
-const bootstrapAnswer = computed(() => {
-  const problem = orderProblem(focusOrder.value)
-  if (/E001|过流/i.test(problem)) {
-    return `已关联当前工单。${problem}通常需要优先核对电机侧短路、负载突变及逆变模块状态。请依据关联手册逐项检查，并把现场结果反馈给我。`
-  }
-  return `已关联当前工单。当前故障现象为“${problem}”。请先完成安全隔离，再根据关联资料核对供电、负载、连接与保护状态。`
+const welcomeSuggestions = computed(() => {
+  // 有推荐工单时只保留两个问题位，其余换成推荐工单卡片。
+  return recommendedOrders.value.length
+    ? BASE_WELCOME_QUESTIONS
+    : [...BASE_WELCOME_QUESTIONS, ...EXTRA_WELCOME_QUESTIONS]
 })
 const canSend = computed(() => !streaming.value && (Boolean(draft.value.trim()) || attachments.value.some((attachment) => attachment.status === 'ready')))
 
@@ -312,6 +319,30 @@ function orderCode(order: DataRow | null | undefined) {
   return rowText(order, ['code', 'workOrderNo', 'id'], '当前工单')
 }
 
+/** 工单号过长时省略显示，例如 WO20260808225215A737DA4B -> WO2026…A737DA4B。 */
+function shortOrderCode(order: DataRow | null | undefined) {
+  const code = orderCode(order)
+  if (code.length <= 12) return code
+  return `${code.slice(0, 6)}…${code.slice(-6)}`
+}
+
+/** 任务中心工单列表“引用”按钮：把工单引用到当前对话。 */
+function onReferenceWorkOrder(event: Event) {
+  const detail = (event as CustomEvent<{ order?: DataRow }>).detail
+  const order = detail?.order
+  if (!order) return
+  if (referencedOrder.value) {
+    messages.value.push({
+      id: createId('system'),
+      role: 'system',
+      content: `当前对话已引用工单 ${orderCode(referencedOrder.value)}，请先取消当前引用后再引用新工单。`
+    })
+    void scrollToBottom()
+    return
+  }
+  referencedOrder.value = order
+}
+
 function isClosedOrder(order: DataRow) {
   return /已关闭|已完成|CLOSED|COMPLETED/i.test(rowText(order, ['status'], ''))
 }
@@ -326,17 +357,6 @@ function documentReference(document: DataRow): CopilotReference {
     subtitle: rowText(document, ['sectionTitle', 'fileName'], type),
     route: id ? `/knowledge/viewer?documentId=${encodeURIComponent(id)}` : 'knowledge',
     icon: type.toUpperCase().includes('PDF') ? 'fa-solid fa-file-pdf' : 'fa-solid fa-file-lines'
-  }
-}
-
-function workOrderReference(order: DataRow): CopilotReference {
-  const code = orderCode(order)
-  return {
-    id: `workorder:${code}`,
-    title: code,
-    subtitle: '已关联工单信息',
-    route: `workorders/${encodeURIComponent(code)}`,
-    icon: 'fa-solid fa-file-invoice'
   }
 }
 
@@ -400,12 +420,34 @@ function openAttachment(attachment: UploadedAttachment) {
 
 function handleDeviceChange() {
   localStorage.setItem(DEVICE_STORAGE_KEY, selectedDeviceId.value)
-  messages.value.push({
-    id: createId('system'),
-    role: 'system',
-    content: `已切换到 ${deviceDisplayName(currentDevice.value || {})}，工单与知识上下文已更新。`
-  })
-  void scrollToBottom()
+  referencedOrder.value = null
+  if (messages.value.length) {
+    // 会话进行中切换设备：归档并清空当前会话，重新在该设备下开启对话，
+    // 不再往对话里自动插入“已切换到…”消息。
+    archiveCurrentConversation()
+    messages.value = []
+    conversationId.value = ''
+    localStorage.removeItem(CONVERSATION_STORAGE_KEY)
+  }
+  void nextTick(() => chatInput.value?.focus())
+}
+
+/** 欢迎界面的建议问题：直接填入并发送，与输入框发送走同一链路。 */
+function sendQuestion(question: string) {
+  if (streaming.value) return
+  draft.value = question
+  void sendMessage()
+}
+
+/** 点击推荐工单：自动选中工单所属设备并引用该工单，再在工作台打开。 */
+function useRecommendedOrder(order: DataRow) {
+  const deviceId = rowText(order, ['deviceId'], '')
+  if (deviceId && devices.value.some((device) => deviceKey(device) === deviceId)) {
+    selectedDeviceId.value = deviceId
+    localStorage.setItem(DEVICE_STORAGE_KEY, deviceId)
+  }
+  referencedOrder.value = order
+  openWorkOrder(order)
 }
 
 function setMessage(id: string, patch: Partial<CopilotMessage>) {
@@ -446,7 +488,8 @@ async function sendMessage() {
       conversationId: conversationId.value || undefined,
       deviceId: rowText(currentDevice.value, ['id', 'deviceId'], '') || undefined,
       deviceName: deviceName.value,
-      deviceModel: deviceModel.value
+      deviceModel: deviceModel.value,
+      workOrderId: referencedOrder.value ? rowText(referencedOrder.value, ['id', 'workOrderId'], '') || undefined : undefined
     }, {
       signal: abortController.signal,
       onSession(session) {
@@ -595,6 +638,7 @@ function startNewConversation() {
   messages.value = []
   conversationId.value = ''
   chatError.value = ''
+  referencedOrder.value = null
   localStorage.removeItem(CONVERSATION_STORAGE_KEY)
   historyOpen.value = false
   void nextTick(() => chatInput.value?.focus())
@@ -634,6 +678,7 @@ watch(historyRecords, (value) => {
 
 onMounted(() => {
   window.addEventListener('aifix:focus-copilot-input', focusInput)
+  window.addEventListener('aifix:reference-work-order', onReferenceWorkOrder)
   void loadContext()
   if (messages.value.length) void scrollToBottom()
 })
@@ -641,6 +686,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   abortController?.abort()
   window.removeEventListener('aifix:focus-copilot-input', focusInput)
+  window.removeEventListener('aifix:reference-work-order', onReferenceWorkOrder)
 })
 </script>
 
@@ -675,25 +721,49 @@ onBeforeUnmount(() => {
 .copilot-online-dot { width: 7px; height: 7px; border-radius: 50%; background: oklch(0.68 0.17 155); }
 .copilot-icon-button { display: inline-flex; width: 36px; height: 36px; align-items: center; justify-content: center; border: 0; border-radius: 9px; background: transparent; color: oklch(0.51 0.025 250); font-size: 17px; cursor: pointer; }
 .copilot-icon-button:hover, .copilot-icon-button:focus-visible { background: oklch(0.94 0.012 250); color: oklch(0.45 0.12 260); outline: none; }
+.copilot-header-actions { display: flex; align-items: center; gap: 6px; }
 .copilot-context-wrap { z-index: 3; display: flex; min-height: 66px; flex: 0 0 auto; align-items: center; justify-content: center; padding: 10px 18px; }
 .copilot-context-pill { display: flex; max-width: 100%; align-items: center; gap: 8px; border: 1px solid oklch(0.88 0.035 255); border-radius: 999px; background: oklch(0.995 0.004 250); padding: 8px 14px; box-shadow: 0 3px 8px oklch(0.42 0.04 255 / 0.08); color: oklch(0.42 0.03 255); font-size: 12px; }
 .copilot-context-pill > i { color: oklch(0.56 0.2 262); }
+.copilot-context-divider { width: 1px; height: 15px; background: oklch(0.84 0.015 250); }
+.copilot-order-ref { display: inline-flex; align-items: center; gap: 5px; border: 1px solid oklch(0.82 0.04 260); border-radius: 999px; background: oklch(0.955 0.02 260); padding: 4px 10px; color: oklch(0.46 0.15 262); font: inherit; font-size: 11px; font-weight: 800; white-space: nowrap; cursor: pointer; }
+.copilot-order-ref:hover, .copilot-order-ref:focus-visible { border-color: oklch(0.66 0.14 263); color: oklch(0.42 0.17 263); outline: none; }
+.copilot-order-ref i { font-size: 10px; }
+.copilot-order-chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid oklch(0.86 0.02 250); border-radius: 999px; background: oklch(0.965 0.008 250); padding: 4px 8px; color: oklch(0.42 0.03 255); font: inherit; font-size: 11px; font-weight: 800; white-space: nowrap; cursor: pointer; }
+.copilot-order-chip:hover, .copilot-order-chip:focus-visible { border-color: oklch(0.72 0.08 260); color: oklch(0.48 0.17 263); outline: none; }
+.copilot-order-chip > i { font-size: 10px; color: oklch(0.56 0.2 262); }
+.copilot-order-chip-remove { display: inline-flex; width: 15px; height: 15px; align-items: center; justify-content: center; border-radius: 50%; color: oklch(0.6 0.03 250); font-size: 9px; }
+.copilot-order-chip-remove:hover { background: oklch(0.9 0.03 250); color: oklch(0.5 0.16 25); }
 .copilot-context-label { color: oklch(0.55 0.025 250); }
 .copilot-context-pill select { min-width: 0; max-width: 190px; border: 0; appearance: auto; background: transparent; color: oklch(0.32 0.035 255); font: inherit; font-weight: 800; outline: none; cursor: pointer; }
 .copilot-context-divider { width: 1px; height: 15px; background: oklch(0.84 0.015 250); }
-.copilot-risk { display: inline-flex; align-items: center; gap: 4px; color: oklch(0.51 0.1 75); font-weight: 800; white-space: nowrap; }
-.copilot-risk.is-high { color: oklch(0.55 0.2 28); }
 .copilot-chat-stream { flex: 1 1 auto; overflow-y: auto; padding: 10px 22px 26px; scroll-behavior: smooth; }
-.copilot-proactive, .copilot-bootstrap-turn, .copilot-assistant-turn { margin-bottom: 24px; }
+.copilot-assistant-turn { margin-bottom: 24px; }
 .copilot-turn-label { display: flex; align-items: center; gap: 9px; margin: 0 0 9px 4px; color: oklch(0.44 0.025 250); font-size: 12px; }
 .copilot-turn-label > span { display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center; border-radius: 8px; background: oklch(0.92 0.04 255); color: oklch(0.55 0.19 263); font-size: 10px; }
 .copilot-bubble { border: 1px solid oklch(0.89 0.012 250); border-radius: 18px; background: oklch(0.995 0.004 250); padding: 18px; box-shadow: 0 4px 12px oklch(0.35 0.03 250 / 0.06); }
 .copilot-assistant-bubble h3 { margin: 0 0 7px; color: oklch(0.3 0.035 255); font-size: 15px; line-height: 1.5; }
 .copilot-assistant-bubble > p { margin: 0; color: oklch(0.53 0.025 250); font-size: 13px; line-height: 1.65; }
-.copilot-alert-row { display: flex; width: 100%; align-items: center; gap: 10px; margin-top: 14px; border: 1px solid oklch(0.88 0.07 25); border-radius: 10px; background: oklch(0.96 0.025 25); padding: 11px 12px; color: oklch(0.48 0.16 25); text-align: left; cursor: pointer; }
-.copilot-alert-row:hover, .copilot-alert-row:focus-visible { border-color: oklch(0.72 0.14 25); outline: none; }
-.copilot-alert-row span { min-width: 0; flex: 1; overflow: hidden; font-size: 13px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
-.copilot-alert-row i:last-child { font-size: 10px; opacity: .65; }
+.copilot-welcome { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 44vh; padding: 26px 18px 40px; text-align: center; }
+.copilot-welcome-icon { display: inline-flex; width: 58px; height: 58px; align-items: center; justify-content: center; margin-bottom: 16px; border-radius: 18px; background: oklch(0.58 0.21 265); color: oklch(0.98 0.01 260); font-size: 24px; box-shadow: 0 8px 18px oklch(0.49 0.18 265 / 0.22); }
+.copilot-welcome h3 { margin: 0 0 10px; color: oklch(0.3 0.035 255); font-size: 17px; font-weight: 800; }
+.copilot-welcome > p { max-width: 300px; margin: 0 auto 16px; color: oklch(0.53 0.025 250); font-size: 12.5px; line-height: 1.7; }
+.copilot-welcome-device { display: flex; align-items: center; gap: 9px; margin-bottom: 18px; border: 1px solid oklch(0.88 0.035 255); border-radius: 999px; background: oklch(0.995 0.004 250); padding: 7px 10px 7px 16px; box-shadow: 0 3px 8px oklch(0.42 0.04 255 / 0.08); }
+.copilot-welcome-device label { color: oklch(0.55 0.025 250); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.copilot-welcome-device select { min-width: 0; max-width: 210px; border: 0; background: transparent; color: oklch(0.32 0.035 255); font: inherit; font-size: 12.5px; font-weight: 800; outline: none; cursor: pointer; }
+.copilot-welcome-suggestions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; width: 100%; max-width: 330px; }
+.copilot-welcome-suggestions button { display: flex; align-items: center; gap: 8px; border: 1px solid oklch(0.88 0.035 255); border-radius: 11px; background: oklch(0.995 0.004 250); padding: 11px 12px; color: oklch(0.4 0.035 255); font-size: 12px; font-weight: 700; text-align: left; cursor: pointer; transition: border-color .18s ease, background .18s ease; }
+.copilot-welcome-suggestions button:hover, .copilot-welcome-suggestions button:focus-visible { border-color: oklch(0.72 0.08 260); background: oklch(0.96 0.025 255); outline: none; }
+.copilot-welcome-suggestions button i { color: oklch(0.56 0.2 262); font-size: 12px; }
+.copilot-welcome-orders { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 330px; margin-top: 14px; }
+.copilot-welcome-orders button { display: flex; min-width: 0; align-items: center; gap: 9px; border: 1px solid oklch(0.88 0.07 25); border-radius: 11px; background: oklch(0.97 0.02 25); padding: 11px 12px; text-align: left; cursor: pointer; transition: border-color .18s ease, background .18s ease; }
+.copilot-welcome-orders button:hover, .copilot-welcome-orders button:focus-visible { border-color: oklch(0.72 0.14 25); background: oklch(0.955 0.03 25); outline: none; }
+.copilot-welcome-orders button > i:first-child { color: oklch(0.55 0.17 25); font-size: 14px; }
+.copilot-welcome-orders button > i:last-child { color: oklch(0.55 0.17 25); font-size: 10px; opacity: .65; }
+.copilot-welcome-orders button span { min-width: 0; flex: 1 1 auto; }
+.copilot-welcome-orders button strong, .copilot-welcome-orders button small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copilot-welcome-orders button strong { color: oklch(0.38 0.05 25); font-size: 12px; }
+.copilot-welcome-orders button small { margin-top: 3px; color: oklch(0.55 0.04 25); font-size: 10.5px; }
 .copilot-user-turn { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; margin: 0 0 24px; }
 .copilot-user-turn > span { margin-right: 4px; color: oklch(0.59 0.02 250); font-size: 11px; font-weight: 700; }
 .copilot-user-turn > div { max-width: 88%; border-radius: 18px 5px 18px 18px; background: oklch(0.57 0.21 263); padding: 12px 16px; color: oklch(0.98 0.01 260); font-size: 13px; line-height: 1.65; box-shadow: 0 4px 10px oklch(0.5 0.17 263 / 0.16); }

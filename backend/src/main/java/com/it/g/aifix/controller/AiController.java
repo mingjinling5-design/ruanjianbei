@@ -51,7 +51,8 @@ public class AiController {
                 request.getUseKnowledge(),
                 request.getTopK(),
                 request.getImageTopK(),
-                request.allImageUrls()
+                request.allImageUrls(),
+                request.getWorkOrderId()
         );
     }
 
@@ -65,7 +66,8 @@ public class AiController {
                 request.getUseKnowledge(),
                 request.getTopK(),
                 request.getImageTopK(),
-                request.allImageUrls()
+                request.allImageUrls(),
+                request.getWorkOrderId()
         );
     }
 

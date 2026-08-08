@@ -16,6 +16,7 @@ public class ChatRequest {
     private Boolean useKnowledge;
     private Integer topK;
     private Integer imageTopK;
+    private Long workOrderId;
     private String imageUrl;
     private List<String> imageUrls;
 
@@ -24,13 +25,14 @@ public class ChatRequest {
 
     public ChatRequest(String conversationId, String prompt, Long deviceId,
                        Boolean useKnowledge, Integer topK, Integer imageTopK,
-                       String imageUrl, List<String> imageUrls) {
+                       Long workOrderId, String imageUrl, List<String> imageUrls) {
         this.conversationId = conversationId;
         this.prompt = prompt;
         this.deviceId = deviceId;
         this.useKnowledge = useKnowledge;
         this.topK = topK;
         this.imageTopK = imageTopK;
+        this.workOrderId = workOrderId;
         this.imageUrl = imageUrl;
         this.imageUrls = imageUrls;
     }
@@ -81,6 +83,14 @@ public class ChatRequest {
 
     public void setImageTopK(Integer imageTopK) {
         this.imageTopK = imageTopK;
+    }
+
+    public Long getWorkOrderId() {
+        return workOrderId;
+    }
+
+    public void setWorkOrderId(Long workOrderId) {
+        this.workOrderId = workOrderId;
     }
 
     public String getImageUrl() {

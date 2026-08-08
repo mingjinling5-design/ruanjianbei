@@ -210,7 +210,12 @@
                   <td><span class="workspace-status" :class="statusClass(rowText(order, ['status'], '待处理'))">{{ rowText(order, ['status'], '待处理') }}</span></td>
                   <td>{{ rowText(order, ['priority'], '中') }}</td>
                   <td>{{ rowText(order, ['submitTime', 'createdAt'], '—') }}</td>
-                  <td><button class="workspace-row-action" type="button" @click="openWorkOrder(order)">查看详情</button></td>
+                  <td>
+                    <div class="workspace-row-actions">
+                      <button class="workspace-row-action" type="button" @click="openWorkOrder(order)">查看详情</button>
+                      <button class="workspace-row-action workspace-row-action-ref" type="button" title="引用到工作台对话" @click="referenceOrder(order)">引用</button>
+                    </div>
+                  </td>
                 </tr>
                 <tr v-if="!workOrders.length"><td colspan="6" class="workspace-table-empty">暂无当前账号可查看的工单。</td></tr>
               </tbody>
@@ -591,6 +596,15 @@ function openWorkOrder(order: DataRow) {
   if (id) findOrOpenTab('workorder', rowText(order, ['code', 'workOrderNo'], '工单详情'), id, orderTitle(order))
 }
 
+/** 工单列表“引用”按钮：把该工单引用到右侧工作台 Copilot 对话。 */
+function referenceOrder(order: DataRow) {
+  window.dispatchEvent(new CustomEvent('aifix:reference-work-order', {
+    detail: { order },
+    bubbles: true,
+    cancelable: true
+  }))
+}
+
 function shiftCurrentOrder(step: number) {
   const total = carouselOrders.value.length
   if (total < 2) return
@@ -921,6 +935,9 @@ h1, h2, h3, p { margin-top: 0; }
 .workspace-card h2, .workspace-related-card h2, .workspace-document-viewer h2 { margin-bottom: 0; color: #263956; font-size: 15px; font-weight: 800; }
 .workspace-link, .workspace-row-action { border: 0; background: transparent; color: #3573d1; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
 .workspace-link:hover, .workspace-row-action:hover { color: #194c9d; text-decoration: underline; }
+.workspace-row-actions { display: flex; align-items: center; gap: 8px; }
+.workspace-row-action-ref { color: #1d7f4f; }
+.workspace-row-action-ref:hover { color: #0f5c38; }
 .workspace-list, .workspace-document-list, .workspace-timeline { margin: 0; padding: 0; list-style: none; }
 .workspace-list li + li, .workspace-document-list li + li { border-top: 1px solid #edf1f7; }
 .workspace-list button, .workspace-document-list button { display: flex; width: 100%; align-items: center; gap: 10px; border: 0; background: transparent; padding: 11px 0; text-align: left; cursor: pointer; }

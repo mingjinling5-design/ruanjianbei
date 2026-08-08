@@ -214,6 +214,7 @@ export interface ChatRequest {
   deviceId?: string | number
   deviceName?: string
   deviceModel?: string
+  workOrderId?: string | number
 }
 
 export interface ChatStreamSession {

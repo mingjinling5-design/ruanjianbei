@@ -556,6 +556,7 @@ async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbac
       conversationId: data.conversationId,
       prompt: data.message,
       deviceId: data.deviceId,
+      workOrderId: data.workOrderId,
       useKnowledge: true
     })
   })

@@ -2,7 +2,9 @@ package com.it.g.aifix.service;
 
 import com.it.g.aifix.dto.*;
 import com.it.g.aifix.entity.Device;
+import com.it.g.aifix.entity.WorkOrder;
 import com.it.g.aifix.mapper.DeviceMapper;
+import com.it.g.aifix.mapper.WorkOrderMapper;
 import com.it.g.aifix.service.ai.image.ImageDescriptionService;
 import com.it.g.aifix.service.model.LanguageModelService;
 import org.junit.jupiter.api.DisplayName;
@@ -419,6 +421,108 @@ class RagOrchestratorServiceTest {
         // 已有会话 + 短问句 → 仍走 DEVICE（RAG），不咨询意图模型。
         verify(intents, never()).classify(anyString());
         verify(retrieval).retrieve(anyString(), anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt());
+    }
+
+    @Test
+    @DisplayName("引用工单应注入检索 query 与 rag 提示词，且不进 constraint 短语")
+    void referencedWorkOrder_shouldInjectIntoRetrievalAndPrompt() {
+        PromptTemplateService templates = mock(PromptTemplateService.class);
+        when(templates.renderOrDefault(eq("rag_default_query"), ArgumentMatchers.isNull(), anyString()))
+                .thenReturn("query");
+        when(templates.render(eq("rag_system"), ArgumentMatchers.<Map<String, String>>any()))
+                .thenReturn("rendered");
+
+        RagEvidence text = new RagEvidence(
+                RagEvidenceType.TEXT, 1L, 10L, null, "manual", "content", null, 3, 1.0D, Map.of());
+        HybridRetrievalResponse retrievalResponse = new HybridRetrievalResponse(
+                "query", List.of(text), List.of(), List.of(text));
+
+        HybridRetrievalService retrieval = mock(HybridRetrievalService.class);
+        when(retrieval.retrieve(anyString(), anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt()))
+                .thenReturn(retrievalResponse);
+        LanguageModelService model = mock(LanguageModelService.class);
+        when(model.chat(any(), any(), any())).thenReturn("answer");
+        ImageDescriptionService images = mock(ImageDescriptionService.class);
+        IntentClassificationService intents = mock(IntentClassificationService.class);
+        when(intents.classify(anyString())).thenReturn(IntentClassificationService.Intent.DEVICE);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        when(deviceMapper.selectById(10L)).thenReturn(device("MOTO-001", "摩托车发动机"));
+        WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
+        WorkOrder workOrder = new WorkOrder();
+        workOrder.setId(5L);
+        workOrder.setWorkOrderNo("WO-005");
+        workOrder.setProblemDesc("火花塞点火不良，启动困难");
+        workOrder.setDeleted(0);
+        when(workOrderMapper.selectById(5L)).thenReturn(workOrder);
+
+        RagOrchestratorService service = buildService(
+                templates, retrieval, model, images, intents, deviceMapper, workOrderMapper);
+        service.chat("conv-wo", "如何排查启动困难？", 10L, true, 5, 3, List.of(), 5L);
+
+        // 检索侧：引用工单进入召回 query，但 constraint 只用用户问题本身。
+        verify(retrieval).retrieve(
+                argThat(query -> query.contains("如何排查启动困难？")
+                        && query.contains("现场工单：WO-005，故障现象：火花塞点火不良，启动困难")),
+                eq("如何排查启动困难？"),
+                eq(10L),
+                eq(5),
+                eq(3)
+        );
+        // 提示词侧：rag_system 变量携带现场工单块。
+        ArgumentCaptor<Map<String, String>> varsCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(templates).render(eq("rag_system"), varsCaptor.capture());
+        assertThat(varsCaptor.getValue().get("work_order_block"))
+                .contains("WO-005")
+                .contains("火花塞点火不良");
+    }
+
+    @Test
+    @DisplayName("未引用工单时 rag 提示词不含现场工单块")
+    void noWorkOrderId_shouldKeepPromptClean() {
+        PromptTemplateService templates = mock(PromptTemplateService.class);
+        when(templates.renderOrDefault(eq("rag_default_query"), ArgumentMatchers.isNull(), anyString()))
+                .thenReturn("query");
+        when(templates.render(eq("rag_system"), ArgumentMatchers.<Map<String, String>>any()))
+                .thenReturn("rendered");
+
+        RagEvidence text = new RagEvidence(
+                RagEvidenceType.TEXT, 1L, 10L, null, "manual", "content", null, 3, 1.0D, Map.of());
+        HybridRetrievalResponse retrievalResponse = new HybridRetrievalResponse(
+                "query", List.of(text), List.of(), List.of(text));
+
+        HybridRetrievalService retrieval = mock(HybridRetrievalService.class);
+        when(retrieval.retrieve(anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt()))
+                .thenReturn(retrievalResponse);
+        LanguageModelService model = mock(LanguageModelService.class);
+        when(model.chat(any(), any(), any())).thenReturn("answer");
+        ImageDescriptionService images = mock(ImageDescriptionService.class);
+        IntentClassificationService intents = mock(IntentClassificationService.class);
+        when(intents.classify(anyString())).thenReturn(IntentClassificationService.Intent.DEVICE);
+
+        RagOrchestratorService service = buildService(templates, retrieval, model, images, intents);
+        service.chat("conv-plain", "如何更换火花塞？", null, true, 5, 3);
+
+        ArgumentCaptor<Map<String, String>> varsCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(templates).render(eq("rag_system"), varsCaptor.capture());
+        assertThat(varsCaptor.getValue().get("work_order_block")).isBlank();
+    }
+
+    private static RagOrchestratorService buildService(PromptTemplateService promptTemplateService,
+                                                       HybridRetrievalService hybridRetrievalService,
+                                                       LanguageModelService languageModelService,
+                                                       ImageDescriptionService imageDescriptionService,
+                                                       IntentClassificationService intentClassificationService,
+                                                       DeviceMapper deviceMapper,
+                                                       WorkOrderMapper workOrderMapper) {
+        return new RagOrchestratorService(
+                hybridRetrievalService,
+                languageModelService,
+                imageDescriptionService,
+                promptTemplateService,
+                intentClassificationService,
+                deviceMapper,
+                workOrderMapper
+        );
     }
 
     private Device device(String model, String name) {
