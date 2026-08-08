@@ -104,7 +104,7 @@ aifix:
       provider: ${AIFIX_AI_OCR_PROVIDER:baidu}
       fallback-provider: ${AIFIX_AI_OCR_FALLBACK_PROVIDER:ocrspace}
       model: ${QWEN_VISION_MODEL:qwen-vl-plus}
-      max-pages: ${AIFIX_AI_OCR_MAX_PAGES:20}
+      max-pages: ${AIFIX_AI_OCR_MAX_PAGES:100}
       base-url: ${AIFIX_AI_OCR_BASE_URL:http://127.0.0.1:18082}
     image-description:
       provider: ${AIFIX_AI_IMAGE_DESCRIPTION_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
@@ -142,6 +142,12 @@ aifix:
         language: ${OCR_SPACE_LANGUAGE:chs}
         engine: ${OCR_SPACE_ENGINE:2}
         timeout: ${OCR_SPACE_TIMEOUT_SECONDS:30}
+  document-image:
+    enabled: ${AIFIX_DOCUMENT_IMAGE_FILTER_ENABLED:true}
+    min-width: ${AIFIX_DOCUMENT_IMAGE_FILTER_MIN_WIDTH:64}
+    min-height: ${AIFIX_DOCUMENT_IMAGE_FILTER_MIN_HEIGHT:64}
+    min-area: ${AIFIX_DOCUMENT_IMAGE_FILTER_MIN_AREA:4096}
+    dedupe-enabled: ${AIFIX_DOCUMENT_IMAGE_FILTER_DEDUPE_ENABLED:true}
   task:
     concurrency: ${AIFIX_TASK_CONCURRENCY:4}
     queue-capacity: ${AIFIX_TASK_QUEUE_CAPACITY:200}
