@@ -58,7 +58,7 @@ Restart=on-failure
 2. `AiProperties.Capability` 新增 `baseUrl` 字段（`aifix.ai.rerank.base-url`）。
 3. `AiCapabilityConfig`：rerank provider 为 `local-http`/`local-rerank`/`llama` 时返回 `LocalHttpRerankService`。
 4. `application.yml`：`rerank.base-url: ${AIFIX_AI_RERANK_BASE_URL:http://127.0.0.1:18080}`。
-5. embedding 无需改代码：复用 OpenAI 兼容 provider（`mimo`），`OpenAiCompatibleModelService.embedText`
+5. embedding 无需改代码：复用 OpenAI 兼容 provider（`openai-compatible`，旧值 `mimo`），`OpenAiCompatibleModelService.embedText`
    调 `{base}/v1/embeddings`，解析 `data[0].embedding`。
 
 ## 5. 龙芯生产环境变量（/opt/aifix/shared/aifix.env）
@@ -66,8 +66,8 @@ Restart=on-failure
 ```ini
 AIFIX_AI_RERANK_PROVIDER="local-http"
 AIFIX_AI_RERANK_BASE_URL="http://127.0.0.1:18080"
-AIFIX_AI_EMBEDDING_PROVIDER="mimo"
-MIMO_BASE_URL="http://127.0.0.1:18081/v1"
+AIFIX_AI_EMBEDDING_PROVIDER="openai-compatible"
+OPENAI_BASE_URL="http://127.0.0.1:18081/v1"
 # chat/vision 保持 qwen（云端）：
 AIFIX_AI_CHAT_PROVIDER="qwen"
 AIFIX_AI_VISION_PROVIDER="qwen"

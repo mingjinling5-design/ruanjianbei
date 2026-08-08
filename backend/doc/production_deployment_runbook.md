@@ -163,14 +163,16 @@ server {
 | `AIFIX_DEMO_DATA_ENABLED` | `false` | 生产必须为 `false` |
 | `AIFIX_DEV_AUTH_ENABLED` | `false` | 生产必须为 `false` |
 | `AIFIX_AI_DEFAULT_PROVIDER` | `qwen` | 默认 AI provider，可按能力单独覆盖 |
-| `AIFIX_AI_CHAT_PROVIDER` | `${AIFIX_AI_DEFAULT_PROVIDER}` | 聊天模型 provider，当前有效值为 `qwen` 或 `mimo` |
-| `AIFIX_AI_EMBEDDING_PROVIDER` | `${AIFIX_AI_DEFAULT_PROVIDER}` | 向量模型 provider，当前有效值为 `qwen` 或 `mimo`，生产检索通常为 `qwen` |
+| `AIFIX_AI_CHAT_PROVIDER` | `${AIFIX_AI_DEFAULT_PROVIDER}` | 聊天模型 provider，当前有效值为 `qwen` 或 `openai-compatible`（兼容旧值 `mimo`） |
+| `AIFIX_AI_EMBEDDING_PROVIDER` | `${AIFIX_AI_DEFAULT_PROVIDER}` | 向量模型 provider，当前有效值为 `qwen` 或 `openai-compatible`（兼容旧值 `mimo`），生产检索通常为 `qwen` |
 | `AIFIX_AI_RERANK_PROVIDER` | `${AIFIX_AI_DEFAULT_PROVIDER}` | rerank provider，支持 `qwen` 或 `none` |
 | `QWEN_EMBEDDING_MODEL` | `text-embedding-v4` | 文本向量模型 |
 | `QWEN_EMBEDDING_DIMENSIONS` | `1024` | 向量维度 |
 | `QWEN_RERANK_MODEL` | `qwen3-rerank` | rerank 模型 |
-| `MIMO_BASE_URL` | `http://localhost:8317/v1` | OpenAI-compatible Mimo 服务地址 |
-| `MIMO_MODEL` | `mimo-v5.5-pro` | Mimo 聊天模型名 |
+| `OPENAI_BASE_URL` | `http://localhost:8317/v1` | OpenAI-compatible 服务地址（如 DeepSeek `https://api.deepseek.com/v1`） |
+| `OPENAI_MODEL` | `deepseek-v4-flash` | OpenAI-compatible 聊天模型名 |
+| `OPENAI_API_KEY` | 空 | OpenAI-compatible 服务 API Key |
+| `OPENAI_TIMEOUT_SECONDS` | `120` | OpenAI-compatible 服务超时（秒） |
 | `AIFIX_AI_OCR_PROVIDER` | `baidu` | OCR 服务商 |
 | `BAIDU_OCR_API_KEY` | 空 | 百度 OCR API Key |
 | `BAIDU_OCR_SECRET_KEY` | 空 | 百度 OCR Secret Key |

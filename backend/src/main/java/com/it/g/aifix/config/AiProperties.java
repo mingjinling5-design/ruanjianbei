@@ -27,7 +27,7 @@ public record AiProperties(
 
     public record Providers(
             QwenProvider qwen,
-            MimoProvider mimo,
+            OpenAiCompatibleProvider openAiCompatible,
             BaiduOcrProvider baiduOcr,
             OcrSpaceProvider ocrSpace
     ) {
@@ -41,7 +41,7 @@ public record AiProperties(
     ) {
     }
 
-    public record MimoProvider(
+    public record OpenAiCompatibleProvider(
             String apiKey,
             String baseUrl,
             String model,

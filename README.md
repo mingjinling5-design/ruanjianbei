@@ -8,8 +8,9 @@
 ruanjianbei/
 ├─ frontend/           前端页面、Vue 模块和接口预留层
 ├─ backend/            Spring Boot 后端、Docker 编排和运维脚本
-├─ start-minimal.ps1   一键启动最小联调环境
-└─ verify-minimal.ps1  一键验证最小联调环境
+├─ start.ps1           一键启动（全量/最小联调，自动拉起向量服务）
+├─ start.bat           start.ps1 的批处理入口（双击可用）
+└─ stop.ps1            一键停止所有服务
 ```
 
 ## 快速启动
@@ -32,14 +33,11 @@ AIFIX_JWT_SECRET=replace-with-a-strong-random-secret
 启动：
 
 ```powershell
-.\start-minimal.ps1
+.\start.ps1            # 全量：Docker -> 打包 -> 向量服务(etcd/minio/milvus) -> MySQL/Redis/backend/frontend -> 健康检查
+.\start.ps1 -Minimal   # 最小联调：额外验证登录/设备/chat
 ```
 
-验证：
-
-```powershell
-.\verify-minimal.ps1
-```
+常用选项：`-SkipPackage`（跳过打包）、`-SkipVector`（跳过向量服务）、`-NoDockerAutoStart`（不自动拉起 Docker Desktop）。
 
 停止：
 

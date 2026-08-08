@@ -5,6 +5,7 @@ import com.it.g.aifix.service.PromptTemplateService;
 import com.it.g.aifix.service.SseEventStoreService;
 import com.it.g.aifix.service.ai.image.ImageDescriptionService;
 import com.it.g.aifix.service.ai.image.NoopImageDescriptionService;
+import com.it.g.aifix.service.ai.image.OpenAiImageDescriptionService;
 import com.it.g.aifix.service.ai.image.QwenImageDescriptionService;
 import com.it.g.aifix.service.ai.ocr.BaiduOcrService;
 import com.it.g.aifix.service.ai.ocr.FallbackOcrService;
@@ -68,7 +69,7 @@ public class AiCapabilityConfig {
             AiProperties aiProperties
     ) {
         String provider = chatProvider(aiProperties);
-        if ("mimo".equalsIgnoreCase(provider)) {
+        if (isOpenAiCompatible(provider)) {
             return openAiCompatibleModelService;
         }
         return qwenModelService;
@@ -85,7 +86,7 @@ public class AiCapabilityConfig {
             AiProperties.Capability capability = aiProperties == null ? null : aiProperties.embedding();
             return new LocalHashEmbeddingModelService(capability == null ? null : capability.dimensions());
         }
-        if ("mimo".equalsIgnoreCase(provider)) {
+        if (isOpenAiCompatible(provider)) {
             return openAiCompatibleModelService;
         }
         return qwenModelService;
@@ -98,7 +99,7 @@ public class AiCapabilityConfig {
             AiProperties aiProperties
     ) {
         String provider = visionProvider(aiProperties);
-        if ("mimo".equalsIgnoreCase(provider)) {
+        if (isOpenAiCompatible(provider)) {
             return openAiCompatibleModelService;
         }
         return qwenModelService;
@@ -121,7 +122,23 @@ public class AiCapabilityConfig {
     }
 
     @Bean
-    public ImageDescriptionService imageDescriptionService(AiProperties aiProperties, QwenProperties qwenProperties, QwenModelService qwenModelService, PromptTemplateService promptTemplateService) {
+    public ImageDescriptionService imageDescriptionService(
+            AiProperties aiProperties,
+            QwenProperties qwenProperties,
+            QwenModelService qwenModelService,
+            OpenAiCompatibleModelService openAiCompatibleModelService,
+            PromptTemplateService promptTemplateService
+    ) {
+        String provider = firstNonBlank(
+                aiProperties == null || aiProperties.imageDescription() == null
+                        ? null
+                        : provider(aiProperties.imageDescription()),
+                aiProperties == null ? null : aiProperties.defaultProvider(),
+                "qwen"
+        );
+        if (isOpenAiCompatible(provider)) {
+            return new OpenAiImageDescriptionService(openAiCompatibleModelService, promptTemplateService);
+        }
         if (isQwenEnabled(aiProperties, aiProperties.imageDescription(), qwenProperties)) {
             return new QwenImageDescriptionService(qwenModelService, firstNonBlank(model(aiProperties.imageDescription()), qwenProperties.visionModel()), promptTemplateService);
         }
@@ -139,9 +156,9 @@ public class AiCapabilityConfig {
         if ("local-http".equalsIgnoreCase(provider) || "local-rerank".equalsIgnoreCase(provider) || "llama".equalsIgnoreCase(provider)) {
             AiProperties.Capability rerankCapability = capability;
             Integer timeout = firstNonNull(
-                    aiProperties == null || aiProperties.providers() == null || aiProperties.providers().mimo() == null
+                    aiProperties == null || aiProperties.providers() == null || aiProperties.providers().openAiCompatible() == null
                             ? null
-                            : aiProperties.providers().mimo().timeout(),
+                            : aiProperties.providers().openAiCompatible().timeout(),
                     qwenProperties == null ? null : qwenProperties.timeoutSeconds()
             );
             return new LocalHttpRerankService(
@@ -208,9 +225,9 @@ public class AiCapabilityConfig {
         if ("local-http".equalsIgnoreCase(provider) || "local-ocr".equalsIgnoreCase(provider) || "tesseract".equalsIgnoreCase(provider)) {
             AiProperties.Capability ocrCapability = aiProperties == null ? null : aiProperties.ocr();
             Integer timeout = firstNonNull(
-                    aiProperties == null || aiProperties.providers() == null || aiProperties.providers().mimo() == null
+                    aiProperties == null || aiProperties.providers() == null || aiProperties.providers().openAiCompatible() == null
                             ? null
-                            : aiProperties.providers().mimo().timeout(),
+                            : aiProperties.providers().openAiCompatible().timeout(),
                     qwenProperties == null ? null : qwenProperties.timeoutSeconds()
             );
             return new LocalHttpOcrService(
@@ -230,6 +247,7 @@ public class AiCapabilityConfig {
         }
         return new NoopOcrService();
     }
+
 
     @Bean
     public VisualEmbeddingModelService visualEmbeddingModelService(
@@ -298,4 +316,12 @@ public class AiCapabilityConfig {
                 "qwen"
         );
     }
+
+    private boolean isOpenAiCompatible(String provider) {
+        if (provider == null) {
+            return false;
+        }
+        return "openai-compatible".equalsIgnoreCase(provider) || "mimo".equalsIgnoreCase(provider);
+    }
 }
+

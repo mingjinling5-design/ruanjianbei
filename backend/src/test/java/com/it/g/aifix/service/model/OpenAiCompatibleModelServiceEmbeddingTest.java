@@ -35,9 +35,9 @@ class OpenAiCompatibleModelServiceEmbeddingTest {
 
     private static AiProperties aiProperties() {
         return new AiProperties(
-                "mimo",
+                "openai-compatible",
                 null,
-                new AiProperties.Capability("mimo", null, "bge-m3", 1024, null, "http://127.0.0.1:18081/v1"),
+                new AiProperties.Capability("openai-compatible", null, "bge-m3", 1024, null, "http://127.0.0.1:18081/v1"),
                 null,
                 null,
                 null,
@@ -45,7 +45,7 @@ class OpenAiCompatibleModelServiceEmbeddingTest {
                 null,
                 new AiProperties.Providers(
                         null,
-                        new AiProperties.MimoProvider("test-key", "http://127.0.0.1:18081/v1", "bge-m3", 30),
+                        new AiProperties.OpenAiCompatibleProvider("test-key", "http://127.0.0.1:18081/v1", "bge-m3", 30),
                         null,
                         null
                 )

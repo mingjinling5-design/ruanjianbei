@@ -1,8 +1,10 @@
 param(
     [switch]$SkipPackage,
     [switch]$NoDockerAutoStart,
+    [switch]$Minimal,
+    [switch]$SkipVector,
     [int]$DockerTimeoutSeconds = 240,
-    [int]$ServiceTimeoutSeconds = 240
+    [int]$ServiceTimeoutSeconds = 300
 )
 
 Set-StrictMode -Version Latest
@@ -14,7 +16,7 @@ if ($PSVersionTable.PSVersion.Major -ge 7) {
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRoot = Join-Path $repoRoot "backend"
 $frontendRoot = Join-Path $repoRoot "frontend"
-$logFile = Join-Path $repoRoot "start-all.last.log"
+$logFile = Join-Path $repoRoot "start.last.log"
 
 trap {
     Write-Host ""
@@ -197,6 +199,26 @@ function Invoke-BackendPackage {
     }
 }
 
+function Start-VectorServices {
+    param([string]$BackendRoot, [string]$EnvFile)
+
+    if ($SkipVector) {
+        Write-Host "Skipping vector services (etcd/minio/milvus)."
+        return
+    }
+
+    Write-Host "Starting vector services (etcd/minio/milvus)..."
+    Push-Location $BackendRoot
+    try {
+        docker compose --env-file $EnvFile --profile vector up -d etcd minio milvus
+        if ($LASTEXITCODE -ne 0) {
+            throw "Docker Compose vector services startup failed."
+        }
+    } finally {
+        Pop-Location
+    }
+}
+
 function Wait-HttpReady {
     param(
         [string]$Url,
@@ -214,6 +236,52 @@ function Wait-HttpReady {
     }
 
     throw "Timed out waiting for service: $Url"
+}
+
+function Invoke-MinimalVerification {
+    param(
+        [string]$BackendBaseUrl,
+        [string]$FrontendBaseUrl,
+        [hashtable]$EnvMap
+    )
+
+    Write-Host ""
+    Write-Host "Running minimal system verification..." -ForegroundColor Cyan
+
+    $proxyHealth = Invoke-RestMethod -Uri "$FrontendBaseUrl/api/health" -Method Get -TimeoutSec 15
+    if ($proxyHealth.code -ne 200 -or $proxyHealth.data.status -ne "UP") {
+        throw "Frontend /api proxy check failed."
+    }
+
+    $loginBody = @{
+        username = "admin"
+        password = "123456"
+    } | ConvertTo-Json
+
+    $login = Invoke-RestMethod -Uri "$BackendBaseUrl/api/auth/login" -Method Post -ContentType "application/json; charset=utf-8" -Body $loginBody -TimeoutSec 30
+    if ($login.code -ne 200 -or [string]::IsNullOrWhiteSpace($login.data.token)) {
+        throw "Login verification failed."
+    }
+
+    $headers = @{
+        Authorization = "Bearer $($login.data.token)"
+    }
+
+    $devices = Invoke-RestMethod -Uri "$BackendBaseUrl/api/devices" -Method Get -Headers $headers -TimeoutSec 30
+    if ($devices.code -ne 200 -or $devices.data.Count -lt 1) {
+        throw "Devices API verification failed."
+    }
+
+    $chatBody = @{
+        question = "Please confirm the minimal system is ready."
+    } | ConvertTo-Json
+
+    $chat = Invoke-RestMethod -Uri "$BackendBaseUrl/api/chat" -Method Post -Headers $headers -ContentType "application/json; charset=utf-8" -Body $chatBody -TimeoutSec 120
+    if ($chat.code -ne 200 -or [string]::IsNullOrWhiteSpace([string]$chat.data)) {
+        throw "Chat verification failed."
+    }
+
+    Write-Host "Minimal system verification passed."
 }
 
 function Show-ContainerStatus {
@@ -243,9 +311,10 @@ $mysqlDatabase = Get-ConfigValue -EnvMap $envMap -Name "MYSQL_DATABASE" -Default
 $mysqlUser = Get-ConfigValue -EnvMap $envMap -Name "MYSQL_USER" -DefaultValue "aifix"
 
 Write-Host ""
-Write-Host "Aifix full project startup" -ForegroundColor Cyan
+Write-Host "Aifix project startup" -ForegroundColor Cyan
 Write-Host ("Repo root: {0}" -f $repoRoot)
 Write-Host ("Backend env file: {0}" -f $effectiveEnvFile)
+Write-Host ("Mode: {0}" -f $(if ($Minimal) { "minimal" } else { "full" }))
 Write-Host ""
 Write-Host "Config summary"
 Write-Host ("- DASHSCOPE_API_KEY: {0}" -f (Get-MaskedValue -Value $dashscopeApiKey))
@@ -274,9 +343,17 @@ if ([string]::IsNullOrWhiteSpace($jwtSecret) -or $jwtSecret -eq "please-change-t
     Write-Warning "AIFIX_JWT_SECRET is blank or still using the default placeholder. Local startup can continue, but change it before real deployment."
 }
 
+if ($Minimal) {
+    $confirmation = Read-Host "Type YES to continue startup"
+    if ($confirmation -ne "YES") {
+        throw "Startup cancelled by user."
+    }
+}
+
 Start-DockerDesktopIfNeeded -TimeoutSeconds $DockerTimeoutSeconds
 Stop-BackendJarProcesses -BackendRoot $backendRoot
 Invoke-BackendPackage -BackendRoot $backendRoot
+Start-VectorServices -BackendRoot $backendRoot -EnvFile $effectiveEnvFile
 
 Write-Host ""
 Write-Host "Starting Docker Compose services: MySQL, Redis, backend, frontend..."
@@ -308,12 +385,16 @@ if ($health.code -ne 200 -or $health.data.status -ne "UP") {
     throw "Backend health check failed."
 }
 
+if ($Minimal) {
+    Invoke-MinimalVerification -BackendBaseUrl $backendBaseUrl -FrontendBaseUrl $frontendBaseUrl -EnvMap $envMap
+}
+
 Write-Host ""
 Write-Host "Container status" -ForegroundColor Cyan
 Show-ContainerStatus -BackendRoot $backendRoot
 
 Write-Host ""
-Write-Host "Full project is running." -ForegroundColor Green
+Write-Host "Project is running." -ForegroundColor Green
 Write-Host ("Frontend:      {0}" -f $frontendBaseUrl)
 Write-Host ("User login:    {0}/user/login" -f $frontendBaseUrl)
 Write-Host ("User page:     {0}/user/dashboard" -f $frontendBaseUrl)
@@ -322,6 +403,7 @@ Write-Host ("Admin page:    {0}/admin/overview" -f $frontendBaseUrl)
 Write-Host ("Backend:       {0}" -f $backendBaseUrl)
 Write-Host ("Health check:  {0}/api/health" -f $backendBaseUrl)
 Write-Host ("Knife4j docs:  {0}/doc.html" -f $backendBaseUrl)
+Write-Host ("Milvus:        http://localhost:9091 (attu), grpc 19530")
 Write-Host ("MySQL:         localhost:{0} / database={1} / user={2}" -f $mysqlPort, $mysqlDatabase, $mysqlUser)
 Write-Host ("Redis:         localhost:{0}" -f $redisPort)
 Write-Host ""

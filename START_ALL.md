@@ -1,43 +1,51 @@
-# One-click full startup
+# 一键启动（Windows Docker 版）
 
-Use this on Windows to start the whole project:
+统一启动脚本：`start.ps1`（或双击 `start.bat`），整合了原 start-all / start-minimal / verify-minimal，并自动拉起向量服务（etcd/minio/milvus）。
 
-```powershell
-.\start-all.bat
-```
-
-Or run the PowerShell script directly:
+## 使用
 
 ```powershell
-.\start-all.ps1
+# 全量启动（默认）：Docker Desktop -> 打包后端 -> 起向量服务 -> 起 MySQL/Redis/backend/frontend -> 健康检查
+.\start.bat
+# 或
+.\start.ps1
+
+# 最小联调模式：启动前需输入 YES 确认，启动后额外验证 登录/设备/chat/前端代理
+.\start.ps1 -Minimal
+
+# 常用选项
+.\start.ps1 -SkipPackage          # 跳过 Maven 打包（已构建过时用）
+.\start.ps1 -NoDockerAutoStart    # 不自动拉起 Docker Desktop
+.\start.ps1 -SkipVector           # 跳过 etcd/minio/milvus（已运行时用）
+.\start.ps1 -DockerTimeoutSeconds 300 -ServiceTimeoutSeconds 300
 ```
 
-The script starts Docker Desktop when possible, packages the Spring Boot backend, and starts these Docker Compose services:
-
-- MySQL
-- Redis
-- backend
-- frontend
-
-After startup, open:
-
-- Frontend: http://localhost:5173
-- User login: http://localhost:5173/user/login
-- Admin login: http://localhost:5173/admin/login
-- Admin page: http://localhost:5173/admin/overview
-- Backend health: http://localhost:8080/api/health
-- Knife4j docs: http://localhost:8080/doc.html
-
-Useful options:
-
-```powershell
-.\start-all.ps1 -SkipPackage
-.\start-all.ps1 -NoDockerAutoStart
-.\start-all.ps1 -DockerTimeoutSeconds 300 -ServiceTimeoutSeconds 300
-```
-
-Stop services with:
+## 停止
 
 ```powershell
 .\stop.ps1
 ```
+
+## 启动后访问
+
+- 前端：http://localhost:5173
+- 用户登录：http://localhost:5173/user/login
+- 管理端登录：http://localhost:5173/admin/login
+- 后端健康：http://localhost:8080/api/health
+- Knife4j 文档：http://localhost:8080/doc.html
+- Milvus 控制台（Attu）：http://localhost:9091
+- 默认账号：admin / 123456、auditor / 123456、worker / 123456
+
+## 配置
+
+- 本地环境变量：`backend/.env.local`（存在时优先）或 `backend/.env`，模板见 `backend/.env.example`
+- 模型调用约定：Windows 本地不跑模型，经 SSH 隧道借用龙芯已部署模型（bge-m3 18081 / rerank 18080 / OCR 18082 / 视觉 18083），chat/vision 走 OpenAI 兼容网关（`OPENAI_*` 配置）
+- 端口：BACKEND_PORT（默认 8080）、FRONTEND_PORT（默认 5173）、MYSQL_PORT（默认 3306）、REDIS_PORT（默认 6379）
+
+## 龙芯版
+
+龙芯（LoongArch）生产环境脚本与本文档独立：
+
+- 基础设施（milvus/etcd/minio/llama.cpp 构建与启动）：`milvus-loongarch/scripts/`（build-*.sh / start-*.sh / stop-all.sh / verify-connectivity.sh / start-tunnel-windows.ps1）
+- 应用部署（打包/启动/验证）：`backend/scripts/`（package-loongarch.sh / start-prod.sh / verify-prod.ps1 / verify-loongarch-kylin.sh）
+- 详细文档：`milvus-loongarch/docs/`

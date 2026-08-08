@@ -12,6 +12,8 @@ import com.it.g.aifix.security.AuthPrincipal;
 import com.it.g.aifix.security.UserContextHolder;
 import com.it.g.aifix.service.PromptTemplateService;
 import com.it.g.aifix.service.SseEventStoreService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.net.URI;
@@ -21,6 +23,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -34,6 +37,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 public class OpenAiCompatibleModelService implements LanguageModelService, EmbeddingModelService, VisionModelService {
+
+    private static final Logger log = LoggerFactory.getLogger(OpenAiCompatibleModelService.class);
 
     private static final String FALLBACK_VISION_PROMPT = "请识别图片中的设备信息、铭牌文字、故障现象和可见风险点。";
 
@@ -116,7 +121,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
     @Override
     public List<Double> embedText(String text) {
         String apiKey = resolveApiKey();
-        String baseUrl = resolveBaseUrl();
+        String baseUrl = resolveEmbeddingBaseUrl();
         String model = resolveEmbeddingModel();
 
         ObjectNode body = objectMapper.createObjectNode();
@@ -154,7 +159,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
             return List.of();
         }
         String apiKey = resolveApiKey();
-        String baseUrl = resolveBaseUrl();
+        String baseUrl = resolveEmbeddingBaseUrl();
         String model = resolveEmbeddingModel();
 
         ArrayNode input = objectMapper.createArrayNode();
@@ -215,7 +220,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         ObjectNode imagePart = objectMapper.createObjectNode();
         imagePart.put("type", "image_url");
         ObjectNode imageUrlNode = objectMapper.createObjectNode();
-        imageUrlNode.put("url", imageUrl);
+        imageUrlNode.put("url", toDataUrl(imageUrl));
         imagePart.set("image_url", imageUrlNode);
         content.add(imagePart);
 
@@ -232,10 +237,10 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         messages.add(userMessage);
 
         ObjectNode body = objectMapper.createObjectNode();
-        body.put("model", resolveModel());
+        body.put("model", resolveVisionModel());
         body.set("messages", messages);
 
-        return callChatApi(body);
+        return callChatApi(body, resolveVisionBaseUrl());
     }
 
     // ---- Internal ----
@@ -243,15 +248,16 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
     private String executeChat(String prompt, List<Map<String, String>> sourceMessages, List<String> imageUrls) {
         ArrayNode messages = buildMessages(sourceMessages, imageUrls);
         ObjectNode body = objectMapper.createObjectNode();
-        body.put("model", resolveModel());
+        body.put("model", resolveChatModel());
         body.set("messages", messages);
-        return callChatApi(body);
+        return callChatApi(body, resolveChatBaseUrl());
     }
 
     private void doStreamChat(SseEmitter emitter, String conversationId, String prompt, ChatGenerationOptions options) {
         ConversationContextService.ChatTurnContext context = null;
         try {
-            String model = resolveModel();
+            String model = resolveChatModel();
+            String baseUrl = resolveChatBaseUrl();
             context = conversationContextService.startTurn(conversationId, prompt, model, options.effectivePrompt(prompt));
             ConversationContextService.ChatTurnContext currentContext = context;
 
@@ -283,7 +289,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
             body.set("messages", messages);
 
             StringBuilder answer = new StringBuilder();
-            streamChatApi(body.toString(), chunk -> {
+            streamChatApi(baseUrl, body.toString(), chunk -> {
                 answer.append(chunk);
                 sendEvent(emitter, currentContext.conversationId(), "message",
                         new DeltaEvent(currentContext.conversationId(), currentContext.assistantMessageId(), chunk));
@@ -426,9 +432,8 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         return normalized.length() <= maxLength ? normalized : normalized.substring(0, maxLength) + "...";
     }
 
-    private String callChatApi(ObjectNode body) {
+    private String callChatApi(ObjectNode body, String baseUrl) {
         String apiKey = resolveApiKey();
-        String baseUrl = resolveBaseUrl();
 
         String response = httpPost(baseUrl + "/chat/completions", apiKey, body.toString(), false);
 
@@ -442,7 +447,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
             if (message == null) {
                 throw new BusinessException(500, "模型未返回有效内容");
             }
-            // mimo may return content in "content" or reasoning in "reasoning_content"
+            // openai-compatible models may return content in "content" or reasoning in "reasoning_content"
             String content = extractTextFromNode(message);
             if (content == null || content.isBlank()) {
                 throw new BusinessException(500, "模型未返回有效内容");
@@ -455,9 +460,8 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         }
     }
 
-    private void streamChatApi(String bodyJson, Consumer<String> chunkConsumer) {
+    private void streamChatApi(String baseUrl, String bodyJson, Consumer<String> chunkConsumer) {
         String apiKey = resolveApiKey();
-        String baseUrl = resolveBaseUrl();
 
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(30))
@@ -492,7 +496,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
                     if (choices == null || !choices.isArray() || choices.isEmpty()) return;
                     JsonNode delta = choices.get(0).get("delta");
                     if (delta == null) return;
-                    // mimo returns reasoning_content (thinking) and content (answer)
+                    // openai-compatible models may return reasoning_content (thinking) and content (answer)
                     // we only stream the final content to the user
                     String content = extractTextFromNode(delta);
                     if (content != null && !content.isEmpty()) {
@@ -567,7 +571,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
                     ObjectNode imgPart = objectMapper.createObjectNode();
                     imgPart.put("type", "image_url");
                     ObjectNode imgUrl = objectMapper.createObjectNode();
-                    imgUrl.put("url", url);
+                    imgUrl.put("url", toDataUrl(url));
                     imgPart.set("image_url", imgUrl);
                     contentArr.add(imgPart);
                 }
@@ -590,47 +594,128 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         return messages;
     }
 
+    private String toDataUrl(String imageUrl) {
+        if (imageUrl == null || imageUrl.startsWith("data:image/")) {
+            return imageUrl;
+        }
+        try {
+            HttpClient httpClient = HttpClient.newBuilder()
+                    .connectTimeout(Duration.ofSeconds(10))
+                    .followRedirects(HttpClient.Redirect.NORMAL)
+                    .build();
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(imageUrl))
+                    .timeout(Duration.ofSeconds(20))
+                    .GET()
+                    .build();
+            HttpResponse<byte[]> response = httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() < 200 || response.statusCode() >= 300 || response.body().length == 0) {
+                log.warn("Fetch image for vision failed: status={}, url={}", response.statusCode(), imageUrl);
+                return imageUrl;
+            }
+            String mime = resolveImageMime(
+                    response.headers().firstValue("Content-Type").orElse(""),
+                    imageUrl
+            );
+            return "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(response.body());
+        } catch (Exception exception) {
+            log.warn("Fetch image for vision failed, sending original url: {}", imageUrl);
+            return imageUrl;
+        }
+    }
+
+    private String resolveImageMime(String contentType, String url) {
+        if (contentType != null && !contentType.isBlank()) {
+            String type = contentType.split(";")[0].trim().toLowerCase(Locale.ROOT);
+            if (type.startsWith("image/")) {
+                return type;
+            }
+        }
+        String lower = url == null ? "" : url.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".gif")) return "image/gif";
+        if (lower.endsWith(".bmp")) return "image/bmp";
+        return "image/png";
+    }
+
     // ---- Config resolution ----
 
-    private AiProperties.MimoProvider mimoProvider() {
+    private AiProperties.OpenAiCompatibleProvider openAiCompatibleProvider() {
         if (aiProperties == null || aiProperties.providers() == null) return null;
-        return aiProperties.providers().mimo();
+        return aiProperties.providers().openAiCompatible();
     }
 
     private String resolveApiKey() {
-        AiProperties.MimoProvider mimo = mimoProvider();
-        String key = mimo == null ? null : mimo.apiKey();
+        AiProperties.OpenAiCompatibleProvider provider = openAiCompatibleProvider();
+        String key = provider == null ? null : provider.apiKey();
         if (key == null || key.isBlank()) {
-            throw new BusinessException(500, "未配置 MIMO_API_KEY，无法调用模型。");
+            throw new BusinessException(500, "未配置 OPENAI_API_KEY，无法调用模型。");
         }
         return key;
     }
 
     private String resolveBaseUrl() {
-        AiProperties.MimoProvider mimo = mimoProvider();
-        String url = mimo == null ? null : mimo.baseUrl();
+        AiProperties.OpenAiCompatibleProvider provider = openAiCompatibleProvider();
+        String url = provider == null ? null : provider.baseUrl();
         if (url == null || url.isBlank()) {
-            throw new BusinessException(500, "未配置 MIMO_BASE_URL。");
+            throw new BusinessException(500, "未配置 OPENAI_BASE_URL。");
         }
         return url.replaceAll("/+$", "");
     }
 
     private String resolveModel() {
-        AiProperties.MimoProvider mimo = mimoProvider();
-        String model = mimo == null ? null : mimo.model();
-        return (model == null || model.isBlank()) ? "mimo-v2.5-pro" : model;
+        return resolveChatModel();
+    }
+
+    private String resolveChatModel() {
+        AiProperties.Capability chat = aiProperties == null ? null : aiProperties.chat();
+        String model = chat == null ? null : chat.model();
+        if (model != null && !model.isBlank()) return model;
+        AiProperties.OpenAiCompatibleProvider provider = openAiCompatibleProvider();
+        String providerModel = provider == null ? null : provider.model();
+        return (providerModel == null || providerModel.isBlank()) ? "deepseek-v4-flash" : providerModel;
+    }
+
+    private String resolveChatBaseUrl() {
+        AiProperties.Capability chat = aiProperties == null ? null : aiProperties.chat();
+        String url = chat == null ? null : chat.baseUrl();
+        if (url != null && !url.isBlank()) return url.replaceAll("/+$", "");
+        return resolveBaseUrl();
     }
 
     private String resolveEmbeddingModel() {
         AiProperties.Capability embedding = aiProperties == null ? null : aiProperties.embedding();
         String model = embedding == null ? null : embedding.model();
         if (model != null && !model.isBlank()) return model;
-        return resolveModel();
+        return resolveChatModel();
+    }
+
+    private String resolveEmbeddingBaseUrl() {
+        AiProperties.Capability embedding = aiProperties == null ? null : aiProperties.embedding();
+        String url = embedding == null ? null : embedding.baseUrl();
+        if (url != null && !url.isBlank()) return url.replaceAll("/+$", "");
+        return resolveBaseUrl();
+    }
+
+    private String resolveVisionModel() {
+        AiProperties.Capability vision = aiProperties == null ? null : aiProperties.vision();
+        String model = vision == null ? null : vision.model();
+        if (model != null && !model.isBlank()) return model;
+        return resolveChatModel();
+    }
+
+    private String resolveVisionBaseUrl() {
+        AiProperties.Capability vision = aiProperties == null ? null : aiProperties.vision();
+        String url = vision == null ? null : vision.baseUrl();
+        if (url != null && !url.isBlank()) return url.replaceAll("/+$", "");
+        return resolveBaseUrl();
     }
 
     private int resolveTimeout() {
-        AiProperties.MimoProvider mimo = mimoProvider();
-        Integer timeout = mimo == null ? null : mimo.timeout();
+        AiProperties.OpenAiCompatibleProvider provider = openAiCompatibleProvider();
+        Integer timeout = provider == null ? null : provider.timeout();
         return (timeout != null && timeout > 0) ? timeout : 120;
     }
 
