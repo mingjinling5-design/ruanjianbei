@@ -46,6 +46,8 @@
 
 龙芯（LoongArch）生产环境脚本与本文档独立：
 
-- 基础设施（milvus/etcd/minio/llama.cpp 构建与启动）：`milvus-loongarch/scripts/`（build-*.sh / start-*.sh / stop-all.sh / verify-connectivity.sh / start-tunnel-windows.ps1）
+- **一键启停**：`milvus-loongarch/scripts/start-all-loongarch.sh`（启动 llama 模型服务/OCR/aifix systemd 服务 + etcd/minio/milvus + 端口验证）、`stop-all-loongarch.sh`（停止，`-k` 保留模型服务）。部署位置：龙芯 `/home/vmuser/`，用法 `bash start-all-loongarch.sh`
+- 基础设施（构建）：`milvus-loongarch/scripts/`（build-*.sh / download-models.sh）
 - 应用部署（打包/启动/验证）：`backend/scripts/`（package-loongarch.sh / start-prod.sh / verify-prod.ps1 / verify-loongarch-kylin.sh）
+- Windows 侧 SSH 隧道：`milvus-loongarch/scripts/start-tunnel-windows.ps1`
 - 详细文档：`milvus-loongarch/docs/`
