@@ -17,18 +17,22 @@
 6. 错误重试策略不一致（非流式有 maxRetries，流式直接失败）→ 统一重试/退避。
 7. 无对话级可观测性（每轮耗时/模型/检索命中埋点）。
 
-## 二、对话界面（前端 ChatView.vue）审计
+## 二、对话界面（前端）审计（二次审计更正）
 
-### 🔴 高优先级
-1. 假流式：调用非流式 api.chat() 拿全文，再用 setInterval(22ms) 逐字模拟打字；后端真实 SSE 流式接口未使用。→ 改 fetch/EventSource 消费 /api/ai/chat/stream，真增量渲染并支持停止（abort）。
-2. 上传图片按钮无 @click（死按钮）；后端已支持 imageUrls 但前端未接。→ 接上传并随消息发送。
-3. 大量洗数据正则在前端（cleanMessageContent/compactLegacyDiagnostic）→ 后端应保证输出格式，前端只做展示。
+### 更正
+- 主对话入口是工作台 `WorkbenchCopilot.vue`：**已是真实流式**（`streamChatRequest`：fetch+ReadableStream+SSE 解析，事件 session/message/done/error，AbortController，onDelta 增量渲染；legacy `api-interface.js` 同款）。已具备：复制、附件上传、客户端历史、引用跳转、设备上下文、自动滚动。
+- 之前误把**死代码 `ChatView.vue`**（非流式 api.chat + setInterval 模拟打字、上传按钮无 @click、洗数据正则）当作现状；`ChatView.vue` 全仓库无引用，属旧版遗留视图（同批：AuditView/DashboardView/KnowledgeView/MultimodalSearchView/WorkflowView/WorkOrdersView）。
+
+### 🔴 真实缺口（高优先级）
+1. 附件/图片**未作为视觉输入**：ChatRequest 无 imageUrls，streamChatRequest 请求体不传 imageUrls；后端 /api/ai/chat 已支持 imageUrls（vision），前端未打通。
+2. 会话历史仅 localStorage，无服务端会话列表/恢复（后端有 chat_sessions/chat_messages）。
+3. 无“停止生成”按钮（有 abort 能力无 UI）、无重新生成、无点赞/踩反馈（后端 ai_feedbacks）。
 
 ### 🟡 中优先级
-4. 历史只有 localStorage（最近 30 条），后端有 chat_messages 但 UI 不加载、无会话列表/新建/重命名/删除。
-5. 无消息操作：复制、重新生成、停止、失败重试、反馈（后端有 ai_feedbacks）。
-6. “查看原文”是占位（buildReferenceViewerUrl 固定返回 /user）。
-7. 无 Markdown 渲染、无自动滚动锚定、长列表无虚拟化；无回车发送。
+4. SSE 健壮性：断线/超时提示与重试、onDelta 渲染节流（rAF）、abort 清理。
+5. 知识库页内嵌 legacy 聊天与 Copilot 功能重叠（还有语音/附件死按钮）→ 收敛为单一对话入口。
+6. 无 Markdown 渲染（若保持纯文本风格可跳过）。
+7. 删除无引用的 ChatView.vue 等旧视图。
 
 ## 三、知识库检索审计
 
