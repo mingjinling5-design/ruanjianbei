@@ -8,6 +8,7 @@ import com.it.g.aifix.service.ai.image.NoopImageDescriptionService;
 import com.it.g.aifix.service.ai.image.QwenImageDescriptionService;
 import com.it.g.aifix.service.ai.ocr.BaiduOcrService;
 import com.it.g.aifix.service.ai.ocr.FallbackOcrService;
+import com.it.g.aifix.service.ai.ocr.LocalHttpOcrService;
 import com.it.g.aifix.service.ai.ocr.NoopOcrService;
 import com.it.g.aifix.service.ai.ocr.OcrService;
 import com.it.g.aifix.service.ai.ocr.OcrSpaceService;
@@ -197,6 +198,20 @@ public class AiCapabilityConfig {
             return new NoopOcrService();
         }
         AiProperties.Providers providers = aiProperties == null ? null : aiProperties.providers();
+        if ("local-http".equalsIgnoreCase(provider) || "local-ocr".equalsIgnoreCase(provider) || "tesseract".equalsIgnoreCase(provider)) {
+            AiProperties.Capability ocrCapability = aiProperties == null ? null : aiProperties.ocr();
+            Integer timeout = firstNonNull(
+                    aiProperties == null || aiProperties.providers() == null || aiProperties.providers().mimo() == null
+                            ? null
+                            : aiProperties.providers().mimo().timeout(),
+                    qwenProperties == null ? null : qwenProperties.timeoutSeconds()
+            );
+            return new LocalHttpOcrService(
+                    firstNonBlank(ocrCapability == null ? null : ocrCapability.baseUrl()),
+                    timeout,
+                    objectMapper
+            );
+        }
         if ("baidu".equalsIgnoreCase(provider) || "baidu-ocr".equalsIgnoreCase(provider)) {
             return new BaiduOcrService(providers == null ? null : providers.baiduOcr(), objectMapper);
         }

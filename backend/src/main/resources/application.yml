@@ -105,6 +105,7 @@ aifix:
       fallback-provider: ${AIFIX_AI_OCR_FALLBACK_PROVIDER:ocrspace}
       model: ${QWEN_VISION_MODEL:qwen-vl-plus}
       max-pages: ${AIFIX_AI_OCR_MAX_PAGES:20}
+      base-url: ${AIFIX_AI_OCR_BASE_URL:http://127.0.0.1:18082}
     image-description:
       provider: ${AIFIX_AI_IMAGE_DESCRIPTION_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
       model: ${QWEN_MULTIMODAL_MODEL:qwen3.5-omni-flash-2026-03-15}
