@@ -17,12 +17,15 @@ import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -95,11 +98,60 @@ class DocumentIndexTaskServiceTest {
         verify(fixture.alertMapper, never()).insert(any(TaskAlert.class));
     }
 
+    @Test
+    void dispatchPendingTasksSubmitsOnlyConcurrentTypesToExecutor() {
+        AtomicInteger submitted = new AtomicInteger();
+        Executor executor = runnable -> {
+            submitted.incrementAndGet();
+            runnable.run();
+        };
+        Fixture fixture = new Fixture(executor);
+        VectorIndexTask describePending = task(1L, DocumentIndexTaskService.TYPE_IMAGE_DESCRIBE,
+                DocumentIndexTaskService.STATUS_PENDING, 0, 3);
+        VectorIndexTask parsePending = task(2L, DocumentIndexTaskService.TYPE_DOCUMENT_PARSE,
+                DocumentIndexTaskService.STATUS_PENDING, 0, 3);
+        when(fixture.taskMapper.selectList(any())).thenReturn(List.of(describePending, parsePending));
+        when(fixture.taskMapper.selectById(1L)).thenReturn(
+                task(1L, DocumentIndexTaskService.TYPE_IMAGE_DESCRIBE, DocumentIndexTaskService.STATUS_PENDING, 0, 3),
+                task(1L, DocumentIndexTaskService.TYPE_IMAGE_DESCRIBE, DocumentIndexTaskService.STATUS_RUNNING, 1, 3));
+        when(fixture.taskMapper.selectById(2L)).thenReturn(
+                task(2L, DocumentIndexTaskService.TYPE_DOCUMENT_PARSE, DocumentIndexTaskService.STATUS_PENDING, 0, 3),
+                task(2L, DocumentIndexTaskService.TYPE_DOCUMENT_PARSE, DocumentIndexTaskService.STATUS_RUNNING, 1, 3));
+        when(fixture.taskMapper.update(isNull(), any())).thenReturn(1);
+
+        fixture.service.dispatchPendingTasks();
+
+        assertThat(submitted.get()).isEqualTo(1);
+        verify(fixture.taskMapper, times(2)).update(isNull(), any());
+        verify(fixture.taskMapper, times(2)).updateById(any(VectorIndexTask.class));
+    }
+
+    @Test
+    void processOneAsyncSkipsExecutionWhenClaimFails() {
+        AtomicInteger submitted = new AtomicInteger();
+        Executor executor = runnable -> {
+            submitted.incrementAndGet();
+            runnable.run();
+        };
+        Fixture fixture = new Fixture(executor);
+        when(fixture.taskMapper.selectById(1L)).thenReturn(task(DocumentIndexTaskService.STATUS_PENDING, 0, 3));
+        when(fixture.taskMapper.update(isNull(), any())).thenReturn(0);
+
+        fixture.service.processOneAsync(1L);
+
+        assertThat(submitted.get()).isZero();
+        verify(fixture.taskMapper, never()).updateById(any(VectorIndexTask.class));
+    }
+
     private VectorIndexTask task(String status, int retryCount, int maxRetry) {
+        return task(1L, DocumentIndexTaskService.TYPE_TEXT_CHUNK_INDEX, status, retryCount, maxRetry);
+    }
+
+    private VectorIndexTask task(Long id, String type, String status, int retryCount, int maxRetry) {
         VectorIndexTask task = new VectorIndexTask();
-        task.setId(1L);
+        task.setId(id);
         task.setDocumentId(10L);
-        task.setTaskType(DocumentIndexTaskService.TYPE_TEXT_CHUNK_INDEX);
+        task.setTaskType(type);
         task.setTaskStatus(status);
         task.setRetryCount(retryCount);
         task.setMaxRetry(maxRetry);
@@ -112,13 +164,22 @@ class DocumentIndexTaskServiceTest {
         private final KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
         private final KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
         private final FailingDocumentIndexingService indexingService = new FailingDocumentIndexingService();
-        private final DocumentIndexTaskService service = new DocumentIndexTaskService(
-                taskMapper,
-                alertMapper,
-                documentMapper,
-                imageMapper,
-                indexingService
-        );
+        private final DocumentIndexTaskService service;
+
+        private Fixture() {
+            this(Runnable::run);
+        }
+
+        private Fixture(Executor executor) {
+            this.service = new DocumentIndexTaskService(
+                    taskMapper,
+                    alertMapper,
+                    documentMapper,
+                    imageMapper,
+                    indexingService,
+                    executor
+            );
+        }
     }
 
     private static class FailingDocumentIndexingService extends DocumentIndexingService {

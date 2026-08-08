@@ -14,6 +14,7 @@ import com.it.g.aifix.mapper.TaskAlertMapper;
 import com.it.g.aifix.mapper.VectorIndexTaskMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.dao.DuplicateKeyException;
@@ -24,6 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
@@ -45,6 +48,12 @@ public class DocumentIndexTaskService {
     public static final String ALERT_STATUS_OPEN = "OPEN";
     public static final String ALERT_STATUS_HANDLED = "HANDLED";
 
+    private static final Set<String> CONCURRENT_TASK_TYPES = Set.of(
+            TYPE_TEXT_CHUNK_INDEX,
+            TYPE_IMAGE_DESCRIBE,
+            TYPE_IMAGE_INDEX
+    );
+
     private static final Logger log = LoggerFactory.getLogger(DocumentIndexTaskService.class);
     private static final int DEFAULT_MAX_RETRY = 3;
     private static final int TASK_BATCH_SIZE = 10;
@@ -56,6 +65,7 @@ public class DocumentIndexTaskService {
     private final KnowledgeDocumentMapper documentMapper;
     private final KnowledgeDocumentImageMapper imageMapper;
     private final DocumentIndexingService documentIndexingService;
+    private final Executor taskExecutor;
     private final AtomicBoolean processing = new AtomicBoolean(false);
 
     public DocumentIndexTaskService(
@@ -63,13 +73,15 @@ public class DocumentIndexTaskService {
             TaskAlertMapper alertMapper,
             KnowledgeDocumentMapper documentMapper,
             KnowledgeDocumentImageMapper imageMapper,
-            DocumentIndexingService documentIndexingService
+            DocumentIndexingService documentIndexingService,
+            @Qualifier("aifixTaskExecutor") Executor aifixTaskExecutor
     ) {
         this.taskMapper = taskMapper;
         this.alertMapper = alertMapper;
         this.documentMapper = documentMapper;
         this.imageMapper = imageMapper;
         this.documentIndexingService = documentIndexingService;
+        this.taskExecutor = aifixTaskExecutor == null ? Runnable::run : aifixTaskExecutor;
     }
 
     @Transactional
@@ -165,7 +177,12 @@ public class DocumentIndexTaskService {
                     .orderByAsc(VectorIndexTask::getId)
                     .last("LIMIT " + TASK_BATCH_SIZE));
             for (VectorIndexTask task : tasks) {
-                processOne(task.getId());
+                String taskType = normalizeTaskType(task.getTaskType());
+                if (CONCURRENT_TASK_TYPES.contains(taskType)) {
+                    processOneAsync(task.getId());
+                } else {
+                    processOne(task.getId());
+                }
             }
         } finally {
             processing.set(false);
@@ -176,7 +193,25 @@ public class DocumentIndexTaskService {
         if (!claimTask(taskId)) {
             return;
         }
+        executeClaimed(taskId);
+    }
+
+    /**
+     * 异步认领并执行任务：先原子认领（PENDING/RETRYING -> RUNNING），认领成功后
+     * 提交到 aifixTaskExecutor 线程池执行，避免同任务被并发重复执行。
+     */
+    public void processOneAsync(Long taskId) {
+        if (!claimTask(taskId)) {
+            return;
+        }
+        taskExecutor.execute(() -> executeClaimed(taskId));
+    }
+
+    private void executeClaimed(Long taskId) {
         VectorIndexTask task = taskMapper.selectById(taskId);
+        if (task == null) {
+            return;
+        }
         try {
             runTask(task);
             markSuccess(task);
