@@ -308,6 +308,130 @@ class AgentOrchestratorServiceTest {
         return latest;
     }
 
+    @Test
+    void malformedLlmPlanOutputFallsBackToFixedPlan() throws Exception {
+        MapperFixture fixture = new MapperFixture();
+        LanguageModelService garbageLlm = mock(LanguageModelService.class);
+        when(garbageLlm.chat(any(), any())).thenReturn("这个任务应该先查知识库再开单，具体步骤你自己看着办。");
+        AgentOrchestratorService service = newServiceWithLlm(
+                fixture,
+                garbageLlm,
+                successTool(KnowledgeSearchAgentTool.TOOL_NAME, Map.of("evidences", List.of("manual-1"))),
+                successTool(DeviceLookupAgentTool.TOOL_NAME, Map.of("devices", List.of(Map.of("deviceModel", "DX-2025")))),
+                successTool(SopLookupAgentTool.TOOL_NAME, Map.of("templateCode", "SOP-DX-A"))
+        );
+
+        AgentRunStartResponse response = service.createRun(request(), 7L, "user");
+
+        assertThat(response.status()).isEqualTo("WAITING_CONFIRMATION");
+        assertThat(fixture.insertedSteps).extracting(AgentRunStep::getToolName)
+                .containsExactly(
+                        KnowledgeSearchAgentTool.TOOL_NAME,
+                        DeviceLookupAgentTool.TOOL_NAME,
+                        SopLookupAgentTool.TOOL_NAME,
+                        null,
+                        WorkOrderSubmitAgentTool.TOOL_NAME
+                );
+        Map<String, Object> output = readMap(response.outputJson());
+        assertThat(output).containsEntry("planType", "fixed_backend_plan");
+    }
+
+    @Test
+    void emptyJsonArrayLlmPlanFallsBackToFixedPlan() throws Exception {
+        MapperFixture fixture = new MapperFixture();
+        LanguageModelService emptyLlm = mock(LanguageModelService.class);
+        when(emptyLlm.chat(any(), any())).thenReturn("[]");
+        AgentOrchestratorService service = newServiceWithLlm(
+                fixture,
+                emptyLlm,
+                successTool(KnowledgeSearchAgentTool.TOOL_NAME, Map.of("evidences", List.of("manual-1")))
+        );
+
+        AgentRunStartResponse response = service.createRun(request(), 7L, "user");
+
+        Map<String, Object> output = readMap(response.outputJson());
+        assertThat(output).containsEntry("planType", "fixed_backend_plan");
+        assertThat(fixture.insertedSteps).extracting(AgentRunStep::getToolName)
+                .containsExactly(
+                        KnowledgeSearchAgentTool.TOOL_NAME,
+                        DeviceLookupAgentTool.TOOL_NAME,
+                        SopLookupAgentTool.TOOL_NAME,
+                        null,
+                        WorkOrderSubmitAgentTool.TOOL_NAME
+                );
+    }
+
+    @Test
+    void markdownCodeBlockLlmPlanIsParsedAsDynamicPlan() throws Exception {
+        MapperFixture fixture = new MapperFixture();
+        LanguageModelService markdownLlm = mock(LanguageModelService.class);
+        when(markdownLlm.chat(any(), any())).thenReturn("""
+                好的，我的规划如下：
+                ```json
+                [{"tool": "knowledge_search", "reason": "查询维修手册"}]
+                ```
+                """);
+        AgentOrchestratorService service = newServiceWithLlm(
+                fixture,
+                markdownLlm,
+                successTool(KnowledgeSearchAgentTool.TOOL_NAME, Map.of("evidences", List.of("manual-1")))
+        );
+
+        AgentRunStartResponse response = service.createRun(request(), 7L, "user");
+
+        assertThat(fixture.insertedSteps).extracting(AgentRunStep::getToolName)
+                .containsExactly(KnowledgeSearchAgentTool.TOOL_NAME, null);
+        Map<String, Object> output = readMap(response.outputJson());
+        assertThat(output).containsEntry("planType", "dynamic_llm_plan");
+        assertThat(response.status()).isEqualTo("SUCCEEDED");
+    }
+
+    @Test
+    void unknownToolInLlmPlanIsSkippedWithoutCrash() throws Exception {
+        MapperFixture fixture = new MapperFixture();
+        LanguageModelService unknownToolLlm = mock(LanguageModelService.class);
+        when(unknownToolLlm.chat(any(), any())).thenReturn(
+                "[{\"tool\":\"not_a_real_tool\",\"reason\":\"x\"},{\"tool\":\"knowledge_search\",\"reason\":\"y\"}]");
+        AgentOrchestratorService service = newServiceWithLlm(
+                fixture,
+                unknownToolLlm,
+                successTool(KnowledgeSearchAgentTool.TOOL_NAME, Map.of("evidences", List.of("manual-1")))
+        );
+
+        AgentRunStartResponse response = service.createRun(request(), 7L, "user");
+
+        assertThat(fixture.insertedSteps).extracting(AgentRunStep::getToolName)
+                .containsExactly(KnowledgeSearchAgentTool.TOOL_NAME, null);
+        assertThat(response.status()).isEqualTo("SUCCEEDED");
+        assertThat(response.degraded()).isFalse();
+    }
+
+    private AgentOrchestratorService newServiceWithLlm(
+            MapperFixture fixture, LanguageModelService llm, AgentTool... tools) {
+        List<AgentTool> registeredTools = new ArrayList<>(List.of(tools));
+        registeredTools.add(sideEffectTool(WorkOrderSubmitAgentTool.TOOL_NAME));
+        AgentToolRegistry registry = new AgentToolRegistry(registeredTools);
+        AgentToolConfirmationService confirmationService = new AgentToolConfirmationService(
+                fixture.confirmationMapper,
+                fixture.runMapper,
+                fixture.stepMapper,
+                registry,
+                objectMapper
+        );
+        PromptTemplateService promptTemplateService = mock(PromptTemplateService.class);
+        when(promptTemplateService.renderOrDefault(any(), any(), any())).thenAnswer(invocation -> invocation.getArgument(2));
+        return new AgentOrchestratorService(
+                fixture.runMapper,
+                fixture.stepMapper,
+                registry,
+                confirmationService,
+                llm,
+                objectMapper,
+                true ? Runnable::run : null,
+                promptTemplateService
+        );
+    }
+
     private AgentRun copyRun(AgentRun source) {
         AgentRun copy = new AgentRun();
         copy.setId(source.getId());

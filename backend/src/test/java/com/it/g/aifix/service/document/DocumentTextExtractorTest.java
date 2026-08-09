@@ -253,7 +253,7 @@ class DocumentTextExtractorTest {
                 null,
                 null,
                 null,
-                new AiProperties.Capability("baidu", null, null, null, maxPages, null),
+                new AiProperties.Capability("baidu", null, null, null, maxPages, null, null),
                 null,
                 null,
                 null,

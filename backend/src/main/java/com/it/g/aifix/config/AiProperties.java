@@ -21,7 +21,8 @@ public record AiProperties(
             String model,
             Integer dimensions,
             Integer maxPages,
-            String baseUrl
+            String baseUrl,
+            Boolean multimodalEnabled
     ) {
     }
 

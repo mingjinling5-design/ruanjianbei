@@ -46,7 +46,7 @@ class QwenModelServiceEmbeddingTest {
         return new AiProperties(
                 "qwen",
                 null,
-                new AiProperties.Capability("qwen", null, embeddingModel, dimensions, null, null),
+                new AiProperties.Capability("qwen", null, embeddingModel, dimensions, null, null, null),
                 null,
                 null,
                 null,

@@ -730,9 +730,18 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         return null;
     }
 
+    private boolean isMultimodalChatEnabled() {
+        AiProperties.Capability chat = aiProperties == null ? null : aiProperties.chat();
+        return chat != null && Boolean.TRUE.equals(chat.multimodalEnabled());
+    }
+
     private ArrayNode buildMessages(List<Map<String, String>> sourceMessages, List<String> imageUrls) {
         ArrayNode messages = objectMapper.createArrayNode();
-        boolean hasImages = imageUrls != null && !imageUrls.isEmpty();
+        // 现场图片已由 extractImageInsights 转为文本洞察进入提示词；
+        // 仅当 chat 模型明确支持多模态（aifix.ai.chat.multimodal-enabled=true）才发送原始图片，
+        // 否则纯文本模型（如 deepseek-v4-flash）收到 image_url 会直接 400。
+        boolean multimodalChat = isMultimodalChatEnabled();
+        boolean hasImages = multimodalChat && imageUrls != null && !imageUrls.isEmpty();
         int lastUserIndex = -1;
         if (hasImages) {
             for (int i = sourceMessages.size() - 1; i >= 0; i--) {
