@@ -773,7 +773,15 @@ async function loadContext() {
   if (orderResult.status === 'fulfilled') workOrders.value = rows(orderResult.value)
   if (knowledgeResult.status === 'fulfilled') knowledgeDocuments.value = rows(knowledgeResult.value)
   if (!selectedDeviceId.value || !devices.value.some((device) => deviceKey(device) === selectedDeviceId.value)) {
-    selectedDeviceId.value = deviceKey(devices.value[0] || {})
+    // 自动选择时优先选中绑定了已审核知识文档的设备（如 VF-800 维修手册），
+    // 避免选中无知识的测试/占位设备导致检索错库、回答不带引用。
+    const docDeviceIds = new Set(
+      knowledgeDocuments.value
+        .map((doc) => String(rowText(doc, ['deviceId'], '')).trim())
+        .filter(Boolean)
+    )
+    const preferred = devices.value.find((device) => docDeviceIds.has(String(rowText(device, ['id'], '')).trim()))
+    selectedDeviceId.value = deviceKey(preferred || devices.value[0] || {})
   }
   if (results.some((result) => result.status === 'rejected')) contextError.value = '部分业务数据暂时不可用，可刷新页面重试。'
   loadingContext.value = false
@@ -830,10 +838,6 @@ async function loadServerHistory() {
     const serverRows = rows(await api.listChatSessions() as unknown)
     const records = serverRows.map(historyRecordFromServer).filter((record): record is HistoryRecord => Boolean(record))
     historyRecords.value = records
-    if (conversationId.value && !conversationId.value.startsWith('local:')) {
-      const current = records.find((record) => record.id === conversationId.value)
-      if (current) await restoreConversation(current)
-    }
   } catch {
     // API unavailable: keep the localStorage history as an offline fallback.
   }
