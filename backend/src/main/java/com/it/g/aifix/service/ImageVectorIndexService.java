@@ -180,15 +180,19 @@ public class ImageVectorIndexService {
         }
 
         String vectorId = buildVectorId(image.getId());
+        boolean textAlreadyIndexed = VectorStatus.INDEXED.equals(image.getVectorStatus())
+                && image.getVectorId() != null && !image.getVectorId().isBlank();
         try {
             image.setVectorStatus(VectorStatus.INDEXING);
             image.setErrorMessage(null);
             imageMapper.updateById(image);
 
-            List<Double> embedding = embeddingModelService.embedText(vectorText);
-            imageVectorStoreService.upsertImage(document, image, embedding, vectorText, vectorId);
+            if (!textAlreadyIndexed) {
+                List<Double> embedding = embeddingModelService.embedText(vectorText);
+                imageVectorStoreService.upsertImage(document, image, embedding, vectorText, vectorId);
+                image.setVectorId(vectorId);
+            }
 
-            image.setVectorId(vectorId);
             image.setVectorStatus(VectorStatus.INDEXED);
             image.setErrorMessage(null);
             indexVisualVector(image, document, false);
