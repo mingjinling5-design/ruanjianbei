@@ -1,5 +1,5 @@
 <template>
-  <div class="legacy-static-page min-h-screen text-gray-800">
+  <div class="legacy-static-page min-h-screen text-gray-800" :class="{ 'is-iframe-embedded': isEmbedded }">
     <nav class="workorder-detail-nav h-14 bg-[#16428c] text-white px-6 flex items-center justify-between shadow-md">
         <div class="flex items-center gap-3"><i class="fa-solid fa-cube text-2xl"></i><span class="font-bold text-xl">智能设备检修系统</span></div>
         <div class="flex items-center gap-2">
@@ -146,6 +146,9 @@ import { useAutoRefresh } from '@/composables/useAutoRefresh'
 const router = useRouter()
 let cleanupLegacyNavigation: (() => void) | undefined
 
+/** 工作台容器内 iframe 打开时隐藏本页顶部导航（工作台已有标签栏与返回摘要）。 */
+const isEmbedded = window.self !== window.top
+
 const legacyScripts = [
   { name: "cdn-compat.js", source: legacy_cdn_compat_js },
   { name: "chart-data.js", source: legacy_chart_data_js },
@@ -174,6 +177,7 @@ useAutoRefresh(() => window.AifixWorkOrderDetail?.refresh?.())
 
 <style>
 .legacy-static-page { background: #f0f2f5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .legacy-static-page.is-iframe-embedded .workorder-detail-nav { display: none; }
     .timeline::before { content: ""; position: absolute; left: 10px; top: 22px; bottom: -20px; width: 2px; background: #dbeafe; }
     .timeline:last-child::before { display: none; }
     @media (max-width: 760px) {

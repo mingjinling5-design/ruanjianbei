@@ -38,7 +38,6 @@
           <div>
             <p class="workspace-eyebrow">工作台</p>
             <h1>今日运维总览</h1>
-            <p class="workspace-subtitle">{{ userName }}，聚焦当前工单、现场任务和可用检修资料。</p>
           </div>
           <button class="workspace-refresh" type="button" :disabled="overviewLoading" @click="refreshOverview">
             <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
@@ -99,7 +98,6 @@
           <section class="workspace-card workspace-todo-card">
             <header class="workspace-card-header">
               <div>
-                <p class="workspace-card-kicker">当前需要处理</p>
                 <h2>我的待办</h2>
               </div>
               <button type="button" class="workspace-link" @click="openRoute('tasks')">全部待办 <i class="fa-solid fa-arrow-right"></i></button>
@@ -120,7 +118,6 @@
           <section class="workspace-card workspace-focus-card">
             <header class="workspace-card-header">
               <div>
-                <p class="workspace-card-kicker">真实工单数据</p>
                 <h2>今日重点工单</h2>
               </div>
               <button type="button" class="workspace-link" @click="openRoute('tasks')">查看全部 <i class="fa-solid fa-arrow-right"></i></button>
@@ -142,7 +139,6 @@
           <section class="workspace-card workspace-status-card">
             <header class="workspace-card-header">
               <div>
-                <p class="workspace-card-kicker">工单池</p>
                 <h2>处理状态</h2>
               </div>
               <button type="button" class="workspace-link" @click="openRoute('tasks')">查看工单 <i class="fa-solid fa-arrow-right"></i></button>
@@ -157,7 +153,6 @@
           <section class="workspace-card workspace-knowledge-card">
             <header class="workspace-card-header">
               <div>
-                <p class="workspace-card-kicker">知识库原文</p>
                 <h2>近期资料</h2>
               </div>
               <button type="button" class="workspace-link" @click="openRoute('knowledge')">全部资料 <i class="fa-solid fa-arrow-right"></i></button>
@@ -177,18 +172,17 @@
         </div>
 
         <section class="workspace-shortcuts" aria-label="常用入口">
-          <button type="button" @click="openRoute('tasks')"><i class="fa-solid fa-clipboard-list"></i><span><strong>任务中心</strong><small>查看并处理真实工单</small></span></button>
+          <button type="button" @click="openRoute('tasks')"><i class="fa-solid fa-clipboard-list"></i><span><strong>任务中心</strong><small>查看并处理工单</small></span></button>
           <button type="button" @click="openRoute('devices')"><i class="fa-solid fa-microchip"></i><span><strong>设备台账</strong><small>查看设备与保养计划</small></span></button>
           <button type="button" @click="openRoute('knowledge')"><i class="fa-solid fa-book-open"></i><span><strong>知识资料</strong><small>在左侧直接阅读原文</small></span></button>
         </section>
       </section>
 
-      <section v-if="activeTab.kind !== 'overview'" class="workspace-detail" :aria-busy="tabLoading">
-        <header class="workspace-detail-header">
+      <section v-if="activeTab.kind !== 'overview'" class="workspace-detail" :class="{ 'is-viewer': activeTab.kind === 'knowledge', 'is-embed': activeTab.kind === 'workorder' && workOrderEmbedded }" :aria-busy="tabLoading">
+        <header v-if="activeTab.kind !== 'knowledge' && !(activeTab.kind === 'workorder' && workOrderEmbedded)" class="workspace-detail-header">
           <div>
             <p class="workspace-eyebrow">{{ tabKindLabel(activeTab.kind) }}</p>
             <h1>{{ activeTab.title }}</h1>
-            <p class="workspace-subtitle">{{ activeTab.subtitle || tabSubtitle(activeTab.kind) }}</p>
           </div>
           <button class="workspace-refresh" type="button" :disabled="tabLoading" @click="reloadActiveTab">
             <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
@@ -197,7 +191,7 @@
         </header>
 
         <p v-if="tabError" class="workspace-inline-error" role="alert">{{ tabError }}</p>
-        <div v-else-if="tabLoading" class="workspace-detail-loading"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> 正在读取真实业务数据…</div>
+        <div v-else-if="tabLoading" class="workspace-detail-loading"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> 正在加载…</div>
 
         <template v-else-if="activeTab.kind === 'tasks'">
           <div class="workspace-table-wrap">
@@ -246,28 +240,45 @@
         </template>
 
         <template v-else-if="activeTab.kind === 'workorder'">
-          <div v-if="entityData" class="workspace-entity-layout">
-            <section class="workspace-entity-card">
-              <div class="workspace-entity-title-row"><h2>{{ orderTitle(entityData) }}</h2><span class="workspace-status" :class="statusClass(rowText(entityData, ['status'], '待处理'))">{{ rowText(entityData, ['status'], '待处理') }}</span></div>
-              <dl class="workspace-detail-grid">
-                <div><dt>工单编号</dt><dd>{{ rowText(entityData, ['code', 'workOrderNo', 'id'], '—') }}</dd></div>
-                <div><dt>关联设备</dt><dd>{{ rowText(entityData, ['deviceName', 'device'], '—') }}</dd></div>
-                <div><dt>设备型号</dt><dd>{{ rowText(entityData, ['deviceModel', 'type'], '—') }}</dd></div>
-                <div><dt>优先级</dt><dd>{{ rowText(entityData, ['priority'], '中') }}</dd></div>
-                <div><dt>责任班组</dt><dd>{{ rowText(entityData, ['assignedTeam', 'assigneeName', 'contact'], '待分派') }}</dd></div>
-                <div><dt>提交时间</dt><dd>{{ rowText(entityData, ['submitTime', 'createdAt'], '—') }}</dd></div>
-              </dl>
-              <div class="workspace-rich-detail"><h3>故障现象</h3><p>{{ rowText(entityData, ['problemDesc', 'faultPhenomenon', 'fault', 'title'], '暂无故障描述。') }}</p></div>
-              <div v-if="rowText(entityData, ['record', 'finalResult'], '')" class="workspace-rich-detail"><h3>处理记录</h3><p>{{ rowText(entityData, ['finalResult', 'record'], '') }}</p></div>
-            </section>
-            <section class="workspace-related-card">
-              <header><div><p class="workspace-card-kicker">可直接阅读</p><h2>关联资料</h2></div><button type="button" class="workspace-link" @click="openRoute('knowledge')">资料库 <i class="fa-solid fa-arrow-right"></i></button></header>
-              <ul v-if="relatedDocuments.length" class="workspace-document-list">
-                <li v-for="document in relatedDocuments" :key="documentIdentity(document)"><button type="button" @click="openKnowledge(document)"><i class="fa-solid fa-file-lines"></i><span><strong>{{ documentTitle(document) }}</strong><small>{{ rowText(document, ['fileType', 'sourceType'], '知识文档') }}</small></span><i class="fa-solid fa-arrow-up-right-from-square"></i></button></li>
-              </ul>
-              <p v-else class="workspace-empty">尚未检索到可关联的知识资料。</p>
-            </section>
+          <div v-if="!workOrderEmbedded">
+            <div v-if="entityData" class="workspace-entity-layout">
+              <section class="workspace-entity-card">
+                <div class="workspace-entity-title-row">
+                  <h2>{{ orderTitle(entityData) }}</h2>
+                  <div class="workspace-entity-title-actions">
+                    <span class="workspace-status" :class="statusClass(rowText(entityData, ['status'], '待处理'))">{{ rowText(entityData, ['status'], '待处理') }}</span>
+                    <button class="workspace-entity-action" type="button" title="在工作台内打开完整处理页面" @click="openEmbeddedWorkOrder(entityData)"><i class="fa-solid fa-pen" aria-hidden="true"></i>{{ workOrderClosed ? '查看' : '去处理' }}</button>
+                  </div>
+                </div>
+                <dl class="workspace-detail-grid">
+                  <div><dt>工单编号</dt><dd>{{ rowText(entityData, ['code', 'workOrderNo', 'id'], '—') }}</dd></div>
+                  <div><dt>关联设备</dt><dd>{{ rowText(entityData, ['deviceName', 'device'], '—') }}</dd></div>
+                  <div><dt>设备型号</dt><dd>{{ rowText(entityData, ['deviceModel', 'type'], '—') }}</dd></div>
+                  <div><dt>优先级</dt><dd>{{ rowText(entityData, ['priority'], '中') }}</dd></div>
+                  <div><dt>责任班组</dt><dd>{{ rowText(entityData, ['assignedTeam', 'assigneeName', 'contact'], '待分派') }}</dd></div>
+                  <div><dt>提交时间</dt><dd>{{ rowText(entityData, ['submitTime', 'createdAt'], '—') }}</dd></div>
+                </dl>
+                <div class="workspace-rich-detail"><h3>故障现象</h3><p>{{ rowText(entityData, ['problemDesc', 'faultPhenomenon', 'fault', 'title'], '暂无故障描述。') }}</p></div>
+                <div v-if="rowText(entityData, ['record', 'finalResult'], '')" class="workspace-rich-detail"><h3>处理记录</h3><p>{{ rowText(entityData, ['finalResult', 'record'], '') }}</p></div>
+              </section>
+              <section class="workspace-related-card">
+                <header><div><h2>关联资料</h2></div><button type="button" class="workspace-link" @click="openRoute('knowledge')">资料库 <i class="fa-solid fa-arrow-right"></i></button></header>
+                <ul v-if="relatedDocuments.length" class="workspace-document-list">
+                  <li v-for="document in relatedDocuments" :key="documentIdentity(document)"><button type="button" @click="openKnowledge(document)"><i class="fa-solid fa-file-lines"></i><span><strong>{{ documentTitle(document) }}</strong><small>{{ rowText(document, ['fileType', 'sourceType'], '知识文档') }}</small></span><i class="fa-solid fa-arrow-up-right-from-square"></i></button></li>
+                </ul>
+                <p v-else class="workspace-empty">尚未检索到可关联的知识资料。</p>
+              </section>
+            </div>
           </div>
+          <section v-else class="workspace-detail-embed">
+            <header>
+              <div>
+                <h2>{{ rowText(entityData, ['code', 'workOrderNo'], '') || activeTab.title }}</h2>
+              </div>
+              <button class="workspace-document-open" type="button" title="返回工单摘要" @click="workOrderEmbedded = false"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>返回摘要</button>
+            </header>
+            <iframe class="workspace-detail-frame" :src="workOrderEmbedUrl" :title="`${activeTab.title}完整处理页面`"></iframe>
+          </section>
         </template>
 
         <template v-else-if="activeTab.kind === 'device'">
@@ -285,7 +296,7 @@
               <div class="workspace-rich-detail"><h3>设备说明</h3><p>{{ rowText(entityData, ['description', 'remark'], '暂无补充说明。') }}</p></div>
             </section>
             <section class="workspace-related-card">
-              <header><div><p class="workspace-card-kicker">真实关联数据</p><h2>相关工单</h2></div><button type="button" class="workspace-link" @click="openRoute('tasks')">全部工单 <i class="fa-solid fa-arrow-right"></i></button></header>
+              <header><div><h2>相关工单</h2></div><button type="button" class="workspace-link" @click="openRoute('tasks')">全部工单 <i class="fa-solid fa-arrow-right"></i></button></header>
               <ul v-if="relatedOrders.length" class="workspace-document-list">
                 <li v-for="order in relatedOrders" :key="orderIdentity(order)"><button type="button" @click="openWorkOrder(order)"><i class="fa-solid fa-clipboard-list"></i><span><strong>{{ orderTitle(order) }}</strong><small>{{ rowText(order, ['status'], '待处理') }}</small></span><i class="fa-solid fa-arrow-up-right-from-square"></i></button></li>
               </ul>
@@ -298,14 +309,13 @@
           <section class="workspace-document-viewer">
             <header>
               <div>
-                <p class="workspace-card-kicker">原始文件</p>
                 <h2>{{ rowText(documentViewer, ['title', 'fileName'], activeTab.title) }}</h2>
-                <p>{{ rowText(documentViewer, ['fileName'], '') }}</p>
               </div>
-              <div class="workspace-document-meta">
-                <span>{{ rowText(documentViewer, ['fileType'], '文件') }}</span>
-                <span>{{ rowText(documentViewer, ['parseStatus'], '待解析') }}</span>
-                <span v-if="activeTab.documentPage || documentViewer?.defaultPageNumber">第 {{ activeTab.documentPage || documentViewer?.defaultPageNumber }} 页</span>
+              <div class="workspace-document-header-actions">
+                <button class="workspace-document-open" type="button" :disabled="tabLoading" title="刷新当前文档" @click="reloadActiveTab"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i>刷新</button>
+                <button v-if="documentViewer" class="workspace-document-open" type="button" title="在新窗口打开原始文件" @click="openDocumentInNewTab">
+                  <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>新窗口打开原文件
+                </button>
               </div>
             </header>
             <iframe v-if="documentPreviewUrl && documentPreviewMode === 'pdf'" class="workspace-pdf-frame" :src="documentPreviewUrl" :title="`${activeTab.title}原文预览`"></iframe>
@@ -378,6 +388,8 @@ const documentPreviewMode = ref<'pdf' | 'text' | 'unavailable'>('unavailable')
 const documentPreviewText = ref('')
 const documentPreviewMessage = ref('')
 const currentOrderIndex = ref(0)
+const workOrderEmbedded = ref(false)
+const workOrderEmbedUrl = ref('')
 
 const activeTab = computed(() => tabs.value.find((tab) => tab.id === activeTabId.value) || tabs.value[0])
 const userName = computed(() => {
@@ -523,19 +535,6 @@ function tabKindLabel(kind: TabKind) {
     device: '设备详情',
     knowledge: '知识原文',
     attachment: '附件详情'
-  }[kind]
-}
-
-function tabSubtitle(kind: TabKind) {
-  return {
-    tasks: '当前账号可查看和处理的真实工单数据。',
-    devices: '已登记设备及其真实业务状态。',
-    'knowledge-list': '点击资料即可在此区域直接打开原文。',
-    workorder: '查看工单完整信息和可关联的知识资料。',
-    device: '查看设备台账信息和关联工单。',
-    knowledge: '在工作台左侧直接阅读原始文件。',
-    attachment: '查看真实附件记录。',
-    overview: ''
   }[kind]
 }
 
@@ -761,6 +760,24 @@ function relatedDocumentsFor(row: DataRow | null) {
   return (matched.length ? matched : knowledgeDocuments.value).slice(0, 6)
 }
 
+/** 新窗口打开原始文件：带 Authorization token 重新拉取文件并以 blob URL 打开。 */
+async function openDocumentInNewTab() {
+  const id = activeTab.value.entityId
+  if (!id) return
+  const base = String(import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
+  const token = localStorage.getItem('token') || ''
+  try {
+    const response = await fetch(`${base}/knowledge/documents/${encodeURIComponent(id)}/file`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    })
+    if (!response.ok) throw new Error(`文档原文件读取失败：HTTP ${response.status}`)
+    const blob = await response.blob()
+    window.open(URL.createObjectURL(blob), '_blank')
+  } catch (error) {
+    tabError.value = error instanceof Error ? error.message : '打开原文件失败，请稍后重试。'
+  }
+}
+
 async function loadDocumentPreview(id: string, viewer: DataRow | null, documentPage?: number) {
   if (documentPreviewUrl.value) URL.revokeObjectURL(documentPreviewUrl.value.split('#')[0])
   documentPreviewUrl.value = ''
@@ -789,11 +806,27 @@ async function loadDocumentPreview(id: string, viewer: DataRow | null, documentP
   documentPreviewMessage.value = '该文件格式暂不支持内嵌阅读，可从知识资料页面获取原文件。'
 }
 
+/** 工单是否已关闭/完成：已关闭只提供查看入口。 */
+const workOrderClosed = computed(() => {
+  const status = rowText(entityData.value, ['status'], '')
+  return /已关闭|已完成|CLOSED|COMPLETED/i.test(status)
+})
+
+/** 去处理/查看：在工作台容器内以 iframe 嵌入完整工单处理页面（不离开当前工作台）。 */
+function openEmbeddedWorkOrder(order: DataRow) {
+  const id = entityId(order, ['id', 'workOrderNo', 'code'])
+  if (!id) return
+  workOrderEmbedUrl.value = `/user/workorder-detail?id=${encodeURIComponent(id)}`
+  workOrderEmbedded.value = true
+}
+
 async function loadActiveTab() {
   const tab = activeTab.value
   if (tab.kind === 'overview') return
   tabLoading.value = true
   tabError.value = ''
+  workOrderEmbedded.value = false
+  workOrderEmbedUrl.value = ''
   entityData.value = null
   relatedDocuments.value = []
   relatedOrders.value = []
@@ -882,9 +915,10 @@ onMounted(() => {
   void loadOverview()
 })
 
+// 自动刷新只服务概览页：非 overview 标签（文档预览/工单详情/设备详情等）不做任何自动重载，
+// 避免每 30s 重建 documentPreview blob URL 导致 PDF 闪烁、滚动位置丢失与详情页闪断。
 useAutoRefresh(async () => {
-  await loadOverview()
-  if (activeTab.value.kind !== 'overview') await loadActiveTab()
+  if (activeTab.value.kind === 'overview') await loadOverview()
 })
 
 onBeforeUnmount(() => {
@@ -905,7 +939,7 @@ onBeforeUnmount(() => {
 .workspace-tab-close { width: 30px; border: 0; background: transparent; color: #91a0b6; cursor: pointer; }
 .workspace-tab-close:hover { color: #b42318; background: #fff3f1; }
 .workspace-tab-panel { min-height: calc(100vh - 136px); border: 1px solid #dbe5f2; border-top: 0; border-radius: 0 0 12px 12px; background: #fff; }
-.workspace-overview, .workspace-detail { padding: 22px; }
+.workspace-overview, .workspace-detail { padding: 22px; }.workspace-detail.is-viewer, .workspace-detail.is-embed { display: flex; flex-direction: column; padding: 0; height: calc(100vh - 136px); }
 .workspace-overview-header, .workspace-detail-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .workspace-eyebrow, .workspace-card-kicker { margin: 0 0 5px; color: #3977d8; font-size: 11px; font-weight: 800; letter-spacing: .05em; }
 h1, h2, h3, p { margin-top: 0; }
@@ -979,9 +1013,9 @@ h1, h2, h3, p { margin-top: 0; }
 .workspace-table-wrap { overflow-x: auto; border: 1px solid #e1eaf5; border-radius: 10px; }.workspace-table { width: 100%; min-width: 720px; border-collapse: collapse; }.workspace-table th { background: #f8faff; color: #71809a; font-size: 11px; font-weight: 800; text-align: left; }.workspace-table th, .workspace-table td { padding: 12px 14px; border-bottom: 1px solid #edf1f6; }.workspace-table td { color: #53647a; font-size: 12px; }.workspace-table td strong, .workspace-table td small { display: block; }.workspace-table td strong { color: #30425f; }.workspace-table td small { margin-top: 4px; color: #96a2b3; font-size: 11px; }.workspace-code { color: #788aa3 !important; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px !important; }.workspace-table-empty { padding: 34px !important; color: #91a0b4 !important; text-align: center; }
 .workspace-status { display: inline-flex; border-radius: 999px; padding: 3px 8px; font-size: 11px; font-weight: 800; }.workspace-status.is-processing { background: #eaf2ff; color: #2566c7; }.workspace-status.is-confirming { background: #f0edff; color: #6a56c8; }.workspace-status.is-closed { background: #e8f8ef; color: #1d8c5b; }.workspace-status.is-pending { background: #fff5e8; color: #b46b16; }.workspace-status.is-running { background: #e6faf4; color: #118575; }
 .workspace-device-grid, .workspace-document-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }.workspace-device-card, .workspace-document-card { display: flex; min-width: 0; align-items: center; gap: 11px; border: 1px solid #e0e8f2; border-radius: 10px; background: #fff; padding: 13px; text-align: left; cursor: pointer; }.workspace-device-card:hover, .workspace-document-card:hover { border-color: #a9c6ef; background: #f9fbff; }.workspace-device-card-icon { display: inline-flex; width: 34px; height: 34px; flex: 0 0 auto; align-items: center; justify-content: center; border-radius: 8px; background: #e8f1ff; color: #3978d9; }.workspace-device-card > span:nth-child(2), .workspace-document-card > span { min-width: 0; flex: 1; }.workspace-device-card strong, .workspace-device-card small, .workspace-document-card strong, .workspace-document-card small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.workspace-device-card strong, .workspace-document-card strong { color: #344762; font-size: 13px; }.workspace-device-card small, .workspace-document-card small { margin-top: 4px; color: #93a1b3; font-size: 11px; }.workspace-device-state { color: #168b7a; font-size: 11px; font-weight: 700; white-space: nowrap; }.workspace-document-card > i:first-child { color: #e85f56; font-size: 19px; }.workspace-document-card > i:last-child { color: #9aa9bc; font-size: 11px; }
-.workspace-entity-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(250px, .8fr); gap: 14px; }.workspace-entity-card, .workspace-related-card, .workspace-document-viewer { border: 1px solid #e0e8f2; border-radius: 10px; background: #fff; padding: 18px; }.workspace-entity-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 18px; }.workspace-entity-title-row h2 { margin: 0; color: #263954; font-size: 17px; line-height: 1.45; }.workspace-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin: 0; overflow: hidden; border: 1px solid #e8eef6; border-radius: 9px; background: #e8eef6; }.workspace-detail-grid > div { min-width: 0; background: #fff; padding: 11px; }.workspace-detail-grid dt { margin-bottom: 5px; color: #92a0b3; font-size: 11px; }.workspace-detail-grid dd { overflow: hidden; margin: 0; color: #3d4f69; font-size: 12px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }.workspace-rich-detail { margin-top: 15px; }.workspace-rich-detail h3 { margin-bottom: 6px; color: #61738b; font-size: 12px; }.workspace-rich-detail p { margin-bottom: 0; color: #465975; font-size: 13px; line-height: 1.75; white-space: pre-wrap; }.workspace-related-card > header { margin-bottom: 5px; }.workspace-document-viewer { padding: 0; overflow: hidden; }.workspace-document-viewer > header { align-items: center; margin: 0; border-bottom: 1px solid #e6edf5; padding: 15px 18px; }.workspace-document-viewer > header p { margin: 4px 0 0; color: #8b99aa; font-size: 11px; }.workspace-document-meta { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }.workspace-document-meta span { border-radius: 999px; background: #f0f5fc; padding: 4px 7px; color: #627593; font-size: 10px; font-weight: 700; }.workspace-pdf-frame { display: block; width: 100%; height: calc(100vh - 235px); min-height: 620px; border: 0; background: #5a6066; }.workspace-text-preview { max-height: calc(100vh - 255px); min-height: 620px; overflow: auto; margin: 0; padding: 22px; background: #fbfcfe; color: #35465f; font: 13px/1.8 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }.workspace-document-viewer .workspace-preview-empty { min-height: 600px; border: 0; border-radius: 0; }
+.workspace-entity-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(250px, .8fr); gap: 14px; }.workspace-entity-card, .workspace-related-card, .workspace-document-viewer { border: 1px solid #e0e8f2; border-radius: 10px; background: #fff; padding: 18px; }.workspace-entity-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 18px; }.workspace-entity-title-row h2 { margin: 0; color: #263954; font-size: 17px; line-height: 1.45; }.workspace-entity-title-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }.workspace-entity-action { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #c8daf4; border-radius: 8px; background: #f7faff; padding: 7px 11px; color: #2965c5; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }.workspace-entity-action:hover { background: #eaf2ff; }.workspace-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin: 0; overflow: hidden; border: 1px solid #e8eef6; border-radius: 9px; background: #e8eef6; }.workspace-detail-grid > div { min-width: 0; background: #fff; padding: 11px; }.workspace-detail-grid dt { margin-bottom: 5px; color: #92a0b3; font-size: 11px; }.workspace-detail-grid dd { overflow: hidden; margin: 0; color: #3d4f69; font-size: 12px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }.workspace-rich-detail { margin-top: 15px; }.workspace-rich-detail h3 { margin-bottom: 6px; color: #61738b; font-size: 12px; }.workspace-rich-detail p { margin-bottom: 0; color: #465975; font-size: 13px; line-height: 1.75; white-space: pre-wrap; }.workspace-related-card > header { margin-bottom: 5px; }.workspace-document-viewer { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; border: 0; border-radius: 0; padding: 0; overflow: hidden; }.workspace-document-viewer > header { align-items: center; margin: 0; border-bottom: 1px solid #e6edf5; padding: 15px 18px; }.workspace-document-viewer > header p { margin: 4px 0 0; color: #8b99aa; font-size: 11px; }.workspace-document-header-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }.workspace-document-open { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; border: 1px solid #c8daf4; border-radius: 8px; background: #f7faff; padding: 7px 10px; color: #2965c5; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }.workspace-document-open:hover:not(:disabled) { background: #eaf2ff; }.workspace-document-open:disabled { cursor: wait; opacity: .65; }.workspace-pdf-frame { display: block; width: 100%; flex: 1 1 auto; min-height: 0; border: 0; background: #5a6066; }.workspace-text-preview { flex: 1 1 auto; min-height: 0; overflow: auto; margin: 0; padding: 22px; background: #fbfcfe; color: #35465f; font: 13.5px/1.85 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }.workspace-document-viewer .workspace-preview-empty { flex: 1 1 auto; min-height: 0; border: 0; border-radius: 0; }.workspace-detail-embed { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; }.workspace-detail-embed > header { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid #e6edf5; padding: 13px 18px; }.workspace-detail-embed h2 { margin: 0; color: #263954; font-size: 15px; font-weight: 800; }.workspace-detail-embed > header p { margin: 4px 0 0; color: #8b99aa; font-size: 11px; }.workspace-detail-frame { display: block; width: 100%; flex: 1 1 auto; min-height: 0; border: 0; background: #f8fafc; }
 @keyframes workspaceShimmer { to { background-position: -220% 0; } }
 @media (max-width: 1280px) { .workspace-overview-grid { grid-template-columns: 1fr 1fr; }.workspace-focus-card { grid-column: auto; grid-row: auto; }.workspace-entity-layout { grid-template-columns: 1fr; } }
-@media (max-width: 900px) { .workspace-metrics, .workspace-overview-grid, .workspace-shortcuts, .workspace-device-grid, .workspace-document-grid { grid-template-columns: 1fr; }.workspace-current-order { align-items: stretch; flex-direction: column; }.workbench-current-order-actions { flex-wrap: wrap; }.workspace-card { min-height: auto; }.workspace-detail-grid { grid-template-columns: 1fr; }.workspace-pdf-frame, .workspace-text-preview { min-height: 520px; height: 65vh; }.workspace-overview, .workspace-detail { padding: 15px; } }
+@media (max-width: 900px) { .workspace-metrics, .workspace-overview-grid, .workspace-shortcuts, .workspace-device-grid, .workspace-document-grid { grid-template-columns: 1fr; }.workspace-current-order { align-items: stretch; flex-direction: column; }.workbench-current-order-actions { flex-wrap: wrap; }.workspace-card { min-height: auto; }.workspace-detail-grid { grid-template-columns: 1fr; }.workspace-pdf-frame, .workspace-text-preview, .workspace-detail-frame { min-height: 520px; height: 65vh; }.workspace-detail.is-viewer, .workspace-detail.is-embed { height: auto; }.workspace-overview, .workspace-detail { padding: 15px; } }
 @media (max-width: 560px) { .workspace-overview-header, .workspace-detail-header { flex-direction: column; }.workspace-refresh { width: 100%; justify-content: center; }.workspace-tab-trigger { max-width: 165px; }.workspace-status-stack { grid-template-columns: 1fr; }.workspace-document-viewer > header { align-items: flex-start; flex-direction: column; }.workspace-document-meta { justify-content: flex-start; } }
 </style>
