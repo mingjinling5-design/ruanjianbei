@@ -193,7 +193,7 @@ class OpenAiCompatibleModelServiceStreamChatTest {
                     null,
                     new AiProperties.Providers(
                             null,
-                            new AiProperties.OpenAiCompatibleProvider("test-key", "https://model.test/v1", "test-chat-model", 30),
+                            new AiProperties.OpenAiCompatibleProvider("test-key", "https://model.test/v1", "test-chat-model", 30, 2),
                             null,
                             null
                     )

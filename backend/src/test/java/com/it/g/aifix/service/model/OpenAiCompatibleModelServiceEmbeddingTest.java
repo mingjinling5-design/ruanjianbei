@@ -45,7 +45,7 @@ class OpenAiCompatibleModelServiceEmbeddingTest {
                 null,
                 new AiProperties.Providers(
                         null,
-                        new AiProperties.OpenAiCompatibleProvider("test-key", "https://***REMOVED***:31780/v1", "bge-m3", 30),
+                        new AiProperties.OpenAiCompatibleProvider("test-key", "https://***REMOVED***:31780/v1", "bge-m3", 30, 2),
                         null,
                         null
                 )
