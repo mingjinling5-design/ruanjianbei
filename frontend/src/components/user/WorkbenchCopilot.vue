@@ -641,13 +641,24 @@ async function sendMessage() {
   }
 }
 
+/** 旧会话（部署前持久化）消息没有 question 字段，回退到对话中最近的用户提问。 */
+function latestQuestionBefore(message: CopilotMessage): string {
+  const index = messages.value.findIndex((item) => item.id === message.id)
+  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+    const candidate = messages.value[cursor]
+    if (candidate.role === 'user') return candidate.content
+    if (candidate.question) return candidate.question
+  }
+  return ''
+}
+
 function feedbackPayload(message: CopilotMessage, correctedAnswer: string, feedbackType: AiFeedbackCategory): AiFeedbackSubmitRequest {
   const rawDeviceId = rowText(currentDevice.value, ['id', 'deviceId'], '')
   return {
     conversationId: conversationId.value || undefined,
     messageId: message.backendMessageId || undefined,
     deviceId: /^\d+$/.test(rawDeviceId) ? Number(rawDeviceId) : undefined,
-    questionText: (message.question || '').slice(0, 1000),
+    questionText: (message.question || latestQuestionBefore(message) || '用户通过工作台提交的AI反馈').slice(0, 1000),
     originalAnswer: message.content.slice(0, 5000),
     correctedAnswer: (correctedAnswer.trim() || message.content).slice(0, 5000),
     feedbackType,
