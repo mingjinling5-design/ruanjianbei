@@ -34,6 +34,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+
+import java.util.concurrent.Executor;
 
 @Configuration
 public class AiCapabilityConfig {
@@ -47,9 +51,12 @@ public class AiCapabilityConfig {
             ConversationContextService conversationContextService,
             ObjectMapper objectMapper,
             SseEventStoreService sseEventStoreService,
-            PromptTemplateService promptTemplateService
+            PromptTemplateService promptTemplateService,
+            @Qualifier("chatStreamExecutor") Executor chatStreamExecutor,
+            @Value("${aifix.chat-stream.timeout-seconds:300}") long chatStreamTimeoutSeconds
     ) {
-        return new QwenModelService(aiProperties, qwenProperties, conversationContextService, objectMapper, sseEventStoreService, promptTemplateService);
+        return new QwenModelService(aiProperties, qwenProperties, conversationContextService, objectMapper,
+                sseEventStoreService, promptTemplateService, chatStreamExecutor, chatStreamTimeoutSeconds);
     }
 
     @Bean
@@ -58,9 +65,10 @@ public class AiCapabilityConfig {
             ConversationContextService conversationContextService,
             ObjectMapper objectMapper,
             SseEventStoreService sseEventStoreService,
-            PromptTemplateService promptTemplateService
+            PromptTemplateService promptTemplateService,
+            @Qualifier("chatStreamExecutor") Executor chatStreamExecutor
     ) {
-        return new OpenAiCompatibleModelService(aiProperties, conversationContextService, objectMapper, sseEventStoreService, promptTemplateService);
+        return new OpenAiCompatibleModelService(aiProperties, conversationContextService, objectMapper, sseEventStoreService, promptTemplateService, chatStreamExecutor);
     }
 
     @Bean

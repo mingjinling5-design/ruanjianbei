@@ -50,7 +50,7 @@ milvus-loongarch/
 │   ├── start-milvus-standalone.sh # 启动 Milvus standalone（tmux/nohup）
 │   ├── stop-all.sh                # 停止 milvus/etcd/minio
 │   ├── verify-connectivity.sh     # 一键验收：etcd/minio/milvus 健康 + REST 全链路
-│   └── start-tunnel-windows.ps1   # Windows 一键 SSH 隧道（连龙芯模型）
+│   └── scripts/                  # 模型网关相关辅助脚本（本地不再使用 SSH 隧道）
 ├── config/
 │   ├── milvus.yaml                # 实际运行使用的完整配置（默认值）
 │   ├── user.yaml                  # 关键覆盖：etcd/minio/localStorage/rocksmq 路径

@@ -9,6 +9,10 @@ import type {
   ChatStreamCallbacks,
   ChatStreamDone,
   ChatStreamSession,
+  ChatSessionCreateRequest,
+  ChatSessionDetail,
+  ChatSessionRenameRequest,
+  ChatSessionSummary,
   CreateWorkOrderRequest,
   DashboardData,
   DeviceRow,
@@ -88,6 +92,13 @@ export const apiRoutes = {
     sendChatMessage: { method: 'POST', path: '/ai/chat' },
     submitAiFeedback: { method: 'POST', path: '/ai/feedback' },
     recognizeImage: { method: 'POST', path: '/ai/image-recognition' }
+  },
+  chatSessions: {
+    list: { method: 'GET', path: '/chat/sessions' },
+    create: { method: 'POST', path: '/chat/sessions' },
+    get: { method: 'GET', path: '/chat/sessions/{conversationId}' },
+    rename: { method: 'PATCH', path: '/chat/sessions/{conversationId}' },
+    delete: { method: 'DELETE', path: '/chat/sessions/{conversationId}' }
   },
   search: {
     multimodalSearch: { method: 'POST', path: '/search/multimodal' },
@@ -834,6 +845,21 @@ export const api = {
 
   streamChat: (data: ChatRequest, callbacks?: ChatStreamCallbacks) =>
     streamChatRequest(data, callbacks),
+
+  listChatSessions: () =>
+    routeRequest<ChatSessionSummary[]>(apiRoutes.chatSessions.list),
+
+  createChatSession: (data?: ChatSessionCreateRequest) =>
+    routeRequest<ChatSessionSummary>(apiRoutes.chatSessions.create, { data }),
+
+  getChatSession: (conversationId: string) =>
+    routeRequest<ChatSessionDetail>(apiRoutes.chatSessions.get, { pathParams: { conversationId } }),
+
+  renameChatSession: (conversationId: string, data: ChatSessionRenameRequest) =>
+    routeRequest<ChatSessionSummary>(apiRoutes.chatSessions.rename, { pathParams: { conversationId }, data }),
+
+  deleteChatSession: (conversationId: string) =>
+    routeRequest<void>(apiRoutes.chatSessions.delete, { pathParams: { conversationId } }),
 
   getKnowledgeList: (params?: Record<string, unknown>) =>
     request<KnowledgeRow[]>(() => mockKnowledgeMutations.getKnowledgeList(params), () => http.get('/knowledge', { params })),

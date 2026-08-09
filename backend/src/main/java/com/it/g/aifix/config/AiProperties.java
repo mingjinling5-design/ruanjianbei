@@ -45,8 +45,12 @@ public record AiProperties(
             String apiKey,
             String baseUrl,
             String model,
-            Integer timeout
+            Integer timeout,
+            Integer maxRetries
     ) {
+        public OpenAiCompatibleProvider(String apiKey, String baseUrl, String model, Integer timeout) {
+            this(apiKey, baseUrl, model, timeout, 2);
+        }
     }
 
     public record BaiduOcrProvider(

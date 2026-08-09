@@ -201,6 +201,37 @@ export interface ChatResult {
   nextAction?: string
 }
 
+export interface ChatSessionSummary {
+  conversationId: string
+  title: string
+  mode?: string
+  status?: string
+  createdAt?: string
+  updatedAt?: string
+  messageCount?: number
+}
+
+export interface ChatSessionMessage {
+  messageId: string
+  role: 'user' | 'assistant' | 'system' | string
+  content: string
+  contentType?: string
+  modelName?: string
+  createdAt?: string
+}
+
+export interface ChatSessionDetail extends ChatSessionSummary {
+  messages: ChatSessionMessage[]
+}
+
+export interface ChatSessionCreateRequest {
+  title?: string
+}
+
+export interface ChatSessionRenameRequest {
+  title: string
+}
+
 export interface ChatMessage {
   id: string
   role: ChatRole

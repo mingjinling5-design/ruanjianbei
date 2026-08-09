@@ -38,13 +38,18 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
-import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 public class OpenAiCompatibleModelService implements LanguageModelService, EmbeddingModelService, VisionModelService {
 
     private static final Logger log = LoggerFactory.getLogger(OpenAiCompatibleModelService.class);
+
+    @Override
+    public String selectedModel() {
+        return resolveChatModel();
+    }
 
     private static final String FALLBACK_VISION_PROMPT = "请识别图片中的设备信息、铭牌文字、故障现象和可见风险点。";
 
@@ -63,10 +68,10 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
             SseEventStoreService sseEventStoreService,
             PromptTemplateService promptTemplateService
     ) {
-        this(aiProperties, conversationContextService, objectMapper, sseEventStoreService, promptTemplateService, ForkJoinPool.commonPool());
+        this(aiProperties, conversationContextService, objectMapper, sseEventStoreService, promptTemplateService, Runnable::run);
     }
 
-    OpenAiCompatibleModelService(
+    public OpenAiCompatibleModelService(
             AiProperties aiProperties,
             ConversationContextService conversationContextService,
             ObjectMapper objectMapper,
@@ -79,7 +84,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         this.objectMapper = objectMapper;
         this.sseEventStoreService = sseEventStoreService;
         this.promptTemplateService = promptTemplateService;
-        this.streamExecutor = streamExecutor == null ? ForkJoinPool.commonPool() : streamExecutor;
+        this.streamExecutor = streamExecutor == null ? Runnable::run : streamExecutor;
     }
 
     // ---- LanguageModelService ----
@@ -261,6 +266,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
 
     private void doStreamChat(SseEmitter emitter, String conversationId, String prompt, ChatGenerationOptions options) {
         ConversationContextService.ChatTurnContext context = null;
+        StringBuilder answer = new StringBuilder();
         try {
             String model = resolveChatModel();
             String baseUrl = resolveChatBaseUrl();
@@ -275,8 +281,8 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
                     List.of()
             ));
 
-            StringBuilder answer = new StringBuilder();
             boolean modelFailed = false;
+            int[] lastPersistedLength = {0};
             try {
                 ArrayNode messages = buildMessages(currentContext.messages(), options.safeImageUrls());
                 ObjectNode body = objectMapper.createObjectNode();
@@ -285,17 +291,21 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
                 body.set("messages", messages);
                 streamChatApi(baseUrl, body.toString(), chunk -> {
                     answer.append(chunk);
+                    if (answer.length() - lastPersistedLength[0] >= 1000) {
+                        conversationContextService.persistPartialTurn(currentContext, answer.toString(), model, true, options.retrievalResponse());
+                        lastPersistedLength[0] = answer.length();
+                    }
                     sendEvent(emitter, currentContext.conversationId(), "message",
                             new DeltaEvent(currentContext.conversationId(), currentContext.assistantMessageId(), chunk));
                 });
             } catch (BusinessException failure) {
                 modelFailed = true;
                 log.warn("OpenAI compatible stream chat failed: conversationId={}, error={}", conversationId,
-                        failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage());
+                        safeError(failure));
             } catch (Exception failure) {
                 modelFailed = true;
                 log.warn("OpenAI compatible stream chat failed: conversationId={}, error={}", conversationId,
-                        failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage());
+                        safeError(failure));
             }
 
             if (!modelFailed && answer.isEmpty()) {
@@ -314,6 +324,9 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
             }
             if (modelFailed) {
                 // 已输出部分内容后失败，不得再追加另一套降级答案造成混合正文。
+                if (!answer.isEmpty()) {
+                    conversationContextService.persistPartialTurn(currentContext, answer.toString(), model, true, options.retrievalResponse());
+                }
                 String message = answer.isEmpty()
                         ? "模型服务暂时不可用，请稍后重试。"
                         : "模型连接中断，回答不完整，请重试。";
@@ -325,9 +338,28 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
             sendDone(emitter, currentContext, options, answer.toString());
             emitter.complete();
         } catch (BusinessException e) {
-            sendError(emitter, context, conversationId, e.getMessage());
+            if (context != null && !answer.isEmpty()) {
+                persistPartialSafely(context, answer, options);
+            }
+            sendError(emitter, context, conversationId, safeError(e));
         } catch (Exception e) {
+            if (context != null && !answer.isEmpty()) {
+                persistPartialSafely(context, answer, options);
+            }
             sendError(emitter, context, conversationId, "模型连接中断，请稍后重试。");
+        }
+    }
+
+    private void persistPartialSafely(
+            ConversationContextService.ChatTurnContext context,
+            StringBuilder answer,
+            ChatGenerationOptions options
+    ) {
+        try {
+            conversationContextService.persistPartialTurn(context, answer.toString(), resolveChatModel(), true, options.retrievalResponse());
+        } catch (Exception persistenceException) {
+            log.warn("OpenAI partial answer persistence failed: conversationId={}, error={}",
+                    context == null ? "" : context.conversationId(), safeError(persistenceException));
         }
     }
 
@@ -600,9 +632,28 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
 
     void streamChatApi(String baseUrl, String bodyJson, Consumer<String> chunkConsumer) {
         String apiKey = resolveApiKey();
+        AtomicBoolean emitted = new AtomicBoolean(false);
+        BusinessException lastFailure = null;
+        for (int attempt = 0; attempt <= resolveMaxRetries(); attempt++) {
+            try {
+                streamChatApiOnce(baseUrl, bodyJson, apiKey, chunk -> {
+                    emitted.set(true);
+                    chunkConsumer.accept(chunk);
+                });
+                return;
+            } catch (BusinessException exception) {
+                lastFailure = exception;
+                if (emitted.get() || attempt >= resolveMaxRetries()) {
+                    throw exception;
+                }
+                backoff(attempt);
+            }
+        }
+        throw lastFailure == null ? new BusinessException(500, "模型流式连接中断") : lastFailure;
+    }
 
+    private void streamChatApiOnce(String baseUrl, String bodyJson, String apiKey, Consumer<String> chunkConsumer) {
         HttpClient httpClient = newTrustAllHttpClient(30);
-
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + "/chat/completions"))
                 .header("Authorization", "Bearer " + apiKey)
@@ -611,65 +662,63 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
                 .timeout(Duration.ofSeconds(resolveTimeout()))
                 .POST(HttpRequest.BodyPublishers.ofString(bodyJson, StandardCharsets.UTF_8))
                 .build();
-
         try {
             HttpResponse<java.util.stream.Stream<String>> response = httpClient.send(request,
                     HttpResponse.BodyHandlers.ofLines());
-
             if (response.statusCode() != 200) {
-                String errorBody = response.body().reduce("", (a, b) -> a + b);
+                response.body().close();
                 throw new BusinessException(500, "模型 API 返回错误: " + response.statusCode());
             }
-
             response.body().forEach(line -> {
                 if (!line.startsWith("data: ")) return;
                 String data = line.substring("data: ".length()).trim();
                 if ("[DONE]".equals(data)) return;
-
                 try {
                     JsonNode root = objectMapper.readTree(data);
                     JsonNode choices = root.get("choices");
                     if (choices == null || !choices.isArray() || choices.isEmpty()) return;
                     JsonNode delta = choices.get(0).get("delta");
                     if (delta == null) return;
-                    // openai-compatible models may return reasoning_content (thinking) and content (answer)
-                    // we only stream the final content to the user
                     String content = extractTextFromNode(delta);
-                    if (content != null && !content.isEmpty()) {
-                        chunkConsumer.accept(content);
-                    }
+                    if (content != null && !content.isEmpty()) chunkConsumer.accept(content);
                 } catch (Exception ignored) {
+                    // Ignore malformed provider chunks; the stream remains usable.
                 }
             });
-        } catch (BusinessException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new BusinessException(500, "模型流式连接中断: " + e.getMessage());
+        } catch (BusinessException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new BusinessException(500, "模型流式连接中断");
         }
     }
 
     protected String httpPost(String url, String apiKey, String bodyJson, boolean stream) {
-        HttpClient httpClient = newTrustAllHttpClient(30);
-
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .header("Authorization", "Bearer " + apiKey)
-                .header("Content-Type", "application/json")
-                .timeout(Duration.ofSeconds(resolveTimeout()))
-                .POST(HttpRequest.BodyPublishers.ofString(bodyJson, StandardCharsets.UTF_8))
-                .build();
-
-        try {
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() != 200) {
-                throw new BusinessException(500, "模型 API 返回错误: " + response.statusCode() + " - " + response.body());
+        BusinessException lastFailure = null;
+        for (int attempt = 0; attempt <= resolveMaxRetries(); attempt++) {
+            try {
+                HttpClient httpClient = newTrustAllHttpClient(30);
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri(URI.create(url))
+                        .header("Authorization", "Bearer " + apiKey)
+                        .header("Content-Type", "application/json")
+                        .timeout(Duration.ofSeconds(resolveTimeout()))
+                        .POST(HttpRequest.BodyPublishers.ofString(bodyJson, StandardCharsets.UTF_8))
+                        .build();
+                HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+                if (response.statusCode() != 200) {
+                    throw new BusinessException(500, "模型 API 返回错误: " + response.statusCode());
+                }
+                return response.body();
+            } catch (BusinessException exception) {
+                lastFailure = exception;
+            } catch (Exception exception) {
+                lastFailure = new BusinessException(500, "模型服务连接失败");
             }
-            return response.body();
-        } catch (BusinessException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new BusinessException(500, "模型服务连接失败: " + e.getMessage());
+            if (attempt < resolveMaxRetries()) {
+                backoff(attempt);
+            }
         }
+        throw lastFailure == null ? new BusinessException(500, "模型服务暂时不可用") : lastFailure;
     }
 
     private String extractTextFromNode(JsonNode node) {
@@ -750,7 +799,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
             );
             return "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(response.body());
         } catch (Exception exception) {
-            log.warn("Fetch image for vision failed, sending original url: {}", imageUrl);
+            log.warn("Fetch image for vision failed, sending original URL as-is");
             return imageUrl;
         }
     }
@@ -797,7 +846,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
                     .sslParameters(sslParameters)
                     .build();
         } catch (Exception exception) {
-            log.warn("Failed to build trust-all SSLContext, using default: {}", exception.getMessage());
+            log.warn("Failed to build trust-all SSLContext, using default: {}", safeError(exception));
             return HttpClient.newBuilder()
                     .connectTimeout(Duration.ofSeconds(connectTimeoutSeconds))
                     .build();
@@ -880,7 +929,32 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
     private int resolveTimeout() {
         AiProperties.OpenAiCompatibleProvider provider = openAiCompatibleProvider();
         Integer timeout = provider == null ? null : provider.timeout();
-        return (timeout != null && timeout > 0) ? timeout : 120;
+        return (timeout != null && timeout > 0) ? timeout : 300;
+    }
+
+    private int resolveMaxRetries() {
+        AiProperties.OpenAiCompatibleProvider provider = openAiCompatibleProvider();
+        Integer retries = provider == null ? null : provider.maxRetries();
+        return Math.max(0, Math.min(5, retries == null ? 2 : retries));
+    }
+
+    private void backoff(int attempt) {
+        try {
+            Thread.sleep(Math.min(1000L, 200L * (attempt + 1L)));
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private String safeError(Exception exception) {
+        String message = exception == null ? "" : exception.getMessage();
+        if (message == null || message.isBlank()) {
+            return exception == null ? "未知错误" : exception.getClass().getSimpleName();
+        }
+        return message.replaceAll(
+                "(?i)(api[-_ ]?key|access[-_ ]?token|authorization|bearer|password|secret)\\s*[:=]\\s*[^\\s,;]+",
+                "$1=***"
+        );
     }
 
     // ---- SSE helpers ----
@@ -888,7 +962,8 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
     private void sendError(SseEmitter emitter, ConversationContextService.ChatTurnContext context, String fallbackConversationId, String message) {
         String conversationId = context == null ? conversationContextService.resolveConversationId(fallbackConversationId) : context.conversationId();
         String messageId = context == null ? null : context.assistantMessageId();
-        sendEvent(emitter, conversationId, "error", new ErrorEvent(conversationId, messageId, message));
+        String safeMessage = message == null || message.isBlank() ? "模型服务暂时不可用，请稍后重试。" : message;
+        sendEvent(emitter, conversationId, "error", new ErrorEvent(conversationId, messageId, safeMessage));
         emitter.complete();
     }
 

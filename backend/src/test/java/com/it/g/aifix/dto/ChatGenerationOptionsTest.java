@@ -63,6 +63,21 @@ class ChatGenerationOptionsTest {
     }
 
     @Test
+    void finalReferencesExcludeSyntheticKnowledgeGraphEvidence() {
+        RagEvidence graphEvidence = new RagEvidence(
+                RagEvidenceType.TEXT, 1L, 99L, null, "graph", "知识图谱关系：轴承 → 更换", null, null, 0.62D,
+                Map.of("source", "knowledge_graph", "supplemental", true));
+        RagEvidence actualEvidence = new RagEvidence(
+                RagEvidenceType.TEXT, 1L, 2L, null, "manual", "原始维修手册证据", null, null, 0.92D, Map.of());
+        HybridRetrievalResponse retrieval = new HybridRetrievalResponse(
+                "q", List.of(), List.of(), List.of(graphEvidence, actualEvidence));
+        ChatGenerationOptions options = new ChatGenerationOptions("p", List.of(), retrieval);
+
+        assertThat(options.safeTextEvidences()).containsExactly(graphEvidence, actualEvidence);
+        assertThat(options.finalReferences(3)).containsExactly(actualEvidence);
+    }
+
+    @Test
     void safeTextEvidencesReturnsEmptyWithoutRetrievalResponse() {
         ChatGenerationOptions options = ChatGenerationOptions.none();
         assertThat(options.safeTextEvidences()).isEmpty();

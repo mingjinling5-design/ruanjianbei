@@ -34,7 +34,7 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
- * 独立视觉向量集合（如 aifix_knowledge_images_visual_1024）。
+ * 独立视觉向量集合（如 aifix_knowledge_images_visual_512）。
  * 仅存放“原图像素级”视觉 embedding，与描述文本向量集合物理隔离。
  */
 @Service

@@ -3,7 +3,7 @@
     [switch]$NoDockerAutoStart,
     [switch]$Minimal,
     [switch]$SkipVector,
-    [switch]$SkipTunnel,
+    [switch]$SkipModelEndpointCheck,
     [int]$DockerTimeoutSeconds = 240,
     [int]$ServiceTimeoutSeconds = 300
 )
@@ -181,12 +181,12 @@ function Test-TcpPort {
 function Ensure-ModelEndpoints {
     param([hashtable]$EnvMap)
 
-    if ($SkipTunnel) {
-        Write-Host "Skipping model endpoint check (-SkipTunnel)."
+    if ($SkipModelEndpointCheck) {
+        Write-Host "Skipping model endpoint check (-SkipModelEndpointCheck)."
         return
     }
 
-    # 本地后端经模型网关访问龙芯模型：embedding/rerank 共用网关端口（frp 隧道），chat/vision 走 OpenAI 兼容云端
+    # 本地后端经 frp HTTPS 模型网关访问 embedding/rerank，chat/vision 走 OpenAI 兼容云端
     $embedUrl = Get-ConfigValue -EnvMap $EnvMap -Name "OPENAI_EMBEDDING_BASE_URL" -DefaultValue ""
     $rerankUrl = Get-ConfigValue -EnvMap $EnvMap -Name "AIFIX_AI_RERANK_BASE_URL" -DefaultValue ""
     $endpoints = @($embedUrl, $rerankUrl) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
@@ -203,7 +203,7 @@ function Ensure-ModelEndpoints {
             if (Test-TcpPort -HostName $uri.Host -Port $port) {
                 Write-Host "Model endpoint reachable: $endpoint"
             } else {
-                Write-Warning "Model endpoint not reachable: $endpoint. Check the tunnel/gateway and try again."
+                Write-Warning "Model endpoint not reachable: $endpoint. Check the model gateway and try again."
             }
         } catch {
             Write-Warning "Cannot parse model endpoint $endpoint : $($_.Exception.Message)"

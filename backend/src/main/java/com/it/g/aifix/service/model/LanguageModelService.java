@@ -5,6 +5,14 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 public interface LanguageModelService {
 
+    /**
+     * Returns the configured chat model for structured turn logging.
+     * Implementations used in tests can rely on the class-name fallback.
+     */
+    default String selectedModel() {
+        return getClass().getSimpleName();
+    }
+
     String chat(String conversationId, String prompt);
 
     default String chat(String conversationId, String prompt, ChatGenerationOptions options) {

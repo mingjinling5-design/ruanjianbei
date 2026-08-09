@@ -24,7 +24,7 @@
 - 龙芯目录：/home/vmuser/llama-cpp（src=源码、build=构建、models=模型）、/home/vmuser/local-ocr/（wrapper 参考）、/home/vmuser/milvus-loongarch-poc（milvus 及 tools）、/opt/aifix/current（生产 jar）、/opt/aifix/shared/aifix.env（生产环境变量，改前必须备份）。
 - Windows 本地转换环境：Python 3.12（C:\Users\lenovo\AppData\Local\Programs\Python\Python312，可 pip install torch CPU/transformers/safetensors 做 HF 转换与数值对比）。
 - 龙芯无 torch：所有 HF→GGUF 转换一律在 Windows 本地完成，GGUF/权重文件 scp 到龙芯。
-- **模型调用约定（已切换为 frp 模型网关，图文塔照此接入）**：龙芯 `127.0.0.1:18000` 运行 nginx 模型网关（配置 /etc/nginx/conf.d/model-gateway.conf），经**单个 frp TCP 隧道**（樱花自动 TLS）暴露为 `https://***REMOVED***:31780`。网关按路径路由：`/v1/embeddings`→18081(bge-m3)、`/rerank`→18080(bge-reranker)、`/v1/image-embeddings`→18083(图文塔预留)。Windows 本地后端配置：OPENAI_EMBEDDING_BASE_URL=https://***REMOVED***:31780/v1、AIFIX_AI_RERANK_BASE_URL=https://***REMOVED***:31780；生产（龙芯）后端同机直连 127.0.0.1:18080/18081/18083，不走 frp。**不再使用 SSH 隧道（28080/18081 已退役，start.ps1 只做端点连通性检测）**。
+- **模型调用约定（已切换为 frp 模型网关，图文塔照此接入）**：龙芯 `127.0.0.1:18000` 运行 nginx 模型网关（配置 /etc/nginx/conf.d/model-gateway.conf），经**单个 frp TCP 隧道**（樱花自动 TLS）暴露为 `https://***REMOVED***:31780`。网关按路径路由：`/v1/embeddings`、`/rerank`、`/v1/image-embeddings`。Windows 本地后端直接配置网关地址；生产（龙芯）后端仍同机直连本机模型服务，不走 frp。**不再使用 SSH 隧道，start.ps1 只做端点连通性检测**。
 - **HTTPS 自签证书**：樱花 frp 隧道是自动 TLS 证书（会轮换），后端所有走网关的 HttpClient 必须 trust-all（OpenAiCompatibleModelService 与 LocalHttpRerankService 已实现，**新写的 LocalHttpVisualEmbeddingService 必须同样实现**：trust-all SSLContext + SSLParameters 禁用 endpoint 校验；注意 JDK 24 已移除 HttpClient.Builder.hostnameVerifier，不要用它）。
 - 龙芯一键启停：/home/vmuser/start-all-loongarch.sh / stop-all-loongarch.sh（systemd 服务 + etcd/minio/milvus + 端口验证）；Windows 一键启动：仓库根目录 start.ps1（full/minimal 模式 + 自动 vector profile）。
 

@@ -23,7 +23,13 @@
                     <h2 class="text-xl font-bold text-gray-800 flex items-center space-x-2 mb-4">
                         <span class="text-secondary">智能知识库</span> <span class="text-gray-400 font-normal">/</span> <span>知识总览与多模态检索</span>
                     </h2>
-                    <p class="text-gray-500 text-sm mb-4">沉淀设备检修知识，支持图文语音检索与智能问答，助力快速定位故障与方案复用。</p>
+                    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+                        <p class="text-gray-500 text-sm">沉淀设备检修知识，支持图文检索与智能问答，助力快速定位故障与方案复用。</p>
+                        <a href="/user/workbench" class="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 transition hover:bg-blue-100" data-spa-link>
+                            <i class="fa-solid fa-comments"></i>
+                            在工作台继续对话
+                        </a>
+                    </div>
                     
                     <div class="knowledge-metric-grid grid grid-cols-5 gap-4">
                         <div class="bg-blue-50/50 border border-blue-100 rounded-lg p-3 flex items-center gap-3">
@@ -364,55 +370,15 @@
                             <div><h3 class="font-bold text-gray-800 text-sm">真实知识关系图谱</h3><p id="knowledgeGraphMeta" class="mt-1 text-xs text-gray-500">正在加载故障、部件、设备与处理动作关系...</p></div>
                             <div class="flex gap-2"><input id="knowledgeGraphKeyword" class="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-blue-400" placeholder="筛选设备、故障、部件"><button id="refreshKnowledgeGraphBtn" class="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-600">查询图谱</button></div>
                         </div>
-                        <div id="knowledgeGraphChart" class="mt-3 h-80 w-full"></div>
+                        <div class="knowledge-graph-shell relative mt-3 h-[540px] min-h-[480px] w-full overflow-hidden rounded-lg border border-[#e5e5df] bg-[#fbfbf9]">
+                            <div id="knowledgeGraphChart" class="h-full w-full" role="img" aria-label="真实知识关系图谱" aria-busy="true"></div>
+                            <div id="knowledgeGraphState" class="absolute inset-0 flex items-center justify-center bg-[#fbfbf9]/95 px-6 text-center text-xs text-[#777770]" data-state="loading" aria-live="polite">正在加载已审核文档的真实知识关系……</div>
+                        </div>
+                        <p id="knowledgeGraphLegend" class="mt-2 text-[11px] text-[#8a8a83]">圆点 = 文档、设备、故障、部件、动作；悬停或选中节点后显示相邻关系。</p>
                     </div>
                 </div>
             </div>
 
-            <div class="knowledge-side-panel flex flex-col gap-4 shrink-0">
-                
-                <div id="knowledge-chat" class="knowledge-chat-card bg-white rounded-xl shadow-sm flex flex-col border border-gray-100 flex-1 overflow-hidden">
-                    <div class="h-14 border-b border-gray-100 flex items-center justify-between px-4 bg-gray-50/50">
-                        <div class="flex items-center gap-2">
-                            <div class="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold shadow-sm"><i class="fa-solid fa-robot"></i></div>
-                            <span class="font-bold text-gray-800">智能知识助手</span>
-                            <span class="flex items-center text-[10px] text-green-600 bg-green-50 px-2 py-0.5 rounded-full border border-green-200"><span class="w-1.5 h-1.5 bg-green-500 rounded-full mr-1"></span>已连接知识库</span>
-                        </div>
-                        <span class="text-[11px] text-gray-400">基于知识库回答</span>
-                    </div>
-
-                    <div id="knowledgeChatMessages" class="flex-1 overflow-y-auto p-4 space-y-4 ai-chat-bg text-sm">
-                        <div class="flex items-start gap-3">
-                                <div class="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0 mt-1 shadow-sm">智</div>
-                            <div class="chat-welcome-card border border-blue-100 text-gray-700 px-4 py-3 rounded-2xl rounded-tl-none shadow-sm max-w-[92%]">
-                                <p class="font-bold text-gray-900 mb-1">你好，我可以读取知识库内容并辅助排查问题。</p>
-                                <p class="text-xs leading-5 text-gray-600">请输入设备名称、故障现象、工单编号，或直接描述现场情况。我会先检索知识库，再给出原因判断、排查步骤和可引用的知识原文。</p>
-                                <div class="mt-3 grid grid-cols-1 gap-2 text-[11px] text-blue-700">
-                                    <button data-kb-chat-action="quick" class="text-left bg-white/70 border border-blue-100 rounded-lg px-3 py-2 hover:bg-blue-50 transition"><i class="fa-solid fa-magnifying-glass mr-1"></i> 摩托车发动机火花塞间隙和安装扭矩是多少？</button>
-                                    <button data-kb-chat-action="recommend" class="text-left bg-white/70 border border-blue-100 rounded-lg px-3 py-2 hover:bg-blue-50 transition"><i class="fa-solid fa-lightbulb mr-1"></i> 摩托车发动机进排气门间隙标准是多少？</button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="p-3 bg-white border-t border-gray-100 shrink-0">
-                        <div class="flex space-x-2 mb-2 overflow-x-auto pb-1 scrollbar-hide">
-                            <button data-kb-chat-action="quick" class="whitespace-nowrap text-[11px] text-blue-600 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded border border-blue-100 transition"><i class="fa-solid fa-bolt"></i> 快速提问</button>
-                            <button data-kb-chat-action="summary" class="whitespace-nowrap text-[11px] text-blue-600 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded border border-blue-100 transition"><i class="fa-solid fa-pen-nib"></i> 生成知识摘要</button>
-                            <button data-kb-chat-action="order" class="whitespace-nowrap text-[11px] text-blue-600 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded border border-blue-100 transition"><i class="fa-solid fa-clipboard-check"></i> 引用到工单</button>
-                            <button data-kb-chat-action="recommend" class="whitespace-nowrap text-[11px] text-blue-600 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded border border-blue-100 transition"><i class="fa-solid fa-lightbulb"></i> 相关知识推荐</button>
-                        </div>
-                        
-                        <div class="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-xl p-2 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100 transition">
-                            <input id="knowledgeChatInput" type="text" class="flex-1 bg-transparent text-sm text-gray-700 outline-none px-2 min-w-0" placeholder="请输入设备问题、故障现象或工单编号...">
-                            <button id="knowledgeVoiceBtn" class="text-gray-400 hover:text-blue-500 px-1.5 shrink-0" title="语音输入"><i class="fa-solid fa-microphone"></i></button>
-                            <button id="knowledgeChatAttachBtn" class="text-gray-400 hover:text-blue-500 px-1.5 shrink-0" title="上传附件"><i class="fa-solid fa-paperclip"></i></button>
-                            <button id="knowledgeChatSendBtn" class="bg-blue-600 hover:bg-blue-700 text-white w-9 h-9 rounded-lg shrink-0 flex items-center justify-center transition shadow-sm" title="发送"><i class="fa-solid fa-paper-plane"></i></button>
-                        </div>
-                    </div>
-                </div>
-
-            </div>
         </main>
   </div>
 </template>
@@ -429,7 +395,6 @@ import legacy_knowledge_base_data_js from '@/legacy/scripts/knowledge-base-data.
 import legacy_knowledge_search_service_js from '@/legacy/scripts/knowledge-search-service.js?raw'
 import legacy_image_recognition_service_js from '@/legacy/scripts/image-recognition-service.js?raw'
 import legacy_multimodal_search_panel_js from '@/legacy/scripts/multimodal-search-panel.js?raw'
-import legacy_knowledge_chat_assistant_js from '@/legacy/scripts/knowledge-chat-assistant.js?raw'
 import legacy_api_interface_js from '@/legacy/scripts/api-interface.js?raw'
 import legacy_notification_center_js from '@/legacy/scripts/notification-center.js?raw'
 import legacy_interactive_js from '@/legacy/scripts/interactive.js?raw'
@@ -910,12 +875,11 @@ const legacyScripts = [
   { name: "cdn-compat.js", source: legacy_cdn_compat_js },
   { name: "chart-data.js", source: legacy_chart_data_js },
   { name: "UserKnowledgeCompleteView-inline-3.js", source: "tailwind.config = {\r\n            theme: {\r\n                extend: {\r\n                    colors: {\r\n                        primary: '#16428c', \r\n                        secondary: '#3b82f6', \r\n                        bgGray: '#f0f2f5',\r\n                    }\r\n                }\r\n            }\r\n        }" },
-  { name: "UserKnowledgeCompleteView-inline-4.js", source: "document.addEventListener('DOMContentLoaded', function() {\r\n            const chartData = window.MaintenanceChartData;\r\n            const hitTrend = chartData.knowledgeHitTrend();\r\n            const graph = chartData.knowledgeGraph();\r\n            const knowledgeItems = chartData.knowledgeItems;\r\n            const searchLogs = chartData.searchLogs;\r\n            const typeDistribution = chartData.knowledgeTypeDistribution();\r\n            const formatNumber = value => Number(value || 0).toLocaleString('zh-CN');\r\n            const byId = id => document.getElementById(id);\r\n            const setText = (id, value) => { const el = byId(id); if (el) el.textContent = value; };\r\n            const escapeHtml = value => String(value).replace(/[&<>\"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[char]));\r\n            const setHtml = (id, value) => { const el = byId(id); if (el) el.innerHTML = value; };\r\n            const totalQueries = searchLogs.reduce((sum, item) => sum + item.queries, 0);\r\n            const totalHits = searchLogs.reduce((sum, item) => sum + item.hits, 0);\r\n            const caseCount = knowledgeItems.filter(item => item.type.includes('案例')).length;\r\n            const guideCount = knowledgeItems.filter(item => /流程|手册|规范|指引/.test(item.type + item.title)).length;\r\n            const averageHitRate = totalQueries ? Math.round((totalHits / totalQueries) * 1000) / 10 : 0;\r\n\r\n            setText('kb-total', formatNumber(knowledgeItems.length));\r\n            setText('kb-case-count', formatNumber(caseCount));\r\n            setText('kb-guide-count', formatNumber(guideCount));\r\n            setText('kb-week-query', formatNumber(totalQueries));\r\n            setText('kb-hit-rate', averageHitRate.toFixed(1));\r\n            setText('kb-total-basis', `依据 ${knowledgeItems.length} 条知识记录`);\r\n            setText('kb-case-basis', `类型包含“案例”共 ${caseCount} 条`);\r\n            setText('kb-guide-basis', `流程/手册/规范类共 ${guideCount} 条`);\r\n            setText('kb-week-query-basis', `近 7 日检索 ${totalQueries} 次`);\r\n            setText('kb-hit-basis', `${totalHits}/${totalQueries} 次检索命中`);\r\n\r\n            setHtml('knowledge-category-list', typeDistribution.map((item, index) => `\r\n                <li class=\"flex justify-between items-center p-2 ${index === 0 ? 'bg-blue-50 text-blue-600 font-medium' : 'hover:bg-blue-50 hover:text-blue-600'} rounded cursor-pointer transition\">\r\n                    <span class=\"flex items-center gap-2\"><i class=\"${index === 0 ? 'fa-solid fa-folder-open text-blue-500' : 'fa-regular fa-folder text-gray-400'}\"></i> ${escapeHtml(item.name)}</span>\r\n                    <span class=\"text-xs ${index === 0 ? 'text-blue-400' : 'text-gray-400'}\">${formatNumber(item.value)}</span>\r\n                </li>\r\n            `).join(''));\r\n\r\n            const spaceItems = Object.entries(chartData.countBy(knowledgeItems, 'deviceType'))\r\n                .map(([name, value]) => ({ name, value }))\r\n                .sort((a, b) => b.value - a.value);\r\n            setHtml('knowledge-space-list', spaceItems.map(item => `\r\n                <li class=\"flex justify-between items-center p-2 hover:bg-gray-50 rounded cursor-pointer\">\r\n                    <span class=\"flex items-center gap-2\"><i class=\"fa-solid fa-hard-drive text-blue-500\"></i> ${escapeHtml(item.name)}库</span>\r\n                    <div class=\"flex items-center gap-2\">\r\n                        <span class=\"text-xs text-gray-400\">${formatNumber(item.value)}</span>\r\n                        <span class=\"w-1.5 h-1.5 rounded-full bg-green-500\"></span>\r\n                        <span class=\"text-[10px] text-gray-400\">数据内</span>\r\n                    </div>\r\n                </li>\r\n            `).join(''));\r\n\r\n            // 1. 命中率趋势折线图\r\n            var hitRateChart = echarts.init(document.getElementById('hit-rate-chart'));\r\n            hitRateChart.setOption({\r\n                grid: { top: 20, bottom: 20, left: 30, right: 10 },\r\n                xAxis: { type: 'category', data: hitTrend.days, axisLine: { lineStyle: { color: '#e5e7eb' } }, axisLabel: { color: '#9ca3af', fontSize: 10 } },\r\n                yAxis: { type: 'value', min: 0, max: 100, axisLabel: { formatter: '{value}%', color: '#9ca3af', fontSize: 10 }, splitLine: { lineStyle: { type: 'dashed', color: '#f3f4f6' } } },\r\n                series: [\r\n                    { name: '命中率', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, itemStyle: { color: '#3b82f6' }, data: hitTrend.hitRate },\r\n                    { name: '无结果率', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, itemStyle: { color: '#10b981' }, data: hitTrend.missRate }\r\n                ]\r\n            });\r\n\r\n            // 窗口自适应\r\n            window.addEventListener('resize', function() {\r\n                hitRateChart.resize();\r\n            });\r\n        });" },
+  { name: "UserKnowledgeCompleteView-inline-4.js", source: "document.addEventListener('DOMContentLoaded', function() {\r\n            const chartData = window.MaintenanceChartData;\r\n            const hitTrend = chartData.knowledgeHitTrend();\r\n            const knowledgeItems = chartData.knowledgeItems;\r\n            const searchLogs = chartData.searchLogs;\r\n            const typeDistribution = chartData.knowledgeTypeDistribution();\r\n            const formatNumber = value => Number(value || 0).toLocaleString('zh-CN');\r\n            const byId = id => document.getElementById(id);\r\n            const setText = (id, value) => { const el = byId(id); if (el) el.textContent = value; };\r\n            const escapeHtml = value => String(value).replace(/[&<>\"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[char]));\r\n            const setHtml = (id, value) => { const el = byId(id); if (el) el.innerHTML = value; };\r\n            const totalQueries = searchLogs.reduce((sum, item) => sum + item.queries, 0);\r\n            const totalHits = searchLogs.reduce((sum, item) => sum + item.hits, 0);\r\n            const caseCount = knowledgeItems.filter(item => item.type.includes('案例')).length;\r\n            const guideCount = knowledgeItems.filter(item => /流程|手册|规范|指引/.test(item.type + item.title)).length;\r\n            const averageHitRate = totalQueries ? Math.round((totalHits / totalQueries) * 1000) / 10 : 0;\r\n\r\n            setText('kb-total', formatNumber(knowledgeItems.length));\r\n            setText('kb-case-count', formatNumber(caseCount));\r\n            setText('kb-guide-count', formatNumber(guideCount));\r\n            setText('kb-week-query', formatNumber(totalQueries));\r\n            setText('kb-hit-rate', averageHitRate.toFixed(1));\r\n            setText('kb-total-basis', `依据 ${knowledgeItems.length} 条知识记录`);\r\n            setText('kb-case-basis', `类型包含“案例”共 ${caseCount} 条`);\r\n            setText('kb-guide-basis', `流程/手册/规范类共 ${guideCount} 条`);\r\n            setText('kb-week-query-basis', `近 7 日检索 ${totalQueries} 次`);\r\n            setText('kb-hit-basis', `${totalHits}/${totalQueries} 次检索命中`);\r\n\r\n            setHtml('knowledge-category-list', typeDistribution.map((item, index) => `\r\n                <li class=\"flex justify-between items-center p-2 ${index === 0 ? 'bg-blue-50 text-blue-600 font-medium' : 'hover:bg-blue-50 hover:text-blue-600'} rounded cursor-pointer transition\">\r\n                    <span class=\"flex items-center gap-2\"><i class=\"${index === 0 ? 'fa-solid fa-folder-open text-blue-500' : 'fa-regular fa-folder text-gray-400'}\"></i> ${escapeHtml(item.name)}</span>\r\n                    <span class=\"text-xs ${index === 0 ? 'text-blue-400' : 'text-gray-400'}\">${formatNumber(item.value)}</span>\r\n                </li>\r\n            `).join(''));\r\n\r\n            const spaceItems = Object.entries(chartData.countBy(knowledgeItems, 'deviceType'))\r\n                .map(([name, value]) => ({ name, value }))\r\n                .sort((a, b) => b.value - a.value);\r\n            setHtml('knowledge-space-list', spaceItems.map(item => `\r\n                <li class=\"flex justify-between items-center p-2 hover:bg-gray-50 rounded cursor-pointer\">\r\n                    <span class=\"flex items-center gap-2\"><i class=\"fa-solid fa-hard-drive text-blue-500\"></i> ${escapeHtml(item.name)}库</span>\r\n                    <div class=\"flex items-center gap-2\">\r\n                        <span class=\"text-xs text-gray-400\">${formatNumber(item.value)}</span>\r\n                        <span class=\"w-1.5 h-1.5 rounded-full bg-green-500\"></span>\r\n                        <span class=\"text-[10px] text-gray-400\">数据内</span>\r\n                    </div>\r\n                </li>\r\n            `).join(''));\r\n\r\n            // 1. 命中率趋势折线图\r\n            var hitRateChart = echarts.init(document.getElementById('hit-rate-chart'));\r\n            hitRateChart.setOption({\r\n                grid: { top: 20, bottom: 20, left: 30, right: 10 },\r\n                xAxis: { type: 'category', data: hitTrend.days, axisLine: { lineStyle: { color: '#e5e7eb' } }, axisLabel: { color: '#9ca3af', fontSize: 10 } },\r\n                yAxis: { type: 'value', min: 0, max: 100, axisLabel: { formatter: '{value}%', color: '#9ca3af', fontSize: 10 }, splitLine: { lineStyle: { type: 'dashed', color: '#f3f4f6' } } },\r\n                series: [\r\n                    { name: '命中率', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, itemStyle: { color: '#3b82f6' }, data: hitTrend.hitRate },\r\n                    { name: '无结果率', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, itemStyle: { color: '#10b981' }, data: hitTrend.missRate }\r\n                ]\r\n            });\r\n\r\n            // 窗口自适应\r\n            window.addEventListener('resize', function() {\r\n                hitRateChart.resize();\r\n            });\r\n        });" },
   { name: "knowledge-base-data.js", source: legacy_knowledge_base_data_js },
   { name: "knowledge-search-service.js", source: legacy_knowledge_search_service_js },
   { name: "image-recognition-service.js", source: legacy_image_recognition_service_js },
   { name: "multimodal-search-panel.js", source: legacy_multimodal_search_panel_js },
-  { name: "knowledge-chat-assistant.js", source: legacy_knowledge_chat_assistant_js },
   { name: "api-interface.js", source: legacy_api_interface_js },
   { name: "notification-center.js", source: legacy_notification_center_js },
   { name: "user-knowledge-governance.js", source: userKnowledgeGovernanceScript },
@@ -923,6 +887,14 @@ const legacyScripts = [
   { name: "interactive.js", source: legacy_interactive_js },
   { name: "knowledge-graph-controller.js", source: legacy_knowledge_graph_controller_js }
 ]
+
+async function refreshKnowledgePageData() {
+  const graphController = (window as Window & {
+    KnowledgeGraphController?: { load?: () => Promise<void> }
+  }).KnowledgeGraphController
+  await refreshKnowledgeClassification()
+  await graphController?.load?.()
+}
 
 onMounted(() => {
   cleanupLegacyNavigation = installLegacyNavigation(router)
@@ -942,10 +914,13 @@ onMounted(() => {
   window.setTimeout(refreshKnowledgeClassification, 400)
 })
 
-useAutoRefresh(() => window.location.reload(), { intervalMs: 60_000 })
+useAutoRefresh(refreshKnowledgePageData, { intervalMs: 60_000 })
 
 onBeforeUnmount(() => {
   document.querySelector<HTMLElement>('.legacy-static-page')?.removeEventListener('click', handleKnowledgeExampleClick)
+  ;(window as Window & {
+    KnowledgeGraphController?: { dispose?: () => void }
+  }).KnowledgeGraphController?.dispose?.()
   cleanupLegacyNavigation?.()
   cleanupKnowledgeSearch?.()
 })
@@ -956,7 +931,6 @@ onBeforeUnmount(() => {
         ::-webkit-scrollbar { width: 6px; height: 6px; }
         ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 4px; }
         ::-webkit-scrollbar-track { background: transparent; }
-        .ai-chat-bg { background: linear-gradient(180deg, #f8faff 0%, #ffffff 100%); }
         .search-bg { background: linear-gradient(to right, #ffffff 50%, #f0f7ff 100%); }
         .knowledge-result-link:focus-visible { outline: 2px solid #2563eb; outline-offset: 3px; border-radius: 8px; }
         .search-field-error { border-color: #fca5a5 !important; box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.12); }
@@ -970,21 +944,9 @@ onBeforeUnmount(() => {
         }
         .knowledge-layout { min-height: 0; }
         .knowledge-main-column { min-width: 0; }
-        .knowledge-side-panel {
-            width: min(440px, 34vw);
-            min-width: 400px;
-            min-height: 0;
-        }
-        .knowledge-chat-card { min-height: 0; }
-        .chat-welcome-card {
-            background:
-                linear-gradient(135deg, rgba(37, 99, 235, 0.08), rgba(20, 184, 166, 0.05)),
-                #ffffff;
-        }
         @media (max-width: 1180px) {
             .knowledge-layout { overflow-y: auto; flex-direction: column; }
             .knowledge-main-column { overflow: visible; }
-            .knowledge-side-panel { width: 100%; min-width: 0; min-height: 620px; }
             .knowledge-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
             .knowledge-browser-grid { grid-template-columns: minmax(0, 1fr) !important; }
             .knowledge-browser-grid > * { grid-column: 1 / -1 !important; }

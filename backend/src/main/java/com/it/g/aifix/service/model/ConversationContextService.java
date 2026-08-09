@@ -12,6 +12,8 @@ import com.it.g.aifix.mapper.ChatMessageMapper;
 import com.it.g.aifix.mapper.ChatSessionMapper;
 import com.it.g.aifix.security.UserContextHolder;
 import com.it.g.aifix.service.PromptTemplateService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,7 +30,8 @@ import java.util.UUID;
 @Service
 public class ConversationContextService {
 
-    private static final int MAX_HISTORY_MESSAGES = 10;
+    private static final int DEFAULT_MAX_HISTORY_TOKENS = 3000;
+    private static final int DEFAULT_HISTORY_FETCH_LIMIT = 50;
     private static final String FALLBACK_SYSTEM_PROMPT = "你是设备检修知识检索与问答系统的专业助手，回答要简洁、准确、可执行。";
     private static final String FALLBACK_DEFAULT_PROMPT = "请结合当前设备故障现象给出诊断建议。";
     private static final String SESSION_MODE_CHAT = "CHAT";
@@ -43,6 +46,25 @@ public class ConversationContextService {
     private final ChatMessageMapper chatMessageMapper;
     private final ObjectMapper objectMapper;
     private final PromptTemplateService promptTemplateService;
+    private final int maxHistoryTokens;
+    private final int historyFetchLimit;
+
+    @Autowired
+    public ConversationContextService(
+            ChatSessionMapper chatSessionMapper,
+            ChatMessageMapper chatMessageMapper,
+            ObjectMapper objectMapper,
+            PromptTemplateService promptTemplateService,
+            @Value("${aifix.conversation.max-history-tokens:3000}") int maxHistoryTokens,
+            @Value("${aifix.conversation.history-fetch-limit:50}") int historyFetchLimit
+    ) {
+        this.chatSessionMapper = chatSessionMapper;
+        this.chatMessageMapper = chatMessageMapper;
+        this.objectMapper = objectMapper;
+        this.promptTemplateService = promptTemplateService;
+        this.maxHistoryTokens = Math.max(256, maxHistoryTokens);
+        this.historyFetchLimit = Math.max(10, Math.min(200, historyFetchLimit));
+    }
 
     public ConversationContextService(
             ChatSessionMapper chatSessionMapper,
@@ -50,10 +72,8 @@ public class ConversationContextService {
             ObjectMapper objectMapper,
             PromptTemplateService promptTemplateService
     ) {
-        this.chatSessionMapper = chatSessionMapper;
-        this.chatMessageMapper = chatMessageMapper;
-        this.objectMapper = objectMapper;
-        this.promptTemplateService = promptTemplateService;
+        this(chatSessionMapper, chatMessageMapper, objectMapper, promptTemplateService,
+                DEFAULT_MAX_HISTORY_TOKENS, DEFAULT_HISTORY_FETCH_LIMIT);
     }
 
     public List<Map<String, String>> buildMessages(String conversationId, String prompt) {
@@ -118,7 +138,21 @@ public class ConversationContextService {
         Long userId = UserContextHolder.get().userId();
         ChatSession session = getSessionOrThrow(context.conversationId(), userId);
         String metadataJson = buildRagMetadata("assistant", modelName, streamed, retrievalResponse);
-        persistMessage(session.getConversationId(), userId, context.assistantMessageId(), ROLE_ASSISTANT, normalizedAnswer, CONTENT_TYPE_TEXT, modelName, context.userMessageId(), metadataJson);
+        persistAssistantMessage(session.getConversationId(), userId, context.assistantMessageId(), normalizedAnswer,
+                modelName, context.userMessageId(), metadataJson);
+        touchSession(session);
+    }
+
+    @Transactional
+    public void persistPartialTurn(ChatTurnContext context, String answer, String modelName, boolean streamed,
+                                   HybridRetrievalResponse retrievalResponse) {
+        if (context == null || answer == null || answer.isBlank()) {
+            return;
+        }
+        Long userId = UserContextHolder.get().userId();
+        ChatSession session = getSessionOrThrow(context.conversationId(), userId);
+        persistAssistantMessage(session.getConversationId(), userId, context.assistantMessageId(), answer,
+                modelName, context.userMessageId(), buildRagMetadata("assistant", modelName, streamed, retrievalResponse));
         touchSession(session);
     }
 
@@ -184,9 +218,33 @@ public class ConversationContextService {
                 .eq(ChatMessage::getConversationId, conversationId)
                 .eq(ChatMessage::getDeleted, 0)
                 .orderByDesc(ChatMessage::getId)
-                .last("LIMIT " + MAX_HISTORY_MESSAGES));
+                .last("LIMIT " + historyFetchLimit));
+        if (recentMessages == null || recentMessages.isEmpty()) {
+            return List.of();
+        }
         Collections.reverse(recentMessages);
-        return recentMessages;
+        List<ChatMessage> selected = new ArrayList<>();
+        int tokens = 0;
+        for (int index = recentMessages.size() - 1; index >= 0; index--) {
+            ChatMessage message = recentMessages.get(index);
+            int messageTokens = estimateTokens(message.getContent());
+            if (!selected.isEmpty() && tokens + messageTokens > maxHistoryTokens) {
+                break;
+            }
+            selected.add(0, message);
+            tokens += messageTokens;
+        }
+        while (!selected.isEmpty() && !ROLE_USER.equals(selected.get(0).getRole())) {
+            selected.remove(0);
+        }
+        return selected;
+    }
+
+    private int estimateTokens(String content) {
+        if (content == null || content.isBlank()) {
+            return 1;
+        }
+        return Math.max(1, (content.length() + 1) / 2);
     }
 
     private void persistMessage(
@@ -213,6 +271,31 @@ public class ConversationContextService {
         message.setCreatedAt(LocalDateTime.now());
         message.setDeleted(0);
         chatMessageMapper.insert(message);
+    }
+
+    private void persistAssistantMessage(
+            String conversationId,
+            Long userId,
+            String messageId,
+            String content,
+            String modelName,
+            String parentMessageId,
+            String metadataJson
+    ) {
+        ChatMessage existing = chatMessageMapper.selectOne(new LambdaQueryWrapper<ChatMessage>()
+                .eq(ChatMessage::getMessageId, messageId)
+                .eq(ChatMessage::getDeleted, 0)
+                .last("LIMIT 1"));
+        if (existing == null) {
+            persistMessage(conversationId, userId, messageId, ROLE_ASSISTANT, content, CONTENT_TYPE_TEXT,
+                    modelName, parentMessageId, metadataJson);
+            return;
+        }
+        existing.setContent(content);
+        existing.setModelName(modelName);
+        existing.setParentMessageId(parentMessageId);
+        existing.setMetadataJson(metadataJson);
+        chatMessageMapper.updateById(existing);
     }
 
     private void touchSession(ChatSession session) {

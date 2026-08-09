@@ -64,11 +64,11 @@ class AgentOrchestratorServiceTest {
                         KnowledgeSearchAgentTool.TOOL_NAME,
                         DeviceLookupAgentTool.TOOL_NAME,
                         SopLookupAgentTool.TOOL_NAME,
-                        WorkOrderSubmitAgentTool.TOOL_NAME,
-                        null
+                        null,
+                        WorkOrderSubmitAgentTool.TOOL_NAME
                 );
         assertThat(latestStepStatuses(fixture.stepUpdates).values())
-                .containsExactly("SUCCESS", "SUCCESS", "SUCCESS", "WAITING_CONFIRMATION", "SUCCESS");
+                .containsExactly("SUCCESS", "SUCCESS", "SUCCESS", "SUCCESS", "WAITING_CONFIRMATION");
         assertThat(fixture.runUpdates.get(fixture.runUpdates.size() - 1).getStatus()).isEqualTo("WAITING_CONFIRMATION");
 
         Map<String, Object> output = readMap(response.outputJson());
@@ -110,8 +110,8 @@ class AgentOrchestratorServiceTest {
         assertThat(failedStep.getErrorMessage().length()).isLessThanOrEqualTo(500);
         assertThat(latestSteps.get(2).getStatus()).isEqualTo("SUCCESS");
         assertThat(latestSteps.get(3).getStatus()).isEqualTo("SUCCESS");
-        assertThat(latestSteps.get(4).getStatus()).isEqualTo("WAITING_CONFIRMATION");
-        assertThat(latestSteps.get(5).getStatus()).isEqualTo("SUCCESS");
+        assertThat(latestSteps.get(4).getStatus()).isEqualTo("SUCCESS");
+        assertThat(latestSteps.get(5).getStatus()).isEqualTo("WAITING_CONFIRMATION");
     }
 
     @Test

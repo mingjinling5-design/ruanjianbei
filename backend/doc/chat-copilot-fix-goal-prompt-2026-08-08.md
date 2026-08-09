@@ -62,7 +62,7 @@
 【通用要求】
 - 只改前端（frontend/ 下文件），**禁止改后端任何文件**（当前有其他 agent 在并行修改后端 HybridRetrievalService/RagOrchestratorService，工作区有它们的未提交改动，不要触碰、不要 git add 它们的文件）。
 - commit 前：git status 确认只暂存自己的文件；git fetch && git pull --rebase origin frontend（若因他人未提交改动导致 rebase 失败，直接跳过 rebase 正常 push 即可）；push origin frontend。
-- 每期验证需真实跑通：本地 docker 后端已运行（http://127.0.0.1:18080），前端 npm run dev 或构建产物联调；模型链路（embedding/rerank 走 https://***REMOVED***:31780 网关、chat/vision 走 opencode.ai）已就绪，不用动。
+- 每期验证需真实跑通：本地 docker 后端已运行（http://127.0.0.1:8080），前端 npm run dev 或构建产物联调；模型链路（embedding/rerank 走 https://***REMOVED***:31780 网关、chat/vision 走 opencode.ai）已就绪，不用动。
 - 任何与上述背景不符的发现（如后端 ChatRequest 实际不支持 imageUrls、反馈接口字段变更），先停下汇报，不自行绕道。
 ```
 

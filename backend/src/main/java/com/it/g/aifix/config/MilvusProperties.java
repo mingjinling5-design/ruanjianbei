@@ -53,7 +53,7 @@ public record MilvusProperties(
 
     public String resolvedVisualImageCollection() {
         return visualImageCollection == null || visualImageCollection.isBlank()
-                ? "aifix_knowledge_images_visual_1024"
+                ? "aifix_knowledge_images_visual_512"
                 : visualImageCollection;
     }
 

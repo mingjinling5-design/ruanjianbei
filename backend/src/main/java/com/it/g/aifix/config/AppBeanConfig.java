@@ -2,13 +2,20 @@ package com.it.g.aifix.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.concurrent.Executor;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Configuration
 public class AppBeanConfig {
@@ -40,6 +47,7 @@ public class AppBeanConfig {
      * 线程数由 aifix.task.concurrency (AIFIX_TASK_CONCURRENCY) 控制，默认 4。
      */
     @Bean(name = "aifixTaskExecutor")
+    @Primary
     public Executor aifixTaskExecutor(AiTaskProperties properties) {
         int concurrency = properties.resolvedConcurrency();
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
@@ -51,5 +59,67 @@ public class AppBeanConfig {
         executor.setAwaitTerminationSeconds(30);
         executor.initialize();
         return executor;
+    }
+
+    @Bean(name = "agentRunExecutor")
+    public Executor agentRunExecutor(
+            @Value("${aifix.agent.executor.core-size:6}") int coreSize,
+            @Value("${aifix.agent.executor.max-size:8}") int maxSize,
+            @Value("${aifix.agent.executor.queue-capacity:100}") int queueCapacity
+    ) {
+        return boundedExecutor(coreSize, maxSize, queueCapacity, "agent-run-");
+    }
+
+    @Bean(name = "chatStreamExecutor")
+    public Executor chatStreamExecutor(
+            @Value("${aifix.chat-stream.executor.core-size:6}") int coreSize,
+            @Value("${aifix.chat-stream.executor.max-size:8}") int maxSize,
+            @Value("${aifix.chat-stream.executor.queue-capacity:100}") int queueCapacity
+    ) {
+        return boundedExecutor(coreSize, maxSize, queueCapacity, "chat-stream-");
+    }
+
+    @Bean(name = "imageInsightExecutor")
+    public Executor imageInsightExecutor(
+            @Value("${aifix.image-insight.executor.core-size:4}") int coreSize,
+            @Value("${aifix.image-insight.executor.max-size:4}") int maxSize,
+            @Value("${aifix.image-insight.executor.queue-capacity:20}") int queueCapacity
+    ) {
+        return boundedExecutor(coreSize, maxSize, queueCapacity, "image-insight-");
+    }
+
+    @Bean(name = "sseHeartbeatScheduler", destroyMethod = "shutdownNow")
+    public ScheduledExecutorService sseHeartbeatScheduler(
+            @Value("${aifix.sse.heartbeat.pool-size:2}") int poolSize
+    ) {
+        ScheduledThreadPoolExecutor scheduler = new ScheduledThreadPoolExecutor(
+                Math.max(1, poolSize),
+                namedThreadFactory("sse-heartbeat-")
+        );
+        scheduler.setRemoveOnCancelPolicy(true);
+        return scheduler;
+    }
+
+    private Executor boundedExecutor(int coreSize, int maxSize, int queueCapacity, String threadNamePrefix) {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        int resolvedCore = Math.max(1, coreSize);
+        executor.setCorePoolSize(resolvedCore);
+        executor.setMaxPoolSize(Math.max(resolvedCore, maxSize));
+        executor.setQueueCapacity(Math.max(1, queueCapacity));
+        executor.setThreadNamePrefix(threadNamePrefix);
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+        executor.initialize();
+        return executor;
+    }
+
+    private ThreadFactory namedThreadFactory(String prefix) {
+        AtomicInteger sequence = new AtomicInteger();
+        return runnable -> {
+            Thread thread = new Thread(runnable, prefix + sequence.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        };
     }
 }

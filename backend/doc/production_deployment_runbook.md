@@ -169,7 +169,7 @@ server {
 | `QWEN_EMBEDDING_MODEL` | `text-embedding-v4` | 文本向量模型 |
 | `QWEN_EMBEDDING_DIMENSIONS` | `1024` | 向量维度 |
 | `QWEN_RERANK_MODEL` | `qwen3-rerank` | rerank 模型 |
-| `OPENAI_BASE_URL` | `http://localhost:8317/v1` | OpenAI-compatible 服务地址（如 DeepSeek `https://api.deepseek.com/v1`） |
+| `OPENAI_BASE_URL` | 由部署环境配置 | OpenAI-compatible 服务地址（如 DeepSeek `https://api.deepseek.com/v1`） |
 | `OPENAI_MODEL` | `deepseek-v4-flash` | OpenAI-compatible 聊天模型名 |
 | `OPENAI_API_KEY` | 空 | OpenAI-compatible 服务 API Key |
 | `OPENAI_TIMEOUT_SECONDS` | `120` | OpenAI-compatible 服务超时（秒） |

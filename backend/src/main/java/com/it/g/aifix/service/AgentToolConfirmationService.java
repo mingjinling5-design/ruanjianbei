@@ -21,6 +21,9 @@ import com.it.g.aifix.mapper.AgentToolConfirmationMapper;
 import com.it.g.aifix.security.AuthPrincipal;
 import com.it.g.aifix.security.UserContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -35,8 +38,10 @@ public class AgentToolConfirmationService {
 
     public static final String STATUS_WAITING_CONFIRMATION = "WAITING_CONFIRMATION";
     public static final String STATUS_CONFIRMED = "CONFIRMED";
+    public static final String STATUS_EXECUTING = "EXECUTING";
     public static final String STATUS_REJECTED = "REJECTED";
     public static final String STATUS_EXECUTION_FAILED = "EXECUTION_FAILED";
+    public static final String STATUS_EXPIRED = "EXPIRED";
 
     private static final String STEP_STATUS_WAITING_CONFIRMATION = "WAITING_CONFIRMATION";
     private static final String STEP_STATUS_SUCCESS = "SUCCESS";
@@ -55,6 +60,24 @@ public class AgentToolConfirmationService {
     private final AgentRunStepMapper agentRunStepMapper;
     private final AgentToolRegistry agentToolRegistry;
     private final ObjectMapper objectMapper;
+    private final long confirmationTtlSeconds;
+
+    @Autowired
+    public AgentToolConfirmationService(
+            AgentToolConfirmationMapper confirmationMapper,
+            AgentRunMapper agentRunMapper,
+            AgentRunStepMapper agentRunStepMapper,
+            AgentToolRegistry agentToolRegistry,
+            ObjectMapper objectMapper,
+            @Value("${aifix.agent.confirmation.ttl-seconds:1800}") long confirmationTtlSeconds
+    ) {
+        this.confirmationMapper = confirmationMapper;
+        this.agentRunMapper = agentRunMapper;
+        this.agentRunStepMapper = agentRunStepMapper;
+        this.agentToolRegistry = agentToolRegistry;
+        this.objectMapper = objectMapper;
+        this.confirmationTtlSeconds = Math.max(60L, confirmationTtlSeconds);
+    }
 
     public AgentToolConfirmationService(
             AgentToolConfirmationMapper confirmationMapper,
@@ -63,11 +86,7 @@ public class AgentToolConfirmationService {
             AgentToolRegistry agentToolRegistry,
             ObjectMapper objectMapper
     ) {
-        this.confirmationMapper = confirmationMapper;
-        this.agentRunMapper = agentRunMapper;
-        this.agentRunStepMapper = agentRunStepMapper;
-        this.agentToolRegistry = agentToolRegistry;
-        this.objectMapper = objectMapper;
+        this(confirmationMapper, agentRunMapper, agentRunStepMapper, agentToolRegistry, objectMapper, 1800L);
     }
 
     @Transactional
@@ -146,6 +165,19 @@ public class AgentToolConfirmationService {
         }
 
         LocalDateTime now = LocalDateTime.now();
+        int claimed = confirmationMapper.claimForExecution(
+                confirmation.getConfirmationId(),
+                STATUS_EXECUTING,
+                principal.userId(),
+                now,
+                now
+        );
+        if (claimed != 1) {
+            throw BusinessException.badRequest("确认记录已被其他请求处理");
+        }
+        confirmation.setStatus(STATUS_EXECUTING);
+        confirmation.setConfirmedBy(principal.userId());
+        confirmation.setConfirmedAt(now);
         AgentToolContext context = new AgentToolContext(
                 principal.userId(),
                 firstRole(principal),
@@ -154,10 +186,13 @@ public class AgentToolConfirmationService {
                 confirmation.getConfirmationId(),
                 Map.of("confirmationId", confirmation.getConfirmationId())
         );
-        AgentToolResult result = tool.execute(context, readRequest(confirmation.getRequestJson()));
+        AgentToolResult result;
+        try {
+            result = tool.execute(context, readRequest(confirmation.getRequestJson()));
+        } catch (Exception exception) {
+            result = AgentToolResult.failure(tool.name(), 500, sanitizeError(exception.getMessage()));
+        }
 
-        confirmation.setConfirmedBy(principal.userId());
-        confirmation.setConfirmedAt(now);
         confirmation.setExecutedAt(now);
         confirmation.setResponseJson(writeJson(result));
         confirmation.setErrorMessage(result.success() ? null : result.message());
@@ -175,9 +210,42 @@ public class AgentToolConfirmationService {
                     now
             );
         }
-        updateRunStatus(run.getRunId(), result.success() ? RUN_STATUS_SUCCEEDED : RUN_STATUS_FAILED,
-                result.success() ? null : result.message());
+        String outputJson = updateRunOutput(run, confirmation, result);
+        String finalStatus = result.success() && noPendingSteps(run.getRunId(), step == null ? null : step.getId())
+                ? RUN_STATUS_SUCCEEDED
+                : result.success() ? RUN_STATUS_WAITING_CONFIRMATION : RUN_STATUS_FAILED;
+        updateRunStatus(run, finalStatus, outputJson, result.success() ? null : result.message());
         return toResponse(confirmation);
+    }
+
+    @Scheduled(
+            initialDelayString = "${aifix.agent.confirmation.expiry-initial-delay-ms:60000}",
+            fixedDelayString = "${aifix.agent.confirmation.expiry-scan-ms:60000}"
+    )
+    @Transactional
+    public void expireStaleConfirmations() {
+        LocalDateTime cutoff = LocalDateTime.now().minusSeconds(confirmationTtlSeconds);
+        List<AgentToolConfirmation> stale = confirmationMapper.selectList(new LambdaQueryWrapper<AgentToolConfirmation>()
+                .eq(AgentToolConfirmation::getDeleted, 0)
+                .eq(AgentToolConfirmation::getStatus, STATUS_WAITING_CONFIRMATION)
+                .lt(AgentToolConfirmation::getCreatedAt, cutoff)
+                .orderByAsc(AgentToolConfirmation::getCreatedAt)
+                .last("LIMIT 100"));
+        for (AgentToolConfirmation confirmation : stale) {
+            LocalDateTime now = LocalDateTime.now();
+            if (confirmationMapper.expireIfWaiting(
+                    confirmation.getConfirmationId(), STATUS_EXPIRED, "确认超时，系统已自动取消", now) != 1) {
+                continue;
+            }
+            AgentRunStep step = agentRunStepMapper.selectById(confirmation.getStepId());
+            if (step != null) {
+                updateStep(step, STEP_STATUS_CANCELLED, writeJson(Map.of(
+                        "confirmationId", confirmation.getConfirmationId(),
+                        "status", STATUS_EXPIRED
+                )), "确认超时，系统已自动取消", now);
+            }
+            updateRunStatus(confirmation.getRunId(), RUN_STATUS_CANCELLED, "确认超时，系统已自动取消");
+        }
     }
 
     @Transactional
@@ -267,6 +335,88 @@ public class AgentToolConfirmationService {
         }
         run.setUpdatedAt(now);
         agentRunMapper.updateById(run);
+    }
+
+    private void updateRunStatus(AgentRun run, String status, String outputJson, String errorMessage) {
+        LocalDateTime now = LocalDateTime.now();
+        run.setStatus(status);
+        run.setOutputJson(outputJson);
+        run.setErrorMessage(errorMessage);
+        if (RUN_STATUS_SUCCEEDED.equals(status) || RUN_STATUS_FAILED.equals(status) || RUN_STATUS_CANCELLED.equals(status)) {
+            run.setFinishedAt(now);
+        }
+        run.setUpdatedAt(now);
+        agentRunMapper.updateById(run);
+    }
+
+    private boolean noPendingSteps(String runId, Long confirmedStepId) {
+        List<AgentRunStep> steps = agentRunStepMapper.selectList(new LambdaQueryWrapper<AgentRunStep>()
+                .eq(AgentRunStep::getRunId, runId)
+                .eq(AgentRunStep::getDeleted, 0));
+        return steps == null || steps.stream().noneMatch(step ->
+                !java.util.Objects.equals(step.getId(), confirmedStepId)
+                        && (STEP_STATUS_WAITING_CONFIRMATION.equals(step.getStatus())
+                        || "CREATED".equals(step.getStatus())
+                        || "RUNNING".equals(step.getStatus())));
+    }
+
+    private String updateRunOutput(AgentRun run, AgentToolConfirmation confirmation, AgentToolResult result) {
+        Map<String, Object> output = readObject(run.getOutputJson());
+        output.put("confirmedConfirmationId", confirmation.getConfirmationId());
+        output.put("pendingConfirmations", pendingConfirmationSummaries(run.getRunId()));
+        output.put("degraded", !result.success());
+        Map<String, Object> confirmationResult = new java.util.LinkedHashMap<>();
+        confirmationResult.put("confirmationId", confirmation.getConfirmationId());
+        confirmationResult.put("toolName", confirmation.getToolName());
+        confirmationResult.put("success", result.success());
+        confirmationResult.put("data", result.data() == null ? Map.of() : result.data());
+        confirmationResult.put("error", result.success() ? "" : sanitizeError(result.message()));
+        output.put("confirmationResult", confirmationResult);
+        if (result.success()) {
+            output.put("summary", String.valueOf(output.getOrDefault("summary", "Agent 已完成分析。"))
+                    .replace("有工具执行待确认，请复核后确认执行。", "待确认工具已执行完成。"));
+        }
+        return writeJson(output);
+    }
+
+    private List<Map<String, Object>> pendingConfirmationSummaries(String runId) {
+        List<AgentToolConfirmation> pending = confirmationMapper.selectList(new LambdaQueryWrapper<AgentToolConfirmation>()
+                .eq(AgentToolConfirmation::getRunId, runId)
+                .eq(AgentToolConfirmation::getDeleted, 0)
+                .eq(AgentToolConfirmation::getStatus, STATUS_WAITING_CONFIRMATION)
+                .orderByAsc(AgentToolConfirmation::getCreatedAt));
+        if (pending == null || pending.isEmpty()) {
+            return List.of();
+        }
+        return pending.stream().map(item -> {
+            Map<String, Object> summary = new java.util.LinkedHashMap<>();
+            summary.put("confirmationId", item.getConfirmationId());
+            summary.put("runId", item.getRunId());
+            summary.put("stepId", item.getStepId());
+            summary.put("toolName", item.getToolName());
+            summary.put("status", item.getStatus());
+            return summary;
+        }).toList();
+    }
+
+    private Map<String, Object> readObject(String json) {
+        if (json == null || json.isBlank()) {
+            return new java.util.LinkedHashMap<>();
+        }
+        try {
+            Map<String, Object> output = objectMapper.readValue(json, MAP_TYPE);
+            return output == null ? new java.util.LinkedHashMap<>() : new java.util.LinkedHashMap<>(output);
+        } catch (JsonProcessingException exception) {
+            return new java.util.LinkedHashMap<>();
+        }
+    }
+
+    private String sanitizeError(String message) {
+        if (message == null || message.isBlank()) {
+            return "写工具执行失败";
+        }
+        String sanitized = message.replaceAll("(?i)(api[-_ ]?key|authorization|bearer|password|secret)\\s*[:=]\\s*[^\\s,;]+", "$1=***");
+        return sanitized.length() > 500 ? sanitized.substring(0, 500) : sanitized;
     }
 
     private Map<String, Object> readRequest(String json) {

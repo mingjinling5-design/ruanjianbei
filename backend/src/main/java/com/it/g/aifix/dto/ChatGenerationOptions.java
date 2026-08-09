@@ -76,6 +76,9 @@ public record ChatGenerationOptions(
             if (evidence == null || evidence.evidenceType() != type) {
                 continue;
             }
+            if (isSupplementalGraphEvidence(evidence)) {
+                continue;
+            }
             String key = type == RagEvidenceType.IMAGE
                     ? "IMAGE:" + nullToString(evidence.imageId())
                     : "TEXT:" + nullToString(evidence.chunkId());
@@ -84,6 +87,11 @@ public record ChatGenerationOptions(
             }
             target.add(evidence);
         }
+    }
+
+    private boolean isSupplementalGraphEvidence(RagEvidence evidence) {
+        return evidence.metadata() != null
+                && "knowledge_graph".equalsIgnoreCase(String.valueOf(evidence.metadata().get("source")));
     }
 
     private List<RagEvidence> mergedEvidencesOfType(RagEvidenceType type) {

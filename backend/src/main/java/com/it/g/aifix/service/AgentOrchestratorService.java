@@ -28,6 +28,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.it.g.aifix.service.PromptTemplateService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,7 +45,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
-import java.util.concurrent.ForkJoinPool;
 import java.util.regex.Pattern;
 
 @Service
@@ -61,6 +61,9 @@ public class AgentOrchestratorService {
     private static final String STATUS_PARTIAL_SUCCESS = "PARTIAL_SUCCESS";
     private static final int MAX_ERROR_LENGTH = 500;
     private static final int MAX_DYNAMIC_PLAN_STEPS = 10;
+    private static final long DEFAULT_STREAM_TIMEOUT_SECONDS = 300L;
+    private static final long DEFAULT_STREAM_POLL_INTERVAL_MILLIS = 1000L;
+    private static final int DEFAULT_MAX_ACTIVE_RUNS_PER_USER = 3;
     private static final DateTimeFormatter RUN_ID_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final Pattern SECRET_PATTERN = Pattern.compile(
             "(?i)(api[-_ ]?key|access[-_ ]?token|authorization|bearer|password|secret)\\s*[:=]\\s*[^\\s,;]+"
@@ -77,6 +80,9 @@ public class AgentOrchestratorService {
     private final Executor agentRunExecutor;
     private final Set<String> validToolNames;
     private final PromptTemplateService promptTemplateService;
+    private final long streamTimeoutMillis;
+    private final long streamPollIntervalMillis;
+    private final int maxActiveRunsPerUser;
 
     @Autowired
     public AgentOrchestratorService(
@@ -86,9 +92,26 @@ public class AgentOrchestratorService {
             AgentToolConfirmationService agentToolConfirmationService,
             LanguageModelService languageModelService,
             ObjectMapper objectMapper,
-            PromptTemplateService promptTemplateService
+            @Qualifier("agentRunExecutor") Executor agentRunExecutor,
+            PromptTemplateService promptTemplateService,
+            @Value("${aifix.agent.stream.timeout-seconds:300}") long streamTimeoutSeconds,
+            @Value("${aifix.agent.stream.poll-interval-ms:1000}") long streamPollIntervalMillis,
+            @Value("${aifix.agent.max-active-runs-per-user:3}") int maxActiveRunsPerUser
     ) {
-        this(agentRunMapper, agentRunStepMapper, agentToolRegistry, agentToolConfirmationService, languageModelService, objectMapper, ForkJoinPool.commonPool(), promptTemplateService);
+        this.agentRunMapper = agentRunMapper;
+        this.agentRunStepMapper = agentRunStepMapper;
+        this.agentToolRegistry = agentToolRegistry;
+        this.agentToolConfirmationService = agentToolConfirmationService;
+        this.languageModelService = languageModelService;
+        this.objectMapper = objectMapper;
+        this.agentRunExecutor = agentRunExecutor == null ? Runnable::run : agentRunExecutor;
+        this.promptTemplateService = promptTemplateService;
+        this.streamTimeoutMillis = Math.max(1L, streamTimeoutSeconds) * 1000L;
+        this.streamPollIntervalMillis = Math.max(100L, streamPollIntervalMillis);
+        this.maxActiveRunsPerUser = Math.max(1, maxActiveRunsPerUser);
+        this.validToolNames = agentToolRegistry.listTools().stream()
+                .map(AgentToolDescriptor::name)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 
     AgentOrchestratorService(
@@ -101,17 +124,10 @@ public class AgentOrchestratorService {
             Executor agentRunExecutor,
             PromptTemplateService promptTemplateService
     ) {
-        this.agentRunMapper = agentRunMapper;
-        this.agentRunStepMapper = agentRunStepMapper;
-        this.agentToolRegistry = agentToolRegistry;
-        this.agentToolConfirmationService = agentToolConfirmationService;
-        this.languageModelService = languageModelService;
-        this.objectMapper = objectMapper;
-        this.agentRunExecutor = agentRunExecutor == null ? ForkJoinPool.commonPool() : agentRunExecutor;
-        this.promptTemplateService = promptTemplateService;
-        this.validToolNames = agentToolRegistry.listTools().stream()
-                .map(AgentToolDescriptor::name)
-                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        this(agentRunMapper, agentRunStepMapper, agentToolRegistry, agentToolConfirmationService,
+                languageModelService, objectMapper, agentRunExecutor, promptTemplateService,
+                DEFAULT_STREAM_TIMEOUT_SECONDS, DEFAULT_STREAM_POLL_INTERVAL_MILLIS,
+                DEFAULT_MAX_ACTIVE_RUNS_PER_USER);
     }
 
     public AgentRunStartResponse createRun(AgentRunCreateRequest request) {
@@ -183,6 +199,13 @@ public class AgentOrchestratorService {
         AgentRunCreateRequest normalized = request == null
                 ? new AgentRunCreateRequest(null, null, null, null, null, List.of(), Map.of())
                 : request;
+        Long activeRuns = agentRunMapper.selectCount(new LambdaQueryWrapper<AgentRun>()
+                .eq(AgentRun::getUserId, userId)
+                .eq(AgentRun::getDeleted, 0)
+                .in(AgentRun::getStatus, List.of(STATUS_CREATED, STATUS_RUNNING, STATUS_WAITING_CONFIRMATION)));
+        if (activeRuns != null && activeRuns >= maxActiveRunsPerUser) {
+            throw BusinessException.badRequest("当前用户已有过多未完成的 Agent run，请先完成或取消旧任务");
+        }
         String runId = generateRunId();
         AgentRun run = insertRun(runId, normalized, userId);
         List<PlannedStep> plan = dynamicPlan(normalized);
@@ -192,6 +215,7 @@ public class AgentOrchestratorService {
     }
 
     private AgentRunStartResponse executeRun(RunExecutionState state, Long userId, String role, AgentRunEventSink sink) {
+        long startedNanos = System.nanoTime();
         AgentRun run = state.run();
         AgentRunCreateRequest normalized = state.request();
         List<PlannedStep> plan = state.plan();
@@ -221,11 +245,15 @@ public class AgentOrchestratorService {
             String outputJson = writeJson(output);
             updateRunStatus(run, status, outputJson, firstError(executions), waitingConfirmation ? null : LocalDateTime.now());
             emitDone(sink, run);
+            log.info("Agent run finished: runId={}, status={}, degraded={}, latencyMs={}",
+                    state.runId(), status, degraded, (System.nanoTime() - startedNanos) / 1_000_000L);
             return new AgentRunStartResponse(state.runId(), status, degraded, outputJson);
         } catch (Exception exception) {
             String error = sanitizeError(exception.getMessage());
             updateRunStatus(run, STATUS_FAILED, null, error, LocalDateTime.now());
             emitError(sink, run.getRunId(), error);
+            log.warn("Agent run failed: runId={}, latencyMs={}, error={}",
+                    state.runId(), (System.nanoTime() - startedNanos) / 1_000_000L, error);
             if (sink != null) {
                 return new AgentRunStartResponse(state.runId(), STATUS_FAILED, true, null);
             }
@@ -294,8 +322,8 @@ public class AgentOrchestratorService {
                 new PlannedStep(1, "TOOL_CALL", KnowledgeSearchAgentTool.TOOL_NAME, knowledgeInput(request)),
                 new PlannedStep(2, "TOOL_CALL", DeviceLookupAgentTool.TOOL_NAME, deviceInput(request)),
                 new PlannedStep(3, "TOOL_CALL", SopLookupAgentTool.TOOL_NAME, sopInput(request, null)),
-                new PlannedStep(4, "TOOL_CALL", WorkOrderSubmitAgentTool.TOOL_NAME, workOrderSubmitInput(request, null)),
-                new PlannedStep(5, "RESULT_SUMMARY", null, Map.of("source", "fixed_backend_plan"))
+                new PlannedStep(4, "RESULT_SUMMARY", null, Map.of("source", "fixed_backend_plan")),
+                new PlannedStep(5, "TOOL_CALL", WorkOrderSubmitAgentTool.TOOL_NAME, workOrderSubmitInput(request, null))
         );
     }
 
@@ -311,14 +339,33 @@ public class AgentOrchestratorService {
             }
             List<PlannedStep> toolSteps = parsePlanFromLlm(request, llmResponse);
             if (toolSteps.isEmpty()) {
+                String retryResponse = languageModelService.chat(null,
+                        planPrompt + "\n上一次输出无法解析。请严格只返回合法 JSON 数组，不要 Markdown 代码块或解释文字。\n");
+                toolSteps = parsePlanFromLlm(request, retryResponse);
+            }
+            if (toolSteps.isEmpty()) {
                 log.warn("动态规划未解析出有效工具步骤，降级为固定计划");
                 return fixedPlan(request);
             }
-            List<PlannedStep> fullPlan = new ArrayList<>(toolSteps);
-            fullPlan.add(new PlannedStep(toolSteps.size() + 1, "RESULT_SUMMARY", null, Map.of("source", "dynamic_llm_plan")));
+            List<PlannedStep> fullPlan = new ArrayList<>();
+            int stepIndex = 1;
+            boolean hasConfirmationTool = toolSteps.stream().anyMatch(step ->
+                    WorkOrderSubmitAgentTool.TOOL_NAME.equals(step.toolName()));
+            for (PlannedStep step : toolSteps) {
+                if (hasConfirmationTool && WorkOrderSubmitAgentTool.TOOL_NAME.equals(step.toolName())) {
+                    continue;
+                }
+                fullPlan.add(new PlannedStep(stepIndex++, step.stepType(), step.toolName(), step.request()));
+            }
+            if (hasConfirmationTool) {
+                fullPlan.add(new PlannedStep(stepIndex++, "RESULT_SUMMARY", null, Map.of("source", "dynamic_llm_plan")));
+                fullPlan.add(new PlannedStep(stepIndex, "TOOL_CALL", WorkOrderSubmitAgentTool.TOOL_NAME, workOrderSubmitInput(request, null)));
+            } else {
+                fullPlan.add(new PlannedStep(stepIndex, "RESULT_SUMMARY", null, Map.of("source", "dynamic_llm_plan")));
+            }
             return fullPlan;
         } catch (Exception e) {
-            log.warn("动态规划失败，降级为固定计划: {}", e.getMessage());
+            log.warn("动态规划失败，降级为固定计划: {}", sanitizeError(e.getMessage()));
             return fixedPlan(request);
         }
     }
@@ -378,7 +425,7 @@ public class AgentOrchestratorService {
             }
             return steps;
         } catch (Exception e) {
-            log.warn("解析 LLM 规划 JSON 失败: {}", e.getMessage());
+            log.warn("解析 LLM 规划 JSON 失败: {}", sanitizeError(e.getMessage()));
             return List.of();
         }
     }
@@ -713,7 +760,7 @@ public class AgentOrchestratorService {
                 continue;
             }
             Object data = extractData(execution.response());
-            String model = findStringDeep(data, "deviceModel");
+            String model = findDeviceModelFromToolOutput(data);
             if (model != null) {
                 return model;
             }
@@ -721,33 +768,30 @@ public class AgentOrchestratorService {
         return null;
     }
 
-    @SuppressWarnings("unchecked")
-    private String findStringDeep(Object value, String key) {
+    private String findDeviceModelFromToolOutput(Object value) {
         if (value == null) {
             return null;
         }
-        Object converted = value;
-        if (!(value instanceof Map<?, ?>) && !(value instanceof Iterable<?>)) {
-            converted = objectMapper.convertValue(value, Object.class);
+        Map<?, ?> output;
+        try {
+            output = value instanceof Map<?, ?> map ? map : objectMapper.convertValue(value, Map.class);
+        } catch (IllegalArgumentException exception) {
+            return null;
         }
-        if (converted instanceof Map<?, ?> map) {
-            Object direct = map.get(key);
-            if (direct != null && !String.valueOf(direct).isBlank()) {
-                return String.valueOf(direct);
-            }
-            for (Object child : map.values()) {
-                String found = findStringDeep(child, key);
-                if (found != null) {
-                    return found;
-                }
-            }
+        String direct = firstNotBlank(output.get("deviceModel") == null ? null : String.valueOf(output.get("deviceModel")), null);
+        if (!direct.isBlank()) {
+            return direct;
         }
-        if (converted instanceof Iterable<?> values) {
-            for (Object child : values) {
-                String found = findStringDeep(child, key);
-                if (found != null) {
-                    return found;
+        Object devices = output.get("devices");
+        if (devices instanceof Iterable<?> iterable) {
+            for (Object device : iterable) {
+                if (device instanceof Map<?, ?> deviceMap) {
+                    String model = firstNotBlank(deviceMap.get("deviceModel") == null ? null : String.valueOf(deviceMap.get("deviceModel")), null);
+                    if (!model.isBlank()) {
+                        return model;
+                    }
                 }
+                break;
             }
         }
         return null;
@@ -784,7 +828,7 @@ public class AgentOrchestratorService {
     }
 
     private void streamPersistedRun(String runId, AuthPrincipal principal, AgentRunEventSink sink) {
-        long deadline = System.currentTimeMillis() + 60_000L;
+        long deadline = System.currentTimeMillis() + streamTimeoutMillis;
         String lastRunStatus = null;
         Map<Integer, String> lastStepStatus = new HashMap<>();
         while (System.currentTimeMillis() <= deadline) {
@@ -824,7 +868,7 @@ public class AgentOrchestratorService {
                 }
                 return;
             }
-            sleepQuietly(1000L);
+            sleepQuietly(streamPollIntervalMillis);
         }
         emitError(sink, runId, "Agent run stream timeout; please query run detail by runId.");
     }

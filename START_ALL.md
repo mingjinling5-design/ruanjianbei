@@ -17,13 +17,13 @@
 .\start.ps1 -SkipPackage          # 跳过 Maven 打包（已构建过时用）
 .\start.ps1 -NoDockerAutoStart    # 不自动拉起 Docker Desktop
 .\start.ps1 -SkipVector           # 跳过 etcd/minio/milvus（已运行时用）
-.\start.ps1 -SkipTunnel           # 跳过模型端点连通性检查（旧开关，保留兼容）
+.\start.ps1 -SkipModelEndpointCheck           # 跳过模型端点连通性检查（旧开关，保留兼容）
 .\start.ps1 -DockerTimeoutSeconds 300 -ServiceTimeoutSeconds 300
 ```
 
 ## 模型网关（frp 单端口）
 
-龙芯 `127.0.0.1:18000` 运行 nginx 模型网关，单 frp 隧道（TCP + 樱花自动 TLS）共享三个模型服务：
+龙芯 `127.0.0.1:18000` 运行 nginx 模型网关，本地通过 frp HTTPS 网关访问三个模型服务：
 
 | 路径 | 后端 |
 |---|---|
@@ -33,7 +33,7 @@
 
 Windows 本地后端通过 `https://***REMOVED***:31780` 访问网关（`OPENAI_EMBEDDING_BASE_URL=https://***REMOVED***:31780/v1`、`AIFIX_AI_RERANK_BASE_URL=https://***REMOVED***:31780`）。`start.ps1` 启动时会检测模型端点连通性并提示。生产（龙芯）后端同机直连 `127.0.0.1:18080/18081`，不走 frp。
 
-> 注：樱花 TCP 隧道带自动 TLS，后端 HttpClient 已支持信任网关证书（trust-all SSLContext，仅影响 OpenAI 兼容模型调用）。
+> 注：frp 网关使用自签 HTTPS 证书，后端 HttpClient 已支持 trust-all SSLContext；本地不需要 SSH 端口转发。
 
 ## 停止
 
@@ -54,7 +54,7 @@ Windows 本地后端通过 `https://***REMOVED***:31780` 访问网关（`OPENAI_
 ## 配置
 
 - 本地环境变量：`backend/.env.local`（存在时优先）或 `backend/.env`，模板见 `backend/.env.example`
-- 模型调用约定：Windows 本地不跑模型，经 SSH 隧道借用龙芯已部署模型（bge-m3 18081 / rerank 18080 / OCR 18082 / 视觉 18083），chat/vision 走 OpenAI 兼容网关（`OPENAI_*` 配置）
+- 模型调用约定：Windows 本地不跑模型，embedding/rerank/视觉经 `https://***REMOVED***:31780` 访问，chat/vision 经 `https://opencode.ai/zen/go/v1` 访问；生产龙芯仍按 `/opt/aifix/shared/aifix.env` 直连本机模型端口
 - 端口：BACKEND_PORT（默认 8080）、FRONTEND_PORT（默认 5173）、MYSQL_PORT（默认 3306）、REDIS_PORT（默认 6379）
 
 ## 龙芯版
@@ -64,5 +64,4 @@ Windows 本地后端通过 `https://***REMOVED***:31780` 访问网关（`OPENAI_
 - **一键启停**：`milvus-loongarch/scripts/start-all-loongarch.sh`（启动 llama 模型服务/OCR/aifix systemd 服务 + etcd/minio/milvus + 端口验证）、`stop-all-loongarch.sh`（停止，`-k` 保留模型服务）。部署位置：龙芯 `/home/vmuser/`，用法 `bash start-all-loongarch.sh`
 - 基础设施（构建）：`milvus-loongarch/scripts/`（build-*.sh / download-models.sh）
 - 应用部署（打包/启动/验证）：`backend/scripts/`（package-loongarch.sh / start-prod.sh / verify-prod.ps1 / verify-loongarch-kylin.sh）
-- Windows 侧 SSH 隧道：`milvus-loongarch/scripts/start-tunnel-windows.ps1`
 - 详细文档：`milvus-loongarch/docs/`

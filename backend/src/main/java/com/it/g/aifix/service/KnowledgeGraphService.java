@@ -19,8 +19,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.text.Normalizer;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -29,6 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * 轻量知识图谱：使用 MySQL 实体/关系表，避免比赛部署环境额外依赖图数据库。
@@ -40,6 +42,7 @@ public class KnowledgeGraphService {
     private static final List<String> FAULT_TERMS = List.of("异响", "振动", "温升", "过热", "漏油", "压力不足", "启动失败", "报警", "短路", "断路", "卡滞", "故障");
     private static final List<String> COMPONENT_TERMS = List.of("轴承", "风扇", "滤网", "传感器", "电机", "变频器", "断路器", "水泵", "阀", "齿轮", "皮带", "线圈", "火花塞", "润滑油");
     private static final List<String> ACTION_TERMS = List.of("检查", "更换", "清理", "紧固", "润滑", "复位", "测试", "校准", "断电", "排气", "复测");
+    private static final List<String> GRAPH_TYPE_ORDER = List.of("DOCUMENT", "DEVICE", "FAULT", "COMPONENT", "ACTION");
 
     private final KnowledgeDocumentMapper documentMapper;
     private final KnowledgeDocumentChunkMapper chunkMapper;
@@ -120,66 +123,255 @@ public class KnowledgeGraphService {
     }
 
     public Map<String, Object> graph(Long documentId, String keyword, Integer limit) {
-        int max = limit == null || limit < 1 ? 100 : Math.min(limit, 500);
-        LambdaQueryWrapper<KnowledgeGraphEntity> wrapper = new LambdaQueryWrapper<KnowledgeGraphEntity>()
-                .eq(KnowledgeGraphEntity::getDeleted, 0)
-                .orderByDesc(KnowledgeGraphEntity::getConfidence)
-                .last("LIMIT " + max);
-        if (documentId != null) wrapper.eq(KnowledgeGraphEntity::getDocumentId, documentId);
-        if (keyword != null && !keyword.isBlank()) {
-            wrapper.and(q -> q.like(KnowledgeGraphEntity::getEntityName, keyword.strip()).or().like(KnowledgeGraphEntity::getNormalizedName, normalize(keyword)));
+        int max = boundedLimit(limit, 100, 500);
+        String cleanKeyword = keyword == null ? "" : keyword.strip();
+        String escapedKeyword = cleanKeyword.isBlank() ? null : escapeLike(cleanKeyword);
+        String normalizedKeyword = cleanKeyword.isBlank() ? null : escapeLike(normalize(cleanKeyword));
+        List<KnowledgeGraphEntity> rawEntities = safeList(entityMapper.selectApprovedEntities(documentId, escapedKeyword, normalizedKeyword));
+        Map<Long, KnowledgeDocument> documents = loadApprovedDocuments(rawEntities.stream()
+                .map(KnowledgeGraphEntity::getDocumentId)
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet()));
+
+        Map<String, GraphNodeAggregate> aggregates = new LinkedHashMap<>();
+        Map<Long, String> entityGroupById = new HashMap<>();
+        for (KnowledgeGraphEntity entity : rawEntities) {
+            if (entity == null || entity.getId() == null || !documents.containsKey(entity.getDocumentId())) continue;
+            String normalizedCandidate = normalize(entity.getNormalizedName());
+            if (normalizedCandidate.isBlank()) normalizedCandidate = normalize(entity.getEntityName());
+            String normalizedName = normalizedCandidate;
+            String groupKey = graphKey(entity.getEntityType(), normalizedName);
+            GraphNodeAggregate aggregate = aggregates.computeIfAbsent(groupKey,
+                    ignored -> new GraphNodeAggregate(groupKey, entity.getEntityType(), normalizedName));
+            aggregate.add(entity, documents.get(entity.getDocumentId()));
+            entityGroupById.put(entity.getId(), groupKey);
         }
-        List<KnowledgeGraphEntity> nodes = entityMapper.selectList(wrapper);
-        Set<Long> ids = nodes.stream().map(KnowledgeGraphEntity::getId).collect(java.util.stream.Collectors.toSet());
-        List<KnowledgeGraphRelation> edges = ids.isEmpty() ? List.of() : relationMapper.selectList(new LambdaQueryWrapper<KnowledgeGraphRelation>()
-                .eq(KnowledgeGraphRelation::getDeleted, 0)
-                .in(KnowledgeGraphRelation::getSubjectEntityId, ids)
-                .in(KnowledgeGraphRelation::getObjectEntityId, ids));
-        List<Map<String, Object>> nodeViews = nodes.stream().map(n -> Map.<String, Object>of("id", n.getId(), "type", n.getEntityType(), "name", n.getEntityName(), "documentId", n.getDocumentId(), "confidence", n.getConfidence())).toList();
-        List<Map<String, Object>> edgeViews = edges.stream().map(e -> Map.<String, Object>of("id", e.getId(), "source", e.getSubjectEntityId(), "target", e.getObjectEntityId(), "predicate", e.getPredicate(), "documentId", e.getDocumentId(), "confidence", e.getConfidence())).toList();
-        return Map.of("nodes", nodeViews, "edges", edgeViews, "totalNodes", nodeViews.size(), "totalEdges", edgeViews.size());
+
+        List<GraphNodeAggregate> selectedNodes = selectWithTypeQuotas(aggregates.values(), max);
+        Set<String> selectedKeys = selectedNodes.stream().map(GraphNodeAggregate::key).collect(java.util.stream.Collectors.toSet());
+        Map<String, GraphEdgeAggregate> edgeAggregates = new LinkedHashMap<>();
+        for (KnowledgeGraphRelation relation : safeList(relationMapper.selectApprovedRelations(documentId))) {
+            String sourceKey = entityGroupById.get(relation.getSubjectEntityId());
+            String targetKey = entityGroupById.get(relation.getObjectEntityId());
+            if (sourceKey == null || targetKey == null || sourceKey.equals(targetKey)
+                    || !selectedKeys.contains(sourceKey) || !selectedKeys.contains(targetKey)) continue;
+            String edgeKey = sourceKey + "|" + relation.getPredicate() + "|" + targetKey;
+            edgeAggregates.computeIfAbsent(edgeKey, ignored -> new GraphEdgeAggregate(edgeKey, sourceKey, targetKey, relation.getPredicate()))
+                    .add(relation, documents.get(relation.getDocumentId()));
+        }
+
+        List<Map<String, Object>> nodeViews = selectedNodes.stream().map(GraphNodeAggregate::toView).toList();
+        List<Map<String, Object>> edgeViews = edgeAggregates.values().stream().map(GraphEdgeAggregate::toView).toList();
+        return Map.of(
+                "nodes", nodeViews,
+                "edges", edgeViews,
+                "totalNodes", nodeViews.size(),
+                "totalEdges", edgeViews.size(),
+                "availableNodes", aggregates.size(),
+                "availableEdges", edgeAggregates.size()
+        );
     }
 
     public List<RagEvidence> searchEvidence(String query, Long deviceId, int limit) {
         String normalizedQuery = normalize(query);
         if (normalizedQuery.isBlank()) return List.of();
-        List<KnowledgeGraphEntity> candidates = entityMapper.selectList(new LambdaQueryWrapper<KnowledgeGraphEntity>()
-                .eq(KnowledgeGraphEntity::getDeleted, 0)
-                .orderByDesc(KnowledgeGraphEntity::getConfidence)
-                .last("LIMIT 300"));
+        int resultLimit = limit < 1 ? 20 : Math.min(limit, 20);
+        List<KnowledgeGraphEntity> candidates = safeList(entityMapper.selectApprovedEntities(null, null, null));
+        Map<Long, KnowledgeDocument> documents = loadApprovedDocuments(candidates.stream()
+                .map(KnowledgeGraphEntity::getDocumentId)
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet()));
+        Map<Long, KnowledgeGraphEntity> entitiesById = candidates.stream()
+                .filter(entity -> entity != null && entity.getId() != null)
+                .collect(Collectors.toMap(KnowledgeGraphEntity::getId, entity -> entity, (left, right) -> left, LinkedHashMap::new));
+        Map<Long, List<KnowledgeGraphRelation>> relationsByEntity = new HashMap<>();
+        for (KnowledgeGraphRelation relation : safeList(relationMapper.selectApprovedRelations(null))) {
+            relationsByEntity.computeIfAbsent(relation.getSubjectEntityId(), ignored -> new ArrayList<>()).add(relation);
+            relationsByEntity.computeIfAbsent(relation.getObjectEntityId(), ignored -> new ArrayList<>()).add(relation);
+        }
         List<KnowledgeGraphEntity> matches = candidates.stream()
-                .filter(entity -> normalizedQuery.contains(entity.getNormalizedName())
-                        || entity.getNormalizedName().contains(normalizedQuery)
-                        || querySignals(query).contains(entity.getNormalizedName()))
-                .limit(Math.min(Math.max(limit, 1), 20))
+                .filter(entity -> entity != null && documents.containsKey(entity.getDocumentId()))
+                .filter(entity -> {
+                    String normalizedName = normalize(entity.getNormalizedName());
+                    return !normalizedName.isBlank() && (normalizedQuery.contains(normalizedName)
+                            || normalizedName.contains(normalizedQuery)
+                            || querySignals(query).contains(normalizedName));
+                })
+                .filter(entity -> deviceId == null || deviceId.equals(documents.get(entity.getDocumentId()).getDeviceId()))
+                .limit(Math.min(Math.max(resultLimit * 4, 20), 300))
                 .toList();
         List<RagEvidence> results = new ArrayList<>();
         for (KnowledgeGraphEntity match : matches) {
-            KnowledgeDocument document = documentMapper.selectById(match.getDocumentId());
-            if (document == null || !"APPROVED".equalsIgnoreCase(document.getReviewStatus())) continue;
-            if (deviceId != null && !deviceId.equals(document.getDeviceId())) continue;
-            List<KnowledgeGraphRelation> relations = relationMapper.selectList(new LambdaQueryWrapper<KnowledgeGraphRelation>()
-                    .eq(KnowledgeGraphRelation::getDeleted, 0)
-                    .and(q -> q.eq(KnowledgeGraphRelation::getSubjectEntityId, match.getId()).or().eq(KnowledgeGraphRelation::getObjectEntityId, match.getId()))
-                    .orderByDesc(KnowledgeGraphRelation::getConfidence)
-                    .last("LIMIT 5"));
+            KnowledgeDocument document = documents.get(match.getDocumentId());
+            List<KnowledgeGraphRelation> relations = relationsByEntity.getOrDefault(match.getId(), List.of()).stream()
+                    .sorted(Comparator.comparing(KnowledgeGraphRelation::getConfidence, Comparator.nullsLast(Comparator.reverseOrder())))
+                    .limit(5)
+                    .toList();
             if (relations.isEmpty()) {
                 results.add(evidence(document, match, null));
             } else {
                 for (KnowledgeGraphRelation relation : relations) {
                     Long otherId = match.getId().equals(relation.getSubjectEntityId()) ? relation.getObjectEntityId() : relation.getSubjectEntityId();
-                    KnowledgeGraphEntity other = entityMapper.selectById(otherId);
+                    KnowledgeGraphEntity other = entitiesById.get(otherId);
                     if (other != null) results.add(evidence(document, match, relation.getPredicate() + " → " + other.getEntityName()));
                 }
             }
         }
-        return results.stream().limit(Math.min(Math.max(limit, 1), 20)).toList();
+        return results.stream().limit(resultLimit).toList();
     }
 
     private RagEvidence evidence(KnowledgeDocument document, KnowledgeGraphEntity entity, String relation) {
         String content = relation == null ? "知识图谱命中实体：" + entity.getEntityName() : "知识图谱关系：" + entity.getEntityName() + " " + relation;
         return new RagEvidence(RagEvidenceType.TEXT, document.getId(), entity.getSourceChunkId(), null, document.getTitle(), content, null, null, 0.62D,
-                Map.of("source", "knowledge_graph", "entityType", entity.getEntityType(), "entityName", entity.getEntityName(), "graphRelation", relation == null ? "" : relation));
+                Map.of("source", "knowledge_graph", "supplemental", true, "entityType", entity.getEntityType(), "entityName", entity.getEntityName(), "graphRelation", relation == null ? "" : relation));
+    }
+
+    private Map<Long, KnowledgeDocument> loadApprovedDocuments(Collection<Long> documentIds) {
+        if (documentIds == null || documentIds.isEmpty()) return Map.of();
+        List<KnowledgeDocument> documents = safeList(documentMapper.selectBatchIds(documentIds));
+        return documents.stream()
+                .filter(document -> document != null && Integer.valueOf(0).equals(document.getDeleted())
+                        && "APPROVED".equalsIgnoreCase(document.getReviewStatus()))
+                .collect(Collectors.toMap(KnowledgeDocument::getId, document -> document, (left, right) -> left, LinkedHashMap::new));
+    }
+
+    private List<GraphNodeAggregate> selectWithTypeQuotas(Collection<GraphNodeAggregate> candidates, int max) {
+        Map<String, List<GraphNodeAggregate>> byType = new LinkedHashMap<>();
+        GRAPH_TYPE_ORDER.forEach(type -> byType.put(type, new ArrayList<>()));
+        candidates.forEach(candidate -> byType.computeIfAbsent(candidate.type(), ignored -> new ArrayList<>()).add(candidate));
+        byType.values().forEach(values -> values.sort(Comparator.comparingDouble(GraphNodeAggregate::confidence).reversed()
+                .thenComparing(GraphNodeAggregate::displayName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))));
+
+        List<GraphNodeAggregate> selected = new ArrayList<>();
+        Map<String, Integer> offsets = new HashMap<>();
+        boolean added;
+        do {
+            added = false;
+            for (Map.Entry<String, List<GraphNodeAggregate>> entry : byType.entrySet()) {
+                int offset = offsets.getOrDefault(entry.getKey(), 0);
+                if (offset >= entry.getValue().size() || selected.size() >= max) continue;
+                selected.add(entry.getValue().get(offset));
+                offsets.put(entry.getKey(), offset + 1);
+                added = true;
+            }
+        } while (added && selected.size() < max);
+        return selected;
+    }
+
+    private String graphKey(String type, String normalizedName) {
+        return (type == null ? "UNKNOWN" : type.strip().toUpperCase(Locale.ROOT)) + ":" + normalize(normalizedName);
+    }
+
+    private String escapeLike(String value) {
+        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
+    private int boundedLimit(Integer value, int defaultValue, int max) {
+        return value == null || value < 1 ? defaultValue : Math.min(value, max);
+    }
+
+    private <T> List<T> safeList(List<T> values) {
+        return values == null ? List.of() : values;
+    }
+
+    private static final class GraphNodeAggregate {
+        private final String key;
+        private final String type;
+        private final String normalizedName;
+        private final Set<Long> entityIds = new LinkedHashSet<>();
+        private final Set<Long> documentIds = new LinkedHashSet<>();
+        private final Set<String> documentTitles = new LinkedHashSet<>();
+        private String displayName;
+        private Long primaryDocumentId;
+        private String primaryDocumentTitle;
+        private double confidence = 0.0D;
+
+        private GraphNodeAggregate(String key, String type, String normalizedName) {
+            this.key = key;
+            this.type = type == null ? "UNKNOWN" : type;
+            this.normalizedName = normalizedName;
+        }
+
+        private void add(KnowledgeGraphEntity entity, KnowledgeDocument document) {
+            entityIds.add(entity.getId());
+            if (document != null) {
+                documentIds.add(document.getId());
+                if (document.getTitle() != null && !document.getTitle().isBlank()) documentTitles.add(document.getTitle());
+            }
+            double candidateConfidence = entity.getConfidence() == null ? 0.0D : entity.getConfidence();
+            if (displayName == null || candidateConfidence > confidence || (candidateConfidence == confidence && preferName(entity.getEntityName(), displayName))) {
+                displayName = entity.getEntityName();
+                confidence = candidateConfidence;
+                primaryDocumentId = entity.getDocumentId();
+                primaryDocumentTitle = document == null ? null : document.getTitle();
+            }
+        }
+
+        private boolean preferName(String candidate, String current) {
+            return candidate != null && current != null && containsChinese(candidate) && !containsChinese(current);
+        }
+
+        private boolean containsChinese(String value) {
+            return value != null && value.codePoints().anyMatch(codePoint -> codePoint >= 0x4E00 && codePoint <= 0x9FFF);
+        }
+
+        private Map<String, Object> toView() {
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("id", id());
+            view.put("type", type);
+            view.put("name", displayName == null || displayName.isBlank() ? normalizedName : displayName);
+            view.put("normalizedName", normalizedName);
+            view.put("documentId", primaryDocumentId);
+            view.put("documentIds", new ArrayList<>(documentIds));
+            view.put("documentTitle", primaryDocumentTitle);
+            view.put("documentTitles", new ArrayList<>(documentTitles));
+            view.put("confidence", confidence);
+            view.put("sourceEntityCount", entityIds.size());
+            return view;
+        }
+
+        private String id() { return "entity:" + key; }
+        private String key() { return key; }
+        private String type() { return type; }
+        private String displayName() { return displayName == null ? "" : displayName; }
+        private double confidence() { return confidence; }
+    }
+
+    private static final class GraphEdgeAggregate {
+        private final String key;
+        private final String source;
+        private final String target;
+        private final String predicate;
+        private final Set<Long> documentIds = new LinkedHashSet<>();
+        private final Set<String> documentTitles = new LinkedHashSet<>();
+        private double confidence;
+
+        private GraphEdgeAggregate(String key, String source, String target, String predicate) {
+            this.key = key;
+            this.source = source;
+            this.target = target;
+            this.predicate = predicate;
+        }
+
+        private void add(KnowledgeGraphRelation relation, KnowledgeDocument document) {
+            if (document != null) {
+                documentIds.add(document.getId());
+                if (document.getTitle() != null && !document.getTitle().isBlank()) documentTitles.add(document.getTitle());
+            }
+            confidence = Math.max(confidence, relation.getConfidence() == null ? 0.0D : relation.getConfidence());
+        }
+
+        private Map<String, Object> toView() {
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("id", "edge:" + key);
+            view.put("source", "entity:" + source);
+            view.put("target", "entity:" + target);
+            view.put("predicate", predicate);
+            view.put("documentIds", new ArrayList<>(documentIds));
+            view.put("documentTitles", new ArrayList<>(documentTitles));
+            view.put("confidence", confidence);
+            return view;
+        }
     }
 
     private List<KnowledgeGraphEntity> extract(Map<String, KnowledgeGraphEntity> entities, Long documentId, Long chunkId, String type, List<String> terms, String text) {

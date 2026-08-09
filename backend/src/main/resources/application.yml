@@ -93,16 +93,16 @@ aifix:
     chat:
       provider: ${AIFIX_AI_CHAT_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
       model: ${OPENAI_CHAT_MODEL:${QWEN_CHAT_MODEL:qwen3.6-flash}}
-      base-url: ${OPENAI_CHAT_BASE_URL:${OPENAI_BASE_URL:http://localhost:8317/v1}}
+      base-url: ${OPENAI_CHAT_BASE_URL:${OPENAI_BASE_URL:https://opencode.ai/zen/go/v1}}
     embedding:
       provider: ${AIFIX_AI_EMBEDDING_PROVIDER:local}
       model: ${OPENAI_EMBEDDING_MODEL:${QWEN_EMBEDDING_MODEL:text-embedding-v4}}
       dimensions: ${QWEN_EMBEDDING_DIMENSIONS:1024}
-      base-url: ${OPENAI_EMBEDDING_BASE_URL:${OPENAI_BASE_URL:http://localhost:8317/v1}}
+      base-url: ${OPENAI_EMBEDDING_BASE_URL:${OPENAI_BASE_URL:https://***REMOVED***:31780/v1}}
     vision:
       provider: ${AIFIX_AI_VISION_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
       model: ${OPENAI_VISION_MODEL:${QWEN_VISION_MODEL:qwen-image-2.0-pro-2026-03-03}}
-      base-url: ${OPENAI_VISION_BASE_URL:${OPENAI_BASE_URL:http://localhost:8317/v1}}
+      base-url: ${OPENAI_VISION_BASE_URL:${OPENAI_BASE_URL:https://opencode.ai/zen/go/v1}}
     ocr:
       provider: ${AIFIX_AI_OCR_PROVIDER:baidu}
       fallback-provider: ${AIFIX_AI_OCR_FALLBACK_PROVIDER:ocrspace}
@@ -112,8 +112,8 @@ aifix:
     visual-embedding:
       provider: ${AIFIX_AI_VISUAL_EMBEDDING_PROVIDER:none}
       model: ${VISUAL_EMBEDDING_MODEL:qwen2.5-vl-embedding}
-      base-url: ${VISUAL_EMBEDDING_BASE_URL:https://dashscope.aliyuncs.com/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding}
-      dimensions: ${VISUAL_EMBEDDING_DIMENSIONS:1024}
+      base-url: ${VISUAL_EMBEDDING_BASE_URL:https://***REMOVED***:31780/v1}
+      dimensions: ${VISUAL_EMBEDDING_DIMENSIONS:512}
       fallback-to-description: ${AIFIX_AI_VISUAL_EMBEDDING_FALLBACK_TO_DESCRIPTION:true}
     image-description:
       provider: ${AIFIX_AI_IMAGE_DESCRIPTION_PROVIDER:${AIFIX_AI_DEFAULT_PROVIDER:qwen}}
@@ -124,7 +124,7 @@ aifix:
     rerank:
       provider: ${AIFIX_AI_RERANK_PROVIDER:local}
       model: ${QWEN_RERANK_MODEL:qwen3-rerank}
-      base-url: ${AIFIX_AI_RERANK_BASE_URL:http://127.0.0.1:18080}
+      base-url: ${AIFIX_AI_RERANK_BASE_URL:https://***REMOVED***:31780}
     providers:
       qwen:
         api-key: ${DASHSCOPE_API_KEY:}
@@ -134,9 +134,10 @@ aifix:
         max-retries: ${QWEN_MAX_RETRIES:2}
       openai-compatible:
         api-key: ${OPENAI_API_KEY:}
-        base-url: ${OPENAI_BASE_URL:http://localhost:8317/v1}
+        base-url: ${OPENAI_BASE_URL:https://opencode.ai/zen/go/v1}
         model: ${OPENAI_MODEL:deepseek-v4-flash}
-        timeout: ${OPENAI_TIMEOUT_SECONDS:120}
+        timeout: ${OPENAI_TIMEOUT_SECONDS:300}
+        max-retries: ${OPENAI_MAX_RETRIES:2}
       baidu-ocr:
         api-key: ${BAIDU_OCR_API_KEY:}
         secret-key: ${BAIDU_OCR_SECRET_KEY:}
@@ -160,11 +161,30 @@ aifix:
   task:
     concurrency: ${AIFIX_TASK_CONCURRENCY:4}
     queue-capacity: ${AIFIX_TASK_QUEUE_CAPACITY:200}
+  chat-stream:
+    executor:
+      core-size: ${AIFIX_CHAT_STREAM_EXECUTOR_CORE_SIZE:6}
+      max-size: ${AIFIX_CHAT_STREAM_EXECUTOR_MAX_SIZE:8}
+      queue-capacity: ${AIFIX_CHAT_STREAM_EXECUTOR_QUEUE_CAPACITY:100}
+    timeout-seconds: ${AIFIX_CHAT_STREAM_TIMEOUT_SECONDS:300}
+  conversation:
+    max-history-tokens: ${AIFIX_AI_MAX_HISTORY_TOKENS:3000}
+    history-fetch-limit: ${AIFIX_AI_HISTORY_FETCH_LIMIT:50}
+  image-insight:
+    executor:
+      core-size: ${AIFIX_IMAGE_INSIGHT_EXECUTOR_CORE_SIZE:4}
+      max-size: ${AIFIX_IMAGE_INSIGHT_EXECUTOR_MAX_SIZE:4}
+      queue-capacity: ${AIFIX_IMAGE_INSIGHT_EXECUTOR_QUEUE_CAPACITY:20}
+    cache-enabled: ${AIFIX_IMAGE_INSIGHT_CACHE_ENABLED:true}
+    cache-ttl-seconds: ${AIFIX_IMAGE_INSIGHT_CACHE_TTL_SECONDS:3600}
   rag:
+    pure-mode: ${AIFIX_RAG_PURE_MODE:false}
     intent-classification:
       enabled: ${AIFIX_RAG_INTENT_CLASSIFICATION_ENABLED:true}
       model: ${QWEN_INTENT_CLASSIFICATION_MODEL:qwen3.6-27b}
       fallback-to-device-on-error: ${AIFIX_RAG_INTENT_CLASSIFICATION_FALLBACK_TO_DEVICE_ON_ERROR:true}
+      cache-enabled: ${AIFIX_RAG_INTENT_CLASSIFICATION_CACHE_ENABLED:true}
+      cache-ttl-seconds: ${AIFIX_RAG_INTENT_CLASSIFICATION_CACHE_TTL_SECONDS:3600}
     query-rewrite:
       enabled: ${AIFIX_RAG_QUERY_REWRITE_ENABLED:true}
   qwen:
@@ -180,6 +200,23 @@ aifix:
     rerank-endpoint: ${QWEN_RERANK_ENDPOINT:https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank}
     timeout-seconds: ${QWEN_TIMEOUT_SECONDS:60}
     max-retries: ${QWEN_MAX_RETRIES:2}
+  agent:
+    executor:
+      core-size: ${AIFIX_AGENT_EXECUTOR_CORE_SIZE:6}
+      max-size: ${AIFIX_AGENT_EXECUTOR_MAX_SIZE:8}
+      queue-capacity: ${AIFIX_AGENT_EXECUTOR_QUEUE_CAPACITY:100}
+    stream:
+      timeout-seconds: ${AIFIX_AGENT_STREAM_TIMEOUT_SECONDS:300}
+      heartbeat-seconds: ${AIFIX_AGENT_STREAM_HEARTBEAT_SECONDS:15}
+      poll-interval-ms: ${AIFIX_AGENT_STREAM_POLL_INTERVAL_MS:1000}
+    confirmation:
+      ttl-seconds: ${AIFIX_AGENT_CONFIRMATION_TTL_SECONDS:1800}
+      expiry-initial-delay-ms: ${AIFIX_AGENT_CONFIRMATION_EXPIRY_INITIAL_DELAY_MS:60000}
+      expiry-scan-ms: ${AIFIX_AGENT_CONFIRMATION_EXPIRY_SCAN_MS:60000}
+    max-active-runs-per-user: ${AIFIX_AGENT_MAX_ACTIVE_RUNS_PER_USER:3}
+  sse:
+    heartbeat:
+      pool-size: ${AIFIX_SSE_HEARTBEAT_POOL_SIZE:2}
   milvus:
     uri: ${MILVUS_URI:}
     host: ${MILVUS_HOST:localhost}
@@ -188,7 +225,7 @@ aifix:
     database: ${MILVUS_DATABASE:default}
     collection: ${MILVUS_COLLECTION:aifix_knowledge_chunks_local_hash_v1_1024}
     image-collection: ${MILVUS_IMAGE_COLLECTION:aifix_knowledge_images_local_hash_v1_1024}
-    visual-image-collection: ${MILVUS_VISUAL_IMAGE_COLLECTION:aifix_knowledge_images_visual_1024}
+    visual-image-collection: ${MILVUS_VISUAL_IMAGE_COLLECTION:aifix_knowledge_images_visual_512}
     auto-create-collection: ${MILVUS_AUTO_CREATE_COLLECTION:true}
     connect-timeout-ms: ${MILVUS_CONNECT_TIMEOUT_MS:10000}
     rpc-deadline-ms: ${MILVUS_RPC_DEADLINE_MS:60000}

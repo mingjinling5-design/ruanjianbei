@@ -73,7 +73,7 @@
 
 【项目上下文与现状（已二次审计，代码为准）】
 - 分支 frontend（云端已同步；commit 到 frontend 并 push origin frontend，push 前 pull --rebase）。
-- 本地开发：cd frontend && npm ci --no-audit --no-fund && npm run dev（或 VITE_API_BASE_URL=/api VITE_USE_MOCK=false npm run build）；后端本地 8080/18080（docker compose --env-file .env.local --profile vector up -d，或连龙芯后端经 SSH 隧道：ssh -N -L 8080:127.0.0.1:8080 -L 18080:127.0.0.1:18080 -L 18081:127.0.0.1:18081 -p ***REMOVED*** root@***REMOVED***）。
+- 本地开发：cd frontend && npm ci --no-audit --no-fund && npm run dev（或 VITE_API_BASE_URL=/api VITE_USE_MOCK=false npm run build）；后端本地依赖可用 docker compose --env-file .env.local --profile vector up -d，模型 embedding/rerank 通过 https://***REMOVED***:31780 直连，chat/vision 通过 https://opencode.ai/zen/go/v1，不再使用 SSH 隧道。
 - 主对话入口：src/components/user/WorkbenchCopilot.vue（工作台 Copilot）。
   - ✅ 已是真实流式：src/api/modules.ts 的 streamChatRequest（fetch+ReadableStream+SSE 解析，事件 session/message/done/error，AbortController，onDelta 增量渲染，引用/图片合并）；legacy src/legacy/scripts/api-interface.js 也有同款 streamChat。
   - ✅ 已具备：复制答案、附件上传（uploadAttachment）、客户端历史（localStorage：aifix:workbench-copilot:history）、引用展示与跳转（openReference→dispatchWorkspaceRoute）、设备上下文/相关工单/相关手册引导、自动滚动。

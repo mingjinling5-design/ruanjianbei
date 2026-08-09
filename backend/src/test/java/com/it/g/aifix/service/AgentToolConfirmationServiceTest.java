@@ -24,6 +24,8 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -159,6 +161,9 @@ class AgentToolConfirmationServiceTest {
         private final AgentToolConfirmationService service;
 
         Fixture(AgentTool tool) {
+            when(confirmationMapper.claimForExecution(
+                    anyString(), anyString(), anyLong(), any(LocalDateTime.class), any(LocalDateTime.class)
+            )).thenReturn(1);
             this.service = new AgentToolConfirmationService(
                     confirmationMapper,
                     runMapper,

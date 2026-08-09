@@ -27,7 +27,7 @@ import java.util.Map;
  * 端点:
  *   POST {baseUrl}/image-embeddings  {"image": "data:image/...;base64,..."} -> {"embedding": [512]}
  *   POST {baseUrl}/text-embeddings   {"text": "..."}                       -> {"embedding": [512]}
- * HttpClient 信任网关自签证书（模型网关经 frp 隧道提供 HTTPS）。
+ * HttpClient 信任 frp HTTPS 网关的自签证书。
  */
 public class LocalHttpVisualEmbeddingService implements VisualEmbeddingModelService {
 

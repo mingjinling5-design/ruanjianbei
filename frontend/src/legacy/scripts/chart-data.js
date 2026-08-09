@@ -362,22 +362,6 @@
     return Object.entries(countBy(knowledgeItems, 'type')).map(([name, value]) => ({ name, value }));
   }
 
-  function knowledgeGraph() {
-    const types = Array.from(new Set(knowledgeItems.map(item => item.deviceType).filter(Boolean)));
-    const categories = Array.from(new Set(knowledgeItems.map(item => item.type).filter(Boolean)));
-    return {
-      nodes: [
-        { name: '知识库', symbolSize: 42, itemStyle: { color: '#2563eb' } },
-        ...types.map(name => ({ name, symbolSize: 30, itemStyle: { color: '#f59e0b' } })),
-        ...categories.map(name => ({ name, symbolSize: 28, itemStyle: { color: '#10b981' } }))
-      ],
-      links: [
-        ...types.map(name => ({ source: '知识库', target: name, value: '覆盖' })),
-        ...knowledgeItems.map(item => ({ source: item.deviceType, target: item.type, value: String(item.citations) }))
-      ]
-    };
-  }
-
   function deviceById(id) {
     return devices.find(device => device.id === id || device.backendId === String(id)) || null;
   }
@@ -404,7 +388,6 @@
     miniRuntimeTrend,
     knowledgeHitTrend,
     knowledgeTypeDistribution,
-    knowledgeGraph,
     deviceById
   };
 })();

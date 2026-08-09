@@ -77,7 +77,7 @@ public class ChatController {
             log.warn(
                     "Synchronous chat model path degraded; returning {}: {}",
                     hasEvidence ? "retrieval evidence only" : "explicit no-evidence safety response",
-                    exception.getMessage()
+                    safeError(exception)
             );
             return ApiResponse.success(toResponse(prompt, fallback, true));
         }
@@ -95,11 +95,14 @@ public class ChatController {
                 ? List.of()
                 : retrieval.mergedEvidences();
         List<RagEvidence> images = result.images() == null ? imageEvidences : result.images();
+        List<RagEvidence> finalTextReferences = textEvidences.stream()
+                .filter(evidence -> !isSupplementalGraphEvidence(evidence))
+                .toList();
 
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("answer", degraded ? buildDegradedAnswer(prompt, mergedEvidences) : result.answer());
+        body.put("answer", degraded ? buildDegradedAnswer(prompt, finalTextReferences) : result.answer());
         body.put("reply", body.get("answer"));
-        body.put("references", textEvidences);
+        body.put("references", finalTextReferences);
         body.put("textEvidences", textEvidences);
         body.put("images", images);
         body.put("imageEvidences", imageEvidences);
@@ -108,6 +111,23 @@ public class ChatController {
         body.put("degraded", degraded);
         body.put("trust", aiTrustService.evaluate(prompt, String.valueOf(body.get("answer")), mergedEvidences, degraded));
         return body;
+    }
+
+    private boolean isSupplementalGraphEvidence(RagEvidence evidence) {
+        return evidence != null
+                && evidence.metadata() != null
+                && "knowledge_graph".equalsIgnoreCase(String.valueOf(evidence.metadata().get("source")));
+    }
+
+    private String safeError(Exception exception) {
+        String message = exception == null ? "" : exception.getMessage();
+        if (message == null || message.isBlank()) {
+            return exception == null ? "unknown error" : exception.getClass().getSimpleName();
+        }
+        return message.replaceAll(
+                "(?i)(api[-_ ]?key|access[-_ ]?token|authorization|bearer|password|secret)\\s*[:=]\\s*[^\\s,;]+",
+                "$1=***"
+        );
     }
 
     private String buildDegradedAnswer(String prompt, List<RagEvidence> evidences) {

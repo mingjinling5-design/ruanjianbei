@@ -137,6 +137,41 @@ class ChatControllerTest {
     }
 
     @Test
+    void chatDoesNotExposeKnowledgeGraphEvidenceAsFinalReference() throws Exception {
+        RagOrchestratorService service = mock(RagOrchestratorService.class);
+        RagEvidence graphEvidence = new RagEvidence(
+                RagEvidenceType.TEXT, 1L, 99L, null, "graph", "知识图谱关系：轴承 → 更换", null, null, 0.62D,
+                Map.of("source", "knowledge_graph", "supplemental", true));
+        HybridRetrievalResponse retrieval = new HybridRetrievalResponse(
+                "bearing",
+                List.of(graphEvidence),
+                List.of(),
+                List.of(graphEvidence),
+                0.62D
+        );
+        when(service.chat(eq("conv-graph"), eq("bearing"), any(), eq(true), eq(3), eq(2), eq(List.of())))
+                .thenReturn(new RagChatResult("answer", List.of(), retrieval));
+
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new ChatController(service)).build();
+
+        mockMvc.perform(post("/api/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "conversationId": "conv-graph",
+                                  "question": "bearing",
+                                  "useKnowledge": true,
+                                  "topK": 3,
+                                  "imageTopK": 2
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.references").isEmpty())
+                .andExpect(jsonPath("$.data.textEvidences[0].metadata.source").value("knowledge_graph"))
+                .andExpect(jsonPath("$.data.mergedEvidences[0].metadata.supplemental").value(true));
+    }
+
+    @Test
     void chatPreservesBusinessErrorsInsteadOfReturningFakeDegradedAnswer() {
         RagOrchestratorService service = mock(RagOrchestratorService.class);
         when(service.chat(eq(null), eq("invalid request"), eq(null), eq(null), eq(null), eq(null), eq(List.of())))

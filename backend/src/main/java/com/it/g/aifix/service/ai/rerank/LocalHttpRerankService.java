@@ -24,14 +24,14 @@ import java.util.Map;
  * 调用本地/网关 llama.cpp server 的 /rerank 端点（OpenAI 兼容格式）。
  * 请求体:{"query": "...", "documents": ["...", ...], "top_n": N}
  * 响应:{"results": [{"index": 0, "score": 0.98}, ...]}
- * HttpClient 信任网关自签证书（模型网关经 frp 隧道提供 HTTPS）。
+ * HttpClient 信任 frp HTTPS 网关的自签证书。
  */
 public class LocalHttpRerankService implements RerankService {
 
     private static final Logger log = LoggerFactory.getLogger(LocalHttpRerankService.class);
 
     private static final int MAX_CANDIDATES = 20;
-    private static final String DEFAULT_BASE_URL = "http://127.0.0.1:18080";
+    private static final String DEFAULT_BASE_URL = "https://***REMOVED***:31780";
 
     private final String baseUrl;
     private final int timeoutSeconds;

@@ -12,7 +12,7 @@
         <button class="copilot-icon-button" type="button" title="新对话" aria-label="新对话" @click="startNewConversation">
           <i class="fa-solid fa-plus" aria-hidden="true"></i>
         </button>
-        <button class="copilot-icon-button" type="button" title="历史对话记录" aria-label="打开历史对话记录" @click="historyOpen = true">
+        <button class="copilot-icon-button" type="button" title="历史对话记录" aria-label="打开历史对话记录" @click="openHistory">
           <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
         </button>
       </div>
@@ -158,15 +158,21 @@
     <Transition name="copilot-drawer">
       <section v-if="historyOpen" class="copilot-history" aria-label="历史对话">
         <header>
-          <div><h3>会话历史记录</h3><p>保存在当前浏览器中</p></div>
+          <div><h3>会话历史记录</h3><p>优先从账号会话恢复，本地缓存用于离线兜底</p></div>
           <button type="button" aria-label="关闭历史对话" @click="historyOpen = false"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </header>
         <div class="copilot-history-list">
           <button class="copilot-new-chat" type="button" @click="startNewConversation"><i class="fa-solid fa-plus" aria-hidden="true"></i>新建对话</button>
           <p v-if="!historyRecords.length" class="copilot-history-empty">发送消息后，会话会自动保存在这里。</p>
-          <button v-for="record in historyRecords" :key="record.id" type="button" @click="restoreConversation(record)">
-            <strong>{{ record.title }}</strong><small>{{ formatHistoryTime(record.savedAt) }}</small>
-          </button>
+          <div v-for="record in historyRecords" :key="record.id" class="copilot-history-row">
+            <button type="button" class="copilot-history-open" @click="restoreConversation(record)">
+              <strong>{{ record.title }}</strong><small>{{ formatHistoryTime(record.savedAt) }}</small>
+            </button>
+            <div class="copilot-history-actions">
+              <button type="button" title="重命名" aria-label="重命名会话" @click="renameConversation(record)"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+              <button type="button" title="删除" aria-label="删除会话" @click="deleteConversation(record)"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+            </div>
+          </div>
         </div>
       </section>
     </Transition>
@@ -196,7 +202,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '@/api/modules'
 import { renderMarkdown } from '@/utils/markdown'
 import type { AiFeedbackCategory, AiFeedbackSubmitRequest, ChatReferenceEvidence } from '@/types'
@@ -637,6 +643,7 @@ async function sendMessage() {
     stopLoadingCarousel()
     abortController = null
     archiveCurrentConversation()
+    void loadServerHistory()
     await scrollToBottom()
   }
 }
@@ -804,6 +811,34 @@ function readStoredHistory(): HistoryRecord[] {
   }
 }
 
+function historyRecordFromServer(value: DataRow): HistoryRecord | null {
+  const id = rowText(value, ['conversationId', 'id'], '')
+  if (!id) return null
+  const updatedAt = rowText(value, ['updatedAt', 'createdAt'], '')
+  const parsedTime = updatedAt ? Date.parse(updatedAt) : Date.now()
+  return {
+    id,
+    title: rowText(value, ['title'], '新建对话'),
+    deviceId: '',
+    savedAt: Number.isFinite(parsedTime) ? parsedTime : Date.now(),
+    messages: []
+  }
+}
+
+async function loadServerHistory() {
+  try {
+    const serverRows = rows(await api.listChatSessions() as unknown)
+    const records = serverRows.map(historyRecordFromServer).filter((record): record is HistoryRecord => Boolean(record))
+    historyRecords.value = records
+    if (conversationId.value && !conversationId.value.startsWith('local:')) {
+      const current = records.find((record) => record.id === conversationId.value)
+      if (current) await restoreConversation(current)
+    }
+  } catch {
+    // API unavailable: keep the localStorage history as an offline fallback.
+  }
+}
+
 function archiveCurrentConversation() {
   const firstUser = messages.value.find((message) => message.role === 'user')
   if (!firstUser) return
@@ -821,23 +856,102 @@ function archiveCurrentConversation() {
   historyRecords.value = historyRecords.value.slice(0, 12)
 }
 
-function startNewConversation() {
+async function startNewConversation() {
   archiveCurrentConversation()
   messages.value = []
   conversationId.value = ''
+  let serverConversationCreated = false
+  try {
+    const created = asRow(await api.createChatSession({ title: '新建对话' }) as unknown)
+    const createdId = rowText(created, ['conversationId'], '')
+    if (createdId) {
+      conversationId.value = createdId
+      localStorage.setItem(CONVERSATION_STORAGE_KEY, createdId)
+      serverConversationCreated = true
+    }
+  } catch {
+    // The first message can still create a session through the chat endpoint.
+  }
   chatError.value = ''
   referencedOrder.value = null
-  localStorage.removeItem(CONVERSATION_STORAGE_KEY)
+  if (!serverConversationCreated) localStorage.removeItem(CONVERSATION_STORAGE_KEY)
   historyOpen.value = false
   void nextTick(() => chatInput.value?.focus())
 }
 
-function restoreConversation(record: HistoryRecord) {
-  messages.value = record.messages.map((message) => ({ ...message, loading: false }))
+async function restoreConversation(record: HistoryRecord) {
+  let restoredMessages = record.messages
+  if (!record.id.startsWith('local:')) {
+    try {
+      const detail = asRow(await api.getChatSession(record.id) as unknown)
+      const remoteMessages = detail && Array.isArray(detail.messages) ? detail.messages : []
+      restoredMessages = remoteMessages.map((message) => {
+        const row = message as DataRow
+        const role = rowText(row, ['role'], 'assistant') as MessageRole
+        return {
+          id: rowText(row, ['messageId', 'id'], createId(role)),
+          role: role === 'user' || role === 'system' ? role : 'assistant',
+          content: rowText(row, ['content'], ''),
+          time: rowText(row, ['createdAt'], '')
+        } as CopilotMessage
+      }).filter((message) => message.content)
+    } catch {
+      // Keep the local snapshot when a server session cannot be read.
+    }
+  }
+  messages.value = restoredMessages.map((message) => ({ ...message, loading: false }))
   selectedDeviceId.value = record.deviceId || selectedDeviceId.value
   conversationId.value = record.id.startsWith('local:') ? '' : record.id
+  if (conversationId.value) localStorage.setItem(CONVERSATION_STORAGE_KEY, conversationId.value)
+  else localStorage.removeItem(CONVERSATION_STORAGE_KEY)
   historyOpen.value = false
   void scrollToBottom()
+}
+
+async function openHistory() {
+  historyOpen.value = true
+  await loadServerHistory()
+}
+
+async function renameConversation(record: HistoryRecord) {
+  const title = window.prompt('请输入新的会话名称', record.title)?.trim()
+  if (!title || title === record.title) return
+  if (!record.id.startsWith('local:')) {
+    try {
+      await api.renameChatSession(record.id, { title })
+    } catch (error) {
+      ElMessage.error(error instanceof Error ? error.message : '会话重命名失败')
+      return
+    }
+  }
+  record.title = title.slice(0, 100)
+  historyRecords.value = [...historyRecords.value]
+}
+
+async function deleteConversation(record: HistoryRecord) {
+  try {
+    await ElMessageBox.confirm('删除后将无法从账号恢复该会话，确定继续吗？', '删除会话', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消'
+    })
+  } catch {
+    return
+  }
+  if (!record.id.startsWith('local:')) {
+    try {
+      await api.deleteChatSession(record.id)
+    } catch (error) {
+      ElMessage.error(error instanceof Error ? error.message : '会话删除失败')
+      return
+    }
+  }
+  historyRecords.value = historyRecords.value.filter((item) => item.id !== record.id)
+  if (conversationId.value === record.id) {
+    messages.value = []
+    conversationId.value = ''
+    localStorage.removeItem(CONVERSATION_STORAGE_KEY)
+  }
 }
 
 function formatHistoryTime(timestamp: number) {
@@ -896,6 +1010,7 @@ onMounted(() => {
   window.addEventListener('aifix:reference-work-order', onReferenceWorkOrder)
   window.addEventListener('storage', onStorageChange)
   void loadContext()
+  void loadServerHistory()
   if (messages.value.length) void scrollToBottom()
 })
 
@@ -1048,6 +1163,7 @@ onBeforeUnmount(() => {
 .copilot-history > header { display: flex; min-height: 72px; align-items: center; justify-content: space-between; border-bottom: 1px solid oklch(0.91 0.01 250); padding: 13px 18px; }
 .copilot-history h3, .copilot-history p { margin: 0; }.copilot-history h3 { color: oklch(0.3 0.03 255); font-size: 15px; }.copilot-history header p { margin-top: 3px; color: oklch(0.62 0.02 250); font-size: 10px; }.copilot-history header button { display: inline-flex; width: 32px; height: 32px; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: oklch(0.55 0.025 250); cursor: pointer; }.copilot-history header button:hover { background: oklch(0.95 0.015 25); color: oklch(0.55 0.18 25); }
 .copilot-history-list { flex: 1; overflow-y: auto; padding: 12px; }.copilot-history-list > button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; border: 0; border-radius: 9px; background: transparent; padding: 11px 12px; color: oklch(0.38 0.03 255); text-align: left; cursor: pointer; }.copilot-history-list > button:hover { background: oklch(0.95 0.018 255); }.copilot-history-list strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }.copilot-history-list small { color: oklch(0.64 0.02 250); font-size: 10px; white-space: nowrap; }.copilot-history-list .copilot-new-chat { justify-content: center; margin-bottom: 10px; border: 1px solid oklch(0.82 0.04 260); color: oklch(0.48 0.16 263); font-weight: 800; }.copilot-history-empty { margin: 30px 16px; color: oklch(0.64 0.02 250); font-size: 12px; text-align: center; }
+.copilot-history-row { display: flex; align-items: stretch; gap: 4px; margin-bottom: 3px; border-radius: 9px; }.copilot-history-row:hover { background: oklch(0.95 0.018 255); }.copilot-history-open { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 4px; border: 0; background: transparent; padding: 11px 12px; color: oklch(0.38 0.03 255); text-align: left; cursor: pointer; }.copilot-history-open small { color: oklch(0.64 0.02 250); font-size: 10px; }.copilot-history-actions { display: flex; align-items: center; gap: 2px; padding-right: 6px; }.copilot-history-actions button { width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: oklch(0.6 0.02 250); cursor: pointer; }.copilot-history-actions button:hover { background: oklch(0.9 0.03 255); color: oklch(0.48 0.16 263); }.copilot-history-actions button:last-child:hover { color: oklch(0.55 0.18 25); }
 .copilot-drawer-enter-active, .copilot-drawer-leave-active { transition: transform .22s cubic-bezier(.16, 1, .3, 1), opacity .18s ease; }.copilot-drawer-enter-from, .copilot-drawer-leave-to { opacity: 0; transform: translateX(100%); }
 @keyframes copilotPulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .copilot-thinking span, .copilot-drawer-enter-active, .copilot-drawer-leave-active { animation: none; transition: none; }.copilot-chat-stream { scroll-behavior: auto; } }

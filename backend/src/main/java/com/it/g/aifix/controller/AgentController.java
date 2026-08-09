@@ -20,10 +20,16 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.http.MediaType;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 @RestController
 @RequestMapping("/api/agent")
@@ -34,7 +40,29 @@ public class AgentController {
     private final AgentToolConfirmationService confirmationService;
     private final ObjectMapper objectMapper;
     private final SseEventStoreService sseEventStoreService;
+    private final ScheduledExecutorService heartbeatScheduler;
+    private final long streamTimeoutMillis;
+    private final long heartbeatIntervalSeconds;
     private final AtomicLong localSseSequence = new AtomicLong(System.currentTimeMillis() * 1000L);
+
+    @Autowired
+    public AgentController(
+            AgentOrchestratorService agentOrchestratorService,
+            AgentToolConfirmationService confirmationService,
+            ObjectMapper objectMapper,
+            SseEventStoreService sseEventStoreService,
+            @Qualifier("sseHeartbeatScheduler") ScheduledExecutorService heartbeatScheduler,
+            @Value("${aifix.agent.stream.timeout-seconds:300}") long streamTimeoutSeconds,
+            @Value("${aifix.agent.stream.heartbeat-seconds:15}") long heartbeatIntervalSeconds
+    ) {
+        this.agentOrchestratorService = agentOrchestratorService;
+        this.confirmationService = confirmationService;
+        this.objectMapper = objectMapper;
+        this.sseEventStoreService = sseEventStoreService;
+        this.heartbeatScheduler = heartbeatScheduler;
+        this.streamTimeoutMillis = Math.max(1L, streamTimeoutSeconds) * 1000L;
+        this.heartbeatIntervalSeconds = Math.max(1L, heartbeatIntervalSeconds);
+    }
 
     public AgentController(
             AgentOrchestratorService agentOrchestratorService,
@@ -46,6 +74,9 @@ public class AgentController {
         this.confirmationService = confirmationService;
         this.objectMapper = objectMapper;
         this.sseEventStoreService = sseEventStoreService;
+        this.heartbeatScheduler = null;
+        this.streamTimeoutMillis = 300_000L;
+        this.heartbeatIntervalSeconds = 15L;
     }
 
     @PostMapping("/work-orders/draft")
@@ -57,7 +88,7 @@ public class AgentController {
     @PostMapping(value = "/work-orders/draft/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @Operation(summary = "启动并订阅智能开单 Agent", description = "创建 Agent run 并返回 run/step/done/error SSE 事件。")
     public SseEmitter streamWorkOrderAgentRun(@RequestBody(required = false) AgentRunCreateRequest request) {
-        SseEmitter emitter = new SseEmitter(60_000L);
+        SseEmitter emitter = createEmitter();
         agentOrchestratorService.streamNewRun(request, new SseAgentRunEventSink(emitter));
         return emitter;
     }
@@ -71,7 +102,7 @@ public class AgentController {
     @GetMapping(value = "/runs/{runId}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @Operation(summary = "订阅 Agent run 流", description = "按 runId 订阅当前 MySQL 状态变化；断线后可重新查询 run 详情。")
     public SseEmitter streamRun(@PathVariable String runId) {
-        SseEmitter emitter = new SseEmitter(60_000L);
+        SseEmitter emitter = createEmitter();
         agentOrchestratorService.streamExistingRun(runId, new SseAgentRunEventSink(emitter));
         return emitter;
     }
@@ -145,5 +176,24 @@ public class AgentController {
                 conversationId = String.valueOf(payloadConversationId);
             }
         }
+    }
+
+    private SseEmitter createEmitter() {
+        SseEmitter emitter = new SseEmitter(streamTimeoutMillis);
+        if (heartbeatScheduler == null) {
+            return emitter;
+        }
+        ScheduledFuture<?> heartbeat = heartbeatScheduler.scheduleAtFixedRate(() -> {
+            try {
+                emitter.send(SseEmitter.event().name("heartbeat").data(Map.of("timestamp", System.currentTimeMillis())));
+            } catch (Exception exception) {
+                emitter.complete();
+            }
+        }, heartbeatIntervalSeconds, heartbeatIntervalSeconds, TimeUnit.SECONDS);
+        Runnable cancel = () -> heartbeat.cancel(false);
+        emitter.onCompletion(cancel);
+        emitter.onTimeout(cancel);
+        emitter.onError(error -> cancel.run());
+        return emitter;
     }
 }

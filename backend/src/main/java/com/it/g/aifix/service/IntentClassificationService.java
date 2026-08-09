@@ -6,6 +6,12 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.it.g.aifix.config.AiProperties;
 import com.it.g.aifix.config.QwenProperties;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.security.cert.X509Certificate;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -85,15 +91,22 @@ public class IntentClassificationService {
     private final boolean enabled;
     private final String model;
     private final boolean fallbackToDeviceOnError;
+    private final RedisCacheService redisCacheService;
+    private final boolean cacheEnabled;
+    private final long cacheTtlSeconds;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public IntentClassificationService(
             AiProperties aiProperties,
             QwenProperties qwenProperties,
             PromptTemplateService promptTemplateService,
             ObjectMapper objectMapper,
+            RedisCacheService redisCacheService,
             @Value("${aifix.rag.intent-classification.enabled:true}") boolean enabled,
             @Value("${aifix.rag.intent-classification.model:${QWEN_INTENT_CLASSIFICATION_MODEL:qwen3.6-27b}}") String model,
-            @Value("${aifix.rag.intent-classification.fallback-to-device-on-error:true}") boolean fallbackToDeviceOnError
+            @Value("${aifix.rag.intent-classification.fallback-to-device-on-error:true}") boolean fallbackToDeviceOnError,
+            @Value("${aifix.rag.intent-classification.cache-enabled:true}") boolean cacheEnabled,
+            @Value("${aifix.rag.intent-classification.cache-ttl-seconds:3600}") long cacheTtlSeconds
     ) {
         this.aiProperties = aiProperties;
         this.qwenProperties = qwenProperties;
@@ -102,6 +115,22 @@ public class IntentClassificationService {
         this.enabled = enabled;
         this.model = model;
         this.fallbackToDeviceOnError = fallbackToDeviceOnError;
+        this.redisCacheService = redisCacheService;
+        this.cacheEnabled = cacheEnabled;
+        this.cacheTtlSeconds = Math.max(60L, cacheTtlSeconds);
+    }
+
+    public IntentClassificationService(
+            AiProperties aiProperties,
+            QwenProperties qwenProperties,
+            PromptTemplateService promptTemplateService,
+            ObjectMapper objectMapper,
+            boolean enabled,
+            String model,
+            boolean fallbackToDeviceOnError
+    ) {
+        this(aiProperties, qwenProperties, promptTemplateService, objectMapper, null,
+                enabled, model, fallbackToDeviceOnError, false, 3600L);
     }
 
     public Intent classify(String query) {
@@ -113,11 +142,30 @@ public class IntentClassificationService {
         if (!enabled || !hasClassifierCredentials()) {
             return fallbackIntent();
         }
+        String cacheKey = intentCacheKey(normalizedQuery);
+        if (cacheEnabled && redisCacheService != null) {
+            try {
+                Intent cached = parseIntent(redisCacheService.get(cacheKey).orElse(""));
+                if (cached != Intent.UNKNOWN) {
+                    return cached;
+                }
+            } catch (Exception ignored) {
+                // A cache outage must never change the classification path.
+            }
+        }
         try {
             Intent modelIntent = classifyByModel(normalizedQuery);
-            return modelIntent == Intent.UNKNOWN ? fallbackIntent() : modelIntent;
+            Intent resolved = modelIntent == Intent.UNKNOWN ? fallbackIntent() : modelIntent;
+            if (cacheEnabled && redisCacheService != null) {
+                try {
+                    redisCacheService.set(cacheKey, resolved.name(), java.time.Duration.ofSeconds(cacheTtlSeconds));
+                } catch (Exception ignored) {
+                    // A cache outage must never fail a chat request.
+                }
+            }
+            return resolved;
         } catch (Exception exception) {
-            log.warn("意图分类模型调用失败，使用降级策略: {}", exception.getMessage());
+            log.warn("意图分类模型调用失败，使用降级策略: {}", safeError(exception));
             return fallbackIntent();
         }
     }
@@ -196,9 +244,7 @@ public class IntentClassificationService {
     }
 
     private String postJson(String url, String apiKey, String bodyJson) throws Exception {
-        HttpClient client = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(10))
-                .build();
+        HttpClient client = buildHttpClient(url);
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .header("Authorization", "Bearer " + apiKey)
@@ -221,6 +267,46 @@ public class IntentClassificationService {
     private String resolveApiKey() {
         return firstNonBlank(resolveQwenProvider() == null ? null : resolveQwenProvider().apiKey(),
                 qwenProperties == null ? null : qwenProperties.apiKey());
+    }
+
+    private String intentCacheKey(String query) {
+        return "aifix:rag:intent:" + sha256(resolveModel() + "\n" + query);
+    }
+
+    private String sha256(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder result = new StringBuilder(digest.length * 2);
+            for (byte item : digest) result.append(String.format("%02x", item));
+            return result.toString();
+        } catch (Exception exception) {
+            return Integer.toHexString(value.hashCode());
+        }
+    }
+
+    private HttpClient buildHttpClient(String url) {
+        HttpClient.Builder builder = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10));
+        if (url == null || !url.contains("***REMOVED***")) {
+            return builder.build();
+        }
+        try {
+            SSLContext context = SSLContext.getInstance("TLS");
+            context.init(null, new TrustManager[]{new X509TrustManager() {
+                public void checkClientTrusted(X509Certificate[] chain, String authType) { }
+                public void checkServerTrusted(X509Certificate[] chain, String authType) { }
+                public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+            }}, new SecureRandom());
+            javax.net.ssl.SSLParameters parameters = new javax.net.ssl.SSLParameters();
+            parameters.setEndpointIdentificationAlgorithm("");
+            return builder.sslContext(context).sslParameters(parameters).build();
+        } catch (Exception exception) {
+            return builder.build();
+        }
+    }
+
+    private String safeError(Exception exception) {
+        String message = exception == null ? "" : exception.getMessage();
+        return message == null || message.isBlank() ? exception.getClass().getSimpleName() : message.replaceAll("(?i)(api[-_ ]?key|authorization|bearer|password|secret)\\s*[:=]\\s*[^\\s,;]+", "$1=***");
     }
 
     private String resolveBaseUrl() {

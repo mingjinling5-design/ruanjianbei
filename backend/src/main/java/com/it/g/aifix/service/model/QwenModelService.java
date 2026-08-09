@@ -45,13 +45,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
-import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 public class QwenModelService implements LanguageModelService, EmbeddingModelService, VisionModelService {
 
     private static final Logger log = LoggerFactory.getLogger(QwenModelService.class);
+
+    @Override
+    public String selectedModel() {
+        return chatModel();
+    }
     private static final String FALLBACK_VISION_PROMPT = "请识别图片中的设备信息、铭牌文字、故障现象和可见风险点。";
     private static final String TEXT_EMBEDDING_ENDPOINT =
             "https://dashscope.aliyuncs.com/api/v1/services/embeddings/text-embedding/text-embedding";
@@ -66,6 +71,7 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
     private final SseEventStoreService sseEventStoreService;
     private final PromptTemplateService promptTemplateService;
     private final HttpClient httpClient;
+    private final long streamTimeoutSeconds;
     private final AtomicLong localSseSequence = new AtomicLong(System.currentTimeMillis() * 1000L);
 
     public QwenModelService(
@@ -76,14 +82,14 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
             SseEventStoreService sseEventStoreService,
             PromptTemplateService promptTemplateService
     ) {
-        this(aiProperties, qwenProperties, conversationContextService, objectMapper, sseEventStoreService, promptTemplateService, ForkJoinPool.commonPool());
+        this(aiProperties, qwenProperties, conversationContextService, objectMapper, sseEventStoreService, promptTemplateService, Runnable::run, 300L);
     }
 
     QwenModelService(AiProperties aiProperties, QwenProperties qwenProperties, ConversationContextService conversationContextService, ObjectMapper objectMapper, Executor streamExecutor) {
-        this(aiProperties, qwenProperties, conversationContextService, objectMapper, null, null, streamExecutor);
+        this(aiProperties, qwenProperties, conversationContextService, objectMapper, null, null, streamExecutor, 300L);
     }
 
-    QwenModelService(
+    public QwenModelService(
             AiProperties aiProperties,
             QwenProperties qwenProperties,
             ConversationContextService conversationContextService,
@@ -92,13 +98,28 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
             PromptTemplateService promptTemplateService,
             Executor streamExecutor
     ) {
+        this(aiProperties, qwenProperties, conversationContextService, objectMapper, sseEventStoreService,
+                promptTemplateService, streamExecutor, 300L);
+    }
+
+    public QwenModelService(
+            AiProperties aiProperties,
+            QwenProperties qwenProperties,
+            ConversationContextService conversationContextService,
+            ObjectMapper objectMapper,
+            SseEventStoreService sseEventStoreService,
+            PromptTemplateService promptTemplateService,
+            Executor streamExecutor,
+            long streamTimeoutSeconds
+    ) {
         this.aiProperties = aiProperties;
         this.qwenProperties = qwenProperties;
         this.conversationContextService = conversationContextService;
         this.objectMapper = objectMapper;
         this.sseEventStoreService = sseEventStoreService;
         this.promptTemplateService = promptTemplateService;
-        this.streamExecutor = streamExecutor == null ? ForkJoinPool.commonPool() : streamExecutor;
+        this.streamExecutor = streamExecutor == null ? Runnable::run : streamExecutor;
+        this.streamTimeoutSeconds = Math.max(1L, streamTimeoutSeconds);
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(timeoutSeconds()))
                 .build();
@@ -132,7 +153,7 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
 
     @Override
     public SseEmitter streamChat(String conversationId, String prompt, ChatGenerationOptions options) {
-        SseEmitter emitter = new SseEmitter(timeoutSeconds() * 1000L);
+        SseEmitter emitter = new SseEmitter(streamTimeoutSeconds * 1000L);
         AuthPrincipal principal = UserContextHolder.get();
         ChatGenerationOptions safeOptions = options == null ? ChatGenerationOptions.none() : options;
         CompletableFuture.runAsync(() -> {
@@ -335,6 +356,7 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
 
     protected void doStreamChat(SseEmitter emitter, String conversationId, String prompt, ChatGenerationOptions options) {
         ConversationContextService.ChatTurnContext context = null;
+        StringBuilder answer = new StringBuilder();
         try {
             ensureApiKeyConfigured("未配置 DASHSCOPE_API_KEY，无法调用通义千问对话模型。");
             String model = chatModel();
@@ -348,9 +370,13 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
                     List.of()
             ));
             List<Message> messages = buildMessages(currentContext.messages());
-            StringBuilder answer = new StringBuilder();
-            streamModelResponse(model, messages, options.safeImageUrls(), chunk -> {
+            int[] lastPersistedLength = {0};
+            streamModelResponseWithRetry(model, messages, options.safeImageUrls(), chunk -> {
                 answer.append(chunk);
+                if (answer.length() - lastPersistedLength[0] >= 1000) {
+                    conversationContextService.persistPartialTurn(currentContext, answer.toString(), model, true, options.retrievalResponse());
+                    lastPersistedLength[0] = answer.length();
+                }
                 sendEvent(emitter, currentContext.conversationId(), "message", new DeltaEvent(currentContext.conversationId(), currentContext.assistantMessageId(), chunk));
             });
 
@@ -367,12 +393,64 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
             ));
             emitter.complete();
         } catch (BusinessException exception) {
-            log.warn("Qwen stream chat failed: conversationId={}, error={}", conversationId, exception.getMessage());
-            sendError(emitter, context, conversationId, exception.getMessage());
+            if (context != null && !answer.isEmpty()) {
+                persistPartialSafely(context, answer, options);
+            }
+            log.warn("Qwen stream chat failed: conversationId={}, error={}", conversationId, safeError(exception));
+            sendError(emitter, context, conversationId, safeError(exception));
         } catch (Exception exception) {
-            log.warn("Qwen stream chat interrupted: conversationId={}", conversationId, exception);
+            if (context != null && !answer.isEmpty()) {
+                persistPartialSafely(context, answer, options);
+            }
+            log.warn("Qwen stream chat interrupted: conversationId={}, error={}", conversationId, safeError(exception));
             sendError(emitter, context, conversationId, "模型连接中断，请稍后重试。");
         }
+    }
+
+    private void streamModelResponseWithRetry(
+            String model,
+            List<Message> messages,
+            List<String> imageUrls,
+            Consumer<String> chunkConsumer
+    ) throws Exception {
+        AtomicBoolean emitted = new AtomicBoolean(false);
+        Exception lastFailure = null;
+        for (int attempt = 0; attempt <= maxRetries(); attempt++) {
+            try {
+                streamModelResponse(model, messages, imageUrls, chunk -> {
+                    emitted.set(true);
+                    chunkConsumer.accept(chunk);
+                });
+                return;
+            } catch (Exception exception) {
+                lastFailure = exception;
+                if (emitted.get() || attempt >= maxRetries()) {
+                    throw exception;
+                }
+                backoff(attempt);
+            }
+        }
+        if (lastFailure != null) {
+            throw lastFailure;
+        }
+    }
+
+    private void persistPartialSafely(
+            ConversationContextService.ChatTurnContext context,
+            StringBuilder answer,
+            ChatGenerationOptions options
+    ) {
+        try {
+            conversationContextService.persistPartialTurn(context, answer.toString(), chatModel(), true, options.retrievalResponse());
+        } catch (Exception persistenceException) {
+            log.warn("Qwen partial answer persistence failed: conversationId={}, error={}",
+                    context == null ? "" : context.conversationId(), safeError(persistenceException));
+        }
+    }
+
+    private String safeError(Exception exception) {
+        String message = exception == null ? "" : exception.getMessage();
+        return message == null || message.isBlank() ? exception.getClass().getSimpleName() : message.replaceAll("(?i)(api[-_ ]?key|authorization|bearer|password|secret)\\s*[:=]\\s*[^\\s,;]+", "$1=***");
     }
 
     protected String executeChat(String prompt, List<Message> messages, List<String> imageUrls) {
@@ -582,6 +660,14 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         }
         Integer legacyRetries = qwenProperties.maxRetries();
         return legacyRetries == null || legacyRetries < 0 ? 1 : legacyRetries;
+    }
+
+    private void backoff(int attempt) {
+        try {
+            Thread.sleep(Math.min(1000L, 200L * (attempt + 1L)));
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private String qwenCompatibleChatEndpoint() {
