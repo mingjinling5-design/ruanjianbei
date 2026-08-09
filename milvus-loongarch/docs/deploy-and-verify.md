@@ -1,5 +1,7 @@
 # 部署与连通性验收手册（LoongArch64 standalone）
 
+> ⚠️ **Milvus 是应用后端的必需环境**：没有 Milvus 不启动应用后端（先按本手册部署 Milvus，或本地 docker compose --profile vector up -d），不以降级启动替代。
+
 ## 1. 部署拓扑（POC 实测）
 
 ```
