@@ -15,6 +15,7 @@ import com.it.g.aifix.service.ai.ocr.OcrService;
 import com.it.g.aifix.service.ai.ocr.OcrSpaceService;
 import com.it.g.aifix.service.ai.ocr.QwenOcrService;
 import com.it.g.aifix.service.ai.visual.DashScopeVisualEmbeddingService;
+import com.it.g.aifix.service.ai.visual.LocalHttpVisualEmbeddingService;
 import com.it.g.aifix.service.ai.visual.NoopVisualEmbeddingService;
 import com.it.g.aifix.service.ai.visual.VisualEmbeddingModelService;
 import com.it.g.aifix.service.ai.rerank.NoopRerankService;
@@ -275,6 +276,20 @@ public class AiCapabilityConfig {
                     properties,
                     apiKey,
                     qwenProperties == null ? null : qwenProperties.timeoutSeconds(),
+                    objectMapper
+            );
+        }
+        if (VisualEmbeddingProperties.PROVIDER_LOCAL_HTTP.equalsIgnoreCase(provider)) {
+            Integer timeout = firstNonNull(
+                    aiProperties == null || aiProperties.providers() == null || aiProperties.providers().openAiCompatible() == null
+                            ? null
+                            : aiProperties.providers().openAiCompatible().timeout(),
+                    qwenProperties == null ? null : qwenProperties.timeoutSeconds()
+            );
+            return new LocalHttpVisualEmbeddingService(
+                    firstNonBlank(properties.baseUrl()),
+                    timeout,
+                    properties.resolvedDimensions(),
                     objectMapper
             );
         }

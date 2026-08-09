@@ -17,6 +17,7 @@ public record VisualEmbeddingProperties(
 
     public static final String PROVIDER_NONE = "none";
     public static final String PROVIDER_DASHSCOPE = "dashscope";
+    public static final String PROVIDER_LOCAL_HTTP = "local-http";
     public static final String DEFAULT_MODEL = "qwen2.5-vl-embedding";
     public static final int DEFAULT_DIMENSIONS = 1024;
 
