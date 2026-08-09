@@ -95,6 +95,7 @@ aifix:
       model: ${OPENAI_CHAT_MODEL:${QWEN_CHAT_MODEL:qwen3.6-flash}}
       base-url: ${OPENAI_CHAT_BASE_URL:${OPENAI_BASE_URL:https://opencode.ai/zen/go/v1}}
       multimodal-enabled: ${AIFIX_AI_CHAT_MULTIMODAL:false}
+      multimodal-model: ${AIFIX_AI_CHAT_MULTIMODAL_MODEL:${OPENAI_VISION_MODEL:${QWEN_VISION_MODEL:qwen-image-2.0-pro-2026-03-03}}}
     embedding:
       provider: ${AIFIX_AI_EMBEDDING_PROVIDER:local}
       model: ${OPENAI_EMBEDDING_MODEL:${QWEN_EMBEDDING_MODEL:text-embedding-v4}}

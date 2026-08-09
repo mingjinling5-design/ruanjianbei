@@ -184,7 +184,7 @@ class OpenAiCompatibleModelServiceStreamChatTest {
         private static AiProperties aiProperties() {
             return new AiProperties(
                     "openai-compatible",
-                    new AiProperties.Capability("openai-compatible", null, "test-chat-model", null, null, "https://model.test/v1", null),
+                    new AiProperties.Capability("openai-compatible", null, "test-chat-model", null, null, "https://model.test/v1", null, null),
                     null,
                     null,
                     null,

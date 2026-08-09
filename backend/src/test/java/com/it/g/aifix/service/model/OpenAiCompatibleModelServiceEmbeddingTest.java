@@ -37,7 +37,7 @@ class OpenAiCompatibleModelServiceEmbeddingTest {
         return new AiProperties(
                 "openai-compatible",
                 null,
-                new AiProperties.Capability("openai-compatible", null, "bge-m3", 1024, null, "https://***REMOVED***:31780/v1", null),
+                new AiProperties.Capability("openai-compatible", null, "bge-m3", 1024, null, "https://***REMOVED***:31780/v1", null, null),
                 null,
                 null,
                 null,

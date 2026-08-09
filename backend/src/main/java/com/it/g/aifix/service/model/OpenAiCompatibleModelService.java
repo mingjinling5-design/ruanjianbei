@@ -259,7 +259,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
     private String executeChat(String prompt, List<Map<String, String>> sourceMessages, List<String> imageUrls) {
         ArrayNode messages = buildMessages(sourceMessages, imageUrls);
         ObjectNode body = objectMapper.createObjectNode();
-        body.put("model", resolveChatModel());
+        body.put("model", hasMultimodalChatTurn(imageUrls) ? resolveMultimodalChatModel() : resolveChatModel());
         body.set("messages", messages);
         return callChatApi(body, resolveChatBaseUrl());
     }
@@ -268,7 +268,8 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         ConversationContextService.ChatTurnContext context = null;
         StringBuilder answer = new StringBuilder();
         try {
-            String model = resolveChatModel();
+            boolean multimodalTurn = hasMultimodalChatTurn(options.safeImageUrls());
+            String model = multimodalTurn ? resolveMultimodalChatModel() : resolveChatModel();
             String baseUrl = resolveChatBaseUrl();
             context = conversationContextService.startTurn(conversationId, prompt, model, options.effectivePrompt(prompt));
             ConversationContextService.ChatTurnContext currentContext = context;
@@ -733,6 +734,22 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
     private boolean isMultimodalChatEnabled() {
         AiProperties.Capability chat = aiProperties == null ? null : aiProperties.chat();
         return chat != null && Boolean.TRUE.equals(chat.multimodalEnabled());
+    }
+
+    /** 本回合是否带现场图片：开启多模态 chat 且请求含图时，改用多模态模型直读图片。 */
+    private boolean hasMultimodalChatTurn(List<String> imageUrls) {
+        return isMultimodalChatEnabled() && imageUrls != null && !imageUrls.isEmpty();
+    }
+
+    private String resolveMultimodalChatModel() {
+        AiProperties.Capability chat = aiProperties == null ? null : aiProperties.chat();
+        String configured = chat == null ? null : chat.multimodalModel();
+        if (configured != null && !configured.isBlank()) {
+            return configured;
+        }
+        AiProperties.Capability vision = aiProperties == null ? null : aiProperties.vision();
+        String visionModel = vision == null ? null : vision.model();
+        return visionModel != null && !visionModel.isBlank() ? visionModel : resolveChatModel();
     }
 
     private ArrayNode buildMessages(List<Map<String, String>> sourceMessages, List<String> imageUrls) {

@@ -162,7 +162,7 @@ class StartupSafetyCheckTest {
                 qwen,
                 qwen,
                 qwen,
-                new AiProperties.Capability("qwen", "none", "qwen-vl-plus", null, 20, null, null),
+                new AiProperties.Capability("qwen", "none", "qwen-vl-plus", null, 20, null, null, null),
                 qwen,
                 qwen,
                 qwen,
@@ -182,7 +182,7 @@ class StartupSafetyCheckTest {
                 none,
                 none,
                 none,
-                new AiProperties.Capability("none", "none", null, null, 0, null, null),
+                new AiProperties.Capability("none", "none", null, null, 0, null, null, null),
                 none,
                 none,
                 none,
@@ -191,7 +191,7 @@ class StartupSafetyCheckTest {
     }
 
     private AiProperties.Capability capability(String provider) {
-        return new AiProperties.Capability(provider, null, null, null, null, null, null);
+        return new AiProperties.Capability(provider, null, null, null, null, null, null, null);
     }
 
     private QwenProperties safeQwenProperties() {
