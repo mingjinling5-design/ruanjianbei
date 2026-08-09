@@ -1,6 +1,7 @@
 import http from './http'
 import { mockApi, mockKnowledgeMutations } from './mock'
 import type {
+  AiFeedbackSubmitRequest,
   ChatRequest,
   ChatImageEvidence,
   ChatReferenceEvidence,
@@ -557,7 +558,8 @@ async function streamChatRequest(data: ChatRequest, callbacks: ChatStreamCallbac
       prompt: data.message,
       deviceId: data.deviceId,
       workOrderId: data.workOrderId,
-      useKnowledge: true
+      useKnowledge: true,
+      imageUrls: data.imageUrls ?? []
     })
   })
 
@@ -914,7 +916,7 @@ export const api = {
   deleteExperience: (id: string) =>
     routeRequest(apiRoutes.experiences.deleteExperience, { pathParams: { id } }),
 
-  submitAiFeedback: (data: Record<string, unknown>) =>
+  submitAiFeedback: (data: AiFeedbackSubmitRequest) =>
     routeRequest(apiRoutes.ai.submitAiFeedback, { data }),
 
   getUsers: () =>

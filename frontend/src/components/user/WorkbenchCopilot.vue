@@ -23,7 +23,7 @@
         <span class="copilot-context-label">上下文：</span>
         <i class="fa-solid fa-microchip" aria-hidden="true"></i>
         <select v-model="selectedDeviceId" aria-label="当前设备" @change="handleDeviceChange">
-          <option v-for="device in devices" :key="deviceKey(device)" :value="deviceKey(device)">
+          <option v-for="(device, index) in devices" :key="`${deviceKey(device)}-${index}`" :value="deviceKey(device)">
             {{ deviceDisplayName(device) }}
           </option>
           <option v-if="!devices.length" value="">暂无可用设备</option>
@@ -50,7 +50,7 @@
         <div v-if="devices.length" class="copilot-welcome-device">
           <label for="copilot-welcome-device">当前设备</label>
           <select id="copilot-welcome-device" v-model="selectedDeviceId" aria-label="选择当前设备" @change="handleDeviceChange">
-            <option v-for="device in devices" :key="deviceKey(device)" :value="deviceKey(device)">
+            <option v-for="(device, index) in devices" :key="`${deviceKey(device)}-${index}`" :value="deviceKey(device)">
               {{ deviceDisplayName(device) }}
             </option>
           </select>
@@ -84,7 +84,7 @@
         <section v-else class="copilot-assistant-turn">
           <div class="copilot-turn-label">
             <span><i class="fa-solid fa-sparkles" aria-hidden="true"></i></span>
-            <strong>{{ message.loading ? '正在检索与分析' : '检修建议' }}</strong>
+            <strong>{{ message.loading ? (message.content ? '正在检索与分析' : LOADING_STAGES[loadingStageIndex]) : '检修建议' }}</strong>
           </div>
           <div class="copilot-bubble copilot-assistant-bubble">
             <div v-if="message.references?.length" class="copilot-source-strip" aria-label="回答引用资料">
@@ -96,9 +96,15 @@
             <div v-if="message.loading && !message.content" class="copilot-thinking" aria-label="正在生成回答">
               <span></span><span></span><span></span>
             </div>
-            <p v-else class="copilot-answer">{{ message.content }}</p>
+            <div v-else class="copilot-answer" v-html="renderMarkdown(message.content)"></div>
             <div v-if="!message.loading && message.content" class="copilot-answer-actions">
               <button type="button" @click="copyAnswer(message.content)"><i class="fa-regular fa-copy" aria-hidden="true"></i>复制</button>
+              <button type="button" :disabled="Boolean(message.feedback)" :class="{ 'is-submitted': message.feedback === 'like' }" @click="submitLike(message)">
+                <i class="fa-regular fa-thumbs-up" aria-hidden="true"></i>{{ message.feedback === 'like' ? '已反馈' : '有帮助' }}
+              </button>
+              <button type="button" :disabled="Boolean(message.feedback)" :class="{ 'is-submitted': message.feedback === 'dislike' }" @click="openDislikeDialog(message)">
+                <i class="fa-regular fa-thumbs-down" aria-hidden="true"></i>{{ message.feedback === 'dislike' ? '已反馈' : '需改进' }}
+              </button>
               <button v-if="focusOrder" type="button" @click="openWorkOrder(focusOrder)"><i class="fa-regular fa-file-lines" aria-hidden="true"></i>查看工单</button>
             </div>
           </div>
@@ -121,6 +127,10 @@
           <small>{{ attachment.status === 'uploading' ? '上传中' : attachment.status === 'error' ? '上传失败' : '已上传' }}</small>
         </button>
       </div>
+
+      <p v-if="attachmentNotice" class="copilot-attachment-notice" role="note">
+        <i class="fa-solid fa-circle-info" aria-hidden="true"></i>{{ attachmentNotice }}
+      </p>
 
       <div class="copilot-input-shell" :class="{ 'has-error': Boolean(chatError) }">
         <textarea
@@ -160,13 +170,36 @@
         </div>
       </section>
     </Transition>
+
+    <el-dialog v-model="dislikeOpen" title="反馈改进意见" width="420px" append-to-body>
+      <div class="copilot-feedback-body">
+        <p class="copilot-feedback-tip">该回答需要改进的地方（单选）：</p>
+        <el-radio-group v-model="dislikeType" class="copilot-feedback-types">
+          <el-radio v-for="option in FEEDBACK_CATEGORIES" :key="option.value" :value="option.value">{{ option.label }}</el-radio>
+        </el-radio-group>
+        <el-input
+          v-model="dislikeCorrected"
+          type="textarea"
+          :rows="4"
+          maxlength="2000"
+          show-word-limit
+          placeholder="可选：补充你认为正确的答案或说明"
+        />
+      </div>
+      <template #footer>
+        <el-button @click="dislikeOpen = false">取消</el-button>
+        <el-button type="primary" :loading="dislikeSubmitting" @click="submitDislike">提交反馈</el-button>
+      </template>
+    </el-dialog>
   </aside>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import { api } from '@/api/modules'
-import type { ChatReferenceEvidence } from '@/types'
+import { renderMarkdown } from '@/utils/markdown'
+import type { AiFeedbackCategory, AiFeedbackSubmitRequest, ChatReferenceEvidence } from '@/types'
 
 type DataRow = Record<string, unknown>
 type MessageRole = 'user' | 'assistant' | 'system'
@@ -185,6 +218,9 @@ type CopilotMessage = {
   content: string
   loading?: boolean
   references?: CopilotReference[]
+  question?: string
+  backendMessageId?: string
+  feedback?: 'like' | 'dislike'
 }
 
 type HistoryRecord = {
@@ -199,13 +235,45 @@ type UploadedAttachment = {
   localId: string
   name: string
   status: 'uploading' | 'ready' | 'error'
+  kind: 'image' | 'file'
   backendId?: string
+  imageUrl?: string
 }
 
 const MESSAGE_STORAGE_KEY = 'aifix:workbench-copilot:messages'
 const HISTORY_STORAGE_KEY = 'aifix:workbench-copilot:history'
 const CONVERSATION_STORAGE_KEY = 'aifix-chat-conversation-id'
 const DEVICE_STORAGE_KEY = 'workbench-chat-device-id'
+const REFERENCED_ORDER_STORAGE_KEY = 'aifix:workbench-copilot:referenced-order'
+
+const FEEDBACK_CATEGORIES: Array<{ value: AiFeedbackCategory; label: string }> = [
+  { value: 'FACT_ERROR', label: '事实错误' },
+  { value: 'SOURCE_ERROR', label: '来源错误' },
+  { value: 'STEP_MISSING', label: '步骤缺失' },
+  { value: 'SAFETY_RISK', label: '安全风险' },
+  { value: 'FORMAT_ISSUE', label: '格式问题' },
+  { value: 'RETRIEVAL_MISS', label: '检索遗漏' },
+  { value: 'OTHER', label: '其他' }
+]
+
+const LOADING_STAGES = ['正在搜索设备台账…', '正在匹配历史工单…', '正在阅读维修手册…']
+let loadingStageTimer: number | null = null
+const loadingStageIndex = ref(0)
+
+function startLoadingCarousel() {
+  stopLoadingCarousel()
+  loadingStageIndex.value = 0
+  loadingStageTimer = window.setInterval(() => {
+    loadingStageIndex.value = (loadingStageIndex.value + 1) % LOADING_STAGES.length
+  }, 2000)
+}
+
+function stopLoadingCarousel() {
+  if (loadingStageTimer !== null) {
+    window.clearInterval(loadingStageTimer)
+    loadingStageTimer = null
+  }
+}
 
 const devices = ref<DataRow[]>([])
 const workOrders = ref<DataRow[]>([])
@@ -216,15 +284,21 @@ const historyRecords = ref<HistoryRecord[]>(readStoredHistory())
 const conversationId = ref(localStorage.getItem(CONVERSATION_STORAGE_KEY) || '')
 const draft = ref('')
 const attachments = ref<UploadedAttachment[]>([])
+const attachmentNotice = ref('')
 const loadingContext = ref(false)
 const contextError = ref('')
 const chatError = ref('')
 const streaming = ref(false)
 const historyOpen = ref(false)
-const referencedOrder = ref<DataRow | null>(null)
+const referencedOrder = ref<DataRow | null>(readStoredReferencedOrder())
 const chatScroller = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
+const dislikeOpen = ref(false)
+const dislikeTarget = ref<CopilotMessage | null>(null)
+const dislikeType = ref<AiFeedbackCategory>('OTHER')
+const dislikeCorrected = ref('')
+const dislikeSubmitting = ref(false)
 let abortController: AbortController | null = null
 
 const currentDevice = computed(() => devices.value.find((device) => deviceKey(device) === selectedDeviceId.value) || devices.value[0] || null)
@@ -275,7 +349,8 @@ const welcomeSuggestions = computed(() => {
     ? BASE_WELCOME_QUESTIONS
     : [...BASE_WELCOME_QUESTIONS, ...EXTRA_WELCOME_QUESTIONS]
 })
-const canSend = computed(() => !streaming.value && (Boolean(draft.value.trim()) || attachments.value.some((attachment) => attachment.status === 'ready')))
+// 有附件时必须全部上传完成（且成功）才能发送，避免携带半成品附件或与 uploading 竞态。
+const canSend = computed(() => !streaming.value && (Boolean(draft.value.trim()) || (attachments.value.length > 0 && attachments.value.every((attachment) => attachment.status === 'ready'))))
 
 function unwrap(value: unknown): unknown {
   if (value && typeof value === 'object' && 'data' in value) return (value as { data?: unknown }).data
@@ -328,8 +403,9 @@ function shortOrderCode(order: DataRow | null | undefined) {
 
 /** 任务中心工单列表“引用”按钮：把工单引用到当前对话。 */
 function onReferenceWorkOrder(event: Event) {
-  const detail = (event as CustomEvent<{ order?: DataRow }>).detail
-  const order = detail?.order
+  if (!(event instanceof CustomEvent)) return
+  const detail = event.detail
+  const order = detail && typeof detail === 'object' && !Array.isArray(detail) ? (detail as { order?: DataRow }).order : undefined
   if (!order) return
   if (referencedOrder.value) {
     messages.value.push({
@@ -469,16 +545,25 @@ async function sendMessage() {
     abortController?.abort()
     return
   }
+  if (attachments.value.length && !attachments.value.every((attachment) => attachment.status === 'ready')) {
+    chatError.value = attachments.value.some((attachment) => attachment.status === 'uploading')
+      ? '附件仍在上传中，请等待上传完成后再发送。'
+      : '部分附件上传失败，请重新添加后再发送。'
+    return
+  }
+  if (!canSend.value) return
   const readyAttachments = attachments.value.filter((attachment) => attachment.status === 'ready')
   const question = draft.value.trim() || `请结合附件 ${readyAttachments.map((attachment) => attachment.name).join('、')} 分析当前设备问题。`
   if (!question) return
 
   chatError.value = ''
+  attachmentNotice.value = ''
   messages.value.push({ id: createId('user'), role: 'user', content: question })
   const assistantId = createId('assistant')
-  messages.value.push({ id: assistantId, role: 'assistant', content: '', loading: true })
+  messages.value.push({ id: assistantId, role: 'assistant', content: '', loading: true, question })
   draft.value = ''
   streaming.value = true
+  startLoadingCarousel()
   abortController = new AbortController()
   await scrollToBottom()
 
@@ -489,7 +574,11 @@ async function sendMessage() {
       deviceId: rowText(currentDevice.value, ['id', 'deviceId'], '') || undefined,
       deviceName: deviceName.value,
       deviceModel: deviceModel.value,
-      workOrderId: referencedOrder.value ? rowText(referencedOrder.value, ['id', 'workOrderId'], '') || undefined : undefined
+      workOrderId: referencedOrder.value ? rowText(referencedOrder.value, ['id', 'workOrderId'], '') || undefined : undefined,
+      imageUrls: readyAttachments
+        .filter((attachment) => attachment.kind === 'image')
+        .map((attachment) => attachment.imageUrl)
+        .filter((url): url is string => Boolean(url))
     }, {
       signal: abortController.signal,
       onSession(session) {
@@ -497,9 +586,12 @@ async function sendMessage() {
           conversationId.value = session.conversationId
           localStorage.setItem(CONVERSATION_STORAGE_KEY, session.conversationId)
         }
+        if (session.messageId) setMessage(assistantId, { backendMessageId: session.messageId })
         setMessageReferences(assistantId, session.references)
       },
       onDelta(content) {
+        // 首个内容到达后停止加载文案轮播，进入回答展示。
+        stopLoadingCarousel()
         const current = messages.value.find((message) => message.id === assistantId)
         setMessage(assistantId, { content: `${current?.content || ''}${content}`, loading: true })
         void scrollToBottom()
@@ -509,6 +601,7 @@ async function sendMessage() {
           conversationId.value = event.conversationId
           localStorage.setItem(CONVERSATION_STORAGE_KEY, event.conversationId)
         }
+        if (event.messageId) setMessage(assistantId, { backendMessageId: event.messageId })
         if (event.answer) setMessage(assistantId, { content: event.answer })
         setMessageReferences(assistantId, event.references)
       }
@@ -530,6 +623,7 @@ async function sendMessage() {
       conversationId.value = result.conversationId
       localStorage.setItem(CONVERSATION_STORAGE_KEY, result.conversationId)
     }
+    if (result.messageId) setMessage(assistantId, { backendMessageId: result.messageId })
   } catch (error) {
     if ((error as Error)?.name === 'AbortError') {
       setMessage(assistantId, { content: '已停止生成。', loading: false })
@@ -540,18 +634,91 @@ async function sendMessage() {
     }
   } finally {
     streaming.value = false
+    stopLoadingCarousel()
     abortController = null
     archiveCurrentConversation()
     await scrollToBottom()
   }
 }
 
+function feedbackPayload(message: CopilotMessage, correctedAnswer: string, feedbackType: AiFeedbackCategory): AiFeedbackSubmitRequest {
+  const rawDeviceId = rowText(currentDevice.value, ['id', 'deviceId'], '')
+  return {
+    conversationId: conversationId.value || undefined,
+    messageId: message.backendMessageId || undefined,
+    deviceId: /^\d+$/.test(rawDeviceId) ? Number(rawDeviceId) : undefined,
+    questionText: (message.question || '').slice(0, 1000),
+    originalAnswer: message.content.slice(0, 5000),
+    correctedAnswer: (correctedAnswer.trim() || message.content).slice(0, 5000),
+    feedbackType,
+    severity: 'MEDIUM',
+    tags: [],
+    expectedSources: []
+  }
+}
+
+/** 点赞：直接提交，分类 OTHER、严重度 MEDIUM，修正答案兜底为原始回答。 */
+async function submitLike(message: CopilotMessage) {
+  if (message.feedback) return
+  try {
+    await api.submitAiFeedback(feedbackPayload(message, message.content, 'OTHER'))
+    message.feedback = 'like'
+    ElMessage.success('感谢反馈，已记录')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '反馈提交失败，请稍后重试')
+  }
+}
+
+function openDislikeDialog(message: CopilotMessage) {
+  dislikeTarget.value = message
+  dislikeType.value = 'OTHER'
+  dislikeCorrected.value = ''
+  dislikeOpen.value = true
+}
+
+/** 点踩：弹窗收集分类与可选修正文本，修正答案为空时兜底为原始回答。 */
+async function submitDislike() {
+  const message = dislikeTarget.value
+  if (!message || dislikeSubmitting.value) return
+  dislikeSubmitting.value = true
+  try {
+    await api.submitAiFeedback(feedbackPayload(message, dislikeCorrected.value, dislikeType.value))
+    message.feedback = 'dislike'
+    dislikeOpen.value = false
+    ElMessage.success('感谢反馈，已记录')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '反馈提交失败，请稍后重试')
+  } finally {
+    dislikeSubmitting.value = false
+  }
+}
+
+function isImageFile(file: File) {
+  return /^image\//i.test(file.type) || /\.(png|jpe?g|gif|webp|bmp|svg|heic|avif|tiff?)$/i.test(file.name)
+}
+
+function attachmentImageUrl(record: DataRow | null): string | undefined {
+  const url = rowText(record, ['url', 'fileUrl'], '')
+  if (!url || !/^(https?:|data:)/i.test(url)) {
+    try {
+      return url ? new URL(url, window.location.origin).href : undefined
+    } catch {
+      return undefined
+    }
+  }
+  return url
+}
+
 async function selectFiles(event: Event) {
   const input = event.target as HTMLInputElement
   const selected = Array.from(input.files || [])
   input.value = ''
+  attachmentNotice.value = ''
   for (const file of selected) {
-    const attachment: UploadedAttachment = { localId: createId('attachment'), name: file.name, status: 'uploading' }
+    const attachment: UploadedAttachment = { localId: createId('attachment'), name: file.name, status: 'uploading', kind: isImageFile(file) ? 'image' : 'file' }
+    if (attachment.kind === 'file') {
+      attachmentNotice.value = '文档附件暂不支持对话分析，仅图片附件会随消息发送。'
+    }
     attachments.value.push(attachment)
     try {
       const form = new FormData()
@@ -559,7 +726,7 @@ async function selectFiles(event: Event) {
       const record = asRow(await (api.uploadAttachment(form) as Promise<unknown>))
       const backendId = rowText(record, ['id', 'attachmentId', 'fileId'], '')
       const index = attachments.value.findIndex((item) => item.localId === attachment.localId)
-      if (index >= 0) attachments.value[index] = { ...attachments.value[index], backendId, status: backendId ? 'ready' : 'error' }
+      if (index >= 0) attachments.value[index] = { ...attachments.value[index], backendId, imageUrl: attachmentImageUrl(record), status: backendId ? 'ready' : 'error' }
     } catch {
       const index = attachments.value.findIndex((item) => item.localId === attachment.localId)
       if (index >= 0) attachments.value[index] = { ...attachments.value[index], status: 'error' }
@@ -604,6 +771,16 @@ function readStoredMessages(): CopilotMessage[] {
     return Array.isArray(parsed) ? parsed.filter((message) => message && typeof message === 'object').map((message) => ({ ...message, loading: false })).slice(-30) : []
   } catch {
     return []
+  }
+}
+
+/** 刷新后引用工单与对话一同恢复。 */
+function readStoredReferencedOrder(): DataRow | null {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(REFERENCED_ORDER_STORAGE_KEY) || 'null')
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as DataRow : null
+  } catch {
+    return null
   }
 }
 
@@ -668,6 +845,25 @@ function focusInput() {
   chatInput.value?.focus()
 }
 
+/** 跨标签页同步：其他标签写入 localStorage 后重读本地缓存的会话数据。 */
+function syncFromStorage() {
+  messages.value = readStoredMessages()
+  historyRecords.value = readStoredHistory()
+  referencedOrder.value = readStoredReferencedOrder()
+  const storedDeviceId = localStorage.getItem(DEVICE_STORAGE_KEY)
+  if (storedDeviceId !== null) selectedDeviceId.value = storedDeviceId
+}
+
+function onStorageChange(event: StorageEvent) {
+  if (event.key === null
+    || event.key === MESSAGE_STORAGE_KEY
+    || event.key === HISTORY_STORAGE_KEY
+    || event.key === REFERENCED_ORDER_STORAGE_KEY
+    || event.key === DEVICE_STORAGE_KEY) {
+    syncFromStorage()
+  }
+}
+
 watch(messages, (value) => {
   localStorage.setItem(MESSAGE_STORAGE_KEY, JSON.stringify(value.map((message) => ({ ...message, loading: false })).slice(-30)))
 }, { deep: true })
@@ -676,17 +872,28 @@ watch(historyRecords, (value) => {
   localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(value.slice(0, 12)))
 }, { deep: true })
 
+watch(referencedOrder, (value) => {
+  if (value) {
+    localStorage.setItem(REFERENCED_ORDER_STORAGE_KEY, JSON.stringify(value))
+  } else {
+    localStorage.removeItem(REFERENCED_ORDER_STORAGE_KEY)
+  }
+})
+
 onMounted(() => {
   window.addEventListener('aifix:focus-copilot-input', focusInput)
   window.addEventListener('aifix:reference-work-order', onReferenceWorkOrder)
+  window.addEventListener('storage', onStorageChange)
   void loadContext()
   if (messages.value.length) void scrollToBottom()
 })
 
 onBeforeUnmount(() => {
   abortController?.abort()
+  stopLoadingCarousel()
   window.removeEventListener('aifix:focus-copilot-input', focusInput)
   window.removeEventListener('aifix:reference-work-order', onReferenceWorkOrder)
+  window.removeEventListener('storage', onStorageChange)
 })
 </script>
 
@@ -776,7 +983,23 @@ onBeforeUnmount(() => {
 .copilot-source-strip strong, .copilot-source-strip small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .copilot-source-strip strong { color: oklch(0.32 0.03 255); font-size: 12px; }
 .copilot-source-strip small { margin-top: 4px; color: oklch(0.58 0.02 250); font-size: 10px; }
-.copilot-answer { color: oklch(0.35 0.03 255) !important; font-size: 13px !important; line-height: 1.8 !important; white-space: pre-wrap; }
+.copilot-answer { color: oklch(0.35 0.03 255) !important; font-size: 13px !important; line-height: 1.8 !important; word-break: break-word; }
+.copilot-answer :deep(p) { margin: 0 0 10px; }
+.copilot-answer :deep(p:last-child) { margin-bottom: 0; }
+.copilot-answer :deep(pre) { overflow-x: auto; margin: 10px 0; border-radius: 8px; background: oklch(0.16 0.02 250); padding: 12px; color: oklch(0.92 0.01 250); font-size: 12px; line-height: 1.6; white-space: pre; }
+.copilot-answer :deep(code) { border-radius: 4px; background: oklch(0.93 0.012 250); padding: 1.5px 5px; font-family: ui-monospace, SFMono-Regular, Consolas, 'Courier New', monospace; font-size: 0.92em; }
+.copilot-answer :deep(pre code) { background: transparent; padding: 0; color: inherit; font-size: 12px; }
+.copilot-answer :deep(ul), .copilot-answer :deep(ol) { margin: 8px 0 10px; padding-left: 22px; }
+.copilot-answer :deep(li) { margin: 3px 0; }
+.copilot-answer :deep(strong) { color: oklch(0.27 0.035 255); font-weight: 800; }
+.copilot-answer :deep(blockquote) { margin: 10px 0; border-left: 3px solid oklch(0.66 0.13 262); background: oklch(0.955 0.02 260); border-radius: 0 8px 8px 0; padding: 8px 12px; color: oklch(0.45 0.04 255); }
+.copilot-answer :deep(blockquote p:last-child) { margin-bottom: 0; }
+.copilot-answer :deep(h1), .copilot-answer :deep(h2), .copilot-answer :deep(h3), .copilot-answer :deep(h4) { margin: 12px 0 8px; color: oklch(0.3 0.035 255); line-height: 1.45; }
+.copilot-answer :deep(h1) { font-size: 15px; }.copilot-answer :deep(h2) { font-size: 14.5px; }.copilot-answer :deep(h3) { font-size: 14px; }.copilot-answer :deep(h4) { font-size: 13.5px; }
+.copilot-answer :deep(a) { color: oklch(0.5 0.16 262); text-decoration: underline; }
+.copilot-answer :deep(table) { margin: 10px 0; border-collapse: collapse; font-size: 12px; }
+.copilot-answer :deep(th), .copilot-answer :deep(td) { border: 1px solid oklch(0.88 0.015 250); padding: 6px 10px; text-align: left; }
+.copilot-answer :deep(th) { background: oklch(0.955 0.015 250); }
 .copilot-system-message { display: flex; align-items: center; gap: 7px; margin: 14px auto 20px; color: oklch(0.57 0.025 250); font-size: 11px; text-align: center; }
 .copilot-thinking { display: flex; flex-direction: column; gap: 8px; padding: 4px 0; }
 .copilot-thinking span { height: 10px; border-radius: 5px; background: oklch(0.92 0.022 255); animation: copilotPulse 1.2s ease-in-out infinite; }
@@ -784,6 +1007,12 @@ onBeforeUnmount(() => {
 .copilot-answer-actions { display: flex; gap: 12px; margin-top: 13px; border-top: 1px solid oklch(0.93 0.009 250); padding-top: 10px; }
 .copilot-answer-actions button { border: 0; background: transparent; color: oklch(0.54 0.04 255); font-size: 11px; cursor: pointer; }
 .copilot-answer-actions button:hover { color: oklch(0.49 0.17 263); }
+.copilot-answer-actions button:disabled { cursor: not-allowed; opacity: .45; }
+.copilot-answer-actions button:disabled:hover { color: oklch(0.54 0.04 255); }
+.copilot-answer-actions button.is-submitted { color: oklch(0.55 0.15 262); }
+.copilot-feedback-body { padding: 2px 0; }
+.copilot-feedback-body :global(.copilot-feedback-tip) { margin: 0 0 10px; color: oklch(0.45 0.03 255); font-size: 12.5px; line-height: 1.6; }
+.copilot-feedback-body :global(.copilot-feedback-types) { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 14px; }
 .copilot-error { display: flex; align-items: flex-start; gap: 7px; margin: -8px 0 18px; border-radius: 9px; background: oklch(0.96 0.025 25); padding: 10px; color: oklch(0.5 0.17 25); font-size: 11px; }
 .copilot-composer { flex: 0 0 auto; border-top: 1px solid oklch(0.9 0.012 250); background: oklch(0.995 0.004 250); padding: 14px 18px 18px; }
 .copilot-quick-actions { display: flex; gap: 8px; margin-bottom: 11px; overflow-x: auto; }
@@ -792,6 +1021,8 @@ onBeforeUnmount(() => {
 .copilot-attachments { display: flex; gap: 7px; overflow-x: auto; margin-bottom: 9px; }
 .copilot-attachments button { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; min-width: 150px; border: 1px solid oklch(0.88 0.02 250); border-radius: 8px; background: oklch(0.975 0.009 250); padding: 7px 9px; text-align: left; }
 .copilot-attachments i { grid-row: span 2; align-self: center; color: oklch(0.56 0.17 263); }.copilot-attachments span, .copilot-attachments small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.copilot-attachments span { color: oklch(0.38 0.03 255); font-size: 10px; }.copilot-attachments small { color: oklch(0.62 0.02 250); font-size: 9px; }
+.copilot-attachment-notice { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 9px; color: oklch(0.5 0.05 60); font-size: 10.5px; line-height: 1.5; }
+.copilot-attachment-notice i { margin-top: 1px; color: oklch(0.58 0.14 70); font-size: 11px; }
 .copilot-input-shell { border: 1px solid oklch(0.84 0.02 250); border-radius: 14px; background: oklch(0.98 0.006 250); transition: border-color .18s ease, box-shadow .18s ease, background .18s ease; }
 .copilot-input-shell:focus-within { border-color: oklch(0.65 0.14 263); background: oklch(0.995 0.004 250); box-shadow: 0 0 0 3px oklch(0.91 0.045 260); }
 .copilot-input-shell.has-error { border-color: oklch(0.73 0.13 25); }

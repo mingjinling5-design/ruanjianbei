@@ -215,6 +215,7 @@ export interface ChatRequest {
   deviceName?: string
   deviceModel?: string
   workOrderId?: string | number
+  imageUrls?: string[]
 }
 
 export interface ChatStreamSession {
@@ -305,6 +306,22 @@ export interface AiMessageFeedback {
   reasons?: string[]
   otherReason?: string
   createdAt: string
+}
+
+export type AiFeedbackCategory = 'FACT_ERROR' | 'SOURCE_ERROR' | 'STEP_MISSING' | 'SAFETY_RISK' | 'FORMAT_ISSUE' | 'RETRIEVAL_MISS' | 'OTHER'
+export type AiFeedbackSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
+
+export interface AiFeedbackSubmitRequest {
+  conversationId?: string
+  messageId?: string
+  deviceId?: number | string
+  questionText: string
+  originalAnswer?: string
+  correctedAnswer: string
+  feedbackType?: AiFeedbackCategory
+  severity?: AiFeedbackSeverity
+  tags?: string[]
+  expectedSources?: string[]
 }
 
 export interface DashboardStat {

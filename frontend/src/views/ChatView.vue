@@ -18,7 +18,7 @@
 
         <div v-for="msg in chatMessages" :key="msg.id" class="chat-message" :class="msg.role">
           <strong>{{ msg.role === 'user' ? '维修人员' : '咨询助手' }}</strong>
-          <p class="message-content">{{ cleanMessageContent(msg.content) }}</p>
+          <div class="message-content" v-html="renderMarkdown(cleanMessageContent(msg.content))"></div>
           <div v-if="msg.role === 'assistant' && !msg.streaming" class="knowledge-reference-box">
             <button type="button" @click="msg.referencesOpen = !msg.referencesOpen">
               <span>引用知识库</span>
@@ -81,6 +81,7 @@ import { useRouter } from 'vue-router'
 import { Promotion, Upload } from '@element-plus/icons-vue'
 import { api } from '@/api/modules'
 import { createAuthenticatedAssetLoader, isProtectedAssetUrl } from '@/utils/authenticatedAsset'
+import { renderMarkdown } from '@/utils/markdown'
 import type { ChatImageEvidence, ChatReferenceEvidence } from '@/types'
 
 let messageId = 1
@@ -443,9 +444,23 @@ onBeforeUnmount(() => {
   color: var(--soe-ink-muted);
 }
 
-.message-content {
-  white-space: pre-wrap;
-}
+.message-content { word-break: break-word; }
+.message-content :deep(p) { margin: 0 0 8px; }
+.message-content :deep(p:last-child) { margin-bottom: 0; }
+.message-content :deep(pre) { overflow-x: auto; margin: 8px 0; border-radius: 8px; background: #0f172a; padding: 11px; color: #e2e8f0; font-size: 12px; line-height: 1.6; white-space: pre; }
+.message-content :deep(code) { border-radius: 4px; background: rgba(148, 163, 184, 0.18); padding: 1.5px 5px; font-family: ui-monospace, SFMono-Regular, Consolas, 'Courier New', monospace; font-size: 0.92em; }
+.message-content :deep(pre code) { background: transparent; padding: 0; color: inherit; font-size: 12px; }
+.message-content :deep(ul), .message-content :deep(ol) { margin: 8px 0 10px; padding-left: 22px; }
+.message-content :deep(li) { margin: 3px 0; }
+.message-content :deep(strong) { font-weight: 800; }
+.message-content :deep(blockquote) { margin: 8px 0; border-left: 3px solid var(--soe-accent); background: rgba(69, 220, 180, 0.08); border-radius: 0 8px 8px 0; padding: 8px 12px; }
+.message-content :deep(blockquote p:last-child) { margin-bottom: 0; }
+.message-content :deep(h1), .message-content :deep(h2), .message-content :deep(h3), .message-content :deep(h4) { margin: 10px 0 6px; color: var(--soe-ink); line-height: 1.45; }
+.message-content :deep(h1) { font-size: 16px; }.message-content :deep(h2) { font-size: 15px; }.message-content :deep(h3) { font-size: 14px; }.message-content :deep(h4) { font-size: 13px; }
+.message-content :deep(a) { color: var(--soe-accent); text-decoration: underline; }
+.message-content :deep(table) { margin: 8px 0; border-collapse: collapse; font-size: 12px; }
+.message-content :deep(th), .message-content :deep(td) { border: 1px solid var(--soe-line); padding: 5px 9px; text-align: left; }
+.message-content :deep(th) { background: rgba(148, 163, 184, 0.12); }
 
 .knowledge-reference-box {
   margin-top: 12px;
