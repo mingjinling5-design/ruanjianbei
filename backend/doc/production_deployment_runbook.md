@@ -20,6 +20,7 @@
 | Nginx | 前端静态资源与反向代理 | 目标机 |
 
 - 本地 Docker 开发版：`docker compose --env-file .env.local --profile vector up -d` 会拉起 Milvus/etcd/minio + MySQL/Redis/后端/前端，缺少任一组件都会导致功能不可用。
+- 模型网关/自签证书：本地经 `https://***REMOVED***:31780`（frp 网关）访问模型，该地址为**自签 HTTPS 证书**；**Java HttpClient 必须 trust-all**（`OpenAiCompatibleModelService`/`LocalHttpRerankService` 已支持），**任何新增的 HTTP 客户端（rerank/OCR/视觉/embedding 等）也要同样处理**，否则会报证书校验失败。生产龙芯本机直连（127.0.0.1:18080/18081/18082）不受影响。
 - 生产环境启动前必须确认：`uname -m` 为 loongarch64、Milvus/MySQL/Redis 可达、模型端点可达、`MILVUS_URI`/`MILVUS_TOKEN` 已配置（prod 强校验）。
 - 若 Milvus 未部署：**先补齐再启动**（龙芯 `start-all-loongarch.sh`；本地 vector profile），不要修改代码去“绕过”或“降级”。
 ## 0. 部署包与架构验收

@@ -33,7 +33,7 @@
 
 Windows 本地后端通过 `https://***REMOVED***:31780` 访问网关（`OPENAI_EMBEDDING_BASE_URL=https://***REMOVED***:31780/v1`、`AIFIX_AI_RERANK_BASE_URL=https://***REMOVED***:31780`）。`start.ps1` 启动时会检测模型端点连通性并提示。生产（龙芯）后端同机直连 `127.0.0.1:18080/18081`，不走 frp。
 
-> 注：frp 网关使用自签 HTTPS 证书，后端 HttpClient 已支持 trust-all SSLContext；本地不需要 SSH 端口转发。
+> 注：樱花 TCP 隧道带自动 TLS，网关为**自签证书**，后端 HttpClient 必须 trust-all（`OpenAiCompatibleModelService`/`LocalHttpRerankService` 已支持）；**新增的任何 HTTP 客户端也要同样处理**，否则证书校验失败。
 
 ## 停止
 
