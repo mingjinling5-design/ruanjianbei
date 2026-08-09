@@ -17,10 +17,16 @@
 3. 本地 `.env.local` 以仓库实际为准：chat/vision 走 openai-compatible `https://opencode.ai/zen/go/v1`（deepseek-v4-flash / mimo-v2.5）；embedding/视觉走网关；OCR 本地 baidu。**不要写死 127.0.0.1:28080 / 127.0.0.1:18081 等旧端点。**
 4. 生产（龙芯 `/opt/aifix/shared/aifix.env`）仍本机直连 18080/18081/18082，与本地网关不同，不要混用。
 
-### Milvus 缺失必须降级启动（不要拒绝启动）
-- 场景：部署环境没有/连不上 Milvus（如只部署后端不部署向量库），后端**必须能降级启动**：`/api/health` 报 DEGRADED，向量检索降级为关键词/fallback，聊天与基础功能仍可用；**不得在启动期因 Milvus 连接失败而退出**。
-- 边界：`StartupSafetyCheck` 仅 prod 且向量检索启用时校验 MILVUS_URI/MILVUS_TOKEN 非空（配置校验，非连通性校验）；连通性失败由健康检查标记 DOWN/DEGRADED，不阻止启动。
-- 要求：不要新增“启动时强连 Milvus，连不上即失败”的逻辑；部署文档写明“无 Milvus = 降级启动，健康 DEGRADED 属预期”。
+### Milvus 是必需环境，不是可降级项
+- 本项目核心是知识库向量检索，**Milvus 是必需环境**；没有 Milvus 启动没有意义，应补齐环境后再启动，不要以“降级启动”作为替代。
+- 必需环境清单（本地 Docker 版与龙芯生产版都要具备）：
+  1. 向量库：Milvus v2.6.14 + etcd + MinIO/对象存储（本地：`docker compose --profile vector up -d`；龙芯：`milvus-loongarch/scripts/start-all-loongarch.sh`；或云端 Zilliz）
+  2. 数据库：MySQL/MariaDB（含 Flyway 迁移）
+  3. 缓存：Redis
+  4. 模型服务：embedding bge-m3(1024) / rerank / 视觉(512) / OCR（本地 llama.cpp/OCR 或 frp 网关 https://***REMOVED***:31780）；chat/vision 走云端或 OpenAI 兼容网关
+  5. Java 17（生产 jar 运行）
+- 校验：prod 下 `StartupSafetyCheck` 要求 `MILVUS_URI`/`MILVUS_TOKEN` 非空（配置校验）；部署前先准备好 Milvus 再启动。
+- 结论：Milvus 连不上/未部署 = 环境未就绪，应按部署文档补齐（本地 vector profile；龙芯 start-all-loongarch.sh）后再启动；不要新增“无 Milvus 也能降级运行”的逻辑，也不要写“DEGRADED 属预期”这类话术。”。
 ## 执行关系（并行/串行）
 
 | 对话 | 内容 | 可与谁并行 | 不可与谁并行 |

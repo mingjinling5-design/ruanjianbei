@@ -5,6 +5,23 @@
 > 目标环境: LoongArch + 银河麒麟 V11/V10 + Java 17  
 > 最终生产不依赖 Docker。后端运行 Spring Boot jar，前端以静态文件部署到麒麟环境的 Nginx 或其他 Web 服务器。
 
+## 0.0 必需环境（部署前提，缺一不可）
+
+> ⚠️ 本项目核心是知识库向量检索，**Milvus 是必需环境，不是可降级项**。
+> 没有 Milvus 时服务没有实际意义，不要以“降级启动”替代；请先按本清单补齐环境再启动。
+
+| 组件 | 版本/说明 | 获取方式 |
+|---|---|---|
+| Milvus（必需） | v2.6.14 standalone（含 etcd + MinIO/对象存储） | 龙芯：本机原生编译实例（`milvus-loongarch/scripts/start-all-loongarch.sh`）；或云端 Zilliz |
+| MySQL/MariaDB | 8.x / 10.5+（含 Flyway 迁移） | 目标机安装 |
+| Redis | 7.x | 目标机安装 |
+| 模型服务（embedding/rerank/视觉/OCR） | bge-m3(1024)、bge-reranker、视觉(512)、Tesseract OCR | 龙芯本地（llama.cpp/OCR systemd）或 frp 网关 `https://***REMOVED***:31780` |
+| Java | 17（生产 jar） | 麒麟 JDK17 |
+| Nginx | 前端静态资源与反向代理 | 目标机 |
+
+- 本地 Docker 开发版：`docker compose --env-file .env.local --profile vector up -d` 会拉起 Milvus/etcd/minio + MySQL/Redis/后端/前端，缺少任一组件都会导致功能不可用。
+- 生产环境启动前必须确认：`uname -m` 为 loongarch64、Milvus/MySQL/Redis 可达、模型端点可达、`MILVUS_URI`/`MILVUS_TOKEN` 已配置（prod 强校验）。
+- 若 Milvus 未部署：**先补齐再启动**（龙芯 `start-all-loongarch.sh`；本地 vector profile），不要修改代码去“绕过”或“降级”。
 ## 0. 部署包与架构验收
 
 在开发机生成不依赖 Docker 的部署包：
