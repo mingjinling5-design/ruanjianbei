@@ -362,6 +362,7 @@ public class KnowledgeViewerService {
                 image.getSectionTitle(),
                 image.getImageType(),
                 image.getDescription(),
+                image.getDescriptionQuality(),
                 image.getSearchableText(),
                 image.getRelatedChunkIdsJson(),
                 image.getMetadataJson(),

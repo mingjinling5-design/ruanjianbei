@@ -26,15 +26,23 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import org.mockito.ArgumentMatchers;
 
 class HybridRetrievalServiceTest {
 
@@ -923,6 +931,368 @@ class HybridRetrievalServiceTest {
         assertThat(response.mergedEvidences())
                 .extracting(RagEvidence::chunkId)
                 .doesNotContain(89L);
+    }
+
+    @Test
+    void retrieveExcludesCaseExperienceWhenManualEvidenceExists() {
+        EmbeddingModelService embeddingModelService = mock(EmbeddingModelService.class);
+        VectorStoreService vectorStoreService = mock(VectorStoreService.class);
+        ImageVectorStoreService imageVectorStoreService = mock(ImageVectorStoreService.class);
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+
+        KnowledgeDocument manual = new KnowledgeDocument();
+        manual.setId(3L);
+        manual.setTitle("摩托车发动机维修手册");
+        manual.setSourceType("PDF_NATIVE_TEXT");
+
+        KnowledgeDocument caseDoc = new KnowledgeDocument();
+        caseDoc.setId(19L);
+        caseDoc.setTitle("VF-800 变频器 sgs处理复盘");
+        caseDoc.setSourceType("CASE");
+
+        KnowledgeDocumentChunk manualChunk = chunk(3L, 5L, 3, "火花塞间隙标准值 0.7～0.9 mm，安装扭矩 20 ± 2 N·m。");
+        KnowledgeDocumentChunk caseChunk = chunk(19L, 91L, null, "设备：VF-800 变频器\n故障现象：sgs\n处理过程：sdgsdg\n经验总结：现场人员已完成处理记录提交，等待管理员审核。\n关联工单：WO20260609125137FEACB0F4");
+
+        when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of(
+                new VectorSearchResult(19L, 91L, 0.96D, caseChunk.getChunkText()),
+                new VectorSearchResult(3L, 5L, 0.85D, manualChunk.getChunkText())
+        ));
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
+        when(documentMapper.selectById(3L)).thenReturn(manual);
+        when(documentMapper.selectById(19L)).thenReturn(caseDoc);
+        when(chunkMapper.selectById(5L)).thenReturn(manualChunk);
+        when(chunkMapper.selectById(91L)).thenReturn(caseChunk);
+        when(imageMapper.selectList(any())).thenReturn(List.of());
+
+        KeywordSearchService keywordSearchService = new KeywordSearchService(documentMapper, chunkMapper, imageMapper) {
+            @Override
+            public boolean hasExactMatchSignal(String query) {
+                return false;
+            }
+
+            @Override
+            public List<RagEvidence> searchTextChunks(String query, VectorSearchFilter filter, int topK) {
+                return List.of(
+                        new RagEvidence(RagEvidenceType.TEXT, 19L, 91L, null,
+                                caseDoc.getTitle(), caseChunk.getChunkText(), null, null, 1.0D,
+                                Map.of("source", "keyword_text")),
+                        new RagEvidence(RagEvidenceType.TEXT, 3L, 5L, null,
+                                manual.getTitle(), manualChunk.getChunkText(), null, 3, 0.6D,
+                                Map.of("source", "keyword_text"))
+                );
+            }
+
+            @Override
+            public List<RagEvidence> searchImageDescriptions(String query, VectorSearchFilter filter, int topK) {
+                return List.of();
+            }
+        };
+
+        HybridRetrievalService service = service(
+                embeddingModelService,
+                vectorStoreService,
+                imageVectorStoreService,
+                keywordSearchService,
+                documentMapper,
+                chunkMapper,
+                imageMapper
+        );
+
+        var response = service.retrieve("这个工单的故障该怎么处理？", (Long) null, 5, 3);
+
+        assertThat(response.hasEvidence()).isTrue();
+        // 存在手册证据时，CASE 复盘只能作为补充证据，不得排到手册前面。
+        assertThat(response.mergedEvidences())
+                .extracting(RagEvidence::chunkId)
+                .contains(5L)
+                .doesNotContain(91L);
+    }
+
+    @Test
+    void retrieveWithImageIntentMergesVisualTextTowerHits() {
+        EmbeddingModelService embeddingModelService = mock(EmbeddingModelService.class);
+        VectorStoreService vectorStoreService = mock(VectorStoreService.class);
+        ImageVectorStoreService imageVectorStoreService = mock(ImageVectorStoreService.class);
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+
+        KnowledgeDocument document = new KnowledgeDocument();
+        document.setId(10L);
+        document.setTitle("摩托车发动机维修手册");
+        document.setSourceType("PDF_NATIVE_TEXT");
+        KnowledgeDocumentImage image = new KnowledgeDocumentImage();
+        image.setId(200L);
+        image.setDocumentId(10L);
+        image.setImageUrl("/files/img.png");
+        image.setPageNo(3);
+        image.setDescription("火花塞结构示意图");
+        image.setDeleted(0);
+
+        when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
+        when(vectorStoreService.searchByText(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
+        when(documentMapper.selectById(10L)).thenReturn(document);
+        when(imageMapper.selectById(200L)).thenReturn(image);
+        when(imageMapper.selectList(any())).thenReturn(List.of());
+
+        KeywordSearchService keywordSearchService = emptyKeywordSearchService(documentMapper, chunkMapper, imageMapper);
+
+        HybridRetrievalService service = service(
+                embeddingModelService,
+                vectorStoreService,
+                imageVectorStoreService,
+                keywordSearchService,
+                documentMapper,
+                chunkMapper,
+                imageMapper
+        );
+        VisualImageSearchService visualImageSearchService = mock(VisualImageSearchService.class);
+        when(visualImageSearchService.searchByText(anyString(), ArgumentMatchers.<Long>any(), anyInt()))
+                .thenReturn(List.of(new ImageVectorSearchResult(
+                        10L, 200L, null, 3, image.getImageUrl(), "diagram", 0.9D, "desc", "desc")));
+        service.setVisualImageSearchService(visualImageSearchService);
+
+        var response = service.retrieve("火花塞结构示意图", (Long) null, 5, 3);
+
+        assertThat(response.imageEvidences())
+                .anyMatch(evidence -> Long.valueOf(200L).equals(evidence.imageId()));
+        verify(visualImageSearchService).searchByText(anyString(), isNull(Long.class), anyInt());
+    }
+
+    @Test
+    void retrieveWithoutImageIntentSkipsVisualTextTower() {
+        EmbeddingModelService embeddingModelService = mock(EmbeddingModelService.class);
+        VectorStoreService vectorStoreService = mock(VectorStoreService.class);
+        ImageVectorStoreService imageVectorStoreService = mock(ImageVectorStoreService.class);
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+        KeywordSearchService keywordSearchService = emptyKeywordSearchService(documentMapper, chunkMapper, imageMapper);
+
+        when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
+        when(imageMapper.selectList(any())).thenReturn(List.of());
+
+        HybridRetrievalService service = service(
+                embeddingModelService,
+                vectorStoreService,
+                imageVectorStoreService,
+                keywordSearchService,
+                documentMapper,
+                chunkMapper,
+                imageMapper
+        );
+        VisualImageSearchService visualImageSearchService = mock(VisualImageSearchService.class);
+        service.setVisualImageSearchService(visualImageSearchService);
+
+        service.retrieve("如何更换火花塞", (Long) null, 5, 3);
+
+        verify(visualImageSearchService, never()).searchByText(anyString(), ArgumentMatchers.<Long>any(), anyInt());
+    }
+
+    @Test
+    void retrieveKeepsExplicitlyMatchedImagesEvenWhenTextPagesDiffer() {
+        EmbeddingModelService embeddingModelService = mock(EmbeddingModelService.class);
+        VectorStoreService vectorStoreService = mock(VectorStoreService.class);
+        ImageVectorStoreService imageVectorStoreService = mock(ImageVectorStoreService.class);
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+
+        KnowledgeDocument manual = new KnowledgeDocument();
+        manual.setId(3L);
+        manual.setTitle("变频器维修手册");
+        manual.setSourceType("PDF_NATIVE_TEXT");
+        KnowledgeDocumentChunk textChunk = chunk(3L, 5L, 3, "五.保护及故障代码汇总");
+        KnowledgeDocumentChunk tablePageChunk = chunk(3L, 6L, 20, "五.保护及故障代码汇总");
+        KnowledgeDocumentImage tableImage = new KnowledgeDocumentImage();
+        tableImage.setId(305L);
+        tableImage.setDocumentId(3L);
+        tableImage.setImageUrl("/files/table.png");
+        tableImage.setPageNo(20);
+        tableImage.setDescription("传感器温度阻值表：-10度 22.671 KOhm，13度对应阻值见表格数据");
+        tableImage.setDeleted(0);
+
+        when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of(
+                new VectorSearchResult(3L, 5L, 0.9D, textChunk.getChunkText())
+        ));
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
+        when(documentMapper.selectById(3L)).thenReturn(manual);
+        when(chunkMapper.selectById(5L)).thenReturn(textChunk);
+        when(chunkMapper.selectById(6L)).thenReturn(tablePageChunk);
+        when(chunkMapper.selectList(any())).thenReturn(List.of(tablePageChunk));
+        when(imageMapper.selectById(305L)).thenReturn(tableImage);
+        when(imageMapper.selectList(any())).thenReturn(List.of());
+
+        KeywordSearchService keywordSearchService = new KeywordSearchService(documentMapper, chunkMapper, imageMapper) {
+            @Override
+            public boolean hasExactMatchSignal(String query) {
+                return false;
+            }
+
+            @Override
+            public List<RagEvidence> searchTextChunks(String query, VectorSearchFilter filter, int topK) {
+                return List.of();
+            }
+
+            @Override
+            public List<RagEvidence> searchImageDescriptions(String query, VectorSearchFilter filter, int topK) {
+                return List.of(new RagEvidence(
+                        RagEvidenceType.IMAGE, 3L, null, 305L,
+                        manual.getTitle(), tableImage.getDescription(), tableImage.getImageUrl(), 20, 1.0D,
+                        Map.of("source", "keyword_image")
+                ));
+            }
+        };
+
+        HybridRetrievalService service = service(
+                embeddingModelService,
+                vectorStoreService,
+                imageVectorStoreService,
+                keywordSearchService,
+                documentMapper,
+                chunkMapper,
+                imageMapper
+        );
+
+        // 无图片意图，文本证据在第 3 页，但关键词明确命中的第 20 页表格图片必须保留。
+        var response = service.retrieve("13度时传感器阻值是多少？", (Long) null, 5, 3);
+
+        assertThat(response.imageEvidences())
+                .anyMatch(evidence -> Long.valueOf(305L).equals(evidence.imageId())
+                        && Integer.valueOf(20).equals(evidence.pageNo()));
+        assertThat(response.mergedEvidences())
+                .anyMatch(evidence -> Long.valueOf(305L).equals(evidence.imageId()));
+        // 图片描述已合成为第 20 页的文本证据，表格数据可进入提示词文本证据。
+        assertThat(response.textEvidences())
+                .anyMatch(evidence -> evidence.evidenceType() == RagEvidenceType.TEXT
+                        && Long.valueOf(6L).equals(evidence.chunkId())
+                        && Integer.valueOf(20).equals(evidence.pageNo())
+                        && evidence.content().contains("22.671"));
+    }
+
+    @Test
+    void retrieveKeepsSynthesizedTablePageOnTopWhenCrowdedByGenericHits() {
+        EmbeddingModelService embeddingModelService = mock(EmbeddingModelService.class);
+        VectorStoreService vectorStoreService = mock(VectorStoreService.class);
+        ImageVectorStoreService imageVectorStoreService = mock(ImageVectorStoreService.class);
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+
+        KnowledgeDocument manual = new KnowledgeDocument();
+        manual.setId(3L);
+        manual.setTitle("变频器维修手册");
+        manual.setSourceType("PDF_NATIVE_TEXT");
+        KnowledgeDocumentChunk tablePageChunk = chunk(3L, 6L, 20, "五.保护及故障代码汇总");
+        KnowledgeDocumentImage tableImage = new KnowledgeDocumentImage();
+        tableImage.setId(305L);
+        tableImage.setDocumentId(3L);
+        tableImage.setImageUrl("/files/table.png");
+        tableImage.setPageNo(20);
+        tableImage.setDescription("这是一张传感器温度阻值表：14度对应阻值 7.760 KOhm，两端电压 3.017V");
+        tableImage.setDeleted(0);
+        KnowledgeDocumentImage exhaustTableImage = new KnowledgeDocumentImage();
+        exhaustTableImage.setId(306L);
+        exhaustTableImage.setDocumentId(3L);
+        exhaustTableImage.setImageUrl("/files/exhaust-table.png");
+        exhaustTableImage.setPageNo(20);
+        exhaustTableImage.setDescription("这是一张排气传感器阻值表：温度范围60到120度，100度包含在范围内");
+        exhaustTableImage.setDeleted(0);
+
+        // 30 个同时出现在向量与关键词两路召回里的“接线/通用”候选，RRF 融合分高于合成证据，
+        // 旧逻辑会在融合裁剪（20 条）或重排候选裁剪时把含答案的表格页拦掉。
+        List<VectorSearchResult> vectorResults = new ArrayList<>();
+        List<RagEvidence> keywordResults = new ArrayList<>();
+        for (int index = 0; index < 30; index++) {
+            long chunkId = 100L + index;
+            KnowledgeDocumentChunk genericChunk = chunk(3L, chunkId, 3 + index, "电控接线说明：传感器线缆连接与端子定义");
+            vectorResults.add(new VectorSearchResult(3L, chunkId, 0.95D, genericChunk.getChunkText()));
+            keywordResults.add(new RagEvidence(
+                    RagEvidenceType.TEXT, 3L, chunkId, null,
+                    manual.getTitle(), genericChunk.getChunkText(), null, 3 + index, 1.0D,
+                    Map.of("source", "keyword_text")
+            ));
+            when(chunkMapper.selectById(chunkId)).thenReturn(genericChunk);
+        }
+        when(chunkMapper.selectById(6L)).thenReturn(tablePageChunk);
+        when(chunkMapper.selectList(any())).thenReturn(List.of(tablePageChunk));
+        when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(vectorResults);
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
+        when(documentMapper.selectById(3L)).thenReturn(manual);
+        when(imageMapper.selectById(305L)).thenReturn(tableImage);
+        when(imageMapper.selectList(any())).thenReturn(List.of());
+
+        KeywordSearchService keywordSearchService = new KeywordSearchService(documentMapper, chunkMapper, imageMapper) {
+            @Override
+            public boolean hasExactMatchSignal(String query) {
+                return false;
+            }
+
+            @Override
+            public List<RagEvidence> searchTextChunks(String query, VectorSearchFilter filter, int topK) {
+                return keywordResults;
+            }
+
+            @Override
+            public List<RagEvidence> searchImageDescriptions(String query, VectorSearchFilter filter, int topK) {
+                return List.of(
+                        new RagEvidence(
+                                RagEvidenceType.IMAGE, 3L, null, 305L,
+                                manual.getTitle(), tableImage.getDescription(), tableImage.getImageUrl(), 20, 1.0D,
+                                Map.of("source", "keyword_image", "matchedKeywords", List.of("传感器", "14", "阻值"))
+                        ),
+                        new RagEvidence(
+                                RagEvidenceType.IMAGE, 3L, null, 306L,
+                                manual.getTitle(), exhaustTableImage.getDescription(), exhaustTableImage.getImageUrl(), 20, 1.0D,
+                                Map.of("source", "keyword_image", "matchedKeywords", List.of("排气", "传感器", "阻值"))
+                        )
+                );
+            }
+        };
+
+        // 词法重排把合成表格页排在末尾且只返回 topN：显式命中证据必须靠重排分下限保留。
+        RerankService cappingRerank = (query, candidates, topK) -> candidates.stream()
+                .limit(topK)
+                .map(candidate -> new RerankResult(candidate, 0.05D, 1))
+                .toList();
+
+        HybridRetrievalService service = service(
+                embeddingModelService,
+                vectorStoreService,
+                imageVectorStoreService,
+                cappingRerank,
+                keywordSearchService,
+                documentMapper,
+                chunkMapper,
+                imageMapper
+        );
+
+        var response = service.retrieve("传感器14度的阻值是多少？", (Long) null, 5, 3);
+
+        List<RagEvidence> synthesized = response.mergedEvidences().stream()
+                .filter(evidence -> evidence.evidenceType() == RagEvidenceType.TEXT
+                        && Long.valueOf(6L).equals(evidence.chunkId())
+                        && Integer.valueOf(20).equals(evidence.pageNo())
+                        && evidence.content().contains("7.760"))
+                .toList();
+        // 答案页的合成文本证据必须存活到最终证据集，且排在最前。
+        assertThat(synthesized).isNotEmpty();
+        assertThat(response.mergedEvidences().get(0)).isSameAs(synthesized.get(0));
+        // 同页多张表（温度阻值表 + 排气传感器阻值表）的描述必须合并进同一条合成证据。
+        assertThat(synthesized.get(0).content()).contains("排气传感器阻值表");
+        // 引用口径（最终顺序前 3 条文本）同样以答案页为首。
+        assertThat(response.mergedEvidences().stream()
+                .filter(evidence -> evidence.evidenceType() == RagEvidenceType.TEXT)
+                .limit(3).findFirst().orElseThrow().chunkId()).isEqualTo(6L);
     }
 
     private static KnowledgeDocumentChunk chunk(Long documentId, Long chunkId, Integer pageNo, String text) {

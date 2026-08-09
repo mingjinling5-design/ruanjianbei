@@ -12,13 +12,16 @@ public class OpenAiImageDescriptionService implements ImageDescriptionService {
             2. 描述图片中的部件、编号、箭头、标记、文字、方向和相对位置。
             3. 提取维修相关信息：部件编号与名称、安装方向、对齐标记、拆装顺序、拧紧顺序、扭矩参数、间隙参数、警示信息。
             4. 不确定的信息要标注"不确定"，不得编造。
-            5. 输出格式：
-            图片类型：...
-            核心内容：...
-            关键信息：
+             5. 输出格式：
+             图片类型：...
+             核心内容：...
+             关键信息：
             - ...
-            可检索关键词：
+             可检索关键词：
             - ...
+             6. 硬性规则：若图片是数据表（温度-阻值、扭矩、故障代码、参数、接线端子等），
+             必须在关键信息中用管道 Markdown 表格完整转录每一行每一列数值，
+             严禁用示例行概括或跳过任何行。
             """;
 
     private final OpenAiCompatibleModelService openAiCompatibleModelService;

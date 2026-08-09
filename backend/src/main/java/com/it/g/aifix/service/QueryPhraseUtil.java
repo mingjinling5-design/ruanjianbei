@@ -44,7 +44,9 @@ public final class QueryPhraseUtil {
             "系统已进入保守降级模式",
             "请在反馈中补充",
             "原文片段不足以直接给出",
-            "请打开下方引用原文复核"
+            "请打开下方引用原文复核",
+            "等待管理员审核",
+            "待管理员审核"
     );
 
     private static final Pattern NUMBERED_STEP_PATTERN = Pattern.compile(

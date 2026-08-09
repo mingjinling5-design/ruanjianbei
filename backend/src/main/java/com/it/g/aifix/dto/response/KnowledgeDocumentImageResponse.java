@@ -42,6 +42,9 @@ public record KnowledgeDocumentImageResponse(
         @Schema(description = "Generated image description")
         String description,
 
+        @Schema(description = "Description quality from LLM self assessment", example = "HIGH")
+        String descriptionQuality,
+
         @Schema(description = "Searchable text used by image embedding")
         String searchableText,
 

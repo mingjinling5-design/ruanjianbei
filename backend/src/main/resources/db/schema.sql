@@ -204,6 +204,7 @@ CREATE TABLE IF NOT EXISTS knowledge_document_images (
     section_title VARCHAR(255) NULL COMMENT 'section title',
     image_type VARCHAR(64) NULL COMMENT 'image type',
     description TEXT NULL COMMENT 'image description',
+    description_quality VARCHAR(32) NULL COMMENT 'description quality from LLM self assessment',
     searchable_text TEXT NULL COMMENT 'searchable extracted text',
     related_chunk_ids_json TEXT NULL COMMENT 'related chunk ids json',
     metadata_json TEXT NULL COMMENT 'extra metadata json',

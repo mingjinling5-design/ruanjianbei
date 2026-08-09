@@ -28,6 +28,8 @@ public class ImageVectorIndexService {
 
     private static final Logger log = LoggerFactory.getLogger(ImageVectorIndexService.class);
     private static final int ERROR_MESSAGE_MAX_LENGTH = 500;
+    /** 图片描述做文本 embedding 的输入上限（网关 tokenizer 对中文/结构文本比率最高约 1.8 token/字，512 上限留余量）。 */
+    private static final int EMBEDDING_TEXT_MAX_CHARS = 260;
     private static final String VISUAL_VECTOR_ID_PREFIX = "vimg-";
 
     private final KnowledgeDocumentMapper documentMapper;
@@ -106,7 +108,7 @@ public class ImageVectorIndexService {
             return;
         }
 
-        List<String> texts = candidates.stream().map(this::vectorText).toList();
+        List<String> texts = candidates.stream().map(this::embeddingText).toList();
         List<List<Double>> embeddings = null;
         try {
             embeddings = embeddingModelService.embedTexts(texts);
@@ -122,7 +124,7 @@ public class ImageVectorIndexService {
                     : null;
             if (embedding == null || embedding.isEmpty()) {
                 try {
-                    embedding = embeddingModelService.embedText(vectorText(image));
+                    embedding = embeddingModelService.embedText(embeddingText(image));
                 } catch (Exception embeddingException) {
                     log.warn("Failed to embed image {}: {}", image.getId(), messageOf(embeddingException));
                     markFailed(image, embeddingException.getMessage());
@@ -188,7 +190,7 @@ public class ImageVectorIndexService {
             imageMapper.updateById(image);
 
             if (!textAlreadyIndexed) {
-                List<Double> embedding = embeddingModelService.embedText(vectorText);
+                List<Double> embedding = embeddingModelService.embedText(embeddingText(image));
                 imageVectorStoreService.upsertImage(document, image, embedding, vectorText, vectorId);
                 image.setVectorId(vectorId);
             }
@@ -290,6 +292,15 @@ public class ImageVectorIndexService {
             return image.getDescription().strip();
         }
         return "";
+    }
+
+    /** embedding 输入截断，避免超长描述超过 embedding 服务的单条 token 上限；原描述保留用于展示。 */
+    private String embeddingText(KnowledgeDocumentImage image) {
+        String text = vectorText(image);
+        if (text.length() <= EMBEDDING_TEXT_MAX_CHARS) {
+            return text;
+        }
+        return text.substring(0, EMBEDDING_TEXT_MAX_CHARS);
     }
 
     private String toModelImageInput(KnowledgeDocumentImage image) throws Exception {

@@ -131,6 +131,29 @@ public class VisualImageSearchService {
         throw new BusinessException("Visual embedding model is not configured (AIFIX_AI_VISUAL_EMBEDDING_PROVIDER)");
     }
 
+    /**
+     * 纯文字搜图（CLIP 文本塔 → 视觉集合），供 chat/RAG 等链路复用。
+     * 视觉塔不可用、不支持文本或调用失败时静默返回空列表，不阻断调用方。
+     */
+    public List<ImageVectorSearchResult> searchByText(String text, Long deviceId, Integer topK) {
+        if (text == null || text.isBlank()) {
+            return List.of();
+        }
+        if (!visualEmbeddingModelService.isAvailable() || !visualEmbeddingModelService.supportsText()) {
+            return List.of();
+        }
+        int limit = topK == null || topK <= 0 ? 3 : Math.min(topK, 10);
+        VectorSearchFilter filter = VectorSearchFilter.device(deviceId);
+        try {
+            List<Double> textVector = visualEmbeddingModelService.embedText(text.strip());
+            List<ImageVectorSearchResult> results = visualVectorStoreService.searchVisual(textVector, filter, limit);
+            return results == null ? List.of() : results;
+        } catch (Exception exception) {
+            log.warn("Visual text-tower search failed: {}", messageOf(exception));
+            return List.of();
+        }
+    }
+
     private VisualImageSearchResponse visualSearch(
             String imageDataUrl,
             String text,

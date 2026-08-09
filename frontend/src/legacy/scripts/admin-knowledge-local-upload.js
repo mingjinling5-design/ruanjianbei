@@ -35,7 +35,7 @@
   }
 
   function setBusy(busy) {
-    const button = byId('adminKnowledgeUploadBtn');
+    const button = document.querySelector('[data-create-type="document"]') || byId('adminKnowledgeUploadBtn');
     if (!button) return;
     button.disabled = busy;
     button.classList.toggle('opacity-60', busy);
@@ -153,8 +153,16 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
-    const button = byId('adminKnowledgeUploadBtn');
-    const input = byId('adminKnowledgeFileInput');
+    const button = document.querySelector('[data-create-type="document"]') || byId('adminKnowledgeUploadBtn');
+    let input = byId('adminKnowledgeFileInput');
+    if (!input) {
+      input = document.createElement('input');
+      input.type = 'file';
+      input.id = 'adminKnowledgeFileInput';
+      input.accept = '.txt,.md,.pdf,.docx';
+      input.style.display = 'none';
+      document.body.appendChild(input);
+    }
     if (!button || !input) return;
     button.addEventListener('click', () => input.click());
     input.addEventListener('change', event => {

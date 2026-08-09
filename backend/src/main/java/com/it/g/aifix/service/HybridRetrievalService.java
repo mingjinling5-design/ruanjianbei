@@ -53,6 +53,8 @@ public class HybridRetrievalService {
     /** 每种召回源（vector/keyword/exact）至少召回 max(20, topK*4) 个候选。 */
     private static final int MIN_RECALL_CANDIDATES = 20;
     private static final int MAX_RERANK_CANDIDATES = 60;
+    /** 同页多张表的描述合并后的合成文本证据最大长度（两张约 4KB 的表都能容纳）。 */
+    private static final int MAX_SYNTHESIZED_CONTENT_CHARS = 9000;
     private static final double HOSTED_MIN_RELEVANCE_SCORE = 0.35;
     private static final double LOCAL_MIN_RELEVANCE_SCORE = 0.08;
     private static final int RRF_K = 60;
@@ -74,6 +76,7 @@ public class HybridRetrievalService {
     private final ObjectMapper objectMapper;
     private final RagSourceLocationFactory sourceLocationFactory;
     private KnowledgeGraphService knowledgeGraphService;
+    private VisualImageSearchService visualImageSearchService;
     /** 远程/自定义 rerank 不可用时的内置确定性降级。 */
     private final LocalLexicalRerankService localLexicalFallback = new LocalLexicalRerankService(null);
 
@@ -105,6 +108,15 @@ public class HybridRetrievalService {
     void setKnowledgeGraphService(KnowledgeGraphService knowledgeGraphService) {
         this.knowledgeGraphService = knowledgeGraphService;
     }
+
+    @Autowired(required = false)
+    void setVisualImageSearchService(VisualImageSearchService visualImageSearchService) {
+        this.visualImageSearchService = visualImageSearchService;
+    }
+
+    /** chat 问句含图片意图时，是否用 CLIP 文本塔搜视觉集合补充图片证据（默认开启，本地塔无额外费用）。 */
+    @org.springframework.beans.factory.annotation.Value("${aifix.rag.visual-text-search-enabled:true}")
+    private boolean visualTextSearchEnabled = true;
 
     public HybridRetrievalResponse retrieve(String queryText, Long deviceId, Integer textTopK, Integer imageTopK) {
         return retrieve(queryText, VectorSearchFilter.device(deviceId), textTopK, imageTopK);
@@ -210,6 +222,10 @@ public class HybridRetrievalService {
             }
         }
 
+        // 图文塔：问句含图片意图时用 CLIP 文本塔搜视觉集合，补充描述向量未覆盖的图片证据。
+        imageEvidences.addAll(visualTextImageEvidences(
+                technicalConstraintQuery, filter, imageLimit, imageEvidences));
+
         List<RagEvidence> keywordTextEvidences = recallOptions.keyword()
                 ? safeKeywordTextSearch(query, filter, textRecall)
                 : List.of();
@@ -221,6 +237,8 @@ public class HybridRetrievalService {
             combined.addAll(graphTextEvidences);
             keywordTextEvidences = combined;
         }
+        // 纯图片页（扫描表格/电路图）：关键词/精确/图文塔显式命中的图片描述，
+        // 合成为该页文本证据，使“13度阻值”这类查询能直接命中并进入提示词文本证据。
         List<RagEvidence> keywordImageEvidences = recallOptions.keyword()
                 ? safeKeywordImageSearch(query, filter, imageRecall)
                 : List.of();
@@ -230,6 +248,19 @@ public class HybridRetrievalService {
         List<RagEvidence> exactImageEvidences = recallOptions.exact()
                 ? safeExactImageSearch(query, filter, imageRecall)
                 : List.of();
+        List<RagEvidence> allImageCandidates = new ArrayList<>(imageEvidences);
+        allImageCandidates.addAll(keywordImageEvidences);
+        allImageCandidates.addAll(exactImageEvidences);
+        List<RagEvidence> synthesizedImageTexts = imageDescriptionTextEvidences(
+                allImageCandidates, technicalConstraintQuery, filter);
+        textEvidences.addAll(synthesizedImageTexts);
+        // 图片描述合成文本同时并入关键词列表：它们源自显式关键词命中，
+        // 双路 RRF 提升其融合名次，避免被 textRecall 裁剪在融合阶段。
+        if (!synthesizedImageTexts.isEmpty()) {
+            List<RagEvidence> combined = new ArrayList<>(keywordTextEvidences);
+            combined.addAll(synthesizedImageTexts);
+            keywordTextEvidences = combined;
+        }
 
         boolean exactSignal = keywordSearchService.hasExactMatchSignal(query);
         // 短语加权与重排只使用用户问题本身（technicalConstraintQuery），
@@ -262,7 +293,7 @@ public class HybridRetrievalService {
                 Math.min(MAX_RERANK_CANDIDATES, textLimit + imageLimit)
         );
         merged = completeEvidences(merged);
-        merged = demoteSupplementalFeedback(merged);
+        merged = demoteSupplementalSources(merged);
         merged = applyFinalDeterministicOrder(technicalConstraintQuery, merged);
         merged = filterMergedByTechnicalConstraints(technicalConstraintQuery, merged, fusedTextEvidences);
         double confidence = extractConfidence(merged);
@@ -544,11 +575,180 @@ public class HybridRetrievalService {
         }
     }
 
+    /**
+     * 图文塔文字搜图：仅当问句含图片意图且开关开启时触发，
+     * 用 CLIP 文本塔搜视觉集合，结果以 0.8 权重并入图片候选（排在描述向量命中之后），
+     * 失败静默降级为空，不阻断主检索。
+     */
+    private List<RagEvidence> visualTextImageEvidences(
+            String query,
+            VectorSearchFilter filter,
+            int imageLimit,
+            List<RagEvidence> existingImages
+    ) {
+        if (!visualTextSearchEnabled || visualImageSearchService == null || !hasImageIntent(query)) {
+            return List.of();
+        }
+        try {
+            int limit = Math.max(3, imageLimit);
+            List<ImageVectorSearchResult> results = visualImageSearchService.searchByText(
+                    query, filter.deviceId(), limit);
+            if (results == null || results.isEmpty()) {
+                return List.of();
+            }
+            Set<String> existingKeys = new LinkedHashSet<>();
+            for (RagEvidence evidence : existingImages) {
+                if (evidence != null) {
+                    existingKeys.add(evidenceKey(evidence));
+                }
+            }
+            List<RagEvidence> visuals = new ArrayList<>();
+            for (ImageVectorSearchResult result : results) {
+                RagEvidence evidence = toImageEvidence(result, Map.of("source", "visual_text"));
+                if (evidence == null || existingKeys.contains(evidenceKey(evidence))) {
+                    continue;
+                }
+                visuals.add(evidence.withScore(safeScore(evidence.score()) * 0.8D));
+            }
+            return visuals;
+        } catch (Exception exception) {
+            log.warn("图文塔文字搜图失败，已降级忽略: {}", exception.getMessage());
+            return List.of();
+        }
+    }
+
+    /**
+     * 纯图片页内容合成：关键词/精确/图文塔显式命中的图片，其描述以 TEXT 证据形式并入文本召回，
+     * 指向图片所在页的 chunk（页码锚点与引用天然可用），描述内容进入提示词文本证据。
+     * 同一页只合成一条，避免多图描述堆叠。
+     */
+    private List<RagEvidence> imageDescriptionTextEvidences(
+            List<RagEvidence> imageEvidences,
+            String query,
+            VectorSearchFilter filter
+    ) {
+        if (imageEvidences == null || imageEvidences.isEmpty()) {
+            return List.of();
+        }
+        // 同一页可能含多张表（如 -10~60℃ 温度阻值表 + 60~120℃ 排气传感器阻值表），
+        // 全部显式命中的描述合并为一条文本证据，避免只取第一张图丢掉答案数据。
+        Map<String, List<RagEvidence>> pageImages = new LinkedHashMap<>();
+        for (RagEvidence image : imageEvidences) {
+            if (image == null || image.evidenceType() != RagEvidenceType.IMAGE || !hasExplicitTextSignal(image)) {
+                continue;
+            }
+            if (nullToString(image.content()).isBlank() || image.pageNo() == null) {
+                continue;
+            }
+            String pageKey = image.documentId() + ":" + image.pageNo();
+            pageImages.computeIfAbsent(pageKey, ignored -> new ArrayList<>()).add(image);
+        }
+        Map<String, KnowledgeDocumentChunk> pageChunkCache = new LinkedHashMap<>();
+        List<RagEvidence> synthesized = new ArrayList<>();
+        for (Map.Entry<String, List<RagEvidence>> entry : pageImages.entrySet()) {
+            List<RagEvidence> images = entry.getValue();
+            RagEvidence first = images.get(0);
+            KnowledgeDocumentChunk pageChunk = pageChunkFor(first, pageChunkCache);
+            if (pageChunk == null) {
+                continue;
+            }
+            StringBuilder content = new StringBuilder();
+            double bestSignal = 0.0D;
+            for (RagEvidence image : images) {
+                if (content.length() > 0) {
+                    content.append("\n\n");
+                }
+                content.append(anchorImageDescription(image, nullToString(image.content()), query));
+                bestSignal = Math.max(bestSignal, safeScore(image.score()));
+                if (content.length() > MAX_SYNTHESIZED_CONTENT_CHARS) {
+                    break;
+                }
+            }
+            Map<String, Object> metadata = new LinkedHashMap<>();
+            if (first.metadata() != null) {
+                metadata.putAll(first.metadata());
+            }
+            metadata.put("source", "image_description_text");
+            metadata.put("originalImageId", first.imageId());
+            metadata.put("keywordSignalScore", Math.min(1.0D, bestSignal));
+            synthesized.add(new RagEvidence(
+                    RagEvidenceType.TEXT,
+                    first.documentId(),
+                    pageChunk.getId(),
+                    null,
+                    first.title(),
+                    content.toString(),
+                    null,
+                    firstNonNull(first.pageNo(), pageChunk.getPageNumber()),
+                    bestSignal * 0.9D,
+                    metadata
+            ));
+        }
+        return synthesized;
+    }
+
+    /**
+     * 在图片描述前追加一行“查询命中的关键词”锚点（如“关键词：传感器、阻值”），
+     * 使词法重排对视觉风格描述的表格/电路图文本也能产生足够重叠。
+     */
+    private String anchorImageDescription(RagEvidence image, String content, String query) {
+        String anchor = matchedKeywordAnchor(image, query);
+        if (anchor.isBlank()) {
+            return content;
+        }
+        return "关键词：" + anchor + "\n" + content;
+    }
+
+    /** 取图片证据中被当前问句命中的关键词（matchedKeywords 与问句词元求交）。 */
+    private String matchedKeywordAnchor(RagEvidence image, String query) {
+        if (image == null || image.metadata() == null) {
+            return "";
+        }
+        Object raw = image.metadata().get("matchedKeywords");
+        if (!(raw instanceof List<?> matchedList) || matchedList.isEmpty()) {
+            return "";
+        }
+        String prompt = QueryPhraseUtil.normalizeQuestion(query);
+        if (prompt.isBlank()) {
+            return "";
+        }
+        List<String> hits = new ArrayList<>();
+        for (Object item : matchedList) {
+            if (item == null) {
+                continue;
+            }
+            String keyword = String.valueOf(item);
+            if (keyword.length() >= 2 && prompt.contains(keyword)) {
+                hits.add(keyword);
+            }
+        }
+        return String.join("、", hits);
+    }
+
+    private KnowledgeDocumentChunk pageChunkFor(RagEvidence image, Map<String, KnowledgeDocumentChunk> cache) {
+        if (image == null || image.documentId() == null || image.pageNo() == null) {
+            return null;
+        }
+        String key = image.documentId() + ":" + image.pageNo();
+        KnowledgeDocumentChunk cached = cache.get(key);
+        if (cached != null || cache.containsKey(key)) {
+            return cached;
+        }
+        List<KnowledgeDocumentChunk> chunks = chunkMapper.selectList(new LambdaQueryWrapper<KnowledgeDocumentChunk>()
+                .eq(KnowledgeDocumentChunk::getDocumentId, image.documentId())
+                .eq(KnowledgeDocumentChunk::getPageNumber, image.pageNo())
+                .orderByAsc(KnowledgeDocumentChunk::getChunkIndex)
+                .last("LIMIT 1"));
+        KnowledgeDocumentChunk pageChunk = chunks == null || chunks.isEmpty() ? null : chunks.get(0);
+        cache.put(key, pageChunk);
+        return pageChunk;
+    }
+
     private List<RagEvidence> mergeAndSort(List<RagEvidence> textEvidences, List<RagEvidence> imageEvidences) {
         List<RagEvidence> merged = new ArrayList<>();
         merged.addAll(textEvidences);
         merged.addAll(imageEvidences);
-        return sortAndLimit(uniqueBySemantic(unique(merged)), MAX_RERANK_CANDIDATES);
+        return keepExplicitAndCap(uniqueBySemantic(unique(merged)), MAX_RERANK_CANDIDATES);
     }
 
     private List<RagEvidence> fuseEvidence(
@@ -611,7 +811,7 @@ public class HybridRetrievalService {
             rrfScores.put(key, rrfScore);
         }
 
-        return byId.entrySet().stream()
+        List<RagEvidence> sortedByRrf = byId.entrySet().stream()
                 .map(entry -> {
                     String key = entry.getKey();
                     double rrfScore = rrfScores.getOrDefault(key, 0.0D);
@@ -624,8 +824,21 @@ public class HybridRetrievalService {
                     ));
                 })
                 .sorted(Comparator.comparing((RagEvidence evidence) -> safeScore(evidence.score())).reversed())
-                .limit(Math.max(0, limit))
                 .toList();
+        // 显式关键词命中证据（keywordSignalScore）不受 recall 裁剪限制：
+        // 它们是问句与内容的最强确定性信号，RRF 临界截断会把答案页直接拦在重排之外。
+        List<RagEvidence> limited = new ArrayList<>();
+        for (RagEvidence evidence : sortedByRrf) {
+            if (hasKeywordSignal(evidence) || limited.size() < limit) {
+                limited.add(evidence);
+            }
+        }
+        return limited;
+    }
+
+    private boolean hasKeywordSignal(RagEvidence evidence) {
+        return evidence != null && evidence.metadata() != null
+                && evidence.metadata().get("keywordSignalScore") instanceof Number;
     }
 
     /**
@@ -648,13 +861,15 @@ public class HybridRetrievalService {
         }
         String documentSourceType = documentSourceTypeOf(evidence.documentId());
         boolean feedback = isAiFeedbackSource(documentSourceType, evidence.title());
+        boolean supplemental = feedback || isExperienceSource(documentSourceType);
         double trust = trustFactor(documentSourceType, evidence, feedback);
         double boost = phraseBoost(evidence, phrase) + tocPenalty(evidence) + genericTitlePenalty(evidence, phrase);
         double adjustedScore = safeScore(evidence.score()) * Math.max(0.05D, 1.0D + boost) * trust;
         return evidence.withScore(adjustedScore).withMetadata(withRetrievalMetadata(
                 evidence.metadata(),
                 "trustFactor", trust,
-                "isAiFeedbackEvidence", feedback
+                "isAiFeedbackEvidence", feedback,
+                "isSupplementalEvidence", supplemental
         ));
     }
 
@@ -673,6 +888,14 @@ public class HybridRetrievalService {
         return title != null && (title.startsWith("AI修正知识：") || title.startsWith("ai修正知识："));
     }
 
+    /** 案例/用户经验类来源（CASE、USER_EXPERIENCE、EXPERIENCE）只能作为补充证据。 */
+    private boolean isExperienceSource(String documentSourceType) {
+        return documentSourceType != null
+                && ("USER_EXPERIENCE".equalsIgnoreCase(documentSourceType)
+                || "CASE".equalsIgnoreCase(documentSourceType)
+                || "EXPERIENCE".equalsIgnoreCase(documentSourceType));
+    }
+
     private double trustFactor(String documentSourceType, RagEvidence evidence, boolean feedback) {
         if (feedback) {
             String content = evidence == null ? "" : nullToString(evidence.content());
@@ -681,10 +904,11 @@ public class HybridRetrievalService {
             }
             return 0.55D;
         }
-        if (documentSourceType != null
-                && ("USER_EXPERIENCE".equalsIgnoreCase(documentSourceType)
-                || "CASE".equalsIgnoreCase(documentSourceType)
-                || "EXPERIENCE".equalsIgnoreCase(documentSourceType))) {
+        if (isExperienceSource(documentSourceType)) {
+            String content = evidence == null ? "" : nullToString(evidence.content());
+            if (QueryPhraseUtil.hasFeedbackFlowPhrase(content)) {
+                return 0.5D;
+            }
             return 0.7D;
         }
         return 1.0D;
@@ -700,11 +924,11 @@ public class HybridRetrievalService {
         return 1.0D;
     }
 
-    private boolean isFeedbackEvidence(RagEvidence evidence) {
+    private boolean isSupplementalEvidence(RagEvidence evidence) {
         if (evidence == null) {
             return false;
         }
-        if (evidence.metadata() != null && Boolean.TRUE.equals(evidence.metadata().get("isAiFeedbackEvidence"))) {
+        if (evidence.metadata() != null && Boolean.TRUE.equals(evidence.metadata().get("isSupplementalEvidence"))) {
             return true;
         }
         String title = nullToString(evidence.title());
@@ -712,19 +936,19 @@ public class HybridRetrievalService {
     }
 
     /**
-     * 检索隔离：存在匹配的已审核手册等主来源时，AI_FEEDBACK 只能作为补充证据，
-     * 直接从最终证据集中剔除，避免其单独支撑具体参数或操作结论。
+     * 检索隔离：存在匹配的已审核手册等主来源时，AI_FEEDBACK / CASE / 用户经验只能作为补充证据，
+     * 直接从最终证据集中剔除，避免其单独支撑具体参数、操作结论或把无关案例排到手册之前。
      */
-    private List<RagEvidence> demoteSupplementalFeedback(List<RagEvidence> merged) {
+    private List<RagEvidence> demoteSupplementalSources(List<RagEvidence> merged) {
         if (merged == null || merged.isEmpty()) {
             return merged;
         }
-        boolean hasPrimarySource = merged.stream().anyMatch(evidence -> !isFeedbackEvidence(evidence));
+        boolean hasPrimarySource = merged.stream().anyMatch(evidence -> !isSupplementalEvidence(evidence));
         if (!hasPrimarySource) {
             return merged;
         }
         List<RagEvidence> filtered = merged.stream()
-                .filter(evidence -> !isFeedbackEvidence(evidence))
+                .filter(evidence -> !isSupplementalEvidence(evidence))
                 .toList();
         return filtered.isEmpty() ? merged : filtered;
     }
@@ -823,17 +1047,54 @@ public class HybridRetrievalService {
         QueryPhraseUtil.Phrase phrase = QueryPhraseUtil.extractPhrase(query);
         List<RagEvidence> ordered = new ArrayList<>(merged);
         ordered.sort((left, right) -> Double.compare(
-                finalDeterministicScore(right, phrase),
-                finalDeterministicScore(left, phrase)
+                finalDeterministicScore(right, phrase, query),
+                finalDeterministicScore(left, phrase, query)
         ));
         return ordered;
     }
 
-    private double finalDeterministicScore(RagEvidence evidence, QueryPhraseUtil.Phrase phrase) {
+    private double finalDeterministicScore(RagEvidence evidence, QueryPhraseUtil.Phrase phrase, String query) {
         double rerankScore = rerankScoreOf(evidence);
         double boost = phraseBoost(evidence, phrase) + tocPenalty(evidence) + genericTitlePenalty(evidence, phrase);
         double trust = trustFactorOf(evidence);
-        return rerankScore + PHRASE_FINAL_WEIGHT * boost + TRUST_FINAL_WEIGHT * (trust - 1.0D);
+        double score = rerankScore + PHRASE_FINAL_WEIGHT * boost + TRUST_FINAL_WEIGHT * (trust - 1.0D);
+        // 显式命中的图片描述合成文本：按原始命中分给予确定性可见性加权，
+        // 避免在 RRF 稀释与词法重排中被自然措辞的普通文本页压过（纯图片页表格/电路图场景）。
+        Object keywordSignal = evidence == null || evidence.metadata() == null
+                ? null : evidence.metadata().get("keywordSignalScore");
+        if (keywordSignal instanceof Number number) {
+            score += PHRASE_FINAL_WEIGHT * Math.min(1.0D, number.doubleValue());
+        }
+        // 问句词元覆盖度：命中问句中更多独立词元的证据优先，
+        // 区分“阻值”表格页与仅提到“传感器”的接线页，避免同分并列导致引用顺序漂移。
+        score += PHRASE_FINAL_WEIGHT * matchedQueryCoverage(evidence, query);
+        return score;
+    }
+
+    /** 图片证据 matchedKeywords 与用户问句（规范化后）独立词元的覆盖比例，0~1。 */
+    private double matchedQueryCoverage(RagEvidence evidence, String query) {
+        if (evidence == null || evidence.metadata() == null) {
+            return 0.0D;
+        }
+        Object raw = evidence.metadata().get("matchedKeywords");
+        if (!(raw instanceof List<?> matchedList) || matchedList.isEmpty()) {
+            return 0.0D;
+        }
+        String prompt = QueryPhraseUtil.normalizeQuestion(query);
+        if (prompt.isBlank()) {
+            return 0.0D;
+        }
+        Set<String> covered = new LinkedHashSet<>();
+        for (Object item : matchedList) {
+            if (item == null) {
+                continue;
+            }
+            String keyword = String.valueOf(item);
+            if (keyword.length() >= 2 && prompt.contains(keyword)) {
+                covered.add(keyword);
+            }
+        }
+        return covered.isEmpty() ? 0.0D : Math.min(1.0D, covered.size() / 5.0D);
     }
 
     private double rerankScoreOf(RagEvidence evidence) {
@@ -1223,7 +1484,7 @@ public class HybridRetrievalService {
             return List.of();
         }
         try {
-            List<RagEvidence> limitedEvidences = sortAndLimit(evidences, Math.min(MAX_RERANK_CANDIDATES, evidences.size()));
+            List<RagEvidence> limitedEvidences = keepExplicitAndCap(evidences, MAX_RERANK_CANDIDATES);
             List<RerankCandidate> candidates = limitedEvidences.stream()
                     .map(evidence -> new RerankCandidate(evidenceKey(evidence), candidateText(evidence), evidence.score()))
                     .toList();
@@ -1231,7 +1492,7 @@ public class HybridRetrievalService {
             for (RagEvidence evidence : limitedEvidences) {
                 byId.put(evidenceKey(evidence), evidence);
             }
-            List<RerankResult> results = rerankService.rerank(query, candidates, Math.min(topK, limitedEvidences.size()));
+            List<RerankResult> results = rerankService.rerank(query, candidates, askTopN(query, topK, limitedEvidences));
             if (results == null || results.isEmpty()) {
                 log.warn("Rerank 未返回结果，已降级到内置 LocalLexicalRerankService");
                 return localLexicalRerank(query, limitedEvidences, topK);
@@ -1239,18 +1500,29 @@ public class HybridRetrievalService {
             List<RagEvidence> reranked = results.stream()
                     .map(result -> {
                         RagEvidence evidence = byId.get(result.candidate().id());
-                        return evidence == null ? null : evidence.withMetadata(withRetrievalMetadata(
+                        if (evidence == null) {
+                            return null;
+                        }
+                        // 显式命中的图片描述合成文本：重排分不低于“原始命中分×0.45”，
+                        // 保证扫描表格/电路图等纯图片页内容能进入最终证据集。
+                        double rerankScore = Math.max(safeScore(result.score()), keywordSignalFloor(evidence));
+                        return evidence.withMetadata(withRetrievalMetadata(
                                 evidence.metadata(),
                                 "candidateId", result.candidate().id(),
                                 "retrievalScore", safeScore(evidence.score()),
-                                "rerankScore", safeScore(result.score()),
+                                "rerankScore", rerankScore,
                                 "rerankRank", result.rank()
                         ));
                     })
                     .filter(Objects::nonNull)
                     .toList();
             if (reranked.size() >= Math.min(topK, limitedEvidences.size())) {
-                return reranked;
+                // 兜底分（重排分下限）应用于每个结果后再按生效分降序，
+                // 防止词法重排把显式命中的答案页挤到 topK 之外（纯图片页表格/电路图场景）。
+                List<RagEvidence> byEffectiveScore = new ArrayList<>(reranked);
+                byEffectiveScore.sort(Comparator.comparingDouble(
+                        (RagEvidence evidence) -> rerankScoreOf(evidence)).reversed());
+                return limitWithoutResort(byEffectiveScore, topK);
             }
             Map<String, RagEvidence> ordered = new LinkedHashMap<>();
             for (RagEvidence evidence : reranked) {
@@ -1274,11 +1546,11 @@ public class HybridRetrievalService {
      */
     private List<RagEvidence> localLexicalRerank(String query, List<RagEvidence> evidences, int topK) {
         try {
-            List<RagEvidence> limitedEvidences = sortAndLimit(evidences, Math.min(MAX_RERANK_CANDIDATES, evidences.size()));
+            List<RagEvidence> limitedEvidences = keepExplicitAndCap(evidences, MAX_RERANK_CANDIDATES);
             List<RerankCandidate> candidates = limitedEvidences.stream()
                     .map(evidence -> new RerankCandidate(evidenceKey(evidence), candidateText(evidence), evidence.score()))
                     .toList();
-            List<RerankResult> results = localLexicalFallback.rerank(query, candidates, Math.min(topK, limitedEvidences.size()));
+            List<RerankResult> results = localLexicalFallback.rerank(query, candidates, askTopN(query, topK, limitedEvidences));
             if (results == null || results.isEmpty()) {
                 return sortAndLimit(limitedEvidences, topK);
             }
@@ -1286,24 +1558,82 @@ public class HybridRetrievalService {
             for (RagEvidence evidence : limitedEvidences) {
                 byId.put(evidenceKey(evidence), evidence);
             }
-            return results.stream()
+            List<RagEvidence> reranked = results.stream()
                     .map(result -> {
                         RagEvidence evidence = byId.get(result.candidate().id());
-                        return evidence == null ? null : evidence.withMetadata(withRetrievalMetadata(
+                        if (evidence == null) {
+                            return null;
+                        }
+                        double rerankScore = Math.max(safeScore(result.score()), keywordSignalFloor(evidence));
+                        return evidence.withMetadata(withRetrievalMetadata(
                                 evidence.metadata(),
                                 "candidateId", result.candidate().id(),
                                 "retrievalScore", safeScore(evidence.score()),
-                                "rerankScore", safeScore(result.score()),
+                                "rerankScore", rerankScore,
                                 "rerankRank", result.rank()
                         ));
                     })
                     .filter(Objects::nonNull)
                     .toList();
+            if (reranked.size() >= Math.min(topK, limitedEvidences.size())) {
+                List<RagEvidence> byEffectiveScore = new ArrayList<>(reranked);
+                byEffectiveScore.sort(Comparator.comparingDouble(
+                        (RagEvidence evidence) -> rerankScoreOf(evidence)).reversed());
+                return limitWithoutResort(byEffectiveScore, topK);
+            }
+            return sortAndLimit(limitedEvidences, topK);
         } catch (Exception exception) {
             String message = exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
             log.warn("Local lexical rerank 也失败，返回原始排序结果: {}", message);
             return sortAndLimit(evidences, topK);
         }
+    }
+
+    /** 显式命中图片描述合成文本的重排分下限：原始命中分 × 0.45。 */
+    private double keywordSignalFloor(RagEvidence evidence) {
+        if (evidence == null || evidence.metadata() == null) {
+            return 0.0D;
+        }
+        Object signal = evidence.metadata().get("keywordSignalScore");
+        if (signal instanceof Number number) {
+            return Math.min(1.0D, number.doubleValue()) * 0.45D;
+        }
+        return 0.0D;
+    }
+
+    /**
+     * 显式关键词命中证据（keywordSignalScore）不受候选数上限裁剪：
+     * 它们是问句与内容的最强确定性信号，词法排序的候选截断会把答案页拦在重排之外。
+     */
+    private List<RagEvidence> keepExplicitAndCap(List<RagEvidence> evidences, int cap) {
+        List<RagEvidence> sorted = sortAndLimit(evidences, Math.min(cap, evidences == null ? 0 : evidences.size()));
+        List<RagEvidence> kept = new ArrayList<>();
+        for (RagEvidence evidence : sorted) {
+            if (hasKeywordSignal(evidence) || kept.size() < cap) {
+                kept.add(evidence);
+            }
+        }
+        return kept;
+    }
+
+    /** 按当前列表顺序直接截断，不重新排序（用于已按生效分排好序的列表）。 */
+    private List<RagEvidence> limitWithoutResort(List<RagEvidence> evidences, int limit) {
+        return evidences.stream().limit(Math.max(0, limit)).toList();
+    }
+
+    /**
+     * 重排请求条数：存在显式关键词命中证据时请求全部候选，
+     * 词法 topN 截断会把这些证据拦在门外，兜底分（重排分下限）永远没机会生效；
+     * 无显式命中时只请求 topK 即可。
+     */
+    private int askTopN(String query, int topK, List<RagEvidence> limitedEvidences) {
+        long explicitCount = limitedEvidences.stream()
+                .filter(evidence -> keywordSignalFloor(evidence) > 0.0D)
+                .count();
+        if (explicitCount > 0) {
+            return limitedEvidences.size();
+        }
+        return Math.min(topK, limitedEvidences.size());
     }
 
     private List<RagEvidence> unique(List<RagEvidence> evidences) {
@@ -1359,9 +1689,26 @@ public class HybridRetrievalService {
         if (evidencePages.isEmpty()) {
             return imageEvidences;
         }
+        // 页码对齐只用于裁剪被动关联的图片；关键词/精确/图文塔显式命中的图片
+        // （扫描表格、电路图等纯图片页）即使文本页未进证据集也必须保留。
         return imageEvidences.stream()
-                .filter(image -> image.pageNo() != null && evidencePages.contains(image.pageNo()))
+                .filter(image -> (image.pageNo() != null && evidencePages.contains(image.pageNo()))
+                        || hasExplicitTextSignal(image))
                 .toList();
+    }
+
+    private boolean hasExplicitTextSignal(RagEvidence image) {
+        if (image == null || image.metadata() == null) {
+            return false;
+        }
+        Object source = image.metadata().get("source");
+        if (source == null) {
+            return false;
+        }
+        String sourceText = String.valueOf(source);
+        return "keyword_image".equalsIgnoreCase(sourceText)
+                || "exact_image".equalsIgnoreCase(sourceText)
+                || "visual_text".equalsIgnoreCase(sourceText);
     }
 
     private boolean hasImageIntent(String query) {

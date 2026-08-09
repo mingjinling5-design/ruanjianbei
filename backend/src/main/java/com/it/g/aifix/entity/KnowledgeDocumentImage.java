@@ -22,6 +22,7 @@ public class KnowledgeDocumentImage {
     private String sectionTitle;
     private String imageType;
     private String description;
+    private String descriptionQuality;
     private String searchableText;
     private String relatedChunkIdsJson;
     private String metadataJson;
@@ -129,6 +130,14 @@ public class KnowledgeDocumentImage {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public String getDescriptionQuality() {
+        return descriptionQuality;
+    }
+
+    public void setDescriptionQuality(String descriptionQuality) {
+        this.descriptionQuality = descriptionQuality;
     }
 
     public String getSearchableText() {

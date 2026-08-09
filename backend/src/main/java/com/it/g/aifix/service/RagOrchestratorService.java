@@ -36,7 +36,7 @@ public class RagOrchestratorService {
 
     private static final int DEFAULT_TEXT_TOP_K = 5;
     private static final int DEFAULT_IMAGE_TOP_K = 3;
-    private static final int MAX_TEXT_CHARS = 1200;
+    private static final int MAX_TEXT_CHARS = 9000;
     private static final int MAX_IMAGE_CHARS = 800;
 
     private static final String FALLBACK_DEFAULT_QUERY = "请给出设备维修建议。";

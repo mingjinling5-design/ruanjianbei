@@ -149,12 +149,12 @@ class DocumentIndexingServiceTest {
         verify(chunkMapper, org.mockito.Mockito.times(2)).insert(chunkCaptor.capture());
         List<KnowledgeDocumentChunk> chunks = chunkCaptor.getAllValues();
         assertThat(chunks.get(0).getTextStartOffset()).isEqualTo(0L);
-        assertThat(chunks.get(0).getTextEndOffset()).isEqualTo(800L);
+        assertThat(chunks.get(0).getTextEndOffset()).isEqualTo(620L);
         assertThat(chunks.get(1).getChunkIndex()).isEqualTo(1);
-        assertThat(chunks.get(1).getTextStartOffset()).isEqualTo(680L);
+        assertThat(chunks.get(1).getTextStartOffset()).isEqualTo(520L);
         assertThat(chunks.get(1).getTextEndOffset()).isEqualTo(900L);
-        assertThat(chunks.get(1).getAnchor()).isEqualTo("text-680-900");
-        assertThat(chunks.get(1).getSourceLocation()).isEqualTo("/files/long.txt#text-680-900");
+        assertThat(chunks.get(1).getAnchor()).isEqualTo("text-520-900");
+        assertThat(chunks.get(1).getSourceLocation()).isEqualTo("/files/long.txt#text-520-900");
     }
 
     @Test
@@ -190,11 +190,11 @@ class DocumentIndexingServiceTest {
         List<KnowledgeDocumentChunk> chunks = chunkCaptor.getAllValues();
         assertThat(chunks).extracting(KnowledgeDocumentChunk::getPageNumber).containsExactly(1, 1, 2);
         assertThat(chunks.get(0).getPageTextStartOffset()).isEqualTo(0L);
-        assertThat(chunks.get(0).getPageTextEndOffset()).isEqualTo(800L);
-        assertThat(chunks.get(0).getSourceLocation()).isEqualTo("/files/structured.pdf#page-1:text-0-800");
-        assertThat(chunks.get(1).getPageTextStartOffset()).isEqualTo(680L);
+        assertThat(chunks.get(0).getPageTextEndOffset()).isEqualTo(620L);
+        assertThat(chunks.get(0).getSourceLocation()).isEqualTo("/files/structured.pdf#page-1:text-0-620");
+        assertThat(chunks.get(1).getPageTextStartOffset()).isEqualTo(520L);
         assertThat(chunks.get(1).getPageTextEndOffset()).isEqualTo(900L);
-        assertThat(chunks.get(1).getSourceLocation()).isEqualTo("/files/structured.pdf#page-1:text-680-900");
+        assertThat(chunks.get(1).getSourceLocation()).isEqualTo("/files/structured.pdf#page-1:text-520-900");
         assertThat(chunks.get(2).getTextStartOffset()).isEqualTo(902L);
         assertThat(chunks.get(2).getPageTextStartOffset()).isEqualTo(0L);
         assertThat(chunks.get(2).getPageTextEndOffset()).isEqualTo(200L);
@@ -261,6 +261,79 @@ class DocumentIndexingServiceTest {
         document.setReviewStatus(ReviewStatus.APPROVED);
         document.setDeleted(0);
         return document;
+    }
+
+    @Test
+    void parseDocumentStripsRepeatedPageChromeAndKeepsImageOnlyPages() throws Exception {
+        Path uploadDir = tempDir.resolve("chrome-pdf");
+        Files.createDirectories(uploadDir);
+        Path source = uploadDir.resolve("chrome.pdf");
+        Files.writeString(source, "placeholder", StandardCharsets.UTF_8);
+
+        KnowledgeDocument document = approvedDocument("PDF", "chrome.pdf");
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+        when(documentMapper.selectById(10L)).thenReturn(document);
+
+        DocumentIndexingService service = new DocumentIndexingService(
+                documentMapper,
+                chunkMapper,
+                imageMapper,
+                mock(VectorStoreService.class),
+                null,
+                null,
+                new StorageProperties(uploadDir.toString(), "/files"),
+                List.of(chromePdfExtractor()),
+                List.of(),
+                new ObjectMapper()
+        );
+
+        service.parseDocument(10L);
+
+        ArgumentCaptor<KnowledgeDocumentChunk> chunkCaptor = ArgumentCaptor.forClass(KnowledgeDocumentChunk.class);
+        verify(chunkMapper, org.mockito.Mockito.times(3)).insert(chunkCaptor.capture());
+        List<KnowledgeDocumentChunk> chunks = chunkCaptor.getAllValues();
+        assertThat(chunks).extracting(KnowledgeDocumentChunk::getPageNumber).containsExactly(1, 2, 3);
+        // 页眉/页脚水印（每页重复）已剔除。
+        assertThat(chunks.get(0).getChunkText()).contains("火花塞间隙标准值").doesNotContain("jdwx.info");
+        assertThat(chunks.get(1).getChunkText()).contains("检查火花塞电极").doesNotContain("家电维修论坛");
+        // 纯图片页（只剩水印）保留页码 chunk，文本为空但不丢失页面锚点。
+        assertThat(chunks.get(2).getPageNumber()).isEqualTo(3);
+        assertThat(chunks.get(2).getChunkText()).isBlank();
+        assertThat(chunks.get(2).getTextStartOffset()).isEqualTo(chunks.get(2).getTextEndOffset());
+    }
+
+    private DocumentTextExtractor chromePdfExtractor() {
+        return new DocumentTextExtractor() {
+            @Override
+            public boolean supports(KnowledgeDocument document, Path sourcePath) {
+                return "PDF".equalsIgnoreCase(document.getFileType());
+            }
+
+            @Override
+            public String extractText(KnowledgeDocument document, Path sourcePath) {
+                return "chrome";
+            }
+
+            @Override
+            public ExtractedDocumentText extractDocumentText(KnowledgeDocument document, Path sourcePath) {
+                return new ExtractedDocumentText(List.of(
+                        segment("家电维修论坛 www.jdwx.info\n火花塞间隙标准值 0.7～0.9 mm\nwww.jdwx.info 家电维修论坛", 1, "Page One"),
+                        segment("家电维修论坛 www.jdwx.info\n检查火花塞电极与高压帽\nwww.jdwx.info 家电维修论坛", 2, "Page Two"),
+                        segment("家电维修论坛 www.jdwx.info\nwww.jdwx.info 家电维修论坛", 3, "Page Three")
+                ));
+            }
+
+            private ParsedDocumentSegment segment(String text, int page, String sectionTitle) {
+                long end = text.length();
+                return new ParsedDocumentSegment(
+                        text, page, null, sectionTitle, "PDF_NATIVE_TEXT", "test-chrome-parser",
+                        0L, end, 0L, end, "[0,0,100,100]", "page-" + page + ":text-0-" + end,
+                        null, null, Map.of("pageIndex", page - 1)
+                );
+            }
+        };
     }
 
     private DocumentTextExtractor structuredPdfExtractor() {

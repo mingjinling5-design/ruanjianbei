@@ -32,13 +32,15 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class DocumentIndexingService {
 
     private static final Logger log = LoggerFactory.getLogger(DocumentIndexingService.class);
-    private static final int CHUNK_SIZE = 800;
-    private static final int CHUNK_OVERLAP = 120;
+    /** 分块大小需适配 bge-m3 等 embedding 服务的单条 token 上限（512），中文约 0.71 token/字。 */
+    private static final int CHUNK_SIZE = 620;
+    private static final int CHUNK_OVERLAP = 100;
     private static final String IMAGE_PARSE_STATUS_EXTRACTED = "EXTRACTED";
 
     private final KnowledgeDocumentMapper documentMapper;
@@ -393,6 +395,16 @@ public class DocumentIndexingService {
     ) {
         int normalizedStart = (int) Math.max(0L, rangeStart);
         int normalizedEnd = (int) Math.min(parsedText.text().length(), rangeEnd);
+        if (normalizedStart >= normalizedEnd) {
+            // 纯图片页（水印过滤后为空文本）：保留页码 chunk 锚点，文本留空，内容由该页图片证据承担。
+            boolean hasPageAnchor = parsedText.segments().stream()
+                    .anyMatch(segment -> segment.startOffset() == normalizedStart
+                            && segment.endOffset() == normalizedEnd);
+            if (hasPageAnchor) {
+                chunks.add(toChunkDraft("", normalizedStart, normalizedEnd, parsedText, document));
+            }
+            return;
+        }
         int start = normalizedStart;
         while (start < normalizedEnd) {
             int end = Math.min(normalizedEnd, start + CHUNK_SIZE);
@@ -406,23 +418,85 @@ public class DocumentIndexingService {
     }
 
     private ParsedDocumentText parseSegments(ExtractedDocumentText extractedText) {
+        List<ParsedDocumentSegment> segments = extractedText == null ? List.of() : extractedText.segments();
+        // 识别多页文档中重复出现的页眉/页脚/水印行（如论坛域名、运行标题），解析时统一剔除，
+        // 避免其污染向量与关键词检索；纯图片页（扫描电路图等）仍保留页码 chunk，内容由图片证据承担。
+        Set<String> chromeLines = detectChromeLines(segments);
         StringBuilder fullText = new StringBuilder();
         List<ParsedTextSegment> parsedSegments = new ArrayList<>();
-        List<ParsedDocumentSegment> segments = extractedText == null ? List.of() : extractedText.segments();
         for (ParsedDocumentSegment segment : segments) {
             String text = segment.text() == null ? "" : segment.text().replace("\u0000", "");
-            if (text.isBlank()) {
+            String cleaned = stripChromeLines(text, chromeLines);
+            boolean keepBlankPage = cleaned.isBlank() && segment.pageNumber() != null;
+            if (cleaned.isBlank() && !keepBlankPage) {
                 continue;
             }
             if (!fullText.isEmpty()) {
                 fullText.append("\n\n");
             }
             long start = fullText.length();
-            fullText.append(text);
+            fullText.append(cleaned);
             long end = fullText.length();
             parsedSegments.add(new ParsedTextSegment(segment, start, end));
         }
         return new ParsedDocumentText(fullText.toString(), parsedSegments);
+    }
+
+    /**
+     * 页眉/页脚/水印行检测：同一行（忽略空白）在多页中重复出现达到阈值即视为 chrome。
+     * 仅对带页码的多页文档生效；行过短/过长、以及中文章节标题不参与统计。
+     */
+    private Set<String> detectChromeLines(List<ParsedDocumentSegment> segments) {
+        int pageCount = 0;
+        Map<String, Integer> lineCounts = new java.util.HashMap<>();
+        for (ParsedDocumentSegment segment : segments) {
+            if (segment == null || segment.text() == null) {
+                continue;
+            }
+            if (segment.pageNumber() != null) {
+                pageCount++;
+            }
+            for (String rawLine : segment.text().split("\\R+")) {
+                String key = normalizeChromeKey(rawLine);
+                if (key.length() >= 2 && key.length() <= 60 && !looksLikeChapterHeading(key)) {
+                    lineCounts.merge(key, 1, Integer::sum);
+                }
+            }
+        }
+        if (pageCount < 3) {
+            return Set.of();
+        }
+        int threshold = Math.max(3, (int) Math.ceil(pageCount * 0.3));
+        Set<String> chromeLines = new java.util.HashSet<>();
+        for (Map.Entry<String, Integer> entry : lineCounts.entrySet()) {
+            if (entry.getValue() >= threshold) {
+                chromeLines.add(entry.getKey());
+            }
+        }
+        return chromeLines;
+    }
+
+    private String stripChromeLines(String text, Set<String> chromeLines) {
+        if (chromeLines.isEmpty() || text == null || text.isBlank()) {
+            return text == null ? "" : text;
+        }
+        List<String> kept = new ArrayList<>();
+        for (String rawLine : text.split("\\R+")) {
+            if (!chromeLines.contains(normalizeChromeKey(rawLine))) {
+                kept.add(rawLine);
+            }
+        }
+        return String.join("\n", kept).replaceAll("\n{3,}", "\n\n").strip();
+    }
+
+    private String normalizeChromeKey(String line) {
+        return line == null ? "" : line.replace("\u0000", "").replaceAll("\\s+", "").strip();
+    }
+
+    private boolean looksLikeChapterHeading(String key) {
+        return key.matches("^\\d+[.、)）].*")
+                || key.matches("^第[一二三四五六七八九十百千0-9]+[章节篇].*")
+                || key.matches("^[一二三四五六七八九十]+[、.].*");
     }
 
     private ChunkDraft toChunkDraft(
@@ -486,6 +560,12 @@ public class DocumentIndexingService {
     private ParsedTextSegment findPrimarySegment(List<ParsedTextSegment> segments, int start, int end) {
         for (ParsedTextSegment segment : segments) {
             if (start >= segment.startOffset() && start < segment.endOffset()) {
+                return segment;
+            }
+        }
+        // 零长区间（水印过滤后的纯图片页）：精确命中同位置的空页 segment，保留页码归属。
+        for (ParsedTextSegment segment : segments) {
+            if (start == segment.startOffset() && end == segment.endOffset()) {
                 return segment;
             }
         }
