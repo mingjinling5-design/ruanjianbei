@@ -33,6 +33,7 @@
 - [2026-08-08] **检索：召回候选数与最终 topK 分离，重排只对用户问题本身打分**。vector/keyword/exact 各召回 `max(20, topK*4)` 候选再融合；`fuseEvidence` 不得在重排前裁剪到 topK。rerank/短语加权只使用用户问题（constraintQuery，去掉“设备型号：”上下文行），设备型号只参与召回，否则会稀释“动作+对象”信号。远程 rerank（local-http/qwen）失败必须自动降级到 `LocalLexicalRerankService`（无符号 n-gram 重叠率，不能用带随机符号的哈希点积），而不是直接返回原始 RRF 顺序。
 - [2026-08-08] **可信来源优先级与 AI_FEEDBACK 检索隔离**。手册/PDF/SOP 高于 CASE/AI_FEEDBACK/用户经验（`trustFactor`：AI_FEEDBACK 0.55、含审核话术 0.35、经验类 0.7）；存在匹配手册证据时 AI_FEEDBACK 必须从最终证据集剔除（`demoteSupplementalFeedback`），不得单独支撑扭矩或操作结论；不要物理删除 document 11。审核反馈入库（`AiFeedbackService.approve`）必须校验 correctedAnswer：过短或“原答案+通用反馈话术”直接拒绝。
 - [2026-08-08] **前端联调注意**：PowerShell 5.1 的 `Invoke-WebRequest -Body` 字符串会按本地代码页（GBK）编码，发送中文 JSON 会导致后端收到乱码；联调 SSE 必须用 UTF-8 无 BOM 的 JSON 文件 + `curl.exe --data-binary`。
+- [2026-08-09] **chat 图文塔契约**：CLIP 图文塔（local-http 视觉 embedding，512 维，集合 `aifix_knowledge_images_visual_512`）只服务两处——以图搜图（`VisualImageSearchService`）与 chat 的"文字搜图"补充。chat 侧通过 `HybridRetrievalService.visualTextImageEvidences` 在问句含图片意图（`hasImageIntent`：图/图片/示意/位置/外观/照片/标注等）且 `AIFIX_AI_VISUAL_TEXT_SEARCH_ENABLED`（默认 true）时，用 CLIP 文本塔搜视觉集合并以 0.8 权重并入图片候选；失败必须静默降级为空，不得阻断 chat。纯文字搜图入口为 `VisualImageSearchService.searchByText(text, deviceId, topK)`。
 *(示例：时间处理必须统一使用 java.time.LocalDateTime，绝对禁止使用 java.util.Date。)*
 *(示例：工单实体类中，AI生成步骤的字段名已统一命名为 `ai_steps_json`，不可擅自改成其他名字。)*
 
@@ -68,3 +69,23 @@
 - [2026-07-16] **安全许可证契约**：高风险作业许可证提交必须完成停机隔离、挂牌上锁、零能量验证、PPE、操作人签名和现场证据；批准人不得与操作人相同。
 - [2026-07-16] **工单责任人契约**：工单责任人使用 `assigned_user_id` 关联真实用户；`contact` 仅保留兼容展示，分派、转派、接单、暂停和恢复必须写入 `work_order_assignment_events`。
 - [2026-07-16] **离线检修契约**：离线队列只能保存可重放的结构化业务请求，不得保存密码、Token 或密钥；联网同步失败时保留队列并允许重试，不能静默丢失现场记录。
+
+## 📌 环境补充（2026-08-09，AI 必读）
+
+### 当前是“两个隧道/入口”，不要只写 SSH
+1. **主用：frp 模型网关 `https://***REMOVED***:31780`**（本地联调模型直连，不需要 SSH 隧道）
+   - 龙芯 `127.0.0.1:18000` nginx 模型网关，单 frp 隧道（樱花自动 TLS）共享三模型：
+     - `/v1/embeddings` → 18081 bge-m3（1024 维）
+     - `/rerank` → 18080 bge-reranker（sidecar 未运行时本地默认 LocalLexicalRerankService，不依赖远程）
+     - `/v1/image-embeddings` → 18083 视觉图文塔（qwen2.5-vl-embedding，512 维，集合 aifix_knowledge_images_visual_512）
+   - 自签 HTTPS 证书：Java HttpClient 必须 trust-all（`OpenAiCompatibleModelService`/`LocalHttpRerankService` 已支持；**新增 HTTP 客户端同样处理**）。
+2. **备用：SSH 隧道（***REMOVED***）**：`milvus-loongarch/scripts/start-tunnel-windows.ps1`
+   - `ssh -N -L 28080:127.0.0.1:18080 -L 18081:127.0.0.1:18081 -p ***REMOVED*** root@***REMOVED***`（可加 `-L 19530:127.0.0.1:19530` 连 Milvus）
+   - 仅当网关不可达时作 fallback；`start.ps1` 的 `Ensure-ModelEndpoints` 自动检测（`-SkipTunnel` 跳过）。
+3. 本地 `.env.local` 以仓库实际为准：chat/vision 走 openai-compatible `https://opencode.ai/zen/go/v1`（deepseek-v4-flash / mimo-v2.5）；embedding/视觉走网关；OCR 本地 baidu。**不要写死 `127.0.0.1:28080` / `127.0.0.1:18081` 等旧端点。**
+4. 生产（龙芯 `/opt/aifix/shared/aifix.env`）仍本机直连 `18080/18081/18082`，与本地网关不同，不要混用、不要改动生产配置。
+
+### Milvus 缺失必须降级启动（不要拒绝启动）
+- 场景：部署环境没有/连不上 Milvus（例如本地只部署后端不部署向量库时），后端**必须能降级启动**：`/api/health` 报 `DEGRADED`，向量检索自动降级为关键词/fallback 检索，聊天与基础功能仍可用；**不得在启动期因 Milvus 连接失败而退出**。
+- 边界：`StartupSafetyCheck` 仅在 prod 且向量检索启用时校验 `MILVUS_URI`/`MILVUS_TOKEN` 非空（配置校验，非连通性校验）；连通性失败由健康检查标记 DOWN/DEGRADED，不阻止启动。
+- 要求：不要新增“启动时强连 Milvus，连不上即失败”的逻辑；部署文档中写明“无 Milvus = 降级启动，健康 DEGRADED 属预期”。
