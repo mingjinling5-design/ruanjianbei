@@ -43,9 +43,11 @@
   }
 
   function goToTaskCenter() {
-    const target = encodeURIComponent('任务中心.html#orders');
-    if (parent && parent !== window) parent.location.hash = '#/' + target;
-    else location.href = '任务中心.html#orders';
+    if (parent && parent !== window) {
+      parent.postMessage({ type: 'aifix:open-workbench-route', route: '任务中心.html#orders' }, '*');
+      return;
+    }
+    location.href = '任务中心.html#orders';
   }
 
   function renderHeader() {
@@ -251,8 +253,8 @@
     }
   }
 
-  byId('taskCenterBtn').addEventListener('click', goToTaskCenter);
-  byId('backBtn').addEventListener('click', () => history.length > 1 ? history.back() : goToTaskCenter());
-  byId('submitAuditBtn').addEventListener('click', submitAudit);
+  byId('taskCenterBtn')?.addEventListener('click', goToTaskCenter);
+  byId('backBtn')?.addEventListener('click', () => history.length > 1 ? history.back() : goToTaskCenter());
+  byId('submitAuditBtn')?.addEventListener('click', submitAudit);
   init();
 })();

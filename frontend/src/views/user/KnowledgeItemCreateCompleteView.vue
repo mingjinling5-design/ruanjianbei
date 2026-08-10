@@ -1,23 +1,12 @@
 <template>
   <div class="legacy-static-page h-screen flex flex-col overflow-hidden text-gray-800">
-    <nav class="bg-primary text-white h-14 flex items-center justify-between px-6 shrink-0 z-50 shadow-md">
-        <div class="flex items-center space-x-3">
-          <i class="fa-solid fa-cube text-2xl"></i>
-          <span class="text-xl font-bold tracking-wide">智能设备检修系统</span>
-        </div>
-        <div class="flex space-x-1 text-sm font-medium">
-          <a href="/user/home" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">首页</a>
-          <a href="/user/workbench" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">工作台</a>
-          <a href="/user/tasks" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">任务中心</a>
-                <a href="/user/knowledge" class="px-4 py-2 bg-white/20 rounded cursor-pointer border-b-2 border-white transition">智能知识库</a>
-          <a href="/user/devices" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">设备台账</a>
-        </div>
-        <div class="flex items-center gap-2">
-          <a href="/user/knowledge" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20 transition">
-            <i class="fa-solid fa-arrow-left mr-1"></i> 返回知识库
-          </a>
-        </div>
-      </nav>
+    <UserTopbar :actions="false">
+      <template #actions>
+        <a href="/user/knowledge" class="rounded-lg bg-white/10 px-4 py-2 text-sm transition hover:bg-white/20">
+          <i class="fa-solid fa-arrow-left mr-1"></i> 返回知识库
+        </a>
+      </template>
+    </UserTopbar>
 
       <main class="flex-1 overflow-y-auto">
         <div class="max-w-[1320px] mx-auto p-5 space-y-5">
@@ -201,6 +190,7 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { installLegacyNavigation, runLegacyScripts } from '@/legacy/legacyRuntime'
+import UserTopbar from '@/components/user/UserTopbar.vue'
 import legacy_cdn_compat_js from '@/legacy/scripts/cdn-compat.js?raw'
 import legacy_api_interface_js from '@/legacy/scripts/api-interface.js?raw'
 import legacy_knowledge_base_data_js from '@/legacy/scripts/knowledge-base-data.js?raw'

@@ -1,15 +1,6 @@
 <template>
   <div class="account-page min-h-screen bg-slate-100 text-slate-800">
-    <nav class="sticky top-0 z-50 flex h-14 items-center justify-between bg-[#16428c] px-6 text-white shadow-md">
-      <div class="flex items-center gap-3">
-        <i class="fa-solid fa-cube text-2xl"></i>
-        <span class="text-xl font-bold tracking-wide">智能设备检修系统</span>
-      </div>
-      <div class="flex items-center gap-1 text-sm font-medium">
-        <RouterLink v-for="item in navItems" :key="item.path" :to="item.path" class="rounded px-4 py-2 transition hover:bg-white/10">{{ item.label }}</RouterLink>
-      </div>
-      <UserTopbarActions />
-    </nav>
+    <UserTopbar />
 
     <main class="mx-auto grid max-w-[1440px] grid-cols-[230px_minmax(0,1fr)] gap-5 p-5">
       <aside class="self-start rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
@@ -154,15 +145,12 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '@/api/modules'
 import type { CurrentUserProfile, NotificationRow, UserNotificationPreferences } from '@/types'
-import UserTopbarActions from '@/components/user/UserTopbarActions.vue'
+import UserTopbar from '@/components/user/UserTopbar.vue'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 
 const route = useRoute()
 const router = useRouter()
 const activeView = computed(() => String(route.meta.userAccountView || 'announcements'))
-const navItems = [
-  { path: '/user/home', label: '首页' }, { path: '/user/workbench', label: '工作台' }, { path: '/user/tasks', label: '任务中心' }, { path: '/user/knowledge', label: '智能知识库' }, { path: '/user/devices', label: '设备台账' }
-]
 const accountNav = [
   { id: 'announcements', path: '/user/announcements', label: '公告与消息', note: '集中处理未读提醒', icon: 'fa-solid fa-bullhorn' },
   { id: 'profile', path: '/user/profile', label: '个人中心', note: '资料与联系方式', icon: 'fa-regular fa-user' },

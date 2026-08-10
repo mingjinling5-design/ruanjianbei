@@ -1,19 +1,6 @@
 <template>
   <div class="legacy-static-page h-screen flex flex-col overflow-hidden">
-    <nav class="user-primary-nav bg-primary text-white h-14 flex items-center justify-between px-6 shrink-0 z-50 shadow-md">
-            <div class="flex items-center space-x-3">
-                <i class="fa-solid fa-cube text-2xl"></i>
-                <span class="text-xl font-bold tracking-wide">智能设备检修系统</span>
-            </div>
-            <div class="flex space-x-1 text-sm font-medium">
-                <a href="/user/home" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">首页</a>
-                <a href="/user/workbench" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">工作台</a>
-                <a href="/user/tasks" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">任务中心</a>
-                <a href="/user/knowledge" class="px-4 py-2 bg-white/20 rounded cursor-pointer border-b-2 border-white transition">智能知识库</a>
-                <a href="/user/devices" class="px-4 py-2 hover:bg-white/10 rounded cursor-pointer transition">设备台账</a>
-            </div>
-            <UserTopbarActions />
-        </nav>
+    <UserTopbar />
 
         <main class="knowledge-layout flex-1 flex p-4 gap-4 overflow-hidden">
             
@@ -387,8 +374,8 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { installLegacyNavigation, runLegacyScripts } from '@/legacy/legacyRuntime'
+import UserTopbar from '@/components/user/UserTopbar.vue'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
-import UserTopbarActions from '@/components/user/UserTopbarActions.vue'
 import legacy_cdn_compat_js from '@/legacy/scripts/cdn-compat.js?raw'
 import legacy_chart_data_js from '@/legacy/scripts/chart-data.js?raw'
 import legacy_knowledge_base_data_js from '@/legacy/scripts/knowledge-base-data.js?raw'

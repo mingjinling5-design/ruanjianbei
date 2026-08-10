@@ -1,21 +1,6 @@
 <template>
   <div class="device-ledger min-h-screen bg-slate-100 text-slate-800">
-    <nav class="user-primary-nav device-ledger-nav">
-      <RouterLink class="device-ledger-logo" to="/user/home" aria-label="返回员工首页">
-        <i class="fa-solid fa-cube" aria-hidden="true"></i>
-        <span>智能设备检修系统</span>
-      </RouterLink>
-
-      <div class="device-ledger-nav-links" aria-label="员工端主导航">
-        <RouterLink to="/user/home">首页</RouterLink>
-        <RouterLink to="/user/workbench">工作台</RouterLink>
-        <RouterLink to="/user/tasks">任务中心</RouterLink>
-        <RouterLink to="/user/knowledge">智能知识库</RouterLink>
-        <RouterLink class="is-current" to="/user/devices">设备台账</RouterLink>
-      </div>
-
-      <UserTopbarActions />
-    </nav>
+    <UserTopbar />
 
     <main class="device-ledger-main grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_420px] gap-4 overflow-hidden p-4">
       <section class="flex min-h-0 min-w-0 flex-col gap-4 overflow-hidden">
@@ -216,10 +201,9 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
 import { api } from '@/api/modules'
 import type { DeviceRow } from '@/types'
-import UserTopbarActions from '@/components/user/UserTopbarActions.vue'
+import UserTopbar from '@/components/user/UserTopbar.vue'
 import legacy_notification_center_js from '@/legacy/scripts/notification-center.js?raw'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 
@@ -663,55 +647,6 @@ onBeforeUnmount(() => {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
-.device-ledger-nav {
-  z-index: 50;
-  display: flex;
-  min-height: 64px;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  background: #16428c;
-  padding: 0 24px;
-  color: #f8fbff;
-  box-shadow: 0 3px 10px rgba(22, 66, 140, .2);
-}
-
-.device-ledger-logo {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 11px;
-  color: inherit;
-  font-size: 18px;
-  font-weight: 800;
-  letter-spacing: .02em;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.device-ledger-logo i { font-size: 22px; }
-
-.device-ledger-nav-links {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 auto;
-  align-self: stretch;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.device-ledger-nav-links::-webkit-scrollbar { display: none; }
-.device-ledger-nav-links a { display: inline-flex; min-height: 36px; flex: 0 0 auto; align-items: center; border-radius: 7px; padding: 0 13px; color: rgba(248, 251, 255, .8); font-size: 13px; font-weight: 700; text-decoration: none; transition: background 150ms ease-out, color 150ms ease-out; }
-.device-ledger-nav-links a:hover { background: rgba(255, 255, 255, .1); color: #ffffff; }
-.device-ledger-nav-links a.is-current,
-.device-ledger-nav-links a.router-link-exact-active { background: rgba(255, 255, 255, .18); color: #ffffff; box-shadow: inset 0 -2px 0 #ffffff; }
-.device-ledger-logo:focus-visible,
-.device-ledger-nav-links a:focus-visible { outline: 2px solid rgba(255, 255, 255, .9); outline-offset: 2px; }
-
 .device-ledger-main,
 .device-ledger-main > section,
 .device-ledger-main > aside,
@@ -915,16 +850,10 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 900px) {
-  .device-ledger-nav { gap: 12px; padding: 0 16px; }
-  .device-ledger-nav-links { justify-content: flex-start; }
   .device-filter-grid { grid-template-columns: repeat(2, minmax(180px, 1fr)); }
 }
 
 @media (max-width: 640px) {
-  .device-ledger-nav { flex-wrap: wrap; gap: 8px; padding: 10px 12px 8px; }
-  .device-ledger-logo { flex: 1 0 auto; font-size: 16px; }
-  .device-ledger-nav-links { order: 3; flex: 1 0 100%; min-height: 36px; justify-content: flex-start; }
-  .device-ledger-nav-links a { padding: 0 10px; font-size: 12px; }
   .device-ledger-main { padding: 10px; }
   .device-ledger-actions { width: 100%; }
   .device-ledger-actions .btn-secondary { flex: 1 1 120px; justify-content: center; }
@@ -939,7 +868,6 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .device-ledger-nav-links a,
   .btn-secondary { transition: none; }
 }
 </style>

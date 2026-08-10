@@ -1,9 +1,10 @@
 <template>
-  <div class="legacy-static-page min-h-screen text-gray-800">
-    <nav class="device-detail-nav h-14 bg-[#16428c] text-white px-6 flex items-center justify-between shadow-md">
-        <div class="flex items-center gap-3"><i class="fa-solid fa-cube text-2xl"></i><span class="font-bold text-xl">智能设备检修系统</span></div>
+  <div class="legacy-static-page min-h-screen text-gray-800" :class="{ 'is-iframe-embedded': isEmbedded }">
+    <UserTopbar :embedded="isEmbedded" hide-nav :actions="false">
+      <template #actions>
         <button id="backBtn" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20"><i class="fa-solid fa-arrow-left mr-2"></i>返回设备台账</button>
-      </nav>
+      </template>
+    </UserTopbar>
       <main class="max-w-6xl mx-auto p-6 space-y-5">
         <section class="rounded-2xl bg-white border border-gray-100 shadow-sm p-6">
           <div class="flex justify-between gap-4">
@@ -66,6 +67,7 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { installLegacyNavigation, runLegacyScripts } from '@/legacy/legacyRuntime'
+import UserTopbar from '@/components/user/UserTopbar.vue'
 import legacy_cdn_compat_js from '@/legacy/scripts/cdn-compat.js?raw'
 import legacy_api_interface_js from '@/legacy/scripts/api-interface.js?raw'
 import legacy_chart_data_js from '@/legacy/scripts/chart-data.js?raw'
@@ -76,12 +78,15 @@ import { useAutoRefresh } from '@/composables/useAutoRefresh'
 const router = useRouter()
 let cleanupLegacyNavigation: (() => void) | undefined
 
+/** 工作台容器内 iframe 打开时隐藏本页顶部导航。 */
+const isEmbedded = window.self !== window.top
+
 const legacyScripts = [
   { name: "cdn-compat.js", source: legacy_cdn_compat_js },
   { name: "api-interface.js", source: legacy_api_interface_js },
   { name: "chart-data.js", source: legacy_chart_data_js },
   { name: "device-condition-controller.js", source: legacy_device_condition_controller_js },
-  { name: "DeviceDetailCompleteView-inline-4.js", source: "async function initDeviceDetail() {\r\n      const chartData = window.MaintenanceChartData;\r\n      const id = new URLSearchParams(location.search).get('id') || '';\r\n      try {\r\n        await chartData.refresh();\r\n        const device = chartData.deviceById(id) || chartData.devices.find(item => item.code === id || item.id === id);\r\n        if (!device) throw new Error('未找到对应设备');\r\n        document.getElementById('deviceTitle').textContent = device.name;\r\n        document.getElementById('deviceCode').textContent = device.code || id;\r\n        const health = device.health == null ? null : Number(device.health);\r\n        const risk = device.risk || (health == null ? '待补充测量' : '--');\r\n        document.getElementById('riskTag').textContent = health == null ? '待补充测量' : '风险' + risk;\r\n        document.getElementById('deviceCards').innerHTML = [\r\n          ['设备型号', device.model || device.id],\r\n          ['所属区域', device.area],\r\n          ['运行状态', device.status],\r\n          ['风险等级', risk]\r\n        ].map(row => `<div class=\"rounded-xl bg-gray-50 border border-gray-100 p-3\"><span class=\"text-gray-500\">${row[0]}</span><b class=\"block mt-1\">${row[1] || '--'}</b></div>`).join('');\r\n        const trend = chartData.orderTrend();\r\n        const runtime = Array.isArray(device.runtime) && device.runtime.length\r\n          ? device.runtime\r\n          : [];\r\n        echarts.init(document.getElementById('runChart')).setOption({\r\n          grid:{left:30,right:20,top:25,bottom:25},\r\n          tooltip:{trigger:'axis'},\r\n          xAxis:{type:'category',data:trend.days.length ? trend.days : [new Date().toISOString().slice(5, 10)]},\r\n          yAxis:{type:'value', min:0, max:100},\r\n          series:[{name:'检测值', type:'line',smooth:true,data:runtime, itemStyle:{color:'#2563eb'}, areaStyle:{color:'rgba(37,99,235,.12)'}}]\r\n        });\r\n      } catch (error) {\r\n        document.getElementById('deviceTitle').textContent = '设备加载失败';\r\n        document.getElementById('deviceCode').textContent = error.message || '未找到对应设备';\r\n        document.getElementById('riskTag').textContent = '无数据';\r\n        document.getElementById('deviceCards').innerHTML = [\r\n          ['设备型号', '--'], ['所属区域', '--'], ['运行状态', '--'], ['风险等级', '--']\r\n        ].map(row => `<div class=\"rounded-xl bg-gray-50 border border-gray-100 p-3\"><span class=\"text-gray-500\">${row[0]}</span><b class=\"block mt-1\">${row[1]}</b></div>`).join('');\r\n      }\r\n    }\r\n    initDeviceDetail();\r\n    document.getElementById('backBtn').addEventListener('click', () => { parent && parent !== window ? parent.location.hash = '#/' + encodeURIComponent('设备台账.html') : location.href = '设备台账.html'; });" }
+  { name: "DeviceDetailCompleteView-inline-4.js", source: "async function initDeviceDetail() {\r\n      const chartData = window.MaintenanceChartData;\r\n      const id = new URLSearchParams(location.search).get('id') || '';\r\n      try {\r\n        await chartData.refresh();\r\n        const device = chartData.deviceById(id) || chartData.devices.find(item => item.code === id || item.id === id);\r\n        if (!device) throw new Error('未找到对应设备');\r\n        document.getElementById('deviceTitle').textContent = device.name;\r\n        document.getElementById('deviceCode').textContent = device.code || id;\r\n        const health = device.health == null ? null : Number(device.health);\r\n        const risk = device.risk || (health == null ? '待补充测量' : '--');\r\n        document.getElementById('riskTag').textContent = health == null ? '待补充测量' : '风险' + risk;\r\n        document.getElementById('deviceCards').innerHTML = [\r\n          ['设备型号', device.model || device.id],\r\n          ['所属区域', device.area],\r\n          ['运行状态', device.status],\r\n          ['风险等级', risk]\r\n        ].map(row => `<div class=\"rounded-xl bg-gray-50 border border-gray-100 p-3\"><span class=\"text-gray-500\">${row[0]}</span><b class=\"block mt-1\">${row[1] || '--'}</b></div>`).join('');\r\n        const trend = chartData.orderTrend();\r\n        const runtime = Array.isArray(device.runtime) && device.runtime.length\r\n          ? device.runtime\r\n          : [];\r\n        echarts.init(document.getElementById('runChart')).setOption({\r\n          grid:{left:30,right:20,top:25,bottom:25},\r\n          tooltip:{trigger:'axis'},\r\n          xAxis:{type:'category',data:trend.days.length ? trend.days : [new Date().toISOString().slice(5, 10)]},\r\n          yAxis:{type:'value', min:0, max:100},\r\n          series:[{name:'检测值', type:'line',smooth:true,data:runtime, itemStyle:{color:'#2563eb'}, areaStyle:{color:'rgba(37,99,235,.12)'}}]\r\n        });\r\n      } catch (error) {\r\n        document.getElementById('deviceTitle').textContent = '设备加载失败';\r\n        document.getElementById('deviceCode').textContent = error.message || '未找到对应设备';\r\n        document.getElementById('riskTag').textContent = '无数据';\r\n        document.getElementById('deviceCards').innerHTML = [\r\n          ['设备型号', '--'], ['所属区域', '--'], ['运行状态', '--'], ['风险等级', '--']\r\n        ].map(row => `<div class=\"rounded-xl bg-gray-50 border border-gray-100 p-3\"><span class=\"text-gray-500\">${row[0]}</span><b class=\"block mt-1\">${row[1]}</b></div>`).join('');\r\n      }\r\n    }\r\n    initDeviceDetail();\r\n    const deviceBackBtn = document.getElementById('backBtn');\r\n    if (deviceBackBtn) deviceBackBtn.addEventListener('click', () => { if (parent && parent !== window) { parent.postMessage({ type: 'aifix:open-workbench-route', route: '设备台账.html' }, '*'); } else { location.href = '设备台账.html'; } });" }
   ,
   { name: "device-health-display-controller.js", source: legacy_device_health_display_controller_js }
 ]
@@ -101,10 +106,6 @@ useAutoRefresh(() => window.location.reload(), { intervalMs: 60_000 })
 <style>
 .legacy-static-page { background:#f0f2f5; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
 @media (max-width: 760px) {
-  .device-detail-nav { height: auto !important; min-width: 0; gap: 10px; padding: 10px 12px !important; }
-  .device-detail-nav > div { min-width: 0; }
-  .device-detail-nav span { overflow: hidden; font-size: 16px !important; text-overflow: ellipsis; white-space: nowrap; }
-  .device-detail-nav button { flex: 0 0 auto; padding: 8px 10px !important; }
   main { padding: 14px !important; }
   main > section:first-child { padding: 18px !important; }
   .device-detail-summary { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }

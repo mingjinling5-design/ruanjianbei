@@ -708,10 +708,10 @@ function normalizeRoute(rawRoute: string): { kind: TabKind; id?: string; documen
     const kindByGroup: Record<string, TabKind> = { workorders: 'workorder', devices: 'device', knowledge: 'knowledge', attachments: 'attachment' }
     return { kind: kindByGroup[detail[1].toLowerCase()], id: detail[2] }
   }
-  if (/^(tasks|任务中心\.html|user\/tasks)/i.test(direct)) return { kind: 'tasks' }
-  if (/^(devices|设备台账\.html|user\/devices)/i.test(direct)) return { kind: 'devices' }
-  if (/^(knowledge|ai知识库\.html|user\/knowledge)/i.test(direct)) return { kind: 'knowledge-list' }
-  if (/^(workbench|工作台\.html|user\/workbench)/i.test(direct)) return { kind: 'overview' }
+  if (/^(tasks|任务中心\.html|user\/tasks)([?#]|$)/i.test(direct)) return { kind: 'tasks' }
+  if (/^(devices|设备台账\.html|user\/devices)([?#]|$)/i.test(direct)) return { kind: 'devices' }
+  if (/^(knowledge|ai知识库\.html|user\/knowledge)([?#]|$)/i.test(direct)) return { kind: 'knowledge-list' }
+  if (/^(workbench|工作台\.html|user\/workbench)([?#]|$)/i.test(direct)) return { kind: 'overview' }
 
   try {
     const url = new URL(raw, window.location.href)
@@ -893,6 +893,15 @@ function handleWorkspaceRoute(event: Event) {
   if (route && openRoute(route)) event.preventDefault()
 }
 
+/** 工作台容器内 iframe（如工单处理页）点击链接时，把路由交回工作台以标签页打开。 */
+function handleEmbeddedRouteMessage(event: MessageEvent) {
+  if (event.source === window || event.origin !== window.location.origin) return
+  const payload = event.data
+  if (!payload || typeof payload !== 'object' || (payload as { type?: string }).type !== 'aifix:open-workbench-route') return
+  const route = (payload as { route?: unknown }).route
+  if (typeof route === 'string' && route) openRoute(route)
+}
+
 function handleLegacyDocumentLink(event: MouseEvent) {
   const target = event.target instanceof Element ? event.target.closest<HTMLElement>('.knowledge-title[data-url]') : null
   const route = target?.dataset.url || ''
@@ -911,6 +920,7 @@ watch(carouselOrders, (orders) => {
 
 onMounted(() => {
   window.addEventListener('aifix:open-workbench-tab', handleWorkspaceRoute)
+  window.addEventListener('message', handleEmbeddedRouteMessage)
   document.addEventListener('click', handleLegacyDocumentLink, true)
   void loadOverview()
 })
@@ -923,6 +933,7 @@ useAutoRefresh(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('aifix:open-workbench-tab', handleWorkspaceRoute)
+  window.removeEventListener('message', handleEmbeddedRouteMessage)
   document.removeEventListener('click', handleLegacyDocumentLink, true)
   if (documentPreviewUrl.value) URL.revokeObjectURL(documentPreviewUrl.value.split('#')[0])
 })

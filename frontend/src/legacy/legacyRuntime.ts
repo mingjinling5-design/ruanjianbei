@@ -57,12 +57,29 @@ function legacyTargetToRoute(target: string) {
   const url = new URL(target, window.location.href)
   const fileName = decodeURIComponent(url.pathname.split('/').pop() || '')
   const path = pageRoutes[fileName]
-  if (!path) return null
-  return {
-    path,
-    query: Object.fromEntries(url.searchParams.entries()),
-    hash: url.hash
+  if (path) {
+    return {
+      path,
+      query: Object.fromEntries(url.searchParams.entries()),
+      hash: url.hash
+    }
   }
+  // 应用内部绝对路径（如 /user/knowledge）也走 SPA 路由，避免整页跳转造成“套娃”。
+  if (url.pathname.startsWith('/user/')) {
+    return {
+      path: url.pathname,
+      query: Object.fromEntries(url.searchParams.entries()),
+      hash: url.hash
+    }
+  }
+  return null
+}
+
+const isEmbeddedFrame = () => window.self !== window.top
+
+/** 工作台容器内 iframe 中点击链接时，把目标路由交还给父级工作台以标签页打开，自身保持原位，避免套娃。 */
+function delegateToParentWorkbench(target: string) {
+  window.parent.postMessage({ type: 'aifix:open-workbench-route', route: target }, '*')
 }
 
 function rewriteLocationAssignments(source: string) {
@@ -214,6 +231,10 @@ export function installLegacyNavigation(router: Router) {
   window.LegacyVueNavigate = (target: string) => {
     const route = legacyTargetToRoute(target)
     if (!route) return false
+    if (isEmbeddedFrame()) {
+      delegateToParentWorkbench(target)
+      return true
+    }
     router.push(route)
     return true
   }
@@ -226,6 +247,10 @@ export function installLegacyNavigation(router: Router) {
     const route = legacyTargetToRoute(rawHref)
     if (!route) return
     event.preventDefault()
+    if (isEmbeddedFrame()) {
+      delegateToParentWorkbench(rawHref)
+      return
+    }
     router.push(route)
   }
 

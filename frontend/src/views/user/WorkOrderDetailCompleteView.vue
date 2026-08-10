@@ -1,12 +1,11 @@
 <template>
   <div class="legacy-static-page min-h-screen text-gray-800" :class="{ 'is-iframe-embedded': isEmbedded }">
-    <nav class="workorder-detail-nav h-14 bg-[#16428c] text-white px-6 flex items-center justify-between shadow-md">
-        <div class="flex items-center gap-3"><i class="fa-solid fa-cube text-2xl"></i><span class="font-bold text-xl">智能设备检修系统</span></div>
-        <div class="flex items-center gap-2">
-          <button id="taskCenterBtn" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20"><i class="fa-solid fa-layer-group mr-2"></i>任务中心</button>
-          <button id="backBtn" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20"><i class="fa-solid fa-arrow-left mr-2"></i>返回来源</button>
-        </div>
-      </nav>
+    <UserTopbar :embedded="isEmbedded" hide-nav :actions="false">
+      <template #actions>
+        <button id="taskCenterBtn" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20"><i class="fa-solid fa-layer-group mr-2"></i>任务中心</button>
+        <button id="backBtn" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20"><i class="fa-solid fa-arrow-left mr-2"></i>返回来源</button>
+      </template>
+    </UserTopbar>
 
       <main class="mx-auto max-w-6xl space-y-5 p-6">
         <section class="rounded-xl border border-gray-100 bg-white p-6 shadow-sm">
@@ -136,6 +135,7 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { installLegacyNavigation, runLegacyScripts } from '@/legacy/legacyRuntime'
+import UserTopbar from '@/components/user/UserTopbar.vue'
 import legacy_cdn_compat_js from '@/legacy/scripts/cdn-compat.js?raw'
 import legacy_chart_data_js from '@/legacy/scripts/chart-data.js?raw'
 import legacy_api_interface_js from '@/legacy/scripts/api-interface.js?raw'
@@ -177,15 +177,9 @@ useAutoRefresh(() => window.AifixWorkOrderDetail?.refresh?.())
 
 <style>
 .legacy-static-page { background: #f0f2f5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    .legacy-static-page.is-iframe-embedded .workorder-detail-nav { display: none; }
     .timeline::before { content: ""; position: absolute; left: 10px; top: 22px; bottom: -20px; width: 2px; background: #dbeafe; }
     .timeline:last-child::before { display: none; }
     @media (max-width: 760px) {
-      .workorder-detail-nav { height: auto !important; min-width: 0; flex-wrap: wrap; gap: 10px; padding: 10px 12px !important; }
-      .workorder-detail-nav > :first-child { min-width: 0; flex: 1 1 150px; }
-      .workorder-detail-nav > :first-child span { font-size: 16px !important; line-height: 1.35; }
-      .workorder-detail-nav > :last-child { flex: 0 0 auto; }
-      .workorder-detail-nav button { padding: 8px 10px !important; }
       main { padding: 14px !important; }
       main > section:first-child { padding: 18px !important; }
       .workorder-detail-summary { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }

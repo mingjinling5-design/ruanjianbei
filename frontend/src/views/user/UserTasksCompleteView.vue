@@ -1,19 +1,6 @@
 <template>
   <div class="legacy-static-page min-h-screen text-gray-800">
-    <nav class="user-primary-nav flex h-14 items-center justify-between bg-[#16428c] px-6 text-white shadow-md">
-        <div class="flex items-center space-x-3">
-          <i class="fa-solid fa-cube text-2xl"></i>
-          <span class="text-xl font-bold">智能设备检修系统</span>
-        </div>
-        <div class="flex space-x-1 text-sm font-medium">
-          <a href="/user/home" class="rounded px-4 py-2 transition hover:bg-white/10">首页</a>
-          <a href="/user/workbench" class="rounded px-4 py-2 transition hover:bg-white/10">工作台</a>
-          <a href="/user/tasks" class="rounded border-b-2 border-white bg-white/20 px-4 py-2 transition">任务中心</a>
-          <a href="/user/knowledge" class="rounded px-4 py-2 transition hover:bg-white/10">智能知识库</a>
-          <a href="/user/devices" class="rounded px-4 py-2 transition hover:bg-white/10">设备台账</a>
-        </div>
-        <UserTopbarActions />
-      </nav>
+    <UserTopbar />
       <main class="space-y-4 p-5">
         <section class="task-page-heading flex items-center justify-between">
           <div>
@@ -93,7 +80,7 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { installLegacyNavigation, runLegacyScripts } from '@/legacy/legacyRuntime'
-import UserTopbarActions from '@/components/user/UserTopbarActions.vue'
+import UserTopbar from '@/components/user/UserTopbar.vue'
 import legacy_cdn_compat_js from '@/legacy/scripts/cdn-compat.js?raw'
 import legacy_chart_data_js from '@/legacy/scripts/chart-data.js?raw'
 import legacy_api_interface_js from '@/legacy/scripts/api-interface.js?raw'

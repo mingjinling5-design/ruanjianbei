@@ -1,19 +1,15 @@
 <template>
-  <div class="legacy-static-page min-h-screen text-gray-800">
-    <nav class="h-14 bg-[#16428c] text-white px-6 flex items-center justify-between shadow-md sticky top-0 z-50">
-        <div class="flex items-center gap-3">
-          <i class="fa-solid fa-cube text-2xl"></i>
-          <span class="font-bold text-xl">智能设备检修系统</span>
-        </div>
-        <div class="flex gap-2">
-          <button id="backPrevious" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20">
-            <i class="fa-solid fa-arrow-left mr-1"></i> 返回
-          </button>
-          <a href="/user/knowledge" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20">
-            <i class="fa-solid fa-database mr-1"></i> 知识库
-          </a>
-        </div>
-      </nav>
+  <div class="legacy-static-page min-h-screen text-gray-800" :class="{ 'is-iframe-embedded': isEmbedded }">
+    <UserTopbar :embedded="isEmbedded" hide-nav :actions="false">
+      <template #actions>
+        <button id="backPrevious" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20">
+          <i class="fa-solid fa-arrow-left mr-1"></i> 返回
+        </button>
+        <a href="/user/knowledge" class="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20">
+          <i class="fa-solid fa-database mr-1"></i> 知识库
+        </a>
+      </template>
+    </UserTopbar>
 
       <main class="max-w-[1600px] mx-auto p-4 space-y-4">
         <!-- 文档信息卡片 -->
@@ -77,12 +73,16 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { installLegacyNavigation, runLegacyScripts } from '@/legacy/legacyRuntime'
+import UserTopbar from '@/components/user/UserTopbar.vue'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import legacy_cdn_compat_js from '@/legacy/scripts/cdn-compat.js?raw'
 import legacy_api_interface_js from '@/legacy/scripts/api-interface.js?raw'
 
 const router = useRouter()
 let cleanupLegacyNavigation: (() => void) | undefined
+
+/** 工作台容器内 iframe 打开时隐藏本页顶部导航，避免工作台内出现第二套标题栏。 */
+const isEmbedded = window.self !== window.top
 
 const legacyScripts = [
   { name: "cdn-compat.js", source: legacy_cdn_compat_js },
@@ -95,7 +95,13 @@ onMounted(() => {
   runLegacyScripts(legacyScripts)
   window.setTimeout(() => {
     const backButton = document.getElementById('backPrevious')
-    if (backButton) backButton.onclick = () => { void router.push('/user/knowledge') }
+    if (backButton) backButton.onclick = () => {
+      if (isEmbedded) {
+        window.parent.postMessage({ type: 'aifix:open-workbench-route', route: 'knowledge' }, '*')
+        return
+      }
+      void router.push('/user/knowledge')
+    }
   }, 0)
 })
 
