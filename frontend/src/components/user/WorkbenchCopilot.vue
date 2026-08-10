@@ -9,7 +9,7 @@
         </div>
       </div>
       <div class="copilot-header-actions">
-        <button class="copilot-icon-button" type="button" title="新对话" aria-label="新对话" @click="startNewConversation">
+        <button class="copilot-icon-button" type="button" title="新对话" aria-label="新对话" :disabled="creatingConversation" @click="startNewConversation">
           <i class="fa-solid fa-plus" aria-hidden="true"></i>
         </button>
         <button class="copilot-icon-button" type="button" title="历史对话记录" aria-label="打开历史对话记录" @click="openHistory">
@@ -22,12 +22,7 @@
       <div class="copilot-context-pill">
         <span class="copilot-context-label">上下文：</span>
         <i class="fa-solid fa-microchip" aria-hidden="true"></i>
-        <select v-model="selectedDeviceId" aria-label="当前设备" @change="handleDeviceChange">
-          <option v-for="(device, index) in devices" :key="`${deviceKey(device)}-${index}`" :value="deviceKey(device)">
-            {{ deviceDisplayName(device) }}
-          </option>
-          <option v-if="!devices.length" value="">暂无可用设备</option>
-        </select>
+        <span class="copilot-context-device" :title="deviceDisplayText">{{ deviceDisplayText }}</span>
         <span class="copilot-context-divider" aria-hidden="true"></span>
         <button v-if="!referencedOrder" class="copilot-order-ref" type="button" title="从任务中心选择工单引用到当前对话" @click="openOrderHistory">
           <i class="fa-solid fa-file-invoice" aria-hidden="true"></i>引用工单
@@ -49,28 +44,16 @@
 
         <div v-if="devices.length" class="copilot-welcome-device">
           <label for="copilot-welcome-device">当前设备</label>
-          <select id="copilot-welcome-device" v-model="selectedDeviceId" aria-label="选择当前设备" @change="handleDeviceChange">
-            <option v-for="(device, index) in devices" :key="`${deviceKey(device)}-${index}`" :value="deviceKey(device)">
-              {{ deviceDisplayName(device) }}
-            </option>
-          </select>
+          <div class="copilot-welcome-device-select">
+            <select id="copilot-welcome-device" v-model="selectedDeviceId" aria-label="选择当前设备" @change="handleDeviceChange">
+              <option v-for="(device, index) in devices" :key="`${deviceKey(device)}-${index}`" :value="deviceKey(device)">
+                {{ deviceDisplayName(device) }}
+              </option>
+              <option v-if="!devices.length" value="">暂无可用设备</option>
+            </select>
+            <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+          </div>
         </div>
-
-        <template v-if="selectedDeviceId">
-          <div class="copilot-welcome-suggestions">
-            <button v-for="suggestion in welcomeSuggestions" :key="suggestion" type="button" @click="sendQuestion(suggestion)">
-              <i class="fa-solid fa-circle-question" aria-hidden="true"></i>{{ suggestion }}
-            </button>
-          </div>
-
-          <div v-if="recommendedOrders.length" class="copilot-welcome-orders" aria-label="推荐工单">
-            <button v-for="order in recommendedOrders" :key="orderCode(order)" type="button" :title="orderCode(order)" @click="useRecommendedOrder(order)">
-              <i class="fa-solid fa-file-invoice" aria-hidden="true"></i>
-              <span><strong>推荐工单：{{ shortOrderCode(order) }}</strong><small>{{ orderProblem(order) }}</small></span>
-              <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
-            </button>
-          </div>
-        </template>
       </section>
 
       <template v-for="message in messages" :key="message.id">
@@ -137,7 +120,7 @@
           ref="chatInput"
           v-model="draft"
           rows="3"
-          :disabled="streaming"
+          :disabled="streaming || creatingConversation"
           placeholder="点击上方按钮反馈结果，或直接输入设备问题…"
           @keydown.enter.exact.prevent="sendMessage"
         ></textarea>
@@ -162,7 +145,7 @@
           <button type="button" aria-label="关闭历史对话" @click="historyOpen = false"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </header>
         <div class="copilot-history-list">
-          <button class="copilot-new-chat" type="button" @click="startNewConversation"><i class="fa-solid fa-plus" aria-hidden="true"></i>新建对话</button>
+          <button class="copilot-new-chat" type="button" :disabled="creatingConversation" @click="startNewConversation"><i class="fa-solid fa-plus" aria-hidden="true"></i>新建对话</button>
           <p v-if="!historyRecords.length" class="copilot-history-empty">发送消息后，会话会自动保存在这里。</p>
           <div v-for="record in historyRecords" :key="record.id" class="copilot-history-row">
             <button type="button" class="copilot-history-open" @click="restoreConversation(record)">
@@ -246,11 +229,8 @@ type UploadedAttachment = {
   imageUrl?: string
 }
 
-const MESSAGE_STORAGE_KEY = 'aifix:workbench-copilot:messages'
 const HISTORY_STORAGE_KEY = 'aifix:workbench-copilot:history'
 const CONVERSATION_STORAGE_KEY = 'aifix-chat-conversation-id'
-const DEVICE_STORAGE_KEY = 'workbench-chat-device-id'
-const REFERENCED_ORDER_STORAGE_KEY = 'aifix:workbench-copilot:referenced-order'
 
 const FEEDBACK_CATEGORIES: Array<{ value: AiFeedbackCategory; label: string }> = [
   { value: 'FACT_ERROR', label: '事实错误' },
@@ -284,10 +264,12 @@ function stopLoadingCarousel() {
 const devices = ref<DataRow[]>([])
 const workOrders = ref<DataRow[]>([])
 const knowledgeDocuments = ref<DataRow[]>([])
-const selectedDeviceId = ref(localStorage.getItem(DEVICE_STORAGE_KEY) || '')
-const messages = ref<CopilotMessage[]>(readStoredMessages())
+// 开局设备为空：每次打开工作台都从欢迎页开始，不恢复上次设备/会话，
+// 设备由用户显式选择，或引用工单时自动带出。
+const selectedDeviceId = ref('')
+const messages = ref<CopilotMessage[]>([])
 const historyRecords = ref<HistoryRecord[]>(readStoredHistory())
-const conversationId = ref(localStorage.getItem(CONVERSATION_STORAGE_KEY) || '')
+const conversationId = ref('')
 const draft = ref('')
 const attachments = ref<UploadedAttachment[]>([])
 const attachmentNotice = ref('')
@@ -295,8 +277,9 @@ const loadingContext = ref(false)
 const contextError = ref('')
 const chatError = ref('')
 const streaming = ref(false)
+const creatingConversation = ref(false)
 const historyOpen = ref(false)
-const referencedOrder = ref<DataRow | null>(readStoredReferencedOrder())
+const referencedOrder = ref<DataRow | null>(null)
 const chatScroller = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -306,10 +289,16 @@ const dislikeType = ref<AiFeedbackCategory>('OTHER')
 const dislikeCorrected = ref('')
 const dislikeSubmitting = ref(false)
 let abortController: AbortController | null = null
+let conversationEpoch = 0
+let historyRequestEpoch = 0
 
 const currentDevice = computed(() => devices.value.find((device) => deviceKey(device) === selectedDeviceId.value) || devices.value[0] || null)
 const deviceModel = computed(() => rowText(currentDevice.value, ['deviceModel', 'model', 'deviceCode', 'code'], '当前设备'))
 const deviceName = computed(() => rowText(currentDevice.value, ['deviceName', 'name', 'deviceCode', 'code'], deviceModel.value))
+const deviceDisplayText = computed(() => {
+  const selected = devices.value.find((device) => deviceKey(device) === selectedDeviceId.value)
+  return selected ? deviceDisplayName(selected) : '未选择设备'
+})
 const relatedOrders = computed(() => {
   const device = currentDevice.value
   if (!device) return workOrders.value
@@ -319,8 +308,14 @@ const relatedOrders = computed(() => {
     return (id && rowText(order, ['deviceId'], '') === id) || rowText(order, ['deviceName', 'device'], '') === name
   })
 })
-const focusOrder = computed(() => relatedOrders.value.find((order) => !isClosedOrder(order)) || relatedOrders.value[0] || workOrders.value.find((order) => !isClosedOrder(order)) || workOrders.value[0] || null)
-const serviceStatus = computed(() => contextError.value ? '业务数据连接异常' : loadingContext.value ? '正在连接业务数据' : '模型服务在线')
+const focusOrder = computed(() => relatedOrders.value.find((order) => !isClosedOrder(order)) || relatedOrders.value[0] || null)
+const serviceStatus = computed(() => contextError.value
+  ? '业务数据连接异常'
+  : creatingConversation.value
+    ? '正在创建新会话'
+    : loadingContext.value
+      ? '正在连接业务数据'
+      : '模型服务在线')
 const greeting = computed(() => {
   const hour = new Date().getHours()
   if (hour < 11) return '早上好'
@@ -336,27 +331,10 @@ const relatedKnowledge = computed(() => {
   })
   return (matches.length ? matches : knowledgeDocuments.value).slice(0, 2)
 })
-const BASE_WELCOME_QUESTIONS = [
-  '如何更换火花塞？',
-  '发动机安装有哪些步骤？'
-]
-const EXTRA_WELCOME_QUESTIONS = [
-  '气门间隙标准值是多少？',
-  '机油加注量是多少？'
-]
-const recommendedOrders = computed<DataRow[]>(() => {
-  const candidates = relatedOrders.value.length ? relatedOrders.value : workOrders.value
-  const active = candidates.filter((order) => !isClosedOrder(order))
-  return (active.length ? active : candidates).slice(0, 2)
-})
-const welcomeSuggestions = computed(() => {
-  // 有推荐工单时只保留两个问题位，其余换成推荐工单卡片。
-  return recommendedOrders.value.length
-    ? BASE_WELCOME_QUESTIONS
-    : [...BASE_WELCOME_QUESTIONS, ...EXTRA_WELCOME_QUESTIONS]
-})
 // 有附件时必须全部上传完成（且成功）才能发送，避免携带半成品附件或与 uploading 竞态。
-const canSend = computed(() => !streaming.value && (Boolean(draft.value.trim()) || (attachments.value.length > 0 && attachments.value.every((attachment) => attachment.status === 'ready'))))
+// 未选择设备时不允许发送：设备是对话上下文的前提，应在欢迎页先选定或引用工单自动带出。
+const canSend = computed(() => !streaming.value && !creatingConversation.value && Boolean(selectedDeviceId.value)
+  && (Boolean(draft.value.trim()) || (attachments.value.length > 0 && attachments.value.every((attachment) => attachment.status === 'ready'))))
 
 function unwrap(value: unknown): unknown {
   if (value && typeof value === 'object' && 'data' in value) return (value as { data?: unknown }).data
@@ -392,10 +370,6 @@ function deviceDisplayName(device: DataRow) {
   return model && !name.includes(model) ? `${model} ${name}` : name
 }
 
-function orderProblem(order: DataRow | null | undefined) {
-  return rowText(order, ['problemDesc', 'faultPhenomenon', 'fault', 'title'], '设备状态待核实')
-}
-
 function orderCode(order: DataRow | null | undefined) {
   return rowText(order, ['code', 'workOrderNo', 'id'], '当前工单')
 }
@@ -405,24 +379,6 @@ function shortOrderCode(order: DataRow | null | undefined) {
   const code = orderCode(order)
   if (code.length <= 12) return code
   return `${code.slice(0, 6)}…${code.slice(-6)}`
-}
-
-/** 任务中心工单列表“引用”按钮：把工单引用到当前对话。 */
-function onReferenceWorkOrder(event: Event) {
-  if (!(event instanceof CustomEvent)) return
-  const detail = event.detail
-  const order = detail && typeof detail === 'object' && !Array.isArray(detail) ? (detail as { order?: DataRow }).order : undefined
-  if (!order) return
-  if (referencedOrder.value) {
-    messages.value.push({
-      id: createId('system'),
-      role: 'system',
-      content: `当前对话已引用工单 ${orderCode(referencedOrder.value)}，请先取消当前引用后再引用新工单。`
-    })
-    void scrollToBottom()
-    return
-  }
-  referencedOrder.value = order
 }
 
 function isClosedOrder(order: DataRow) {
@@ -501,35 +457,64 @@ function openAttachment(attachment: UploadedAttachment) {
 }
 
 function handleDeviceChange() {
-  localStorage.setItem(DEVICE_STORAGE_KEY, selectedDeviceId.value)
   referencedOrder.value = null
-  if (messages.value.length) {
-    // 会话进行中切换设备：归档并清空当前会话，重新在该设备下开启对话，
-    // 不再往对话里自动插入“已切换到…”消息。
-    archiveCurrentConversation()
-    messages.value = []
-    conversationId.value = ''
-    localStorage.removeItem(CONVERSATION_STORAGE_KEY)
-  }
   void nextTick(() => chatInput.value?.focus())
 }
 
-/** 欢迎界面的建议问题：直接填入并发送，与输入框发送走同一链路。 */
-function sendQuestion(question: string) {
-  if (streaming.value) return
-  draft.value = question
-  void sendMessage()
+/** 引用工单时切换到工单所属设备并开启新对话（归档当前对话）。 */
+function switchToOrderDevice(order: DataRow) {
+  invalidateConversationWork()
+  historyRequestEpoch += 1
+  try {
+    archiveCurrentConversation()
+  } catch {
+    // 归档失败不得阻断引用流程。
+  }
+  messages.value = []
+  conversationId.value = ''
+  chatError.value = ''
+  localStorage.removeItem(CONVERSATION_STORAGE_KEY)
+  const deviceId = rowText(order, ['deviceId'], '')
+  if (deviceId) selectedDeviceId.value = deviceId
+  referencedOrder.value = order
+  historyOpen.value = false
 }
 
-/** 点击推荐工单：自动选中工单所属设备并引用该工单，再在工作台打开。 */
-function useRecommendedOrder(order: DataRow) {
-  const deviceId = rowText(order, ['deviceId'], '')
-  if (deviceId && devices.value.some((device) => deviceKey(device) === deviceId)) {
-    selectedDeviceId.value = deviceId
-    localStorage.setItem(DEVICE_STORAGE_KEY, deviceId)
+/** 任务中心工单列表“引用”按钮：把工单引用到当前对话。 */
+async function onReferenceWorkOrder(event: Event) {
+  if (!(event instanceof CustomEvent)) return
+  const detail = event.detail
+  const order = detail && typeof detail === 'object' && !Array.isArray(detail) ? (detail as { order?: DataRow }).order : undefined
+  if (!order) return
+  if (referencedOrder.value) {
+    messages.value.push({
+      id: createId('system'),
+      role: 'system',
+      content: `当前对话已引用工单 ${orderCode(referencedOrder.value)}，请先取消当前引用后再引用新工单。`
+    })
+    void scrollToBottom()
+    return
   }
+  const orderDeviceId = rowText(order, ['deviceId'], '')
+  const conversationActive = messages.value.length > 0 || Boolean(conversationId.value)
+  const deviceMismatch = Boolean(orderDeviceId) && orderDeviceId !== selectedDeviceId.value
+  if (conversationActive && deviceMismatch) {
+    // 对话进行中引用其他设备的工单：弹窗确认后再归档当前对话并切换设备。
+    try {
+      await ElMessageBox.confirm(
+        `引用工单 ${orderCode(order)} 将切换到该工单所属设备并开启新对话，当前对话会被归档。是否继续？`,
+        '切换到工单设备',
+        { type: 'warning', confirmButtonText: '继续并切换', cancelButtonText: '取消' }
+      )
+    } catch {
+      return
+    }
+    switchToOrderDevice(order)
+    return
+  }
+  // 开局（无进行中的对话）引用工单：直接自动带出设备并引用，不弹窗。
+  if (deviceMismatch) selectedDeviceId.value = orderDeviceId
   referencedOrder.value = order
-  openWorkOrder(order)
 }
 
 function setMessage(id: string, patch: Partial<CopilotMessage>) {
@@ -544,6 +529,22 @@ function setMessageReferences(id: string, references: Array<string | ChatReferen
     return
   }
   setMessage(id, { references: references.map(mapChatReference) })
+}
+
+function invalidateConversationWork() {
+  conversationEpoch += 1
+  abortController?.abort()
+  abortController = null
+  streaming.value = false
+  stopLoadingCarousel()
+  return conversationEpoch
+}
+
+function upsertHistoryRecord(record: HistoryRecord) {
+  const existingIndex = historyRecords.value.findIndex((item) => item.id === record.id)
+  if (existingIndex >= 0) historyRecords.value.splice(existingIndex, 1)
+  historyRecords.value.unshift(record)
+  historyRecords.value = historyRecords.value.slice(0, 12)
 }
 
 async function sendMessage() {
@@ -561,6 +562,8 @@ async function sendMessage() {
   const readyAttachments = attachments.value.filter((attachment) => attachment.status === 'ready')
   const question = draft.value.trim() || `请结合附件 ${readyAttachments.map((attachment) => attachment.name).join('、')} 分析当前设备问题。`
   if (!question) return
+
+  const requestEpoch = conversationEpoch
 
   chatError.value = ''
   attachmentNotice.value = ''
@@ -588,6 +591,7 @@ async function sendMessage() {
     }, {
       signal: abortController.signal,
       onSession(session) {
+        if (requestEpoch !== conversationEpoch) return
         if (session.conversationId) {
           conversationId.value = session.conversationId
           localStorage.setItem(CONVERSATION_STORAGE_KEY, session.conversationId)
@@ -596,6 +600,7 @@ async function sendMessage() {
         setMessageReferences(assistantId, session.references)
       },
       onDelta(content) {
+        if (requestEpoch !== conversationEpoch) return
         // 首个内容到达后停止加载文案轮播，进入回答展示。
         stopLoadingCarousel()
         const current = messages.value.find((message) => message.id === assistantId)
@@ -603,6 +608,7 @@ async function sendMessage() {
         void scrollToBottom()
       },
       onDone(event) {
+        if (requestEpoch !== conversationEpoch) return
         if (event.conversationId) {
           conversationId.value = event.conversationId
           localStorage.setItem(CONVERSATION_STORAGE_KEY, event.conversationId)
@@ -612,6 +618,7 @@ async function sendMessage() {
         setMessageReferences(assistantId, event.references)
       }
     })
+    if (requestEpoch !== conversationEpoch) return
     const current = messages.value.find((message) => message.id === assistantId)
     // 请求完成时以最终返回的引用为准（modules.ts 中 done 已覆盖 session 引用），
     // 不得再次优先恢复旧引用；引用数量随实际使用证据变化。
@@ -631,6 +638,7 @@ async function sendMessage() {
     }
     if (result.messageId) setMessage(assistantId, { backendMessageId: result.messageId })
   } catch (error) {
+    if (requestEpoch !== conversationEpoch) return
     if ((error as Error)?.name === 'AbortError') {
       setMessage(assistantId, { content: '已停止生成。', loading: false })
     } else {
@@ -639,6 +647,7 @@ async function sendMessage() {
       setMessage(assistantId, { content: `暂时无法完成分析：${message}`, loading: false })
     }
   } finally {
+    if (requestEpoch !== conversationEpoch) return
     streaming.value = false
     stopLoadingCarousel()
     abortController = null
@@ -772,42 +781,13 @@ async function loadContext() {
   if (deviceResult.status === 'fulfilled') devices.value = rows(deviceResult.value)
   if (orderResult.status === 'fulfilled') workOrders.value = rows(orderResult.value)
   if (knowledgeResult.status === 'fulfilled') knowledgeDocuments.value = rows(knowledgeResult.value)
-  if (!selectedDeviceId.value || !devices.value.some((device) => deviceKey(device) === selectedDeviceId.value)) {
-    // 自动选择时优先选中绑定了已审核知识文档的设备（如 VF-800 维修手册），
-    // 避免选中无知识的测试/占位设备导致检索错库、回答不带引用。
-    const docDeviceIds = new Set(
-      knowledgeDocuments.value
-        .map((doc) => String(rowText(doc, ['deviceId'], '')).trim())
-        .filter(Boolean)
-    )
-    const preferred = devices.value.find((device) => docDeviceIds.has(String(rowText(device, ['id'], '')).trim()))
-    selectedDeviceId.value = deviceKey(preferred || devices.value[0] || {})
-  }
+  // 开局设备为空：不自动代选设备，由用户在欢迎页选择或引用工单时带出。
   if (results.some((result) => result.status === 'rejected')) contextError.value = '部分业务数据暂时不可用，可刷新页面重试。'
   loadingContext.value = false
 }
 
 function createId(prefix: string) {
   return `${prefix}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`
-}
-
-function readStoredMessages(): CopilotMessage[] {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(MESSAGE_STORAGE_KEY) || '[]')
-    return Array.isArray(parsed) ? parsed.filter((message) => message && typeof message === 'object').map((message) => ({ ...message, loading: false })).slice(-30) : []
-  } catch {
-    return []
-  }
-}
-
-/** 刷新后引用工单与对话一同恢复。 */
-function readStoredReferencedOrder(): DataRow | null {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(REFERENCED_ORDER_STORAGE_KEY) || 'null')
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as DataRow : null
-  } catch {
-    return null
-  }
 }
 
 function readStoredHistory(): HistoryRecord[] {
@@ -834,8 +814,10 @@ function historyRecordFromServer(value: DataRow): HistoryRecord | null {
 }
 
 async function loadServerHistory() {
+  const requestEpoch = ++historyRequestEpoch
   try {
     const serverRows = rows(await api.listChatSessions() as unknown)
+    if (requestEpoch !== historyRequestEpoch) return
     const records = serverRows.map(historyRecordFromServer).filter((record): record is HistoryRecord => Boolean(record))
     historyRecords.value = records
   } catch {
@@ -845,7 +827,8 @@ async function loadServerHistory() {
 
 function archiveCurrentConversation() {
   const firstUser = messages.value.find((message) => message.role === 'user')
-  if (!firstUser) return
+  // 旧版本地缓存的消息可能缺 content（或非字符串），归档失败不应阻断新建对话。
+  if (!firstUser || typeof firstUser.content !== 'string' || !firstUser.content.trim()) return
   const id = conversationId.value || `local:${selectedDeviceId.value || 'device'}`
   const record: HistoryRecord = {
     id,
@@ -861,29 +844,50 @@ function archiveCurrentConversation() {
 }
 
 async function startNewConversation() {
-  archiveCurrentConversation()
+  const switchEpoch = invalidateConversationWork()
+  historyRequestEpoch += 1
+  try {
+    archiveCurrentConversation()
+  } catch {
+    // 历史归档失败不得阻断新建对话。
+  }
   messages.value = []
   conversationId.value = ''
-  let serverConversationCreated = false
+  chatError.value = ''
+  referencedOrder.value = null
+  localStorage.removeItem(CONVERSATION_STORAGE_KEY)
+  historyOpen.value = false
+  creatingConversation.value = true
+
   try {
     const created = asRow(await api.createChatSession({ title: '新建对话' }) as unknown)
-    const createdId = rowText(created, ['conversationId'], '')
+    if (switchEpoch !== conversationEpoch) return
+    const createdId = rowText(created, ['conversationId', 'id'], '')
     if (createdId) {
       conversationId.value = createdId
       localStorage.setItem(CONVERSATION_STORAGE_KEY, createdId)
-      serverConversationCreated = true
+      const record = created ? historyRecordFromServer(created) : null
+      if (record) {
+        record.deviceId = selectedDeviceId.value
+        upsertHistoryRecord(record)
+      }
+      void loadServerHistory()
     }
   } catch {
-    // The first message can still create a session through the chat endpoint.
+    // 会话创建失败时保留空 conversationId，首条消息仍可由聊天接口兜底创建。
+    if (switchEpoch === conversationEpoch) localStorage.removeItem(CONVERSATION_STORAGE_KEY)
+  } finally {
+    if (switchEpoch === conversationEpoch) {
+      creatingConversation.value = false
+      void nextTick(() => chatInput.value?.focus())
+    }
   }
-  chatError.value = ''
-  referencedOrder.value = null
-  if (!serverConversationCreated) localStorage.removeItem(CONVERSATION_STORAGE_KEY)
-  historyOpen.value = false
-  void nextTick(() => chatInput.value?.focus())
 }
 
 async function restoreConversation(record: HistoryRecord) {
+  const switchEpoch = invalidateConversationWork()
+  historyRequestEpoch += 1
+  creatingConversation.value = false
   let restoredMessages = record.messages
   if (!record.id.startsWith('local:')) {
     try {
@@ -903,6 +907,7 @@ async function restoreConversation(record: HistoryRecord) {
       // Keep the local snapshot when a server session cannot be read.
     }
   }
+  if (switchEpoch !== conversationEpoch) return
   messages.value = restoredMessages.map((message) => ({ ...message, loading: false }))
   selectedDeviceId.value = record.deviceId || selectedDeviceId.value
   conversationId.value = record.id.startsWith('local:') ? '' : record.id
@@ -974,40 +979,20 @@ function focusInput() {
   chatInput.value?.focus()
 }
 
-/** 跨标签页同步：其他标签写入 localStorage 后重读本地缓存的会话数据。 */
+/** 跨标签页同步：仅同步历史列表（消息/设备/会话不再跨标签恢复，保持开局为空）。 */
 function syncFromStorage() {
-  messages.value = readStoredMessages()
   historyRecords.value = readStoredHistory()
-  referencedOrder.value = readStoredReferencedOrder()
-  const storedDeviceId = localStorage.getItem(DEVICE_STORAGE_KEY)
-  if (storedDeviceId !== null) selectedDeviceId.value = storedDeviceId
 }
 
 function onStorageChange(event: StorageEvent) {
-  if (event.key === null
-    || event.key === MESSAGE_STORAGE_KEY
-    || event.key === HISTORY_STORAGE_KEY
-    || event.key === REFERENCED_ORDER_STORAGE_KEY
-    || event.key === DEVICE_STORAGE_KEY) {
+  if (event.key === null || event.key === HISTORY_STORAGE_KEY) {
     syncFromStorage()
   }
 }
 
-watch(messages, (value) => {
-  localStorage.setItem(MESSAGE_STORAGE_KEY, JSON.stringify(value.map((message) => ({ ...message, loading: false })).slice(-30)))
-}, { deep: true })
-
 watch(historyRecords, (value) => {
   localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(value.slice(0, 12)))
 }, { deep: true })
-
-watch(referencedOrder, (value) => {
-  if (value) {
-    localStorage.setItem(REFERENCED_ORDER_STORAGE_KEY, JSON.stringify(value))
-  } else {
-    localStorage.removeItem(REFERENCED_ORDER_STORAGE_KEY)
-  }
-})
 
 onMounted(() => {
   window.addEventListener('aifix:focus-copilot-input', focusInput)
@@ -1015,7 +1000,6 @@ onMounted(() => {
   window.addEventListener('storage', onStorageChange)
   void loadContext()
   void loadServerHistory()
-  if (messages.value.length) void scrollToBottom()
 })
 
 onBeforeUnmount(() => {
@@ -1072,7 +1056,7 @@ onBeforeUnmount(() => {
 .copilot-order-chip-remove { display: inline-flex; width: 15px; height: 15px; align-items: center; justify-content: center; border-radius: 50%; color: oklch(0.6 0.03 250); font-size: 9px; }
 .copilot-order-chip-remove:hover { background: oklch(0.9 0.03 250); color: oklch(0.5 0.16 25); }
 .copilot-context-label { color: oklch(0.55 0.025 250); }
-.copilot-context-pill select { min-width: 0; max-width: 190px; border: 0; appearance: auto; background: transparent; color: oklch(0.32 0.035 255); font: inherit; font-weight: 800; outline: none; cursor: pointer; }
+.copilot-context-device { max-width: 190px; overflow: hidden; color: oklch(0.32 0.035 255); font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .copilot-context-divider { width: 1px; height: 15px; background: oklch(0.84 0.015 250); }
 .copilot-chat-stream { flex: 1 1 auto; overflow-y: auto; padding: 10px 22px 26px; scroll-behavior: smooth; }
 .copilot-assistant-turn { margin-bottom: 24px; }
@@ -1085,22 +1069,29 @@ onBeforeUnmount(() => {
 .copilot-welcome-icon { display: inline-flex; width: 58px; height: 58px; align-items: center; justify-content: center; margin-bottom: 16px; border-radius: 18px; background: oklch(0.58 0.21 265); color: oklch(0.98 0.01 260); font-size: 24px; box-shadow: 0 8px 18px oklch(0.49 0.18 265 / 0.22); }
 .copilot-welcome h3 { margin: 0 0 10px; color: oklch(0.3 0.035 255); font-size: 17px; font-weight: 800; }
 .copilot-welcome > p { max-width: 300px; margin: 0 auto 16px; color: oklch(0.53 0.025 250); font-size: 12.5px; line-height: 1.7; }
-.copilot-welcome-device { display: flex; align-items: center; gap: 9px; margin-bottom: 18px; border: 1px solid oklch(0.88 0.035 255); border-radius: 999px; background: oklch(0.995 0.004 250); padding: 7px 10px 7px 16px; box-shadow: 0 3px 8px oklch(0.42 0.04 255 / 0.08); }
+.copilot-welcome-device { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; border: 1px solid oklch(0.88 0.035 255); border-radius: 999px; background: oklch(0.995 0.004 250); padding: 6px 8px 6px 16px; box-shadow: 0 3px 8px oklch(0.42 0.04 255 / 0.08); }
 .copilot-welcome-device label { color: oklch(0.55 0.025 250); font-size: 12px; font-weight: 700; white-space: nowrap; }
-.copilot-welcome-device select { min-width: 0; max-width: 210px; border: 0; background: transparent; color: oklch(0.32 0.035 255); font: inherit; font-size: 12.5px; font-weight: 800; outline: none; cursor: pointer; }
-.copilot-welcome-suggestions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; width: 100%; max-width: 330px; }
-.copilot-welcome-suggestions button { display: flex; align-items: center; gap: 8px; border: 1px solid oklch(0.88 0.035 255); border-radius: 11px; background: oklch(0.995 0.004 250); padding: 11px 12px; color: oklch(0.4 0.035 255); font-size: 12px; font-weight: 700; text-align: left; cursor: pointer; transition: border-color .18s ease, background .18s ease; }
-.copilot-welcome-suggestions button:hover, .copilot-welcome-suggestions button:focus-visible { border-color: oklch(0.72 0.08 260); background: oklch(0.96 0.025 255); outline: none; }
-.copilot-welcome-suggestions button i { color: oklch(0.56 0.2 262); font-size: 12px; }
-.copilot-welcome-orders { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 330px; margin-top: 14px; }
-.copilot-welcome-orders button { display: flex; min-width: 0; align-items: center; gap: 9px; border: 1px solid oklch(0.88 0.07 25); border-radius: 11px; background: oklch(0.97 0.02 25); padding: 11px 12px; text-align: left; cursor: pointer; transition: border-color .18s ease, background .18s ease; }
-.copilot-welcome-orders button:hover, .copilot-welcome-orders button:focus-visible { border-color: oklch(0.72 0.14 25); background: oklch(0.955 0.03 25); outline: none; }
-.copilot-welcome-orders button > i:first-child { color: oklch(0.55 0.17 25); font-size: 14px; }
-.copilot-welcome-orders button > i:last-child { color: oklch(0.55 0.17 25); font-size: 10px; opacity: .65; }
-.copilot-welcome-orders button span { min-width: 0; flex: 1 1 auto; }
-.copilot-welcome-orders button strong, .copilot-welcome-orders button small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.copilot-welcome-orders button strong { color: oklch(0.38 0.05 25); font-size: 12px; }
-.copilot-welcome-orders button small { margin-top: 3px; color: oklch(0.55 0.04 25); font-size: 10.5px; }
+.copilot-welcome-device-select { position: relative; display: inline-flex; align-items: center; }
+.copilot-welcome-device-select select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-width: 170px;
+  max-width: 230px;
+  border: 1px solid oklch(0.86 0.03 255);
+  border-radius: 999px;
+  background: oklch(0.975 0.008 255);
+  padding: 8px 32px 8px 14px;
+  color: oklch(0.32 0.035 255);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  outline: none;
+  cursor: pointer;
+  transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
+}
+.copilot-welcome-device-select select:hover { border-color: oklch(0.76 0.06 262); background: oklch(0.99 0.006 255); }
+.copilot-welcome-device-select select:focus-visible { border-color: oklch(0.66 0.14 262); box-shadow: 0 0 0 3px oklch(0.62 0.17 262 / 0.16); }
+.copilot-welcome-device-select > i { position: absolute; right: 12px; color: oklch(0.58 0.02 250); font-size: 10px; pointer-events: none; }
 .copilot-user-turn { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; margin: 0 0 24px; }
 .copilot-user-turn > span { margin-right: 4px; color: oklch(0.59 0.02 250); font-size: 11px; font-weight: 700; }
 .copilot-user-turn > div { max-width: 88%; border-radius: 18px 5px 18px 18px; background: oklch(0.57 0.21 263); padding: 12px 16px; color: oklch(0.98 0.01 260); font-size: 13px; line-height: 1.65; box-shadow: 0 4px 10px oklch(0.5 0.17 263 / 0.16); }

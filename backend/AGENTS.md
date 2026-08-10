@@ -34,6 +34,8 @@
 - [2026-08-08] **可信来源优先级与 AI_FEEDBACK 检索隔离**。手册/PDF/SOP 高于 CASE/AI_FEEDBACK/用户经验（`trustFactor`：AI_FEEDBACK 0.55、含审核话术 0.35、经验类 0.7）；存在匹配手册证据时 AI_FEEDBACK 必须从最终证据集剔除（`demoteSupplementalFeedback`），不得单独支撑扭矩或操作结论；不要物理删除 document 11。审核反馈入库（`AiFeedbackService.approve`）必须校验 correctedAnswer：过短或“原答案+通用反馈话术”直接拒绝。
 - [2026-08-08] **前端联调注意**：PowerShell 5.1 的 `Invoke-WebRequest -Body` 字符串会按本地代码页（GBK）编码，发送中文 JSON 会导致后端收到乱码；联调 SSE 必须用 UTF-8 无 BOM 的 JSON 文件 + `curl.exe --data-binary`。
 - [2026-08-09] **chat 图文塔契约**：CLIP 图文塔（local-http 视觉 embedding，512 维，集合 `aifix_knowledge_images_visual_512`）只服务两处——以图搜图（`VisualImageSearchService`）与 chat 的"文字搜图"补充。chat 侧通过 `HybridRetrievalService.visualTextImageEvidences` 在问句含图片意图（`hasImageIntent`：图/图片/示意/位置/外观/照片/标注等）且 `AIFIX_AI_VISUAL_TEXT_SEARCH_ENABLED`（默认 true）时，用 CLIP 文本塔搜视觉集合并以 0.8 权重并入图片候选；失败必须静默降级为空，不得阻断 chat。纯文字搜图入口为 `VisualImageSearchService.searchByText(text, deviceId, topK)`。
+- [2026-08-10] **会话创建与自动命名契约**：前端“新建对话”（顶部 + / 历史面板按钮）点击即创建服务端会话（`WorkbenchCopilot.vue.startNewConversation` → `POST /chat/sessions`），失败时兜底为首条消息惰性创建；后端 `ConversationContextService.autoTitlePlaceholderSession` 对标题仍为占位符“新建对话”且无消息的会话，用首条用户问题自动命名（`buildTitle` 截断 80 字），已被用户重命名的会话不得覆盖。前端开局设备/会话不恢复（设备为空，引用工单自动带出）；上下文栏设备只读，仅欢迎页可切换；引用工单跨设备时弹窗确认后归档切设备。
+- [2026-08-10] **图片描述合成契约**：`HybridRetrievalService.imageDescriptionTextEvidences` 只在“纯图片页”合成文本证据——页面任一正文 chunk 达到 `PURE_IMAGE_PAGE_MIN_TEXT_CHARS`(40) 即视为有真实文本并跳过合成。否则合成文本的“关键词：”锚点会仅凭词元提及（如示意图提到“火花塞”）把无关整页抬到答案页之前，压制真实文本证据（典型症状：火花塞问题引用从 3 页漂移到 7 页、回答缺失 0.7~0.9mm/20±2N·m 等标准值）。
 *(示例：时间处理必须统一使用 java.time.LocalDateTime，绝对禁止使用 java.util.Date。)*
 *(示例：工单实体类中，AI生成步骤的字段名已统一命名为 `ai_steps_json`，不可擅自改成其他名字。)*
 

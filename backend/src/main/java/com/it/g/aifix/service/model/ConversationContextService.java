@@ -37,6 +37,7 @@ public class ConversationContextService {
     private static final String SESSION_MODE_CHAT = "CHAT";
     private static final String SESSION_STATUS_ACTIVE = "ACTIVE";
     private static final String SESSION_SOURCE_API = "API";
+    private static final String TITLE_PLACEHOLDER = "新建对话";
     private static final String CONTENT_TYPE_TEXT = "TEXT";
     private static final String ROLE_USER = "user";
     private static final String ROLE_ASSISTANT = "assistant";
@@ -113,6 +114,7 @@ public class ConversationContextService {
         String normalizedModelPrompt = normalizePrompt(modelPrompt);
         String resolvedConversationId = resolveConversationId(conversationId);
         ChatSession session = ensureSession(resolvedConversationId, userId, normalizedPrompt);
+        autoTitlePlaceholderSession(session, normalizedPrompt);
         List<Map<String, String>> messages = buildMessages(resolvedConversationId, normalizedModelPrompt);
         String userMessageId = nextMessageId("u");
         String assistantMessageId = nextMessageId("a");
@@ -193,6 +195,26 @@ public class ConversationContextService {
         created.setDeleted(0);
         chatSessionMapper.insert(created);
         return created;
+    }
+
+    /**
+     * 前端“新建对话”预建的服务端会话标题固定为“新建对话”，
+     * 首条用户消息到达时按问题内容自动命名，恢复合并前“标题随对话内容变化”的行为；
+     * 已被用户重命名的会话不得覆盖。
+     */
+    private void autoTitlePlaceholderSession(ChatSession session, String prompt) {
+        String title = session.getTitle();
+        if (title != null && !title.isBlank() && !TITLE_PLACEHOLDER.equals(title.strip())) {
+            return;
+        }
+        Long messageCount = chatMessageMapper.selectCount(new LambdaQueryWrapper<ChatMessage>()
+                .eq(ChatMessage::getConversationId, session.getConversationId())
+                .eq(ChatMessage::getDeleted, 0));
+        if (messageCount != null && messageCount > 0) {
+            return;
+        }
+        session.setTitle(buildTitle(prompt));
+        chatSessionMapper.updateById(session);
     }
 
     private ChatSession getSessionOrThrow(String conversationId, Long userId) {

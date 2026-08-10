@@ -1295,6 +1295,90 @@ class HybridRetrievalServiceTest {
                 .limit(3).findFirst().orElseThrow().chunkId()).isEqualTo(6L);
     }
 
+    @Test
+    void retrieveSkipsSynthesizedImageTextWhenPageHasSubstantialTextChunk() {
+        EmbeddingModelService embeddingModelService = mock(EmbeddingModelService.class);
+        VectorStoreService vectorStoreService = mock(VectorStoreService.class);
+        ImageVectorStoreService imageVectorStoreService = mock(ImageVectorStoreService.class);
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+
+        KnowledgeDocument manual = new KnowledgeDocument();
+        manual.setId(3L);
+        manual.setTitle("摩托车发动机维修手册");
+        manual.setSourceType("PDF_NATIVE_TEXT");
+        // 第 3 页有实质正文（火花塞检查/安装步骤与标准值），页面附带关键词命中的示意图。
+        KnowledgeDocumentChunk sparkPlugChunk = chunk(3L, 190L, 3,
+                "1.2 检查火花塞 用塞尺测量火花塞间隙a，超出范围须更换火花塞。间隙标准值：0.7～0.9 mm。1.3 安装火花塞 顺时针拧紧3圈预紧，再转1/4圈，或用定扭扳手拧紧至20±2 N·m。");
+        KnowledgeDocumentChunk engineRenderChunk = chunk(3L, 195L, 7,
+                "2. 排放冷却液 拆下水泵盖上的放水螺栓，让冷却液自动流出。3. 松开发动机安装螺栓。");
+        KnowledgeDocumentImage renderImage = new KnowledgeDocumentImage();
+        renderImage.setId(201L);
+        renderImage.setDocumentId(3L);
+        renderImage.setPageNo(7);
+        renderImage.setImageUrl("/files/page-7-render.png");
+        renderImage.setDescription("这是一张摩托车发动机及周围部件的渲染图，重点展示了火花塞的安装位置。");
+        renderImage.setDeleted(0);
+
+        when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of(
+                new VectorSearchResult(3L, 190L, 0.92D, sparkPlugChunk.getChunkText())
+        ));
+        when(vectorStoreService.searchByText(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20)))
+                .thenReturn(List.of());
+        when(documentMapper.selectById(3L)).thenReturn(manual);
+        when(chunkMapper.selectById(190L)).thenReturn(sparkPlugChunk);
+        when(chunkMapper.selectById(195L)).thenReturn(engineRenderChunk);
+        when(imageMapper.selectById(201L)).thenReturn(renderImage);
+        when(imageMapper.selectList(any())).thenReturn(List.of(renderImage));
+
+        // 关键词命中第 7 页示意图（仅提及“火花塞”），但该页有实质正文（269 字）——不得合成。
+        KeywordSearchService keywordSearchService = new KeywordSearchService(documentMapper, chunkMapper, imageMapper) {
+            @Override
+            public boolean hasExactMatchSignal(String query) {
+                return false;
+            }
+
+            @Override
+            public List<RagEvidence> searchTextChunks(String query, VectorSearchFilter filter, int topK) {
+                return List.of();
+            }
+
+            @Override
+            public List<RagEvidence> searchImageDescriptions(String query, VectorSearchFilter filter, int topK) {
+                return List.of(new RagEvidence(
+                        RagEvidenceType.IMAGE, 3L, null, 201L,
+                        manual.getTitle(), renderImage.getDescription(), renderImage.getImageUrl(), 7, 0.9D,
+                        Map.of("source", "keyword_image", "matchedKeywords", List.of("火花塞"))
+                ));
+            }
+        };
+
+        HybridRetrievalService service = service(
+                embeddingModelService,
+                vectorStoreService,
+                imageVectorStoreService,
+                new NoopRerankService(),
+                keywordSearchService,
+                documentMapper,
+                chunkMapper,
+                imageMapper
+        );
+
+        var response = service.retrieve("如何更换火花塞？", (Long) null, 5, 3);
+
+        assertThat(response.hasEvidence()).isTrue();
+        // 有实质正文的页面不得生成“关键词：”锚点合成文本。
+        assertThat(response.mergedEvidences()).noneMatch(evidence ->
+                evidence.metadata() != null && "image_description_text".equals(
+                        String.valueOf(evidence.metadata().get("source"))));
+        // 真实正文 chunk 必须进入最终证据集（第 3 页）。
+        assertThat(response.mergedEvidences()).anyMatch(evidence ->
+                Long.valueOf(190L).equals(evidence.chunkId()) && evidence.evidenceType() == RagEvidenceType.TEXT);
+    }
+
     private static KnowledgeDocumentChunk chunk(Long documentId, Long chunkId, Integer pageNo, String text) {
         KnowledgeDocumentChunk chunk = new KnowledgeDocumentChunk();
         chunk.setId(chunkId);

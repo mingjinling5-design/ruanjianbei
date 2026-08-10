@@ -55,6 +55,8 @@ public class HybridRetrievalService {
     private static final int MAX_RERANK_CANDIDATES = 60;
     /** 同页多张表的描述合并后的合成文本证据最大长度（两张约 4KB 的表都能容纳）。 */
     private static final int MAX_SYNTHESIZED_CONTENT_CHARS = 9000;
+    /** 纯图片页判断阈值：页面正文 chunk 达到该长度即视为有真实文本，跳过图片描述合成。 */
+    private static final int PURE_IMAGE_PAGE_MIN_TEXT_CHARS = 40;
     private static final double HOSTED_MIN_RELEVANCE_SCORE = 0.35;
     private static final double LOCAL_MIN_RELEVANCE_SCORE = 0.08;
     private static final int RRF_K = 60;
@@ -643,13 +645,19 @@ public class HybridRetrievalService {
             String pageKey = image.documentId() + ":" + image.pageNo();
             pageImages.computeIfAbsent(pageKey, ignored -> new ArrayList<>()).add(image);
         }
-        Map<String, KnowledgeDocumentChunk> pageChunkCache = new LinkedHashMap<>();
+        Map<String, List<KnowledgeDocumentChunk>> pageChunkCache = new LinkedHashMap<>();
         List<RagEvidence> synthesized = new ArrayList<>();
         for (Map.Entry<String, List<RagEvidence>> entry : pageImages.entrySet()) {
             List<RagEvidence> images = entry.getValue();
             RagEvidence first = images.get(0);
             KnowledgeDocumentChunk pageChunk = pageChunkFor(first, pageChunkCache);
             if (pageChunk == null) {
+                continue;
+            }
+            // 页面已有实质性正文时跳过合成：真实正文经向量/关键词通道即可命中，
+            // 合成的“关键词：”锚点文本会仅凭词元提及（如示意图里提到“火花塞”）
+            // 把无关整页抬到答案页之前，压制真实文本证据的引用顺序。
+            if (pageHasSubstantialText(first.documentId(), first.pageNo(), pageChunkCache)) {
                 continue;
             }
             StringBuilder content = new StringBuilder();
@@ -725,23 +733,42 @@ public class HybridRetrievalService {
         return String.join("、", hits);
     }
 
-    private KnowledgeDocumentChunk pageChunkFor(RagEvidence image, Map<String, KnowledgeDocumentChunk> cache) {
+    private KnowledgeDocumentChunk pageChunkFor(RagEvidence image, Map<String, List<KnowledgeDocumentChunk>> cache) {
         if (image == null || image.documentId() == null || image.pageNo() == null) {
             return null;
         }
-        String key = image.documentId() + ":" + image.pageNo();
-        KnowledgeDocumentChunk cached = cache.get(key);
+        List<KnowledgeDocumentChunk> chunks = pageChunksFor(image.documentId(), image.pageNo(), cache);
+        return chunks.isEmpty() ? null : chunks.get(0);
+    }
+
+    private List<KnowledgeDocumentChunk> pageChunksFor(
+            Long documentId,
+            Integer pageNo,
+            Map<String, List<KnowledgeDocumentChunk>> cache
+    ) {
+        String key = documentId + ":" + pageNo;
+        List<KnowledgeDocumentChunk> cached = cache.get(key);
         if (cached != null || cache.containsKey(key)) {
             return cached;
         }
         List<KnowledgeDocumentChunk> chunks = chunkMapper.selectList(new LambdaQueryWrapper<KnowledgeDocumentChunk>()
-                .eq(KnowledgeDocumentChunk::getDocumentId, image.documentId())
-                .eq(KnowledgeDocumentChunk::getPageNumber, image.pageNo())
-                .orderByAsc(KnowledgeDocumentChunk::getChunkIndex)
-                .last("LIMIT 1"));
-        KnowledgeDocumentChunk pageChunk = chunks == null || chunks.isEmpty() ? null : chunks.get(0);
-        cache.put(key, pageChunk);
-        return pageChunk;
+                .eq(KnowledgeDocumentChunk::getDocumentId, documentId)
+                .eq(KnowledgeDocumentChunk::getPageNumber, pageNo)
+                .orderByAsc(KnowledgeDocumentChunk::getChunkIndex));
+        List<KnowledgeDocumentChunk> safe = chunks == null ? List.of() : chunks;
+        cache.put(key, safe);
+        return safe;
+    }
+
+    /** 页面正文是否足以支撑检索：任一 chunk 达到阈值即视为有真实文本，跳过图片描述合成。 */
+    private boolean pageHasSubstantialText(
+            Long documentId,
+            Integer pageNo,
+            Map<String, List<KnowledgeDocumentChunk>> cache
+    ) {
+        return pageChunksFor(documentId, pageNo, cache).stream()
+                .anyMatch(chunk -> chunk != null && chunk.getChunkText() != null
+                        && chunk.getChunkText().strip().length() >= PURE_IMAGE_PAGE_MIN_TEXT_CHARS);
     }
 
     private List<RagEvidence> mergeAndSort(List<RagEvidence> textEvidences, List<RagEvidence> imageEvidences) {
