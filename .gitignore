@@ -19,3 +19,5 @@ e2e-browser-test/screenshots/*
 # secrets & test artifacts (never commit)
 .env.local.*
 e2e-browser-test/test-results-audit-*/
+.env.bak-*
+.env.*.bak

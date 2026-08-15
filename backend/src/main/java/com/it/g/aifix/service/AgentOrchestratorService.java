@@ -375,7 +375,16 @@ public class AgentOrchestratorService {
             int stepIndex = 1;
             boolean hasConfirmationTool = toolSteps.stream().anyMatch(step ->
                     WorkOrderSubmitAgentTool.TOOL_NAME.equals(step.toolName()));
+            // 稳定重排：knowledge_search 必须先于 sop_lookup 执行，
+            // 否则 SOP 模板缺失回退 LLM 生成时拿不到 RAG 证据（0 条）。
+            List<PlannedStep> orderedSteps = new ArrayList<>(toolSteps.stream()
+                    .filter(step -> KnowledgeSearchAgentTool.TOOL_NAME.equals(step.toolName())).toList());
             for (PlannedStep step : toolSteps) {
+                if (!KnowledgeSearchAgentTool.TOOL_NAME.equals(step.toolName())) {
+                    orderedSteps.add(step);
+                }
+            }
+            for (PlannedStep step : orderedSteps) {
                 if (hasConfirmationTool && WorkOrderSubmitAgentTool.TOOL_NAME.equals(step.toolName())) {
                     continue;
                 }
