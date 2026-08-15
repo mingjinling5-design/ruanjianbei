@@ -7,6 +7,7 @@ BASE="${MILVUS_POC_BASE:-/home/vmuser/milvus-loongarch-poc}"
 CONF_DIR="${MILVUS_CONF_DIR:-$BASE/connectivity-independent/config}"
 LOG_DIR="${MILVUS_LOG_DIR:-$BASE/connectivity-independent/logs}"
 PID_DIR="$BASE/connectivity-independent"
+mkdir -p "$LOG_DIR" "$PID_DIR"
 
 GREEN='\033[0;32m'; RED='\033[0;31m'; YELLOW='\033[1;33m'; NC='\033[0m'
 info()  { echo -e "${GREEN}[INFO]${NC}  $*"; }

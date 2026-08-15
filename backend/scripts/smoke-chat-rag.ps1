@@ -166,7 +166,7 @@ Write-Host "Smoke target: $BaseUrl"
 try {
     $health = Invoke-RestMethod -Uri "$BaseUrl/api/health" -Method Get -TimeoutSec 15
 } catch {
-    throw "Backend is not reachable at $BaseUrl/api/health. Start the minimal system first, for example from repo root: .\start-minimal.ps1"
+    throw "Backend is not reachable at $BaseUrl/api/health. Start the minimal system first, for example from repo root: .\start.ps1 -Minimal"
 }
 Assert-ApiOk -Response $health -Name "health"
 Write-Host "Health OK"

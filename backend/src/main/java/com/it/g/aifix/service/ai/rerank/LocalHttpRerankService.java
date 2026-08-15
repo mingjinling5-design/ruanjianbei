@@ -16,6 +16,7 @@ import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,7 +31,15 @@ public class LocalHttpRerankService implements RerankService {
 
     private static final Logger log = LoggerFactory.getLogger(LocalHttpRerankService.class);
 
-    private static final int MAX_CANDIDATES = 20;
+    /** 候选上限：精排只需覆盖 topK 附近；显式命中候选由上层 keepExplicitAndCap 保护，不会因此丢失。 */
+    private static final int MAX_CANDIDATES = 10;
+    /**
+     * 龙芯 llama.cpp server 物理 batch 上限：默认 n_batch=512，文档建议加 -b 2048（与 --ctx-size 2048 匹配）。
+     * 预算按 2048 设置（约 1~2 批），服务端仍为 512 时由 splitBatches 自动拆成更小批（单文档 1 批），仅变慢不失败。
+     */
+    private static final int BATCH_TOKEN_BUDGET = 1800;
+    /** 单个候选文本截断长度：rerank 只需足够文本判断相关性，避免长 chunk 撑爆物理 batch。 */
+    private static final int MAX_CANDIDATE_CHARS = 300;
     private static final String DEFAULT_BASE_URL = "https://***REMOVED***:31780";
 
     private final String baseUrl;
@@ -53,33 +62,103 @@ public class LocalHttpRerankService implements RerankService {
         List<RerankCandidate> limitedCandidates = candidates.stream()
                 .filter(candidate -> candidate != null && candidate.text() != null && !candidate.text().isBlank())
                 .limit(MAX_CANDIDATES)
+                .map(candidate -> new RerankCandidate(
+                        candidate.id(),
+                        candidate.text().length() <= MAX_CANDIDATE_CHARS
+                                ? candidate.text()
+                                : candidate.text().substring(0, MAX_CANDIDATE_CHARS),
+                        candidate.score()))
                 .toList();
         if (limitedCandidates.isEmpty()) {
             return List.of();
         }
         int topN = Math.min(Math.min(topK, limitedCandidates.size()), MAX_CANDIDATES);
         try {
-            Map<String, Object> body = new LinkedHashMap<>();
-            body.put("query", query);
-            body.put("documents", limitedCandidates.stream().map(RerankCandidate::text).toList());
-            body.put("top_n", topN);
-
-            HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/rerank"))
-                    .timeout(Duration.ofSeconds(timeoutSeconds))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)))
-                    .build();
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new IllegalStateException("Local rerank HTTP " + response.statusCode() + ": " + response.body());
+            // 龙芯 llama.cpp rerank 服务物理 batch（默认 512 token）限制：总输入超限返回 500。
+            // 按估计 token 预算分批请求，再合并按分数取全局 topN，避免服务端拒绝。
+            List<RerankResult> merged = new ArrayList<>();
+            for (List<RerankCandidate> batch : splitBatches(query, limitedCandidates)) {
+                merged.addAll(rerankBatch(query, batch, Math.min(topN, batch.size())));
             }
-            return parseResponse(response.body(), limitedCandidates);
+            merged.sort(Comparator.comparing((RerankResult result) -> result.score()).reversed());
+            List<RerankResult> results = new ArrayList<>();
+            int rank = 1;
+            for (RerankResult result : merged.stream().limit(topN).toList()) {
+                results.add(new RerankResult(result.candidate(), result.score(), rank++));
+            }
+            return results;
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Local rerank interrupted", exception);
         } catch (Exception exception) {
-            throw new IllegalStateException("Local rerank request failed: " + exception.getMessage(), exception);
+            String detail = exception.getMessage() == null
+                    ? exception.getClass().getSimpleName()
+                    : exception.getMessage();
+            throw new IllegalStateException("Local rerank request failed: " + detail, exception);
         }
+    }
+
+    /** 按估计 token 预算分批；估算用文本长度（中文 1 字≈1 token，英文偏保守），预算扣 query。 */
+    private List<List<RerankCandidate>> splitBatches(String query, List<RerankCandidate> candidates) {
+        int queryTokens = estimateTokens(query);
+        int budget = Math.max(64, BATCH_TOKEN_BUDGET - queryTokens);
+        List<List<RerankCandidate>> batches = new ArrayList<>();
+        List<RerankCandidate> current = new ArrayList<>();
+        int currentTokens = 0;
+        for (RerankCandidate candidate : candidates) {
+            int candidateTokens = estimateTokens(candidate.text());
+            if (!current.isEmpty() && currentTokens + candidateTokens > budget) {
+                batches.add(current);
+                current = new ArrayList<>();
+                currentTokens = 0;
+            }
+            current.add(candidate);
+            currentTokens += candidateTokens;
+        }
+        if (!current.isEmpty()) {
+            batches.add(current);
+        }
+        return batches;
+    }
+
+    /**
+     * 估算 token：中文 1 字≈1 token，英文/数字约 4 字符≈1 token（保守取 3）。
+     * 用于把候选按物理 batch 预算分批，避免 llama.cpp 服务端 500。
+     */
+    private int estimateTokens(String text) {
+        if (text == null || text.isBlank()) {
+            return 0;
+        }
+        int cjk = 0;
+        int ascii = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch < 0x80) {
+                ascii++;
+            } else {
+                cjk++;
+            }
+        }
+        return Math.max(1, cjk + (int) Math.ceil(ascii / 3.0D));
+    }
+
+    /** 单批 rerank 请求；响应 index 为批内索引，由本方法映射回批内候选。 */
+    private List<RerankResult> rerankBatch(String query, List<RerankCandidate> batch, int topN) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("query", query);
+        body.put("documents", batch.stream().map(RerankCandidate::text).toList());
+        body.put("top_n", topN);
+
+        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/rerank"))
+                .timeout(Duration.ofSeconds(timeoutSeconds))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)))
+                .build();
+        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IllegalStateException("Local rerank HTTP " + response.statusCode() + ": " + response.body());
+        }
+        return parseResponse(response.body(), batch);
     }
 
     private List<RerankResult> parseResponse(String body, List<RerankCandidate> candidates) throws Exception {

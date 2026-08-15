@@ -13,6 +13,7 @@ import com.it.g.aifix.security.UserContextHolder;
 import com.it.g.aifix.service.PromptTemplateService;
 import com.it.g.aifix.service.QueryPhraseUtil;
 import com.it.g.aifix.service.SseEventStoreService;
+import com.it.g.aifix.service.ai.AdoptabilityJudge;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -104,6 +105,14 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         String answer = executeChat(context.prompt(), context.messages(), safeOptions.safeImageUrls());
         conversationContextService.completeTurn(context, answer, model, false, safeOptions.retrievalResponse());
         return answer;
+    }
+
+    @Override
+    public String chatWithoutTrace(String prompt, ChatGenerationOptions options) {
+        ChatGenerationOptions safeOptions = options == null ? ChatGenerationOptions.none() : options;
+        String effectivePrompt = safeOptions.effectivePrompt(prompt);
+        List<Map<String, String>> messages = List.of(Map.of("role", "user", "content", effectivePrompt));
+        return executeChat(effectivePrompt, messages, safeOptions.safeImageUrls());
     }
 
     @Override
@@ -279,7 +288,8 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
                     currentContext.assistantMessageId(),
                     currentContext.userMessageId(),
                     List.of(),
-                    List.of()
+                    List.of(),
+                    options.intent()
             ));
 
             boolean modelFailed = false;
@@ -370,9 +380,11 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
             ChatGenerationOptions options,
             String answer
     ) {
+        List<RagEvidence> references = options.finalReferences(ChatGenerationOptions.DEFAULT_CITATION_COUNT);
         sendEvent(emitter, currentContext.conversationId(), "done", new DoneEvent(
                 currentContext.conversationId(), currentContext.assistantMessageId(),
-                answer, options.finalReferences(3), options.safeImageEvidences()
+                answer, references, options.safeImageEvidences(),
+                AdoptabilityJudge.canAdopt(answer, references, options.intent())
         ));
     }
 
@@ -707,7 +719,11 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
                         .build();
                 HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
                 if (response.statusCode() != 200) {
-                    throw new BusinessException(500, "模型 API 返回错误: " + response.statusCode());
+                    String detail = response.body();
+                    String detailText = detail == null || detail.isBlank()
+                            ? ""
+                            : " " + (detail.length() > 300 ? detail.substring(0, 300) : detail);
+                    throw new BusinessException(500, "模型 API 返回错误: " + response.statusCode() + detailText);
                 }
                 return response.body();
             } catch (BusinessException exception) {
@@ -1011,8 +1027,8 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         return sseEventStoreService.append(runId, conversationId, eventName, payload).id();
     }
 
-    private record SessionEvent(String conversationId, String messageId, String userMessageId, List<RagEvidence> references, List<RagEvidence> images) {}
+    private record SessionEvent(String conversationId, String messageId, String userMessageId, List<RagEvidence> references, List<RagEvidence> images, String intent) {}
     private record DeltaEvent(String conversationId, String messageId, String content) {}
-    private record DoneEvent(String conversationId, String messageId, String answer, List<RagEvidence> references, List<RagEvidence> images) {}
+    private record DoneEvent(String conversationId, String messageId, String answer, List<RagEvidence> references, List<RagEvidence> images, Boolean canAdopt) {}
     private record ErrorEvent(String conversationId, String messageId, String error) {}
 }

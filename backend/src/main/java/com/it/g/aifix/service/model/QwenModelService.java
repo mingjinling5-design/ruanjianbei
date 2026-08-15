@@ -27,6 +27,7 @@ import com.it.g.aifix.config.AiProperties;
 import com.it.g.aifix.config.QwenProperties;
 import com.it.g.aifix.dto.ChatGenerationOptions;
 import com.it.g.aifix.dto.RagEvidence;
+import com.it.g.aifix.service.ai.AdoptabilityJudge;
 import com.it.g.aifix.security.AuthPrincipal;
 import com.it.g.aifix.security.UserContextHolder;
 import com.it.g.aifix.service.PromptTemplateService;
@@ -144,6 +145,15 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         String answer = executeChat(context.prompt(), buildMessages(context.messages()), safeOptions.safeImageUrls());
         conversationContextService.completeTurn(context, answer, model, false, safeOptions.retrievalResponse());
         return answer;
+    }
+
+    @Override
+    public String chatWithoutTrace(String prompt, ChatGenerationOptions options) {
+        ChatGenerationOptions safeOptions = options == null ? ChatGenerationOptions.none() : options;
+        ensureApiKeyConfigured("未配置 DASHSCOPE_API_KEY，无法调用通义千问对话模型。");
+        String effectivePrompt = safeOptions.effectivePrompt(prompt);
+        List<Message> messages = buildMessages(List.of(Map.of("role", "user", "content", effectivePrompt)));
+        return executeChat(effectivePrompt, messages, safeOptions.safeImageUrls());
     }
 
     @Override
@@ -367,7 +377,8 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
                     currentContext.assistantMessageId(),
                     currentContext.userMessageId(),
                     List.of(),
-                    List.of()
+                    List.of(),
+                    options.intent()
             ));
             List<Message> messages = buildMessages(currentContext.messages());
             int[] lastPersistedLength = {0};
@@ -384,12 +395,14 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
                 throw new BusinessException(500, "模型未返回有效内容");
             }
             conversationContextService.completeTurn(currentContext, answer.toString(), model, true, options.retrievalResponse());
+            List<RagEvidence> references = options.finalReferences(ChatGenerationOptions.DEFAULT_CITATION_COUNT);
             sendEvent(emitter, currentContext.conversationId(), "done", new DoneEvent(
                     currentContext.conversationId(),
                     currentContext.assistantMessageId(),
                     answer.toString(),
-                    options.finalReferences(3),
-                    options.safeImageEvidences()
+                    references,
+                    options.safeImageEvidences(),
+                    AdoptabilityJudge.canAdopt(answer.toString(), references, options.intent())
             ));
             emitter.complete();
         } catch (BusinessException exception) {
@@ -748,13 +761,13 @@ public class QwenModelService implements LanguageModelService, EmbeddingModelSer
         return sseEventStoreService.append(runId, conversationId, eventName, payload).id();
     }
 
-    private record SessionEvent(String conversationId, String messageId, String userMessageId, List<RagEvidence> references, List<RagEvidence> images) {
+    private record SessionEvent(String conversationId, String messageId, String userMessageId, List<RagEvidence> references, List<RagEvidence> images, String intent) {
     }
 
     private record DeltaEvent(String conversationId, String messageId, String content) {
     }
 
-    private record DoneEvent(String conversationId, String messageId, String answer, List<RagEvidence> references, List<RagEvidence> images) {
+    private record DoneEvent(String conversationId, String messageId, String answer, List<RagEvidence> references, List<RagEvidence> images, Boolean canAdopt) {
     }
 
     private record ErrorEvent(String conversationId, String messageId, String error) {

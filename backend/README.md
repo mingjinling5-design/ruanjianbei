@@ -29,7 +29,7 @@ backend/
 优先从仓库根目录启动：
 
 ```powershell
-.\start-minimal.ps1
+.\start.ps1 -Minimal
 ```
 
 只维护后端容器时：

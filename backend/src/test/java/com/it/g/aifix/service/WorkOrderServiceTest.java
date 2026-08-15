@@ -218,7 +218,7 @@ class WorkOrderServiceTest {
     @Test
     void summaryPropagatesAuthenticationContextToAsyncModelCall() {
         LanguageModelService modelService = mock(LanguageModelService.class);
-        when(modelService.chat(any(), any())).thenAnswer(invocation -> {
+        when(modelService.chatWithoutTrace(any(), any())).thenAnswer(invocation -> {
             assertThat(UserContextHolder.get().userId()).isEqualTo(7L);
             return "{\"aiJudgement\":\"spark plug gap is out of range\","
                     + "\"finalResult\":\"replace and torque the spark plug\","
@@ -424,6 +424,46 @@ class WorkOrderServiceTest {
         assertThatThrownBy(() -> service.update("12", Map.of("status", "已关闭")))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("安全作业许可证");
+    }
+
+    @Test
+    void activeSafetyPermitPreventsSubmittingOrderForConfirmation() {
+        WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        WorkOrder workOrder = new WorkOrder();
+        workOrder.setId(14L);
+        workOrder.setStatus("处理中");
+        workOrder.setDeleted(0);
+        when(workOrderMapper.selectById(14L)).thenReturn(workOrder);
+        when(jdbcTemplate.queryForObject(any(String.class), any(Class.class), any(Object[].class))).thenReturn(1);
+        UserContextHolder.set(new AuthPrincipal(2L, "admin", List.of("ADMINISTRATOR")));
+        WorkOrderService service = newService(workOrderMapper, deviceMapper, jdbcTemplate);
+
+        assertThatThrownBy(() -> service.update("14", Map.of("status", "待确认")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("未关闭的安全作业许可证");
+    }
+
+    @Test
+    void highRiskSopRequiresClosedLotoBeforeConfirmation() {
+        WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        WorkOrder workOrder = new WorkOrder();
+        workOrder.setId(15L);
+        workOrder.setStatus("处理中");
+        workOrder.setAiStepsJson("[{\"id\":\"step-1\",\"risk\":\"高\",\"completed\":true}]");
+        workOrder.setDeleted(0);
+        when(workOrderMapper.selectById(15L)).thenReturn(workOrder);
+        when(jdbcTemplate.queryForObject(any(String.class), any(Class.class), any(Object[].class))).thenReturn(0);
+        UserContextHolder.set(new AuthPrincipal(2L, "admin", List.of("ADMINISTRATOR")));
+        WorkOrderService service = newService(workOrderMapper, deviceMapper, jdbcTemplate);
+
+        assertThatThrownBy(() -> service.update("15", Map.of("status", "待确认")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("高风险 SOP")
+                .hasMessageContaining("LOTO");
     }
 
     @Test

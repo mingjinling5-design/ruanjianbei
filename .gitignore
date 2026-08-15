@@ -7,6 +7,7 @@ PRODUCT.md
 .DS_Store
 *.local
 *.log
+*.private.md
 .env.local
 .env
 backend/.env
@@ -14,3 +15,7 @@ e2e-browser-test/playwright-report/
 e2e-browser-test/test-results/
 e2e-browser-test/screenshots/*
 !e2e-browser-test/screenshots/.gitkeep
+
+# secrets & test artifacts (never commit)
+.env.local.*
+e2e-browser-test/test-results-audit-*/

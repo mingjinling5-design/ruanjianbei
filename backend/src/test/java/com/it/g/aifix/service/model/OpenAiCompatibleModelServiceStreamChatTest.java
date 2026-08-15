@@ -129,7 +129,7 @@ class OpenAiCompatibleModelServiceStreamChatTest {
                 .filter(event -> "done".equals(event.name()))
                 .findFirst().orElseThrow()
                 .asJsonNode(new ObjectMapper());
-        assertThat(done.get("references").size()).isLessThanOrEqualTo(3);
+        assertThat(done.get("references").size()).isLessThanOrEqualTo(8);
         assertThat(done.get("references").get(0).get("chunkId").asLong()).isEqualTo(5L);
     }
 

@@ -538,7 +538,12 @@ public class FrontendIntegrationService {
         row.put("name", item.getFileName());
         row.put("type", item.getContentType());
         row.put("size", item.getFileSize());
-        row.put("url", "/api/attachments/" + item.getId() + "/file");
+        // 展示/内联加载用公共 /files 路径（<img> 无法携带 JWT），下载端点保留在 downloadUrl。
+        String publicUrl = item.getFileUrl();
+        row.put("url", publicUrl == null || publicUrl.isBlank()
+                ? "/api/attachments/" + item.getId() + "/file"
+                : publicUrl);
+        row.put("downloadUrl", "/api/attachments/" + item.getId() + "/file");
         row.put("status", item.getStatus());
         row.put("createdAt", item.getCreatedAt());
         return row;

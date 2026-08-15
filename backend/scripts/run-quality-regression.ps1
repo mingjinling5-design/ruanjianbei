@@ -651,7 +651,7 @@ try {
         throw "health returned code $($health.code)"
     }
 } catch {
-    throw "Backend is not reachable at $BaseUrl/api/health. Start the minimal system first, for example from repo root: .\start-minimal.ps1"
+    throw "Backend is not reachable at $BaseUrl/api/health. Start the minimal system first, for example from repo root: .\start.ps1 -Minimal"
 }
 Write-Host "Health OK"
 

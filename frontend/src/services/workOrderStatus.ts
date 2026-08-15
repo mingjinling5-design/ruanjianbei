@@ -67,6 +67,51 @@ export function normalizeWorkOrderRow<T extends Record<string, any>>(row: T): T 
   }
 }
 
+function displayText(value: unknown, fallback = '') {
+  return value === undefined || value === null || String(value).trim() === '' ? fallback : String(value)
+}
+
+/**
+ * 工单行展示归一化：补齐后端字段名到页面展示字段的映射。
+ * 后端列表/详情返回 deviceName / deviceModel / problemDesc / submitTime / assigneeName / assignedTeam，
+ * 页面统一使用 device / type / fault / submittedAt / team。
+ */
+export interface WorkOrderDisplayRow extends Record<string, any> {
+  id: string
+  backendId: string
+  deviceId: string
+  device: string
+  type: string
+  fault: string
+  priority: string
+  status: string
+  team: string
+  acceptedAt?: string
+  submittedAt?: string
+  progress: number
+  hours?: number | null
+}
+
+export function normalizeWorkOrderDisplayRow<T extends Record<string, any>>(row: T): WorkOrderDisplayRow {
+  const normalized = normalizeWorkOrderRow(row)
+  const acceptedAt = row.acceptedAt ?? row.accepted_at ?? row.acceptedTime ?? row.accepted_time
+  const hours = row.hours === undefined || row.hours === null ? null : Number(row.hours)
+  return {
+    ...normalized,
+    id: displayText(row.code ?? row.workOrderNo ?? row.id),
+    backendId: displayText(row.id),
+    deviceId: row.deviceId === undefined || row.deviceId === null ? '' : String(row.deviceId),
+    device: displayText(row.deviceName ?? row.device, '未关联设备'),
+    type: displayText(row.deviceModel ?? row.type),
+    fault: displayText(row.problemDesc ?? row.fault ?? row.title, '未填写故障描述'),
+    priority: displayText(row.priority, '中'),
+    team: displayText(row.assigneeName ?? row.assignedTeam ?? row.contact ?? row.team, '未分派'),
+    acceptedAt: displayText(acceptedAt),
+    submittedAt: displayText(row.submitTime ?? row.submittedAt ?? row.createdAt),
+    hours
+  }
+}
+
 declare global {
   interface Window {
     AifixWorkOrderStatus?: {

@@ -182,7 +182,7 @@ Agent 主要用于智能开单草稿：
 从仓库根目录执行：
 
 ```powershell
-.\start-minimal.ps1
+.\start.ps1 -Minimal
 ```
 
 默认地址：

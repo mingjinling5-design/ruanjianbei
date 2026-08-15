@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.entity.SopTemplate;
+import com.it.g.aifix.dto.ChatGenerationOptions;
 import com.it.g.aifix.mapper.SopTemplateMapper;
 import com.it.g.aifix.service.model.LanguageModelService;
 import org.slf4j.Logger;
@@ -90,7 +91,7 @@ public class WorkflowService {
         }
 
         final String guidePrompt = prompt;
-        CompletableFuture<String> guideFuture = CompletableFuture.supplyAsync(() -> languageModelService.chat(null, guidePrompt));
+        CompletableFuture<String> guideFuture = CompletableFuture.supplyAsync(() -> languageModelService.chatWithoutTrace(guidePrompt, ChatGenerationOptions.none()));
         try {
             String llmResult = guideFuture.get(GUIDE_MODEL_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             List<Map<String, Object>> steps = parseGuideSteps(llmResult, basis);

@@ -17,6 +17,7 @@ import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.dto.AgentRunCreateRequest;
 import com.it.g.aifix.dto.AgentRunDetailResponse;
 import com.it.g.aifix.dto.AgentRunStartResponse;
+import com.it.g.aifix.dto.ChatGenerationOptions;
 import com.it.g.aifix.entity.AgentRun;
 import com.it.g.aifix.entity.AgentRunStep;
 import com.it.g.aifix.mapper.AgentRunMapper;
@@ -332,15 +333,16 @@ public class AgentOrchestratorService {
             String query = normalizedQuery(request);
             String deviceModel = firstNotBlank(request.deviceModel(), "");
             String planPrompt = renderPlanningPrompt(query, deviceModel);
-            String llmResponse = languageModelService.chat(null, planPrompt);
+            String llmResponse = languageModelService.chatWithoutTrace(planPrompt, ChatGenerationOptions.none());
             if (llmResponse == null || llmResponse.isBlank()) {
                 log.warn("动态规划返回空响应，降级为固定计划");
                 return fixedPlan(request);
             }
             List<PlannedStep> toolSteps = parsePlanFromLlm(request, llmResponse);
             if (toolSteps.isEmpty()) {
-                String retryResponse = languageModelService.chat(null,
-                        planPrompt + "\n上一次输出无法解析。请严格只返回合法 JSON 数组，不要 Markdown 代码块或解释文字。\n");
+                String retryResponse = languageModelService.chatWithoutTrace(
+                        planPrompt + "\n上一次输出无法解析。请严格只返回合法 JSON 数组，不要 Markdown 代码块或解释文字。\n",
+                ChatGenerationOptions.none());
                 toolSteps = parsePlanFromLlm(request, retryResponse);
             }
             if (toolSteps.isEmpty()) {
@@ -518,6 +520,13 @@ public class AgentOrchestratorService {
                     .filter(AgentTool::requiresConfirmation)
                     .map(tool -> agentToolConfirmationService.createPendingConfirmation(tool.name(), context, input, step))
                     .orElseGet(() -> agentToolRegistry.execute(plannedStep.toolName(), context, input));
+            // SOP 模板缺失时，由 LLM 根据设备型号与故障描述生成步骤，避免降级后无任何输出
+            if (!result.success() && plannedStep.toolName().equals(SopLookupAgentTool.TOOL_NAME)) {
+                AgentToolResult generated = generateSopSteps(request, previousExecutions);
+                if (generated != null) {
+                    result = generated;
+                }
+            }
             if (result.success()) {
                 if (!result.confirmationRequired()) {
                     markStepSuccess(step, result);
@@ -550,6 +559,142 @@ public class AgentOrchestratorService {
             markStepFailed(step, failure, error);
             emitStep(sink, "step_finished", step);
             return new StepExecution(plannedStep, false, failure, error, false);
+        }
+    }
+
+    /** SOP 模板缺失时：由 LLM 根据设备型号、故障描述与 knowledge_search 的 RAG 证据生成 SOP 步骤清单。 */
+    private AgentToolResult generateSopSteps(AgentRunCreateRequest request, List<StepExecution> previousExecutions) {
+        String deviceModel = firstNotBlank(request.deviceModel(), findDeviceModel(previousExecutions), "");
+        String query = normalizedQuery(request);
+        String evidenceBlock = buildRagEvidenceBlock(previousExecutions);
+        String prompt = """
+                你是设备检修 SOP 生成助手。根据设备型号、故障描述与下方检索到的维修知识证据，生成一份可直接执行的 SOP 检修步骤清单。
+                输出严格的 JSON 数组（不要 Markdown 代码块，不要解释文字），每个元素包含：
+                - id: 唯一标识（英文小写短横线）
+                - title: 步骤标题
+                - content: 步骤执行说明（1-2 句，含安全与测量要求，优先采用检索证据中的标准值与公差）
+                - risk: 风险等级（高/中/低）
+                - required: 是否必填（boolean，安全类步骤必须为 true）
+                - safetyChecks: 安全确认项数组（涉及停机断电等高风险操作时必须包含，否则为空数组）
+                - measurementFields: 实测参数数组，元素为 {"name":"参数名","unit":"单位","required":true}（无则空数组）
+                要求：生成 3-6 步；第 1 步必须是停机、断电与安全隔离；中间步骤按故障排查与处理逻辑展开；最后一步必须是复测、试运行与归档。
+                检索证据只能作为依据，不得编造证据中不存在的具体参数；证据为空时按通用检修规范生成。
+
+                设备型号：%s
+                故障描述：%s
+                检索到的维修知识证据：
+                %s
+                """.formatted(
+                deviceModel.isBlank() ? "未指定" : deviceModel,
+                query.isBlank() ? "未提供" : query,
+                evidenceBlock
+        );
+        try {
+            String raw = languageModelService.chatWithoutTrace(query, new ChatGenerationOptions(prompt, List.of()));
+            List<Map<String, Object>> steps = parseSopSteps(raw);
+            if (steps == null || steps.isEmpty()) {
+                log.warn("LLM 生成 SOP 步骤为空，保留原失败结果");
+                return null;
+            }
+            log.info("Agent SOP 模板缺失，已由 LLM 生成 {} 个步骤（携带 RAG 证据 {} 条）", steps.size(), evidenceBlock.isBlank() ? 0 : evidenceBlock.split("\\n").length);
+            return AgentToolResult.success(SopLookupAgentTool.TOOL_NAME, Map.of(
+                    "source", "llm_generated",
+                    "templateFound", false,
+                    "ragEvidenceUsed", !evidenceBlock.isBlank(),
+                    "message", "未找到现有 SOP 模板，已由 AI 根据故障描述与知识库证据生成",
+                    "content", steps
+            ));
+        } catch (Exception exception) {
+            log.warn("LLM 生成 SOP 步骤失败: {}", sanitizeError(exception.getMessage()));
+            return null;
+        }
+    }
+
+    /** 从 knowledge_search 步骤的成功结果中提取 RAG 证据文本，供 LLM 生成 SOP 使用。 */
+    private String buildRagEvidenceBlock(List<StepExecution> previousExecutions) {
+        for (StepExecution execution : previousExecutions) {
+            if (!KnowledgeSearchAgentTool.TOOL_NAME.equals(execution.plannedStep().toolName()) || !execution.success()) {
+                continue;
+            }
+            Object data = extractData(execution.response());
+            Map<?, ?> dataMap;
+            if (data instanceof Map<?, ?> map) {
+                dataMap = map;
+            } else if (data != null) {
+                try {
+                    dataMap = objectMapper.convertValue(data, Map.class);
+                } catch (IllegalArgumentException exception) {
+                    continue;
+                }
+            } else {
+                continue;
+            }
+            Object evidencesValue = dataMap.get("evidences");
+            if (!(evidencesValue instanceof List<?> evidences) || evidences.isEmpty()) {
+                continue;
+            }
+            StringBuilder block = new StringBuilder();
+            int index = 1;
+            for (Object evidence : evidences) {
+                if (!(evidence instanceof Map<?, ?> item)) {
+                    continue;
+                }
+                String title = item.get("title") == null ? "" : String.valueOf(item.get("title"));
+                String content = item.get("content") == null ? "" : String.valueOf(item.get("content"));
+                if (title.isBlank() && content.isBlank()) {
+                    continue;
+                }
+                if (block.length() > 0) {
+                    block.append("\n");
+                }
+                block.append("[").append(index++).append("] ");
+                if (!title.isBlank()) {
+                block.append("《").append(title).append("》");
+                }
+                if (!content.isBlank()) {
+                    block.append(content.length() > 400 ? content.substring(0, 400) : content);
+                }
+            }
+            return block.toString();
+        }
+        return "";
+    }
+
+    private List<Map<String, Object>> parseSopSteps(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        String json = extractJsonArray(raw);
+        if (json == null) {
+            return List.of();
+        }
+        try {
+            List<Map<String, Object>> items = objectMapper.readValue(json, new TypeReference<>() {});
+            if (items == null) {
+                return List.of();
+            }
+            List<Map<String, Object>> steps = new ArrayList<>();
+            for (Map<String, Object> item : items) {
+                String title = item.get("title") == null ? "" : String.valueOf(item.get("title")).strip();
+                if (title.isBlank()) {
+                    continue;
+                }
+                Map<String, Object> step = new LinkedHashMap<>();
+                step.put("id", item.get("id") == null || String.valueOf(item.get("id")).isBlank()
+                        ? "llm-step-" + steps.size()
+                        : String.valueOf(item.get("id")).strip());
+                step.put("title", title);
+                step.put("content", item.get("content") == null ? "" : String.valueOf(item.get("content")));
+                step.put("risk", item.get("risk") == null ? "中" : String.valueOf(item.get("risk")));
+                step.put("required", item.get("required") == null || Boolean.TRUE.equals(item.get("required")));
+                step.put("safetyChecks", item.get("safetyChecks") instanceof List<?> list ? list : List.of());
+                step.put("measurementFields", item.get("measurementFields") instanceof List<?> fields ? fields : List.of());
+                steps.add(step);
+            }
+            return steps;
+        } catch (Exception exception) {
+            log.warn("解析 LLM 生成的 SOP JSON 失败: {}", sanitizeError(exception.getMessage()));
+            return List.of();
         }
     }
 
@@ -601,6 +746,12 @@ public class AgentOrchestratorService {
         input.put("query", normalizedQuery(request));
         if (request.deviceId() != null) {
             input.put("deviceId", request.deviceId());
+        }
+        // 技术约束查询只取纯故障问题（前端经 metadata.constraintQuery 传入），
+        // 避免工单编号/指令后缀等运行时字段把知识库证据误过滤为空。
+        Object constraintValue = request.metadata() == null ? null : request.metadata().get("constraintQuery");
+        if (constraintValue != null && String.valueOf(constraintValue).strip().length() > 0) {
+            input.put("constraintQuery", String.valueOf(constraintValue).strip());
         }
         input.put("textTopK", 5);
         input.put("imageTopK", 3);

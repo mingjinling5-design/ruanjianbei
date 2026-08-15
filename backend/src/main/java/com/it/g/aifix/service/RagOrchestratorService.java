@@ -1,5 +1,6 @@
 package com.it.g.aifix.service;
 
+import com.it.g.aifix.config.StorageProperties;
 import com.it.g.aifix.dto.ChatGenerationOptions;
 import com.it.g.aifix.dto.HybridRetrievalResponse;
 import com.it.g.aifix.dto.RagChatResult;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -26,8 +28,12 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.stream.Collectors;
 
 @Service
@@ -104,6 +110,7 @@ public class RagOrchestratorService {
     private final boolean pureRagMode;
     private final long chatStreamTimeoutMillis;
     private final long heartbeatIntervalSeconds;
+    private final StorageProperties storageProperties;
 
     public RagOrchestratorService(
             HybridRetrievalService hybridRetrievalService,
@@ -115,7 +122,7 @@ public class RagOrchestratorService {
     ) {
         this(hybridRetrievalService, languageModelService, imageDescriptionService,
                 promptTemplateService, intentClassificationService, deviceMapper, null,
-                Runnable::run, Runnable::run, null, null, false, 3600L, false, 300L, 15L, null);
+                Runnable::run, Runnable::run, null, null, false, 3600L, false, 300L, 15L, null, null);
     }
 
     public RagOrchestratorService(
@@ -129,7 +136,7 @@ public class RagOrchestratorService {
     ) {
         this(hybridRetrievalService, languageModelService, imageDescriptionService,
                 promptTemplateService, intentClassificationService, deviceMapper, workOrderMapper,
-                Runnable::run, Runnable::run, null, null, false, 3600L, false, 300L, 15L, null);
+                Runnable::run, Runnable::run, null, null, false, 3600L, false, 300L, 15L, null, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -149,12 +156,14 @@ public class RagOrchestratorService {
             @Value("${aifix.image-insight.cache-ttl-seconds:3600}") long imageInsightCacheTtlSeconds,
             @Value("${aifix.rag.pure-mode:false}") boolean pureRagMode,
             @Value("${aifix.chat-stream.timeout-seconds:300}") long chatStreamTimeoutSeconds,
-            @Value("${aifix.agent.stream.heartbeat-seconds:15}") long heartbeatIntervalSeconds
+            @Value("${aifix.agent.stream.heartbeat-seconds:15}") long heartbeatIntervalSeconds,
+            StorageProperties storageProperties
     ) {
         this(hybridRetrievalService, languageModelService, imageDescriptionService, promptTemplateService,
                 intentClassificationService, deviceMapper, workOrderMapper, imageInsightExecutor,
                 chatStreamExecutor, heartbeatScheduler, redisCacheService, imageInsightCacheEnabled,
-                imageInsightCacheTtlSeconds, pureRagMode, chatStreamTimeoutSeconds, heartbeatIntervalSeconds, null);
+                imageInsightCacheTtlSeconds, pureRagMode, chatStreamTimeoutSeconds, heartbeatIntervalSeconds, null,
+                storageProperties);
     }
 
     private RagOrchestratorService(
@@ -174,7 +183,8 @@ public class RagOrchestratorService {
             boolean pureRagMode,
             long chatStreamTimeoutSeconds,
             long heartbeatIntervalSeconds,
-            Object constructorMarker
+            Object constructorMarker,
+            StorageProperties storageProperties
     ) {
         this.hybridRetrievalService = hybridRetrievalService;
         this.languageModelService = languageModelService;
@@ -192,6 +202,7 @@ public class RagOrchestratorService {
         this.pureRagMode = pureRagMode;
         this.chatStreamTimeoutMillis = Math.max(1L, chatStreamTimeoutSeconds) * 1000L;
         this.heartbeatIntervalSeconds = Math.max(1L, heartbeatIntervalSeconds);
+        this.storageProperties = storageProperties;
     }
 
     public SseEmitter streamChat(String conversationId, String query, Long deviceId,
@@ -229,7 +240,7 @@ public class RagOrchestratorService {
             return withHeartbeat(languageModelService.streamChat(
                     conversationId,
                     query,
-                    new ChatGenerationOptions(simplePrompt, List.of(), null, safeImageUrls)
+                    new ChatGenerationOptions(simplePrompt, List.of(), null, safeImageUrls, intent.name())
             ));
         }
         if (intent == IntentClassificationService.Intent.IRRELEVANT) {
@@ -239,7 +250,7 @@ public class RagOrchestratorService {
             return withHeartbeat(languageModelService.streamChat(
                     conversationId,
                     query,
-                    new ChatGenerationOptions(irrelevantPrompt, List.of(), null, safeImageUrls)
+                    new ChatGenerationOptions(irrelevantPrompt, List.of(), null, safeImageUrls, intent.name())
             ));
         }
         if (Boolean.FALSE.equals(useKnowledge)) {
@@ -249,7 +260,7 @@ public class RagOrchestratorService {
             return withHeartbeat(languageModelService.streamChat(
                     conversationId,
                     query,
-                    new ChatGenerationOptions(directPrompt, List.of(), null, safeImageUrls)
+                    new ChatGenerationOptions(directPrompt, List.of(), null, safeImageUrls, intent.name())
             ));
         }
 
@@ -259,18 +270,18 @@ public class RagOrchestratorService {
                 retrievalQuery, constraintQuery, deviceId, useKnowledge, topK, imageTopK);
         if (!hasEvidence(retrieval)) {
             logTurn("stream-dispatch", conversationId, intent, false, startedNanos);
-            return withHeartbeat(streamNoEvidenceDegradation());
+            return withHeartbeat(streamNoEvidenceDegradation(intent));
         }
         String modelPrompt = buildPrompt(query, imageInsight, retrieval, deviceContext, workOrderContext);
         if (pureRagMode) {
             logTurn("stream-dispatch", conversationId, intent, true, startedNanos);
-            return withHeartbeat(streamPureRagAnswer(retrieval));
+            return withHeartbeat(streamPureRagAnswer(retrieval, intent));
         }
         logTurn("stream-dispatch", conversationId, intent, true, startedNanos);
         return withHeartbeat(languageModelService.streamChat(
                 conversationId,
                 query,
-                new ChatGenerationOptions(modelPrompt, retrieval.imageEvidences(), retrieval, safeImageUrls)
+                new ChatGenerationOptions(modelPrompt, retrieval.imageEvidences(), retrieval, safeImageUrls, intent.name())
         ));
     }
 
@@ -307,7 +318,7 @@ public class RagOrchestratorService {
             String answer = languageModelService.chat(
                     conversationId,
                     query,
-                    new ChatGenerationOptions(simplePrompt, List.of(), null, safeImageUrls)
+                    new ChatGenerationOptions(simplePrompt, List.of(), null, safeImageUrls, intent.name())
             );
             logTurn("sync-complete", conversationId, intent, false, startedNanos);
             return new RagChatResult(answer, List.of(), null);
@@ -318,7 +329,7 @@ public class RagOrchestratorService {
             String answer = languageModelService.chat(
                     conversationId,
                     query,
-                    new ChatGenerationOptions(irrelevantPrompt, List.of(), null, safeImageUrls)
+                    new ChatGenerationOptions(irrelevantPrompt, List.of(), null, safeImageUrls, intent.name())
             );
             logTurn("sync-complete", conversationId, intent, false, startedNanos);
             return new RagChatResult(answer, List.of(), null);
@@ -329,7 +340,7 @@ public class RagOrchestratorService {
             String answer = languageModelService.chat(
                     conversationId,
                     query,
-                    new ChatGenerationOptions(directPrompt, List.of(), null, safeImageUrls)
+                    new ChatGenerationOptions(directPrompt, List.of(), null, safeImageUrls, intent.name())
             );
             logTurn("sync-complete", conversationId, intent, false, startedNanos);
             return new RagChatResult(answer, List.of(), null);
@@ -351,7 +362,7 @@ public class RagOrchestratorService {
         String answer = languageModelService.chat(
                 conversationId,
                 query,
-                new ChatGenerationOptions(modelPrompt, retrieval.imageEvidences(), retrieval, safeImageUrls)
+                new ChatGenerationOptions(modelPrompt, retrieval.imageEvidences(), retrieval, safeImageUrls, intent.name())
         );
         logTurn("sync-complete", conversationId, intent, true, startedNanos);
         return new RagChatResult(answer, retrieval.imageEvidences(), retrieval);
@@ -400,6 +411,46 @@ public class RagOrchestratorService {
         return String.join("\n---\n", insights);
     }
 
+    /**
+     * 把浏览器侧图片地址转成视觉模型可访问的形式。
+     * 上传目录的公共路径（/files/...，含带浏览器 origin 的完整 URL）改为从本地磁盘读取为 data URL，
+     * 避免后端容器无法回访浏览器 origin（如本地开发 localhost:5173）导致视觉调用失败。
+     */
+    private String resolveAccessibleImageUrl(String imageUrl) {
+        if (imageUrl == null || imageUrl.isBlank() || storageProperties == null) {
+            return imageUrl;
+        }
+        String publicPrefix = storageProperties.publicPrefix() == null || storageProperties.publicPrefix().isBlank()
+                ? "/files"
+                : storageProperties.publicPrefix().strip();
+        String path = imageUrl;
+        try {
+            URI uri = new URI(imageUrl);
+            if (uri.isAbsolute()) {
+                path = uri.getPath();
+            }
+        } catch (Exception ignored) {
+            // 非 URL 形式（data:/相对路径）按原样处理。
+        }
+        if (!path.startsWith(publicPrefix) || storageProperties.uploadDir() == null) {
+            return imageUrl;
+        }
+        try {
+            Path uploadDir = Path.of(storageProperties.uploadDir()).toAbsolutePath().normalize();
+            Path target = uploadDir.resolve(path.substring(publicPrefix.length()).replaceFirst("^/+", "")).normalize();
+            if (!target.startsWith(uploadDir) || !Files.isRegularFile(target)) {
+                return imageUrl;
+            }
+            byte[] bytes = Files.readAllBytes(target);
+            String mime = Files.probeContentType(target);
+            return "data:" + (mime == null || mime.isBlank() ? "image/jpeg" : mime) + ";base64,"
+                    + Base64.getEncoder().encodeToString(bytes);
+        } catch (Exception exception) {
+            log.warn("现场图片本地读取失败，按原始 URL 传递 error={}", safeError(exception));
+            return imageUrl;
+        }
+    }
+
     private String describeImageWithCache(String imageUrl) {
         String key = "aifix:rag:image-insight:" + sha256(imageUrl);
         if (imageInsightCacheEnabled && redisCacheService != null) {
@@ -411,7 +462,7 @@ public class RagOrchestratorService {
             }
         }
         try {
-            String insight = imageDescriptionService.describe(imageUrl, null);
+            String insight = imageDescriptionService.describe(resolveAccessibleImageUrl(imageUrl), null);
             if (insight != null && !insight.isBlank() && imageInsightCacheEnabled && redisCacheService != null) {
                 try {
                     redisCacheService.set(key, insight, java.time.Duration.ofSeconds(imageInsightCacheTtlSeconds));
@@ -671,14 +722,22 @@ public class RagOrchestratorService {
                 : "";
         // 最终提示词只使用 mergedEvidences 的最终顺序，按 evidenceType 分组，不得再使用重排前列表。
         List<RagEvidence> merged = retrieval.mergedEvidences() == null ? List.of() : retrieval.mergedEvidences();
+        // 可引用证据（与 finalReferences 共用同一份去重列表）：编号 [1]..[N] 与前端引用条 1:1 对齐。
+        // 其余证据作为补充证据附加，提示词要求模型不得为其标注编号。
+        List<RagEvidence> citable = ChatGenerationOptions.citationList(
+                retrieval, ChatGenerationOptions.DEFAULT_CITATION_COUNT);
+        Map<String, Integer> citableIndex = new LinkedHashMap<>();
+        for (int index = 0; index < citable.size(); index++) {
+            citableIndex.put(evidenceKey(citable.get(index)), index + 1);
+        }
         List<RagEvidence> textMerged = merged.stream()
                 .filter(evidence -> evidence != null && evidence.evidenceType() == RagEvidenceType.TEXT)
                 .toList();
         List<RagEvidence> imageMerged = merged.stream()
                 .filter(evidence -> evidence != null && evidence.evidenceType() == RagEvidenceType.IMAGE)
                 .toList();
-        String textEvidence = formatEvidences(textMerged, MAX_TEXT_CHARS);
-        String imageEvidence = formatEvidences(imageMerged, MAX_IMAGE_CHARS);
+        String textEvidence = formatNumberedEvidences(textMerged, citableIndex, MAX_TEXT_CHARS);
+        String imageEvidence = formatNumberedEvidences(imageMerged, citableIndex, MAX_IMAGE_CHARS);
         String templateResult = promptTemplateService.render("rag_system", Map.of(
                 "text_evidence", textEvidence,
                 "image_evidence", imageEvidence,
@@ -694,13 +753,67 @@ public class RagOrchestratorService {
         return FALLBACK_RAG_SYSTEM.formatted(textEvidence, imageEvidence, imageInsightBlock, workOrderBlock, normalizedQuery);
     }
 
-    private String formatEvidences(List<RagEvidence> evidences, int maxContentChars) {
+    /**
+     * 编号证据格式化：可引用证据输出 [n] 编号（n 与 finalReferences 顺序对齐），
+     * 补充证据标记为“补充证据”，提示词要求模型不得为其标注编号。
+     */
+    private String formatNumberedEvidences(
+            List<RagEvidence> evidences,
+            Map<String, Integer> citableIndex,
+            int maxContentChars
+    ) {
         if (evidences == null || evidences.isEmpty()) {
             return "无";
         }
         return evidences.stream()
-                .map(evidence -> formatEvidence(evidence, maxContentChars))
+                .map(evidence -> {
+                    Integer number = citableIndex.get(evidenceKey(evidence));
+                    if (number != null) {
+                        return formatCitableEvidence(number, evidence, maxContentChars);
+                    }
+                    return "【补充证据，不得在正文标注编号】" + formatEvidenceBody(evidence, maxContentChars);
+                })
                 .collect(Collectors.joining("\n\n"));
+    }
+
+    /** 可引用证据正文块：编号 + 标题/页码 + 内容，不输出检索内部标签。 */
+    private String formatCitableEvidence(int number, RagEvidence evidence, int maxContentChars) {
+        StringBuilder builder = new StringBuilder();
+        builder.append("[").append(number).append("] ");
+        if (evidence.title() != null && !evidence.title().isBlank()) {
+            builder.append(evidence.title()).append(" ");
+        }
+        if (evidence.pageNo() != null) {
+            builder.append("《").append(evidence.pageNo()).append("》");
+        }
+        builder.append("score=").append(evidence.score() == null ? 0.0D : evidence.score()).append("\n");
+        builder.append(truncate(evidence.content(), maxContentChars));
+        return builder.toString();
+    }
+
+    /** 证据内容块（不含编号前缀），供补充证据使用。 */
+    private String formatEvidenceBody(RagEvidence evidence, int maxContentChars) {
+        StringBuilder builder = new StringBuilder();
+        if (evidence.title() != null && !evidence.title().isBlank()) {
+            builder.append(evidence.title()).append(" ");
+        }
+        if (evidence.pageNo() != null) {
+            builder.append("《").append(evidence.pageNo()).append("》");
+        }
+        builder.append("score=").append(evidence.score() == null ? 0.0D : evidence.score()).append("\n");
+        builder.append(truncate(evidence.content(), maxContentChars));
+        return builder.toString();
+    }
+
+    /** 证据去重键，与 ChatGenerationOptions 引用编号共用同一口径（TEXT:chunkId / IMAGE:imageId）。 */
+    private String evidenceKey(RagEvidence evidence) {
+        if (evidence == null) {
+            return "";
+        }
+        return (evidence.evidenceType() == RagEvidenceType.IMAGE ? "IMAGE:" : "TEXT:")
+                + (evidence.evidenceType() == RagEvidenceType.IMAGE
+                ? nullToText(evidence.imageId())
+                : nullToText(evidence.chunkId()));
     }
 
     private boolean hasEvidence(HybridRetrievalResponse retrieval) {
@@ -739,7 +852,7 @@ public class RagOrchestratorService {
         return NO_EVIDENCE_DEGRADED_ANSWER.strip();
     }
 
-    private SseEmitter streamNoEvidenceDegradation() {
+    private SseEmitter streamNoEvidenceDegradation(IntentClassificationService.Intent intent) {
         SseEmitter emitter = new SseEmitter(chatStreamTimeoutMillis);
         String answer = noEvidenceDegradedAnswer();
         CompletableFuture.runAsync(() -> {
@@ -748,7 +861,8 @@ public class RagOrchestratorService {
                 emitter.send(SseEmitter.event().name("done").data(Map.of(
                         "answer", answer,
                         "references", List.of(),
-                        "images", List.of()
+                        "images", List.of(),
+                        "intent", intent == null ? "DEVICE" : intent.name()
                 )));
                 emitter.complete();
             } catch (Exception exception) {
@@ -758,7 +872,7 @@ public class RagOrchestratorService {
         return emitter;
     }
 
-    private SseEmitter streamPureRagAnswer(HybridRetrievalResponse retrieval) {
+    private SseEmitter streamPureRagAnswer(HybridRetrievalResponse retrieval, IntentClassificationService.Intent intent) {
         SseEmitter emitter = new SseEmitter(chatStreamTimeoutMillis);
         String answer = buildPureRagAnswer(retrieval);
         CompletableFuture.runAsync(() -> {
@@ -767,7 +881,8 @@ public class RagOrchestratorService {
                 emitter.send(SseEmitter.event().name("done").data(Map.of(
                         "answer", answer,
                         "references", withoutKnowledgeGraphEvidence(retrieval == null ? null : retrieval.mergedEvidences()),
-                        "images", withoutKnowledgeGraphEvidence(retrieval == null ? null : retrieval.imageEvidences())
+                        "images", withoutKnowledgeGraphEvidence(retrieval == null ? null : retrieval.imageEvidences()),
+                        "intent", intent == null ? "DEVICE" : intent.name()
                 )));
                 emitter.complete();
             } catch (Exception exception) {
@@ -820,26 +935,6 @@ public class RagOrchestratorService {
     private String safeError(Exception exception) {
         String message = exception == null ? "" : exception.getMessage();
         return message == null || message.isBlank() ? exception.getClass().getSimpleName() : message.replaceAll("(?i)(api[-_ ]?key|authorization|bearer|password|secret)\\s*[:=]\\s*[^\\s,;]+", "$1=***");
-    }
-
-    private String formatEvidence(RagEvidence evidence, int maxContentChars) {
-        String label = evidence.evidenceType() == RagEvidenceType.IMAGE
-                ? "IMG-" + nullToText(evidence.imageId())
-                : "TXT-" + nullToText(evidence.chunkId());
-        StringBuilder builder = new StringBuilder();
-        builder.append("[").append(label).append("] ");
-        if (evidence.title() != null && !evidence.title().isBlank()) {
-            builder.append(evidence.title()).append(" ");
-        }
-        if (evidence.pageNo() != null) {
-            builder.append("page=").append(evidence.pageNo()).append(" ");
-        }
-        if (evidence.imageUrl() != null && !evidence.imageUrl().isBlank()) {
-            builder.append("imageUrl=").append(evidence.imageUrl()).append(" ");
-        }
-        builder.append("score=").append(evidence.score() == null ? 0.0D : evidence.score()).append("\n");
-        builder.append(truncate(evidence.content(), maxContentChars));
-        return builder.toString();
     }
 
     private String truncate(String text, int maxLength) {

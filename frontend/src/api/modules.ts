@@ -35,7 +35,8 @@ import type {
   UserRow,
   WorkOrderSummary,
   WorkOrderDetail,
-  WorkOrderRow
+  WorkOrderRow,
+  WorkOrderAdoptDraftResponse
 } from '@/types'
 
 const useMock = import.meta.env.VITE_USE_MOCK === 'true'
@@ -157,6 +158,10 @@ export const apiRoutes = {
     evaluateAiTrust: { method: 'POST', path: '/ai/trust/evaluate' },
     getLocalInferenceHealth: { method: 'GET', path: '/local-inference/health' },
     localClassify: { method: 'POST', path: '/local-inference/classify' }
+  },
+  sop: {
+    getTemplate: { method: 'GET', path: '/sop/template' },
+    submitRecord: { method: 'POST', path: '/sop/record' }
   },
   attachments: {
     createAttachmentRecord: { method: 'POST', path: '/attachments' },
@@ -1012,7 +1017,6 @@ export const api = {
 
   createSafetyPermit: (data: Record<string, unknown>) =>
     routeRequest<Record<string, unknown>>(apiRoutes.operations.createSafetyPermit, { data }),
-
   listSafetyPermits: (params?: Record<string, unknown>) =>
     routeRequest<Record<string, unknown>[]>(apiRoutes.operations.listSafetyPermits, { params }),
 
@@ -1030,6 +1034,12 @@ export const api = {
 
   closeSafetyPermit: (id: string | number, data?: Record<string, unknown>) =>
     routeRequest<Record<string, unknown>>(apiRoutes.operations.closeSafetyPermit, { pathParams: { id }, data }),
+
+  getSopTemplate: (params: { deviceModel: string; inspectionLevel: string }) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.sop.getTemplate, { params }),
+
+  submitSopRecord: (data: Record<string, unknown>) =>
+    routeRequest<Record<string, unknown>>(apiRoutes.sop.submitRecord, { data }),
 
   assignWorkOrder: (id: string | number, data: Record<string, unknown>) =>
     routeRequest<Record<string, unknown>>(apiRoutes.operations.assignWorkOrder, { pathParams: { id }, data }),
@@ -1138,6 +1148,9 @@ export const api = {
 
   submitSmartWorkOrder: (data: WorkOrderSummary) =>
     request<WorkOrderDetail>(() => mockApi.submitSmartWorkOrder(data), () => http.post('/work-orders/smart-submit', data)),
+
+  generateWorkOrderAdoptDraft: (id: string, data: { content: string; sources?: unknown[] }) =>
+    request<WorkOrderAdoptDraftResponse>(() => Promise.reject(new Error('mock unavailable')), () => http.post(`/work-orders/${encodeURIComponent(id)}/ai-adopt`, data)),
 
   multimodalSearch: (data: FormData | Record<string, unknown>) =>
     request<SearchResultItem[]>(() => mockApi.multimodalSearch(data), () => http.post('/search/multimodal', data)),

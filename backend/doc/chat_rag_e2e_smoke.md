@@ -9,13 +9,13 @@
 从仓库根目录执行：
 
 ```powershell
-.\start-minimal.ps1
+.\start.ps1 -Minimal
 ```
 
 当前约定是后端必须通过 Docker Compose 启动。若只在 `backend/` 目录内调试脚本，可直接执行：
 
 ```powershell
-..\start-minimal.ps1
+..\start.ps1 -Minimal
 ```
 
 真实模型联调前必须通过 `backend/.env.local` 或当前进程环境变量提供：

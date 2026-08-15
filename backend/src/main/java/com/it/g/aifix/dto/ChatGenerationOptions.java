@@ -9,18 +9,25 @@ public record ChatGenerationOptions(
         String modelPrompt,
         List<RagEvidence> imageEvidences,
         HybridRetrievalResponse retrievalResponse,
-        List<String> imageUrls
+        List<String> imageUrls,
+        String intent
 ) {
+    public static final int DEFAULT_CITATION_COUNT = 8;
+
     public ChatGenerationOptions(String modelPrompt, List<RagEvidence> imageEvidences) {
-        this(modelPrompt, imageEvidences, null, List.of());
+        this(modelPrompt, imageEvidences, null, List.of(), null);
     }
 
     public ChatGenerationOptions(String modelPrompt, List<RagEvidence> imageEvidences, HybridRetrievalResponse retrievalResponse) {
-        this(modelPrompt, imageEvidences, retrievalResponse, List.of());
+        this(modelPrompt, imageEvidences, retrievalResponse, List.of(), null);
+    }
+
+    public ChatGenerationOptions(String modelPrompt, List<RagEvidence> imageEvidences, HybridRetrievalResponse retrievalResponse, List<String> imageUrls) {
+        this(modelPrompt, imageEvidences, retrievalResponse, imageUrls, null);
     }
 
     public static ChatGenerationOptions none() {
-        return new ChatGenerationOptions(null, List.of(), null, List.of());
+        return new ChatGenerationOptions(null, List.of(), null, List.of(), null);
     }
 
     public String effectivePrompt(String fallbackPrompt) {
@@ -52,22 +59,30 @@ public record ChatGenerationOptions(
     }
 
     /**
-     * 最终引用：按 mergedEvidences 最终顺序去重后最多取 {@code maxCount} 条。
-     * 只包含最终回答实际依据的证据；优先保留带 TXT chunk ID 的文本证据，
-     * 图片证据仅在前置文本证据不足时补充，避免挤压关键手册页码。
+     * 统一的可引用证据列表：按 mergedEvidences 最终顺序去重后最多取 {@code maxCount} 条。
+     * 提示词编号 {@code [1]..[N]} 与 finalReferences 必须共用同一份列表，保证
+     * 模型输出的引用标记与前端引用条 1:1 对齐。
      */
-    public List<RagEvidence> finalReferences(int maxCount) {
-        if (retrievalResponse == null || retrievalResponse.mergedEvidences() == null) {
+    public static List<RagEvidence> citationList(HybridRetrievalResponse retrieval, int maxCount) {
+        if (retrieval == null || retrieval.mergedEvidences() == null) {
             return List.of();
         }
-        int limit = maxCount <= 0 ? 3 : maxCount;
+        int limit = maxCount <= 0 ? DEFAULT_CITATION_COUNT : maxCount;
         List<RagEvidence> references = new ArrayList<>();
-        appendUnique(references, retrievalResponse.mergedEvidences(), RagEvidenceType.TEXT, limit);
-        appendUnique(references, retrievalResponse.mergedEvidences(), RagEvidenceType.IMAGE, limit);
+        appendUnique(references, retrieval.mergedEvidences(), RagEvidenceType.TEXT, limit);
+        appendUnique(references, retrieval.mergedEvidences(), RagEvidenceType.IMAGE, limit);
         return references;
     }
 
-    private void appendUnique(List<RagEvidence> target, List<RagEvidence> merged, RagEvidenceType type, int limit) {
+    /**
+     * 最终引用：与提示词编号共用 {@link #citationList}，只包含最终回答实际依据的证据。
+     * 优先保留带 TXT chunk ID 的文本证据，图片证据仅在前置文本证据不足时补充。
+     */
+    public List<RagEvidence> finalReferences(int maxCount) {
+        return citationList(retrievalResponse, maxCount);
+    }
+
+    private static void appendUnique(List<RagEvidence> target, List<RagEvidence> merged, RagEvidenceType type, int limit) {
         Set<String> seen = new LinkedHashSet<>();
         for (RagEvidence evidence : merged) {
             if (target.size() >= limit) {
@@ -89,7 +104,7 @@ public record ChatGenerationOptions(
         }
     }
 
-    private boolean isSupplementalGraphEvidence(RagEvidence evidence) {
+    private static boolean isSupplementalGraphEvidence(RagEvidence evidence) {
         return evidence.metadata() != null
                 && "knowledge_graph".equalsIgnoreCase(String.valueOf(evidence.metadata().get("source")));
     }

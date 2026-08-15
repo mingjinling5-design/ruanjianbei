@@ -138,6 +138,29 @@ body {
   letter-spacing: 0;
 }
 
+/* 鍏ㄥ眬缁熶竴缁嗘粴鍔ㄦ潯锛氫笉鍚岄〉闈㈡槸鍚﹀嚭鐜版粴鍔ㄦ潯閮戒笉鍐嶆敼鍙樿鍙ｅ搴︼紝閬垮厤椤舵爮宸﹀彸璺冲姩 */
+html {
+  scrollbar-gutter: stable;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
 a {
   color: inherit;
 }

@@ -3,6 +3,11 @@
 > **AI 须知**：这是你在这个项目中的动态记忆库。每次你犯了错被人类开发者纠正，或者人类开发者确立了新的微观契约（如某个特殊的字段命名规则），你**必须自动**更新这个文档。在编写新代码前，请务必先查阅此文档。
 
 ## 🔴 核心避坑指南 (Lessons Learned)
+- [2026-08-15] **写回含中文的 Java/前端源码必须保持 UTF-8（无 BOM）编码，禁止把 UTF-8 文本按 GBK 写回**。此前一次会话写回代码时把中文按本地代码页（GBK）保存，导致 `AgentOrchestratorService`/`LocalHttpRerankService`/`WorkOrderService`/`LanguageModelService` 的注释与运行时字符串（如 `Agent SOP 模板缺失…` 日志、`message` 字段）变成“妯℃澘缂哄け”式乱码，日志直接输出乱码。恢复方法：把乱码串按 GBK 编码成字节再按 UTF-8 解码即还原（丢失字节处显示 `?`/`�` 需按语义手工补全）。修复时不要用字符串匹配替换（字节不匹配），应直接按行号整行替换；改完必须 `mvnw compile` 并用 GBK→UTF-8 反向探测脚本全仓扫描确认无残留。另外 PowerShell 5.1 管道直接查看 `docker logs` 中文会显示乱码是正常的渲染假象，须 `cmd /c docker logs > file` 落盘后按 UTF-8 读文件确认。
+- [2026-08-14] **AI 能力 provider 契约：`image-description`/`rerank` 默认指向 qwen（DashScope），失效时表现为视觉失败 + 重排降级 + 意图分类降级**。现场图片识别报“视觉模型服务暂不可用”（QwenModelService 抛 IllegalStateException）、日志 `DashScope rerank request failed`、意图分类 `模型 API 返回错误: 403`——三者同源：这些能力依赖 DASHSCOPE 通道而当前不可用。已把 `backend/.env` 改为 `AIFIX_AI_IMAGE_DESCRIPTION_PROVIDER=openai-compatible`（视觉走 mimo-v2.5 + opencode.ai zen，与 chat 同栈）与 `AIFIX_AI_RERANK_PROVIDER=local-http`（frp 网关 /rerank，失败自动降级本地词法重排）。注意 compose 默认值是 `AIFIX_AI_IMAGE_DESCRIPTION_PROVIDER:-qwen`、`AIFIX_AI_RERANK_PROVIDER:-local`，`.env` 里显式配置才会覆盖；排查“图片识别失败/重排降级”先 `docker exec aifix-backend env | grep AIFIX_AI` 确认 provider，再验证 DASHSCOPE_API_KEY（curl 返回 200 才算可用，400 业务参数错误不代表 key 有效）。
+- [2026-08-14] **现场图片链路：后端容器无法回访浏览器 origin 的图片 URL**（如本地开发 `http://localhost:5173/files/...`，容器内 localhost 是自身）。前端上传后传 `/files/xxx` 或带浏览器 origin 的完整 URL，后端视觉模型拉图必失败。已修：`RagOrchestratorService.resolveAccessibleImageUrl` 把公共前缀（/files）路径从本地磁盘（`aifix.storage.upload-dir`）读取为 `data:image/...;base64,...` 再送视觉模型，缓存键仍用原始 URL（`describeImageWithCache` 先转再查/写缓存）。另外注意：opencode.ai zen 的 mimo 上游对极小图片（如联调用 1×1 测试 PNG）返回 `400 Error from provider (Console Go): Invalid request parameters`，与代码无关——联调视觉务必用真实尺寸照片；`OpenAiCompatibleModelService.httpPost` 错误信息已带响应体详情（截断 300 字符）便于诊断。
+- [2026-08-14] **`.env` 与 `.env.local` 双文件契约：docker compose 变量插值只读 `backend/.env`，不读 `.env.local`**。改 `OPENAI_API_KEY`/`OPENAI_CHAT_BASE_URL`/`OPENAI_BASE_URL` 等 compose 注入变量后必须同步到 `.env` 并 `docker compose up -d` 重建容器（recreate 才会重新注入环境变量），否则容器继续用旧值。真实事故：`.env` 里 `OPENAI_API_KEY` 是 20 字符占位 key（有效 key 只在 `.env.local`），chat 调用 opencode.ai zen 稳定 401 → 模型调用失败 → 全部走证据降级拼接（特征话术“打开下方引用原文复核：《…》第 N 页”），页面表现为“回答质量严重下降”。排查先 `docker exec aifix-backend sh -c 'echo ${#OPENAI_API_KEY}'` 对比 `.env`/`.env.local` 长度。
+- [2026-08-14] **opencode.ai zen 网关连通性/鉴权诊断禁止用 curl.exe**：curl 直连 `https://opencode.ai/zen/*` 会被 Cloudflare 按 TLS 客户端指纹识别为 bot 并返回 500（body 中 `{"type":"error","error":{"type":"error","message":"Internal server error"}}`，且 `GET /zen/v1/models` 却 200，极具误导性）；同一 key/同一 body 用 Java 17 HttpClient（后端同款栈）或 Node fetch 均 200，Codex/浏览器/opencode 客户端正常也印证网关无故障。诊断 zen 必须用 Java HttpClient 或 Node，curl 的 500 不可信。
 - [2026-07-18] **面向 Windows PowerShell 5.1 的非 ASCII `.ps1` 必须使用 UTF-8 BOM**。无 BOM 的 UTF-8 中文字符串会按本地代码页读取，可能破坏引号并导致脚本在执行前语法失败；CI 必须同时检查 PowerShell 语法和“非 ASCII 脚本带 BOM”。
 - [2026-07-18] **`Set-StrictMode` 下不能假设管道结果一定有 `.Count`，子脚本参数也不能用成对字符串数组模拟具名参数**。0/1/N 项管道结果必须显式包装为 `@(...)`；调用 PowerShell 子脚本应使用 hashtable splatting，避免参数按位置错绑。
 - [2026-05-18] DashScope 官方 `dashscope-sdk-java` 的 `Generation`/`MultiModalConversation` 调用不要混用 OpenAI 兼容模式 `base-url`；当聊天模型切到 `qwen3.6`/`qwen3.5` 系列时，纯文本对话需要改走多模态接口，否则会稳定触发 `url error`。
@@ -73,6 +78,9 @@
 - [2026-07-16] **离线检修契约**：离线队列只能保存可重放的结构化业务请求，不得保存密码、Token 或密钥；联网同步失败时保留队列并允许重试，不能静默丢失现场记录。
 
 ## 📌 环境补充（2026-08-09，AI 必读）
+### 龙芯服务器访问（2026-08-13）
+- 真实龙芯机器（LoongArch64 + 银河麒麟 V11）SSH 访问方式见 **`docs/loongarch-access.private.md`**（该文件已被 `.gitignore` 的 `*.private.md` 排除；**严禁把其中凭据写入任何可提交文件**，包括本 AGENTS.md）。
+- 服务器上 `/home/vmuser/` 部署的 `start-all-loongarch.sh`/`stop-all-loongarch.sh` 是旧副本：中文注释/提示存在 UTF-8 乱码且缺少 `mkdir -p "$LOG_DIR" "$PID_DIR"`；仓库内 `milvus-loongarch/scripts/` 版本为最新修复版（2026-08-13 已在真实机器上实测：`start-all-loongarch.sh`（幂等）exit 0、`verify-connectivity.sh` 全链路通过、`verify-loongarch-kylin.sh` 8 PASS/0 FAIL）。
 
 ### 当前是“两个隧道/入口”，不要只写 SSH
 1. **主用：frp 模型网关 `https://***REMOVED***:31780`**（本地联调模型直连，不需要 SSH 隧道）

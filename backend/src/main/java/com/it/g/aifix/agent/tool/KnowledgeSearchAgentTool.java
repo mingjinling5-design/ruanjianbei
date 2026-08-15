@@ -47,7 +47,12 @@ public class KnowledgeSearchAgentTool implements AgentTool {
             Long deviceId = AgentToolInputs.longValue(input, "deviceId");
             Integer textTopK = AgentToolInputs.intValue(input, "textTopK", 5, 1, 20);
             Integer imageTopK = AgentToolInputs.intValue(input, "imageTopK", 3, 1, 20);
-            HybridRetrievalResponse response = hybridRetrievalService.retrieve(query, deviceId, textTopK, imageTopK);
+            // 约束查询只应用于用户实际提问（纯故障描述），避免工单编号/设备前缀等
+            // 运行时字段进入技术约束词，导致知识库证据被误过滤为空。
+            String constraintQuery = AgentToolInputs.string(input, "constraintQuery");
+            HybridRetrievalResponse response = constraintQuery == null || constraintQuery.isBlank()
+                    ? hybridRetrievalService.retrieve(query, deviceId, textTopK, imageTopK)
+                    : hybridRetrievalService.retrieve(query, constraintQuery, deviceId, textTopK, imageTopK);
             return AgentToolResult.success(name(), new KnowledgeSearchToolOutput(
                     response.queryText(),
                     safeSize(response.textEvidences()),

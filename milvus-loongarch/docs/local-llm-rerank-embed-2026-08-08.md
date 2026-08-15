@@ -1,4 +1,4 @@
-# 龙芯本地化：llama.cpp + bge-reranker + bge-m3（2026-08-08）
+﻿# 龙芯本地化：llama.cpp + bge-reranker + bge-m3（2026-08-08）
 
 目标：**rerank 与 embedding 在龙芯本地推理，chat/图片识别仍走云端**，离线时检索+重排闭环可用。
 
@@ -34,7 +34,7 @@ WorkingDirectory=/home/vmuser/llama-cpp
 ExecStart=/home/vmuser/llama-cpp/build/bin/llama-server \
   -m /home/vmuser/llama-cpp/models/bge-reranker-v2-m3-Q8_0.gguf \
   --host 127.0.0.1 --port 18080 --pooling rank --ctx-size 2048 \
-  --threads 4 --parallel 1 --rerank
+  --threads 4 --parallel 1 -b 2048 --rerank
 Restart=on-failure
 ```
 

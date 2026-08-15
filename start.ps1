@@ -189,7 +189,7 @@ function Ensure-ModelEndpoints {
     # 本地后端经 frp HTTPS 模型网关访问 embedding/rerank，chat/vision 走 OpenAI 兼容云端
     $embedUrl = Get-ConfigValue -EnvMap $EnvMap -Name "OPENAI_EMBEDDING_BASE_URL" -DefaultValue ""
     $rerankUrl = Get-ConfigValue -EnvMap $EnvMap -Name "AIFIX_AI_RERANK_BASE_URL" -DefaultValue ""
-    $endpoints = @($embedUrl, $rerankUrl) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
+    $endpoints = @(@($embedUrl, $rerankUrl) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
 
     if ($endpoints.Count -eq 0) {
         Write-Warning "No model endpoints configured (OPENAI_EMBEDDING_BASE_URL / AIFIX_AI_RERANK_BASE_URL)."
@@ -324,7 +324,8 @@ function Invoke-MinimalVerification {
     }
 
     $devices = Invoke-RestMethod -Uri "$BackendBaseUrl/api/devices" -Method Get -Headers $headers -TimeoutSec 30
-    if ($devices.code -ne 200 -or $devices.data.Count -lt 1) {
+    $deviceList = @($devices.data | Where-Object { $null -ne $_ })
+    if ($devices.code -ne 200 -or $deviceList.Count -lt 1) {
         throw "Devices API verification failed."
     }
 

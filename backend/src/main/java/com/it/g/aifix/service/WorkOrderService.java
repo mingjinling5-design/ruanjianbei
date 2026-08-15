@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.domain.WorkOrderStatus;
+import com.it.g.aifix.dto.ChatGenerationOptions;
 import com.it.g.aifix.entity.Device;
 import com.it.g.aifix.entity.User;
 import com.it.g.aifix.entity.WorkOrder;
@@ -98,7 +99,7 @@ public class WorkOrderService {
         CompletableFuture<String> summaryFuture = CompletableFuture.supplyAsync(() -> {
             UserContextHolder.set(principal);
             try {
-                return languageModelService.chat(null, summaryPrompt);
+                return languageModelService.chatWithoutTrace(summaryPrompt, ChatGenerationOptions.none());
             } finally {
                 UserContextHolder.clear();
             }
@@ -275,6 +276,11 @@ public class WorkOrderService {
                 text(request, "status", workOrder.getStatus()), workOrder.getAcceptedAt(), workOrder.getStatus()))
                 && !WorkOrderStatus.CLOSED.equals(WorkOrderStatus.normalize(workOrder.getStatus(), workOrder.getAcceptedAt()));
         if (closing) validateCloseTransition(workOrder, request);
+        boolean submittingForConfirmation = request.containsKey("status")
+                && WorkOrderStatus.CONFIRMING.equals(WorkOrderStatus.normalize(
+                text(request, "status", workOrder.getStatus()), workOrder.getAcceptedAt(), workOrder.getStatus()))
+                && !WorkOrderStatus.CONFIRMING.equals(WorkOrderStatus.normalize(workOrder.getStatus(), workOrder.getAcceptedAt()));
+        if (submittingForConfirmation) validateSafetyPermitBeforeConfirmation(workOrder, request);
         Device linkedDevice = null;
         if (request.containsKey("deviceId")) {
             linkedDevice = resolveDevice(request);
@@ -336,6 +342,132 @@ public class WorkOrderService {
         workOrderMapper.updateById(workOrder);
         if (closing) restoreDeviceAfterMaintenance(workOrder.getDeviceId());
         return toDetailMap(workOrder);
+    }
+
+    /**
+     * 生成"采纳到工单"结构化回填草稿（仅预览，不落库）。
+     * 要求模型只基于检修建议与引用证据输出 JSON（cause/steps/materials/riskReminder）；
+     * 模型调用失败或解析失败时降级返回原文，由前端编辑兜底。
+     */
+    public Map<String, Object> generateAdoptDraft(String idOrNo, Map<String, Object> body) {
+        Map<String, Object> request = normalizeBody(body);
+        WorkOrder workOrder = findByIdOrNo(idOrNo);
+        ensureCanModify(workOrder, request);
+        String content = text(request, "content", "").strip();
+        if (content.isBlank()) {
+            throw BusinessException.badRequest("鍥炲～鍐呭涓嶈兘涓虹┖");
+        }
+        String prompt = buildAdoptDraftPrompt(workOrder, content, request.get("sources"));
+        String rawAnswer;
+        try {
+            rawAnswer = languageModelService.chatWithoutTrace(content, new ChatGenerationOptions(prompt, List.of()));
+        } catch (Exception exception) {
+            log.warn("采纳草案生成失败，降级返回原文: {}", exception.getClass().getSimpleName());
+            return Map.of("draft", fallbackAdoptDraft(content), "raw", true);
+        }
+        Map<String, Object> draft = parseAdoptDraft(rawAnswer);
+        if (draft == null) {
+            return Map.of("draft", fallbackAdoptDraft(content), "raw", true);
+        }
+        return Map.of("draft", draft, "raw", false);
+    }
+
+    private String buildAdoptDraftPrompt(WorkOrder workOrder, String content, Object sourcesValue) {
+        StringBuilder evidence = new StringBuilder();
+        if (sourcesValue instanceof List<?> rawList) {
+            int index = 1;
+            for (Object item : rawList) {
+                Map<String, Object> source = mapValue(item);
+                String title = text(source, "title", "");
+                String page = text(source, "page", "");
+                String section = text(source, "sectionTitle", "");
+                evidence.append("[").append(index++).append("] ")
+                        .append(title.isBlank() ? "知识库资料" : title)
+                        .append(page.isBlank() ? "" : " 第" + page + "页")
+                        .append(section.isBlank() ? "" : " " + section)
+                        .append("\n");
+            }
+        }
+        if (evidence.isEmpty()) {
+            evidence.append("无\n");
+        }
+        String phenomenon = firstNonBlank(workOrder.getProblemDesc(), workOrder.getFaultPhenomenon(), "");
+        return """
+                你是工单处置内容整理助手。请基于用户提供的"检修建议"与"引用证据"生成结构化工单回填草稿。
+                硬性要求：
+                1. 只允许使用检修建议与引用证据中的内容，不得编造参数、步骤、材料或结论。
+                2. 输出严格的 JSON 对象（不要 Markdown 代码块，不要任何解释文字），字段：
+                   - "cause": 故障根本原因分析（结论式，1-3 句）
+                   - "steps": 排查与处置措施（编号步骤，直接可执行）
+                   - "materials": 更换配件与耗材建议（没有则空字符串）
+                   - "riskReminder": 安全风险提醒（没有则空字符串）
+                3. 引用证据中的内容可在字段内标注来源编号（如 [1]），编号必须来自引用证据列表。
+
+                工单信息：单号 %s，标题 %s，故障现象：%s
+
+                引用证据：
+                %s
+                检修建议：
+                %s
+
+                JSON:
+                """.formatted(
+                nullToText(workOrder.getWorkOrderNo()),
+                nullToText(workOrder.getTitle()),
+                phenomenon,
+                evidence,
+                content
+        );
+    }
+
+    private Map<String, Object> parseAdoptDraft(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String json = raw.strip();
+        int start = json.indexOf('{');
+        int end = json.lastIndexOf('}');
+        if (start < 0 || end <= start) {
+            return null;
+        }
+        try {
+            Map<String, Object> parsed = objectMapper.readValue(json.substring(start, end + 1), new TypeReference<>() {
+            });
+            Map<String, Object> draft = new LinkedHashMap<>();
+            draft.put("cause", text(parsed, "cause", ""));
+            draft.put("steps", text(parsed, "steps", ""));
+            draft.put("materials", text(parsed, "materials", ""));
+            draft.put("riskReminder", text(parsed, "riskReminder", ""));
+            if (text(parsed, "steps", "").isBlank() && text(parsed, "cause", "").isBlank()) {
+                return null;
+            }
+            return draft;
+        } catch (Exception exception) {
+            log.warn("采纳草案 JSON 解析失败: {}", exception.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    private Map<String, Object> fallbackAdoptDraft(String content) {
+        Map<String, Object> draft = new LinkedHashMap<>();
+        draft.put("cause", "");
+        draft.put("steps", content);
+        draft.put("materials", "");
+        draft.put("riskReminder", "");
+        return draft;
+    }
+
+    private String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value.strip();
+            }
+        }
+        return "";
+    }
+
+    private String nullToText(Object value) {
+        return value == null ? "" : String.valueOf(value);
     }
 
     @Transactional
@@ -793,6 +925,42 @@ public class WorkOrderService {
         if ("预防性维护".equals(workOrder.getSource()) && finalResult.isBlank()) {
             throw BusinessException.badRequest("预防性维护工单缺少维修结果，不能闭环");
         }
+    }
+
+    private void validateSafetyPermitBeforeConfirmation(WorkOrder workOrder, Map<String, Object> request) {
+        Integer activePermits = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM safety_permits
+                WHERE work_order_id=? AND deleted=0 AND permit_status IN ('DRAFT','PENDING_REVIEW','APPROVED')
+                """, Integer.class, workOrder.getId());
+        if (activePermits != null && activePermits > 0) {
+            throw BusinessException.badRequest("该工单仍有未关闭的安全作业许可证，请先完成现场作业并关闭许可证");
+        }
+
+        Object rawSteps = request.containsKey("aiSteps")
+                ? request.get("aiSteps")
+                : request.containsKey("completedSteps")
+                ? request.get("completedSteps")
+                : readJson(workOrder.getAiStepsJson(), List.of());
+        if (!containsHighRiskStep(rawSteps)) return;
+
+        Integer closedPermits = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM safety_permits
+                WHERE work_order_id=? AND deleted=0 AND permit_status='CLOSED'
+                """, Integer.class, workOrder.getId());
+        if (closedPermits == null || closedPermits < 1) {
+            throw BusinessException.badRequest("该工单包含高风险 SOP 步骤，必须完成 LOTO 许可复核、作业和关闭后才能提交验收");
+        }
+    }
+
+    private boolean containsHighRiskStep(Object rawSteps) {
+        if (!(rawSteps instanceof List<?> steps)) return false;
+        for (Object rawStep : steps) {
+            if (!(rawStep instanceof Map<?, ?> step)) continue;
+            Object risk = step.containsKey("risk") ? step.get("risk") : step.get("riskLevel");
+            String normalized = risk == null ? "" : String.valueOf(risk).strip().toUpperCase(Locale.ROOT);
+            if ("高".equals(normalized) || "HIGH".equals(normalized)) return true;
+        }
+        return false;
     }
 
     private boolean isAdministratorOrReviewer(AuthPrincipal principal) {

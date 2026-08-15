@@ -14,6 +14,8 @@ const UserHomeCompleteView = () => import('@/views/user/UserHomeCompleteView.vue
 const UserWorkbenchCompleteView = () => import('@/views/user/UserWorkbenchCompleteView.vue')
 const UserTasksCompleteView = () => import('@/views/user/UserTasksCompleteView.vue')
 const UserKnowledgeCompleteView = () => import('@/views/user/UserKnowledgeCompleteView.vue')
+const UserKnowledgeOverviewView = () => import('@/views/knowledge-new/KnowledgeOverviewView.vue')
+const KnowledgeSearchResultView = () => import('@/views/knowledge-new/KnowledgeSearchResultView.vue')
 const UserDevicesCompleteView = () => import('@/views/user/UserDevicesCompleteView.vue')
 const WorkOrderDetailCompleteView = () => import('@/views/user/WorkOrderDetailCompleteView.vue')
 const DeviceDetailCompleteView = () => import('@/views/user/DeviceDetailCompleteView.vue')
@@ -73,7 +75,8 @@ const router = createRouter({
     { path: '/user/dashboard', redirect: '/user/home' },
     { path: '/user/workbench', name: 'UserWorkbench', component: UserWorkbenchCompleteView, meta: { role: 'user' } },
     { path: '/user/tasks', name: 'UserTasks', component: UserTasksCompleteView, meta: { role: 'user' } },
-    { path: '/user/knowledge', name: 'UserKnowledge', component: UserKnowledgeCompleteView, meta: { role: 'user' } },
+    { path: '/user/knowledge', name: 'UserKnowledge', component: UserKnowledgeOverviewView, meta: { role: 'user' } },
+    { path: '/user/knowledge-search', name: 'KnowledgeSearchResult', component: KnowledgeSearchResultView, meta: { role: 'user' } },
     { path: '/user/devices', name: 'UserDevices', component: UserDevicesCompleteView, meta: { role: 'user' } },
     { path: '/user/workorder-detail', name: 'WorkOrderDetail', component: WorkOrderDetailCompleteView, meta: { role: 'user' } },
     { path: '/user/device-detail', name: 'DeviceDetail', component: DeviceDetailCompleteView, meta: { role: 'user' } },

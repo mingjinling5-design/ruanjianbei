@@ -255,6 +255,7 @@ export interface ChatStreamSession {
   userMessageId?: string
   references?: ChatReferenceEvidence[]
   images?: ChatImageEvidence[]
+  intent?: string
 }
 
 export interface ChatStreamDone {
@@ -263,6 +264,19 @@ export interface ChatStreamDone {
   answer?: string
   references?: ChatReferenceEvidence[]
   images?: ChatImageEvidence[]
+  canAdopt?: boolean
+}
+
+export interface WorkOrderAdoptDraft {
+  cause: string
+  steps: string
+  materials: string
+  riskReminder: string
+}
+
+export interface WorkOrderAdoptDraftResponse {
+  draft: WorkOrderAdoptDraft
+  raw: boolean
 }
 
 export interface ChatStreamCallbacks {

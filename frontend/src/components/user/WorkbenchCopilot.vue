@@ -49,7 +49,6 @@
               <option v-for="(device, index) in devices" :key="`${deviceKey(device)}-${index}`" :value="deviceKey(device)">
                 {{ deviceDisplayName(device) }}
               </option>
-              <option v-if="!devices.length" value="">暂无可用设备</option>
             </select>
             <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
           </div>
@@ -62,26 +61,50 @@
         </div>
         <section v-else-if="message.role === 'user'" class="copilot-user-turn">
           <span>我</span>
-          <div>{{ message.content }}</div>
+          <div class="copilot-user-bubble">
+            <div v-if="message.imageUrls?.length" class="copilot-user-images">
+              <el-image
+                v-for="(url, index) in message.imageUrls"
+                :key="url"
+                :src="url"
+                fit="cover"
+                :preview-src-list="message.imageUrls"
+                :initial-index="index"
+                preview-teleported
+              />
+            </div>
+            <div>{{ message.content }}</div>
+          </div>
         </section>
         <section v-else class="copilot-assistant-turn">
           <div class="copilot-turn-label">
             <span><i class="fa-solid fa-sparkles" aria-hidden="true"></i></span>
-            <strong>{{ message.loading ? (message.content ? '正在检索与分析' : LOADING_STAGES[loadingStageIndex]) : '检修建议' }}</strong>
+            <strong>{{ message.loading ? (message.content ? '正在生成回答' : currentStageText) : '检修建议' }}</strong>
           </div>
           <div class="copilot-bubble copilot-assistant-bubble">
-            <div v-if="message.references?.length" class="copilot-source-strip" aria-label="回答引用资料">
-              <button v-for="reference in message.references" :key="reference.id" type="button" @click="openReference(reference)">
+            <div v-if="message.references?.length" class="copilot-source-strip" :class="{ 'is-single': message.references.length === 1 }" aria-label="回答引用资料" @scroll.passive="updateStripScroll" @wheel="handleStripWheel">
+              <button v-for="(reference, index) in message.references" :key="reference.id" type="button" @click="openReference(reference)">
+                <span class="copilot-ref-index">{{ index + 1 }}</span>
                 <i :class="reference.icon" aria-hidden="true"></i>
                 <span><strong>{{ reference.title }}</strong><small>{{ reference.subtitle }}</small></span>
+                <span v-if="reference.page != null" class="copilot-ref-page-badge">第{{ reference.page }} 页</span>
               </button>
             </div>
             <div v-if="message.loading && !message.content" class="copilot-thinking" aria-label="正在生成回答">
               <span></span><span></span><span></span>
             </div>
-            <div v-else class="copilot-answer" v-html="renderMarkdown(message.content)"></div>
+            <div v-else class="copilot-answer" v-html="renderMarkdownWithCitations(message.content, message.references)" @click="handleAnswerClick($event, message)"></div>
             <div v-if="!message.loading && message.content" class="copilot-answer-actions">
               <button type="button" @click="copyAnswer(message.content)"><i class="fa-regular fa-copy" aria-hidden="true"></i>复制</button>
+              <button v-if="message.canAdopt && !message.adopted" class="copilot-adopt-button" type="button" title="将回答内容结构化回填至工单处置记录" @click="openAdoptDialog(message)">
+                <i class="fa-solid fa-file-import" aria-hidden="true"></i>采纳到工单
+              </button>
+              <button v-if="message.adopted" class="copilot-adopt-button is-adopted" type="button" disabled title="该回答已回填至工单">
+                <i class="fa-solid fa-circle-check" aria-hidden="true"></i>已回填工单
+              </button>
+              <button v-if="message.question && message.question === lastFailedQuestion" type="button" title="使用同一问题重新生成回答" @click="void sendMessage(message.question)">
+                <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>重新生成
+              </button>
               <button type="button" :disabled="Boolean(message.feedback)" :class="{ 'is-submitted': message.feedback === 'like' }" @click="submitLike(message)">
                 <i class="fa-regular fa-thumbs-up" aria-hidden="true"></i>{{ message.feedback === 'like' ? '已反馈' : '有帮助' }}
               </button>
@@ -98,17 +121,22 @@
     </div>
 
     <footer class="copilot-composer">
-      <div class="copilot-quick-actions">
+      <div class="copilot-quick-actions" @wheel="handleStripWheel">
         <button type="button" @click="openManual"><i class="fa-solid fa-book" aria-hidden="true"></i>调用手册</button>
         <button type="button" @click="openOrderHistory"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>查历史工单</button>
       </div>
 
       <div v-if="attachments.length" class="copilot-attachments">
-        <button v-for="attachment in attachments" :key="attachment.localId" type="button" :disabled="!attachment.backendId" @click="openAttachment(attachment)">
-          <i :class="attachment.status === 'uploading' ? 'fa-solid fa-spinner fa-spin' : attachment.status === 'error' ? 'fa-solid fa-circle-exclamation' : 'fa-solid fa-paperclip'" aria-hidden="true"></i>
-          <span>{{ attachment.name }}</span>
-          <small>{{ attachment.status === 'uploading' ? '上传中' : attachment.status === 'error' ? '上传失败' : '已上传' }}</small>
-        </button>
+        <div v-for="attachment in attachments" :key="attachment.localId" class="copilot-attachment-chip">
+          <button type="button" :disabled="!attachment.backendId" @click="openAttachment(attachment)">
+            <i :class="attachment.status === 'uploading' ? 'fa-solid fa-spinner fa-spin' : attachment.status === 'error' ? 'fa-solid fa-circle-exclamation' : attachment.status === 'unsupported' ? 'fa-solid fa-file-circle-xmark' : 'fa-solid fa-paperclip'" aria-hidden="true"></i>
+            <span>{{ attachment.name }}</span>
+            <small>{{ attachment.status === 'uploading' ? '上传中' : attachment.status === 'error' ? '上传失败' : attachment.status === 'unsupported' ? '不支持' : '已上传' }}</small>
+          </button>
+          <button class="copilot-attachment-remove" type="button" title="移除附件" aria-label="移除附件" @click="removeAttachment(attachment.localId)">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+          </button>
+        </div>
       </div>
 
       <p v-if="attachmentNotice" class="copilot-attachment-notice" role="note">
@@ -122,16 +150,21 @@
           rows="3"
           :disabled="streaming || creatingConversation"
           placeholder="点击上方按钮反馈结果，或直接输入设备问题…"
-          @keydown.enter.exact.prevent="sendMessage"
+          @keydown="handleKeydown"
+          @paste="handlePaste"
         ></textarea>
         <div class="copilot-input-actions">
           <div>
             <input ref="fileInput" class="copilot-file-input" type="file" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" @change="selectFiles">
+            <input ref="cameraInput" class="copilot-file-input" type="file" accept="image/*" capture="environment" @change="selectFiles">
             <button class="copilot-attach-button" type="button" title="添加附件" aria-label="添加附件" :disabled="streaming" @click="fileInput?.click()">
               <i class="fa-solid fa-paperclip" aria-hidden="true"></i>
             </button>
+            <button class="copilot-camera-button" type="button" title="拍照上传" aria-label="拍照上传" :disabled="streaming" @click="cameraInput?.click()">
+              <i class="fa-solid fa-camera" aria-hidden="true"></i>
+            </button>
           </div>
-          <button class="copilot-send-button" type="button" :disabled="!canSend" title="发送" aria-label="发送消息" @click="sendMessage">
+          <button class="copilot-send-button" type="button" :disabled="!canSend" :title="streaming ? '停止生成' : '发送'" aria-label="发送消息" @click="() => sendMessage()">
             <i :class="streaming ? 'fa-solid fa-square' : 'fa-solid fa-arrow-up'" aria-hidden="true"></i>
           </button>
         </div>
@@ -180,6 +213,46 @@
         <el-button type="primary" :loading="dislikeSubmitting" @click="submitDislike">提交反馈</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="adoptOpen" title="采纳到工单" width="600px" append-to-body>
+      <div class="copilot-adopt-body">
+        <div v-if="!referencedOrder" class="copilot-adopt-order-pick">
+          <label for="copilot-adopt-order">目标工单</label>
+          <el-select id="copilot-adopt-order" v-model="adoptTargetOrderId" placeholder="选择当前设备的未结工单" filterable style="width: 100%">
+            <el-option v-for="order in openRelatedOrders" :key="adoptOrderKey(order)" :label="orderCode(order)" :value="adoptOrderKey(order)" />
+          </el-select>
+        </div>
+        <div v-else class="copilot-adopt-order-pick">
+          <label>目标工单</label>
+          <span class="copilot-adopt-order-chip"><i class="fa-solid fa-file-invoice" aria-hidden="true"></i>{{ orderCode(referencedOrder) }}</span>
+        </div>
+
+        <div class="copilot-adopt-section">
+          <div class="copilot-adopt-head"><span>故障原因分析</span></div>
+          <el-input v-model="adoptDraft.cause" type="textarea" :rows="2" placeholder="生成中…" />
+        </div>
+        <div class="copilot-adopt-section">
+          <div class="copilot-adopt-head"><span>排查与处置措施</span></div>
+          <el-input v-model="adoptDraft.steps" type="textarea" :rows="6" placeholder="生成中…" />
+        </div>
+        <div class="copilot-adopt-section">
+          <div class="copilot-adopt-head"><span>更换配件与耗材</span></div>
+          <el-input v-model="adoptDraft.materials" type="textarea" :rows="2" placeholder="生成中…" />
+        </div>
+        <div class="copilot-adopt-section">
+          <div class="copilot-adopt-head"><span>安全风险提醒</span></div>
+          <el-input v-model="adoptDraft.riskReminder" type="textarea" :rows="2" placeholder="生成中…" />
+        </div>
+
+        <el-checkbox v-model="adoptIncludeSources">附带本次引用的手册来源（便于工单质量审计与定责）</el-checkbox>
+        <p v-if="adoptRaw" class="copilot-adopt-raw-tip"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>草稿生成受限，已直接带入回答原文，请人工核对整理后提交。</p>
+      </div>
+      <template #footer>
+        <el-button :loading="adoptGenerating" :disabled="!adoptTargetOrder" @click="loadAdoptDraft">重新生成</el-button>
+        <el-button @click="adoptOpen = false">取消</el-button>
+        <el-button type="primary" :loading="adoptSubmitting" :disabled="!adoptTargetOrder || adoptGenerating" @click="submitAdopt">确认回填</el-button>
+      </template>
+    </el-dialog>
   </aside>
 </template>
 
@@ -187,8 +260,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '@/api/modules'
-import { renderMarkdown } from '@/utils/markdown'
-import type { AiFeedbackCategory, AiFeedbackSubmitRequest, ChatReferenceEvidence } from '@/types'
+import { renderMarkdownWithCitations } from '@/utils/markdown'
+import type { AiFeedbackCategory, AiFeedbackSubmitRequest, ChatReferenceEvidence, WorkOrderAdoptDraft } from '@/types'
 
 type DataRow = Record<string, unknown>
 type MessageRole = 'user' | 'assistant' | 'system'
@@ -199,6 +272,7 @@ type CopilotReference = {
   subtitle: string
   route: string
   icon: string
+  page?: number | string
 }
 
 type CopilotMessage = {
@@ -207,6 +281,9 @@ type CopilotMessage = {
   content: string
   loading?: boolean
   references?: CopilotReference[]
+  imageUrls?: string[]
+  canAdopt?: boolean
+  adopted?: boolean
   question?: string
   backendMessageId?: string
   feedback?: 'like' | 'dislike'
@@ -223,7 +300,7 @@ type HistoryRecord = {
 type UploadedAttachment = {
   localId: string
   name: string
-  status: 'uploading' | 'ready' | 'error'
+  status: 'uploading' | 'ready' | 'error' | 'unsupported'
   kind: 'image' | 'file'
   backendId?: string
   imageUrl?: string
@@ -242,22 +319,66 @@ const FEEDBACK_CATEGORIES: Array<{ value: AiFeedbackCategory; label: string }> =
   { value: 'OTHER', label: '其他' }
 ]
 
-const LOADING_STAGES = ['正在搜索设备台账…', '正在匹配历史工单…', '正在阅读维修手册…']
-let loadingStageTimer: number | null = null
-const loadingStageIndex = ref(0)
+/** 阶段机：文案由真实链路信号驱动（检索→分析→流式），不循环；超时给出静态"仍在处理"提示。*/
+type StagePhase = 'retrieving' | 'analyzing' | 'streaming' | 'idle'
+const STAGE_TIMEOUT_MS = 20000
+const stagePhase = ref<StagePhase>('idle')
+const stageIntent = ref('DEVICE')
+const stageStalled = ref(false)
+const activeQuestion = ref('')
+let stageStallTimer: number | null = null
 
-function startLoadingCarousel() {
-  stopLoadingCarousel()
-  loadingStageIndex.value = 0
-  loadingStageTimer = window.setInterval(() => {
-    loadingStageIndex.value = (loadingStageIndex.value + 1) % LOADING_STAGES.length
-  }, 2000)
+/** 开单/报修倾向关键词：仅用于阶段文案选择，不影响任何业务逻辑。*/
+const TICKET_INTENT_PATTERN = /(开单|报修|创建工单|提交工单|提报|派单|生成工单)/
+
+function guessStageIntent(question: string) {
+  return /(设备|故障|异常|报警|维修|检修|保养|步骤|怎么|如何|检查|排查|手册|SOP|参数|扭矩)/i.test(question) ? 'DEVICE' : 'OTHER'
 }
 
-function stopLoadingCarousel() {
-  if (loadingStageTimer !== null) {
-    window.clearInterval(loadingStageTimer)
-    loadingStageTimer = null
+const currentStageText = computed(() => {
+  if (stageStalled.value) return '仍在处理，请稍候…'
+  if (stagePhase.value === 'analyzing') {
+    if (stageIntent.value === 'GREETING' || stageIntent.value === 'IRRELEVANT') return '正在生成回复…'
+    return TICKET_INTENT_PATTERN.test(activeQuestion.value) ? '正在分析故障原因…' : '正在生成检修步骤…'
+  }
+  if (stagePhase.value === 'retrieving') {
+    if (stageIntent.value === 'GREETING' || stageIntent.value === 'IRRELEVANT') return '正在生成回复…'
+    return '正在检索知识库…'
+  }
+  return '正在处理…'
+})
+
+function startLoadingStages(question: string, intent?: string) {
+  stopLoadingStages()
+  activeQuestion.value = question
+  stageIntent.value = intent || guessStageIntent(question)
+  stagePhase.value = 'retrieving'
+  stageStalled.value = false
+  stageStallTimer = window.setTimeout(() => {
+    stageStalled.value = true
+  }, STAGE_TIMEOUT_MS)
+}
+
+/** 后端 session 事件到达：检索已完成，进入模型分析阶段。*/
+function advanceLoadingStage(phase: StagePhase) {
+  if (phase === 'streaming' || stagePhase.value === 'idle') return
+  stagePhase.value = phase
+  stageStalled.value = false
+  if (stageStallTimer !== null) {
+    window.clearTimeout(stageStallTimer)
+    stageStallTimer = null
+  }
+  stageStallTimer = window.setTimeout(() => {
+    stageStalled.value = true
+  }, STAGE_TIMEOUT_MS)
+}
+
+function stopLoadingStages() {
+  stagePhase.value = 'idle'
+  stageStalled.value = false
+  if (stageStallTimer !== null) {
+    window.clearTimeout(stageStallTimer)
+    stageStallTimer = null
   }
 }
 
@@ -283,11 +404,24 @@ const referencedOrder = ref<DataRow | null>(null)
 const chatScroller = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
+const cameraInput = ref<HTMLInputElement | null>(null)
 const dislikeOpen = ref(false)
 const dislikeTarget = ref<CopilotMessage | null>(null)
 const dislikeType = ref<AiFeedbackCategory>('OTHER')
 const dislikeCorrected = ref('')
 const dislikeSubmitting = ref(false)
+
+// 采纳到工单：目标工单 + 结构化草稿
+// 预览编辑 + 确认回填
+const adoptOpen = ref(false)
+const adoptMessage = ref<CopilotMessage | null>(null)
+const adoptTargetOrderId = ref('')
+const adoptTargetOrder = ref<DataRow | null>(null)
+const adoptDraft = ref<WorkOrderAdoptDraft>({ cause: '', steps: '', materials: '', riskReminder: '' })
+const adoptGenerating = ref(false)
+const adoptRaw = ref(false)
+const adoptSubmitting = ref(false)
+const adoptIncludeSources = ref(true)
 let abortController: AbortController | null = null
 let conversationEpoch = 0
 let historyRequestEpoch = 0
@@ -332,9 +466,12 @@ const relatedKnowledge = computed(() => {
   return (matches.length ? matches : knowledgeDocuments.value).slice(0, 2)
 })
 // 有附件时必须全部上传完成（且成功）才能发送，避免携带半成品附件或与 uploading 竞态。
-// 未选择设备时不允许发送：设备是对话上下文的前提，应在欢迎页先选定或引用工单自动带出。
-const canSend = computed(() => !streaming.value && !creatingConversation.value && Boolean(selectedDeviceId.value)
-  && (Boolean(draft.value.trim()) || (attachments.value.length > 0 && attachments.value.every((attachment) => attachment.status === 'ready'))))
+// 流式进行中始终可点：按钮切换为"停止生成"，用于中断 Abort 当前请求。
+const canSend = computed(() => {
+  if (streaming.value) return true
+  return !creatingConversation.value && Boolean(selectedDeviceId.value)
+    && (Boolean(draft.value.trim()) || (attachments.value.length > 0 && attachments.value.every((attachment) => attachment.status === 'ready' || attachment.status === 'unsupported')))
+})
 
 function unwrap(value: unknown): unknown {
   if (value && typeof value === 'object' && 'data' in value) return (value as { data?: unknown }).data
@@ -389,11 +526,13 @@ function documentReference(document: DataRow): CopilotReference {
   const id = rowText(document, ['id', 'documentId'], '')
   const title = rowText(document, ['title', 'fileName'], '知识资料')
   const type = rowText(document, ['fileType', 'sourceType'], '知识文档')
+  const pageText = rowText(document, ['pageNo', 'pageNumber'], '')
   return {
     id: `document:${id || title}`,
     title,
     subtitle: rowText(document, ['sectionTitle', 'fileName'], type),
-    route: id ? `/knowledge/viewer?documentId=${encodeURIComponent(id)}` : 'knowledge',
+    page: pageText ? Number(pageText) || pageText : undefined,
+    route: id ? `/knowledge/viewer?documentId=${encodeURIComponent(id)}${pageText ? `&page=${encodeURIComponent(pageText)}` : ''}` : 'knowledge',
     icon: type.toUpperCase().includes('PDF') ? 'fa-solid fa-file-pdf' : 'fa-solid fa-file-lines'
   }
 }
@@ -414,12 +553,16 @@ function mapChatReference(reference: string | ChatReferenceEvidence, index: numb
   const page = reference.pageNo ?? location?.pageNumber
   const viewerUrl = location?.viewerUrl
   const route = viewerUrl || (documentId ? `/knowledge/viewer?documentId=${encodeURIComponent(documentId)}${page ? `&page=${page}` : ''}` : 'knowledge')
+  const title = reference.title || location?.fileName || `知识资料 ${index + 1}`
+  const subtitle = location?.sectionTitle || '知识库引用'
+  const looksTabular = /(表格|对照表|参数表|图|图表|tab)/i.test(`${subtitle}${title}`)
   return {
     id: `reference:${reference.chunkId ?? reference.imageId ?? documentId ?? index}`,
-    title: reference.title || location?.fileName || `知识资料 ${index + 1}`,
-    subtitle: location?.sectionTitle || (page ? `第 ${page} 页` : '知识库引用'),
+    title,
+    subtitle,
+    page: page ?? undefined,
     route,
-    icon: reference.evidenceType === 'IMAGE' ? 'fa-solid fa-image' : 'fa-solid fa-file-lines'
+    icon: reference.evidenceType === 'IMAGE' ? 'fa-solid fa-image' : looksTabular ? 'fa-solid fa-table' : 'fa-solid fa-file-lines'
   }
 }
 
@@ -457,8 +600,74 @@ function openAttachment(attachment: UploadedAttachment) {
 }
 
 function handleDeviceChange() {
+  // 切换设备 = 开始新对话：归档当前会话并清空上下文，避免 A 设备的问题带到 B 设备的检索。
+  invalidateConversationWork()
+  historyRequestEpoch += 1
+  try {
+    archiveCurrentConversation()
+  } catch {
+    // 归档失败不得阻断设备切换。
+  }
+  messages.value = []
+  conversationId.value = ''
+  chatError.value = ''
   referencedOrder.value = null
+  attachments.value = []
+  attachmentNotice.value = ''
+  localStorage.removeItem(CONVERSATION_STORAGE_KEY)
   void nextTick(() => chatInput.value?.focus())
+}
+
+/** 点击内联引用锚点：data-cites 编号按 1 基索引映射到 message.references 后跳转 PDF 页码。*/
+/** 点击代码块复制按钮：复制 pre 内代码文本。 */
+function handleAnswerClick(event: MouseEvent, message: CopilotMessage) {
+  const target = event.target as HTMLElement | null
+  const copyButton = target?.closest?.('button.copilot-code-copy') as HTMLElement | null
+  if (copyButton) {
+    const pre = copyButton.closest('pre')
+    const code = pre?.querySelector('code')?.textContent || pre?.textContent || ''
+    if (code.trim()) {
+      void navigator.clipboard.writeText(code).then(() => {
+        ElMessage.success('代码已复制')
+      }).catch(() => {
+        chatError.value = '浏览器未允许复制，请手动选择文本。'
+      })
+    }
+    return
+  }
+  const citation = target?.closest?.('sup.copilot-citation') as HTMLElement | null
+  if (!citation) return
+  const indices = String(citation.dataset.cites || '')
+    .split(',')
+    .map(Number)
+    .filter(Number.isFinite)
+  const reference = message.references?.find((item, index) => indices.includes(index + 1))
+  if (reference) openReference(reference)
+}
+
+/** 引用条横向滚动状态：驱动左右渐隐遮罩显隐。*/
+function updateStripScroll(event: Event) {
+  const element = event.currentTarget as HTMLElement
+  if (!element) return
+  element.classList.toggle('can-scroll-left', element.scrollLeft > 4)
+  element.classList.toggle('can-scroll-right', element.scrollLeft + element.clientWidth < element.scrollWidth - 4)
+}
+
+/** 鼠标滚轮横向滚动：可横向滚动时将垂直滚轮增量转为 scrollLeft（Windows 滚轮默认不横滚）。*/
+function handleStripWheel(event: WheelEvent) {
+  const element = event.currentTarget as HTMLElement
+  if (!element || element.scrollWidth <= element.clientWidth) return
+  const delta = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX
+  if (!delta) return
+  element.scrollLeft += delta
+  event.preventDefault()
+}
+
+function refreshStripMasks() {
+  document.querySelectorAll<HTMLElement>('#chat-assistant .copilot-source-strip').forEach((element) => {
+    element.classList.toggle('can-scroll-left', element.scrollLeft > 4)
+    element.classList.toggle('can-scroll-right', element.scrollLeft + element.clientWidth < element.scrollWidth - 4)
+  })
 }
 
 /** 引用工单时切换到工单所属设备并开启新对话（归档当前对话）。 */
@@ -474,6 +683,8 @@ function switchToOrderDevice(order: DataRow) {
   conversationId.value = ''
   chatError.value = ''
   localStorage.removeItem(CONVERSATION_STORAGE_KEY)
+  attachments.value = []
+  attachmentNotice.value = ''
   const deviceId = rowText(order, ['deviceId'], '')
   if (deviceId) selectedDeviceId.value = deviceId
   referencedOrder.value = order
@@ -536,7 +747,8 @@ function invalidateConversationWork() {
   abortController?.abort()
   abortController = null
   streaming.value = false
-  stopLoadingCarousel()
+  stopLoadingStages()
+  cancelPendingDelta()
   return conversationEpoch
 }
 
@@ -547,12 +759,53 @@ function upsertHistoryRecord(record: HistoryRecord) {
   historyRecords.value = historyRecords.value.slice(0, 12)
 }
 
-async function sendMessage() {
+/** 流式渲染节流：delta 先累积，rAF 每帧合并一次 setMessage + 滚动，避免低配设备逐字重排抖动。*/
+let deltaBuffer = ''
+let deltaFrame: number | null = null
+const lastFailedQuestion = ref('')
+
+function cancelPendingDelta() {
+  deltaBuffer = ''
+  if (deltaFrame !== null) {
+    window.cancelAnimationFrame(deltaFrame)
+    deltaFrame = null
+  }
+}
+
+/** 用户手动上翻查看证据时（距底超过阈值）不强制拉回底部。*/
+function scrollIfNearBottom() {
+  const scroller = chatScroller.value
+  if (!scroller) return
+  if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80) void scrollToBottom()
+}
+
+function queueAssistantDelta(messageId: string, chunk: string) {
+  deltaBuffer += chunk
+  if (deltaFrame !== null) return
+  deltaFrame = requestAnimationFrame(() => {
+    deltaFrame = null
+    const buffered = deltaBuffer
+    deltaBuffer = ''
+    const current = messages.value.find((message) => message.id === messageId)
+    setMessage(messageId, { content: `${current?.content || ''}${buffered}`, loading: true })
+    scrollIfNearBottom()
+  })
+}
+
+/** 中文输入法组合态回车不发送（拼音候选词确认阶段 Enter 不触发 sendMessage）。*/
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Enter' || event.shiftKey) return
+  if (event.isComposing || Boolean(((event.target as HTMLTextAreaElement | null) as { isComposing?: boolean } | null)?.isComposing)) return
+  event.preventDefault()
+  void sendMessage()
+}
+
+async function sendMessage(overrideText?: string) {
   if (streaming.value) {
     abortController?.abort()
     return
   }
-  if (attachments.value.length && !attachments.value.every((attachment) => attachment.status === 'ready')) {
+  if (attachments.value.length && !attachments.value.every((attachment) => attachment.status === 'ready' || attachment.status === 'unsupported')) {
     chatError.value = attachments.value.some((attachment) => attachment.status === 'uploading')
       ? '附件仍在上传中，请等待上传完成后再发送。'
       : '部分附件上传失败，请重新添加后再发送。'
@@ -560,19 +813,27 @@ async function sendMessage() {
   }
   if (!canSend.value) return
   const readyAttachments = attachments.value.filter((attachment) => attachment.status === 'ready')
-  const question = draft.value.trim() || `请结合附件 ${readyAttachments.map((attachment) => attachment.name).join('、')} 分析当前设备问题。`
+  const question = (overrideText ?? draft.value).trim() || `请结合附件${readyAttachments.map((attachment) => attachment.name).join('、')} 分析当前设备问题。`
   if (!question) return
 
   const requestEpoch = conversationEpoch
 
   chatError.value = ''
   attachmentNotice.value = ''
-  messages.value.push({ id: createId('user'), role: 'user', content: question })
+  lastFailedQuestion.value = ''
+  const readyImages = readyAttachments
+    .filter((attachment) => attachment.kind === 'image')
+    .map((attachment) => attachment.imageUrl)
+    .filter((url): url is string => Boolean(url))
+  messages.value.push({ id: createId('user'), role: 'user', content: question, imageUrls: readyImages })
+  // 图片 URL 已随用户消息保留在气泡中，附件列表本轮即清空，避免后续文本追问重复携带旧图（幽灵传参）。
+  attachments.value = []
+  attachmentNotice.value = ''
   const assistantId = createId('assistant')
   messages.value.push({ id: assistantId, role: 'assistant', content: '', loading: true, question })
   draft.value = ''
   streaming.value = true
-  startLoadingCarousel()
+  startLoadingStages(question)
   abortController = new AbortController()
   await scrollToBottom()
 
@@ -584,10 +845,7 @@ async function sendMessage() {
       deviceName: deviceName.value,
       deviceModel: deviceModel.value,
       workOrderId: referencedOrder.value ? rowText(referencedOrder.value, ['id', 'workOrderId'], '') || undefined : undefined,
-      imageUrls: readyAttachments
-        .filter((attachment) => attachment.kind === 'image')
-        .map((attachment) => attachment.imageUrl)
-        .filter((url): url is string => Boolean(url))
+      imageUrls: readyImages
     }, {
       signal: abortController.signal,
       onSession(session) {
@@ -598,13 +856,15 @@ async function sendMessage() {
         }
         if (session.messageId) setMessage(assistantId, { backendMessageId: session.messageId })
         setMessageReferences(assistantId, session.references)
+        // 检索阶段结束：按后端意图分类结果切换分析文案。
+        if (session.intent) stageIntent.value = session.intent
+        advanceLoadingStage('analyzing')
       },
       onDelta(content) {
         if (requestEpoch !== conversationEpoch) return
-        // 首个内容到达后停止加载文案轮播，进入回答展示。
-        stopLoadingCarousel()
-        const current = messages.value.find((message) => message.id === assistantId)
-        setMessage(assistantId, { content: `${current?.content || ''}${content}`, loading: true })
+        // 首个内容到达后停止阶段文案，进入回答展示。
+        stopLoadingStages()
+        queueAssistantDelta(assistantId, content)
         void scrollToBottom()
       },
       onDone(event) {
@@ -616,6 +876,8 @@ async function sendMessage() {
         if (event.messageId) setMessage(assistantId, { backendMessageId: event.messageId })
         if (event.answer) setMessage(assistantId, { content: event.answer })
         setMessageReferences(assistantId, event.references)
+        // 后端启发式判定：回答有可沉淀内容（检修步骤/参数/证据）时展示"采纳到工单"入口。
+        setMessage(assistantId, { canAdopt: Boolean(event.canAdopt) })
       }
     })
     if (requestEpoch !== conversationEpoch) return
@@ -644,12 +906,14 @@ async function sendMessage() {
     } else {
       const message = error instanceof Error ? error.message : '对话请求失败，请稍后重试。'
       chatError.value = message
+      lastFailedQuestion.value = question
       setMessage(assistantId, { content: `暂时无法完成分析：${message}`, loading: false })
     }
   } finally {
     if (requestEpoch !== conversationEpoch) return
     streaming.value = false
-    stopLoadingCarousel()
+    stopLoadingStages()
+    cancelPendingDelta()
     abortController = null
     archiveCurrentConversation()
     void loadServerHistory()
@@ -742,22 +1006,147 @@ async function selectFiles(event: Event) {
   input.value = ''
   attachmentNotice.value = ''
   for (const file of selected) {
-    const attachment: UploadedAttachment = { localId: createId('attachment'), name: file.name, status: 'uploading', kind: isImageFile(file) ? 'image' : 'file' }
-    if (attachment.kind === 'file') {
-      attachmentNotice.value = '文档附件暂不支持对话分析，仅图片附件会随消息发送。'
+    // 非图片附件上传前拦截：不占用后端存储，仅给出提示并允许移除。
+    if (!isImageFile(file)) {
+      attachmentNotice.value = '文档附件暂不支持对话分析，已拦截未上传；仅图片附件会随消息发送，可点击右上角移除。'
+      attachments.value.push({ localId: createId('attachment'), name: file.name, status: 'unsupported', kind: 'file' })
+      continue
     }
-    attachments.value.push(attachment)
-    try {
-      const form = new FormData()
-      form.append('file', file)
-      const record = asRow(await (api.uploadAttachment(form) as Promise<unknown>))
-      const backendId = rowText(record, ['id', 'attachmentId', 'fileId'], '')
-      const index = attachments.value.findIndex((item) => item.localId === attachment.localId)
-      if (index >= 0) attachments.value[index] = { ...attachments.value[index], backendId, imageUrl: attachmentImageUrl(record), status: backendId ? 'ready' : 'error' }
-    } catch {
-      const index = attachments.value.findIndex((item) => item.localId === attachment.localId)
-      if (index >= 0) attachments.value[index] = { ...attachments.value[index], status: 'error' }
+    await uploadImageFile(file)
+  }
+}
+
+/** 单个图片附件上传：文件选择、剪贴板粘贴、拍照三入口共用。*/
+async function uploadImageFile(file: File) {
+  const attachment: UploadedAttachment = { localId: createId('attachment'), name: file.name, status: 'uploading', kind: 'image' }
+  attachments.value.push(attachment)
+  try {
+    const form = new FormData()
+    form.append('file', file)
+    const record = asRow(await (api.uploadAttachment(form) as Promise<unknown>))
+    const backendId = rowText(record, ['id', 'attachmentId', 'fileId'], '')
+    const index = attachments.value.findIndex((item) => item.localId === attachment.localId)
+    if (index >= 0) attachments.value[index] = { ...attachments.value[index], backendId, imageUrl: attachmentImageUrl(record), status: backendId ? 'ready' : 'error' }
+  } catch {
+    const index = attachments.value.findIndex((item) => item.localId === attachment.localId)
+    if (index >= 0) attachments.value[index] = { ...attachments.value[index], status: 'error' }
+  }
+}
+
+/** 剪贴板粘贴图片（截图工具 Ctrl+V 直接上传），仅拦截图片，文本粘贴不受影响。*/
+function handlePaste(event: ClipboardEvent) {
+  if (streaming.value) return
+  const files = Array.from(event.clipboardData?.items || [])
+    .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+    .map((item) => item.getAsFile())
+    .filter((file): file is File => Boolean(file))
+  if (!files.length) return
+  event.preventDefault()
+  for (const file of files) void uploadImageFile(file)
+}
+
+function removeAttachment(localId: string) {
+  attachments.value = attachments.value.filter((item) => item.localId !== localId)
+  if (!attachments.value.length) attachmentNotice.value = ''
+}
+
+/** 当前设备未结工单（采纳目标候选）。*/
+const openRelatedOrders = computed(() => relatedOrders.value.filter((order) => !isClosedOrder(order)))
+
+function adoptOrderKey(order: DataRow) {
+  return rowText(order, ['id', 'workOrderId', 'code'], '')
+}
+
+/** 打开"采纳到工单"：引用工单优先作为目标，否则要求从未结工单中选择。*/
+function openAdoptDialog(message: CopilotMessage) {
+  adoptMessage.value = message
+  adoptRaw.value = false
+  adoptIncludeSources.value = true
+  adoptDraft.value = { cause: '', steps: '', materials: '', riskReminder: '' }
+  if (referencedOrder.value) {
+    adoptTargetOrderId.value = ''
+    adoptTargetOrder.value = referencedOrder.value
+    void loadAdoptDraft()
+  } else {
+    if (!openRelatedOrders.value.length) {
+      ElMessage.warning('当前设备没有进行中的工单，请先引用工单或到任务中心创建。')
+      adoptOpen.value = false
+      return
     }
+    adoptTargetOrderId.value = ''
+    adoptTargetOrder.value = null
+  }
+  adoptOpen.value = true
+}
+
+watch(adoptTargetOrderId, (value) => {
+  if (!value) return
+  const matched = openRelatedOrders.value.find((order) => adoptOrderKey(order) === value)
+  if (matched) adoptTargetOrder.value = matched
+})
+
+watch(adoptTargetOrder, (order, previous) => {
+  if (order && previous !== order && adoptOpen.value && !adoptGenerating.value) void loadAdoptDraft()
+})
+
+/** 调后端生成结构化回填草稿（基于回答
+ 引用证据，模型生成，可重新生成）。*/
+async function loadAdoptDraft() {
+  const target = adoptTargetOrder.value
+  const message = adoptMessage.value
+  if (!target || !message) return
+  adoptGenerating.value = true
+  try {
+    const response = await api.generateWorkOrderAdoptDraft(adoptOrderKey(target), {
+      content: message.content,
+      sources: message.references?.map((reference) => ({
+        title: reference.title,
+        page: reference.page,
+        sectionTitle: reference.subtitle
+      }))
+    })
+    adoptDraft.value = response.draft
+    adoptRaw.value = Boolean(response.raw)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '草稿生成失败，请稍后重试')
+  } finally {
+    adoptGenerating.value = false
+  }
+}
+
+/** 确认回填：结构化字段映射到工单既有字段（aiFaultCause/aiSteps/replaceMaterials/riskReminder/record）。*/
+async function submitAdopt() {
+  const target = adoptTargetOrder.value
+  const message = adoptMessage.value
+  if (!target || !message || adoptSubmitting.value) return
+  adoptSubmitting.value = true
+  try {
+    const notes: string[] = []
+    if (adoptDraft.value.cause.trim()) notes.push(`【故障原因】${adoptDraft.value.cause.trim()}`)
+    if (adoptDraft.value.steps.trim()) notes.push(`【处置措施】${adoptDraft.value.steps.trim()}`)
+    if (adoptDraft.value.materials.trim()) notes.push(`【更换耗材】${adoptDraft.value.materials.trim()}`)
+    if (adoptDraft.value.riskReminder.trim()) notes.push(`【风险提醒】${adoptDraft.value.riskReminder.trim()}`)
+    if (adoptIncludeSources.value && message.references?.length) {
+      notes.push(`【依据】${message.references.map((reference) => `【${reference.title}】${reference.page != null ? `第${reference.page}页` : ''}`).join('；')}`)
+    }
+    const payload: Record<string, unknown> = {
+      aiFaultCause: adoptDraft.value.cause.trim() || undefined,
+      replaceMaterials: adoptDraft.value.materials.trim() || undefined,
+      riskReminder: adoptDraft.value.riskReminder.trim() || undefined
+    }
+    const steps = adoptDraft.value.steps.trim()
+    if (steps) {
+      payload.aiSteps = steps.split('\n').map((line) => line.trim()).filter(Boolean)
+    }
+    if (notes.length) payload.record = notes.join('\n')
+    await api.updateWorkOrder(adoptOrderKey(target), payload as never)
+    message.adopted = true
+    adoptOpen.value = false
+    ElMessage.success(`已回填至工单 ${shortOrderCode(target)}`)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '回填失败，请稍后重试')
+  } finally {
+    adoptSubmitting.value = false
   }
 }
 
@@ -818,8 +1207,21 @@ async function loadServerHistory() {
   try {
     const serverRows = rows(await api.listChatSessions() as unknown)
     if (requestEpoch !== historyRequestEpoch) return
-    const records = serverRows.map(historyRecordFromServer).filter((record): record is HistoryRecord => Boolean(record))
-    historyRecords.value = records
+    const localRecords = historyRecords.value
+    // 服务端会话详情不含消息正文：本地已有同 ID 快照时保留其消息，避免离线缓存被空消息覆盖；
+    // 仅存在于本地（离线归档）的会话继续保留，作为离线兜底。
+    const merged = serverRows
+      .map(historyRecordFromServer)
+      .filter((record): record is HistoryRecord => Boolean(record))
+      .map((record) => {
+        const local = localRecords.find((item) => item.id === record.id)
+        if (local && local.messages.length && !record.messages.length) {
+          return { ...record, messages: local.messages }
+        }
+        return record
+      })
+    const localOnly = localRecords.filter((item) => !merged.some((record) => record.id === item.id))
+    historyRecords.value = [...merged, ...localOnly].slice(0, 12)
   } catch {
     // API unavailable: keep the localStorage history as an offline fallback.
   }
@@ -893,15 +1295,31 @@ async function restoreConversation(record: HistoryRecord) {
     try {
       const detail = asRow(await api.getChatSession(record.id) as unknown)
       const remoteMessages = detail && Array.isArray(detail.messages) ? detail.messages : []
+      // 服务端消息不含引用/图片/反馈元数据（chat_message 未持久化）；
+      // 本地归档快照是完整副本，按 messageId 匹配后合并，避免恢复后引用条与图片丢失。
+      const localMessages = record.messages
       restoredMessages = remoteMessages.map((message) => {
         const row = message as DataRow
         const role = rowText(row, ['role'], 'assistant') as MessageRole
-        return {
-          id: rowText(row, ['messageId', 'id'], createId(role)),
+        const id = rowText(row, ['messageId', 'id'], '')
+        const base = {
+          id: id || createId(role),
           role: role === 'user' || role === 'system' ? role : 'assistant',
           content: rowText(row, ['content'], ''),
           time: rowText(row, ['createdAt'], '')
         } as CopilotMessage
+        if (!id) return base
+        const local = localMessages.find((item) => item.backendMessageId === id || item.id === id)
+        if (local && (local.references?.length || local.imageUrls?.length || local.question || local.feedback)) {
+          return {
+            ...base,
+            references: local.references,
+            imageUrls: local.imageUrls,
+            question: local.question,
+            feedback: local.feedback
+          }
+        }
+        return base
       }).filter((message) => message.content)
     } catch {
       // Keep the local snapshot when a server session cannot be read.
@@ -991,7 +1409,24 @@ function onStorageChange(event: StorageEvent) {
 }
 
 watch(historyRecords, (value) => {
-  localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(value.slice(0, 12)))
+  const snapshot = value.slice(0, 12)
+  try {
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(snapshot))
+  } catch {
+    // 5MB 限额（长消息/base64 预览图可能撑爆）：降级只保留会话元信息，避免 QuotaExceededError 中断应用。
+    try {
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(
+        snapshot.map((record) => ({ ...record, messages: [] }))
+      ))
+    } catch {
+      // 完全超限时放弃本地缓存（离线兜底不可用，不阻断主流程）。
+    }
+  }
+}, { deep: true })
+
+// 消息变化后刷新引用条左右渐隐遮罩的初始状态（滚动事件之外的首帧状态）。
+watch(messages, () => {
+  void nextTick(refreshStripMasks)
 }, { deep: true })
 
 onMounted(() => {
@@ -1004,7 +1439,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   abortController?.abort()
-  stopLoadingCarousel()
+  stopLoadingStages()
+  cancelPendingDelta()
   window.removeEventListener('aifix:focus-copilot-input', focusInput)
   window.removeEventListener('aifix:reference-work-order', onReferenceWorkOrder)
   window.removeEventListener('storage', onStorageChange)
@@ -1057,7 +1493,6 @@ onBeforeUnmount(() => {
 .copilot-order-chip-remove:hover { background: oklch(0.9 0.03 250); color: oklch(0.5 0.16 25); }
 .copilot-context-label { color: oklch(0.55 0.025 250); }
 .copilot-context-device { max-width: 190px; overflow: hidden; color: oklch(0.32 0.035 255); font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
-.copilot-context-divider { width: 1px; height: 15px; background: oklch(0.84 0.015 250); }
 .copilot-chat-stream { flex: 1 1 auto; overflow-y: auto; padding: 10px 22px 26px; scroll-behavior: smooth; }
 .copilot-assistant-turn { margin-bottom: 24px; }
 .copilot-turn-label { display: flex; align-items: center; gap: 9px; margin: 0 0 9px 4px; color: oklch(0.44 0.025 250); font-size: 12px; }
@@ -1094,20 +1529,127 @@ onBeforeUnmount(() => {
 .copilot-welcome-device-select > i { position: absolute; right: 12px; color: oklch(0.58 0.02 250); font-size: 10px; pointer-events: none; }
 .copilot-user-turn { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; margin: 0 0 24px; }
 .copilot-user-turn > span { margin-right: 4px; color: oklch(0.59 0.02 250); font-size: 11px; font-weight: 700; }
-.copilot-user-turn > div { max-width: 88%; border-radius: 18px 5px 18px 18px; background: oklch(0.57 0.21 263); padding: 12px 16px; color: oklch(0.98 0.01 260); font-size: 13px; line-height: 1.65; box-shadow: 0 4px 10px oklch(0.5 0.17 263 / 0.16); }
-.copilot-source-strip { display: flex; gap: 9px; overflow-x: auto; margin: -2px 0 14px; border-bottom: 1px solid oklch(0.93 0.009 250); padding: 0 0 13px; }
-.copilot-source-strip button { display: flex; min-width: 160px; max-width: 205px; align-items: flex-start; gap: 9px; border: 1px solid oklch(0.89 0.015 250); border-radius: 10px; background: oklch(0.975 0.007 250); padding: 10px; text-align: left; cursor: pointer; }
-.copilot-source-strip button:hover, .copilot-source-strip button:focus-visible { border-color: oklch(0.73 0.09 260); background: oklch(0.96 0.025 255); outline: none; }
-.copilot-source-strip button > i { margin-top: 2px; color: oklch(0.57 0.2 265); font-size: 14px; }
-.copilot-source-strip button > i.fa-file-pdf { color: oklch(0.58 0.19 28); }
-.copilot-source-strip button span { min-width: 0; }
+.copilot-user-bubble { max-width: 88%; border-radius: 18px 5px 18px 18px; background: oklch(0.57 0.21 263); padding: 12px 16px; color: oklch(0.98 0.01 260); font-size: 13px; line-height: 1.65; box-shadow: 0 4px 10px oklch(0.5 0.17 263 / 0.16); }
+.copilot-user-bubble > div:last-child { margin: 0; }
+.copilot-user-images { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.copilot-user-images :deep(.el-image) { width: 76px; height: 76px; border-radius: 8px; overflow: hidden; cursor: zoom-in; box-shadow: 0 2px 6px oklch(0 0 0 / .2); }
+.copilot-user-images :deep(.el-image__inner) { object-fit: cover; }
+.copilot-source-strip {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin: 0 0 12px;
+  padding: 4px 2px 10px;
+  border-bottom: 1px dashed oklch(0.92 0.01 250);
+  scrollbar-width: none;
+}
+.copilot-source-strip::-webkit-scrollbar { display: none; }
+.copilot-source-strip::before, .copilot-source-strip::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 10px;
+  z-index: 1;
+  width: 22px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .18s ease;
+}
+.copilot-source-strip::before { left: 0; background: linear-gradient(to right, oklch(0.995 0.004 250 / .94), transparent); }
+.copilot-source-strip::after { right: 0; background: linear-gradient(to left, oklch(0.995 0.004 250 / .94), transparent); }
+.copilot-source-strip.can-scroll-left::before { opacity: 1; }
+.copilot-source-strip.can-scroll-right::after { opacity: 1; }
+.copilot-source-strip.is-single > button { min-width: 0; max-width: none; flex: 1; }
+.copilot-source-strip button {
+  display: flex;
+  min-width: 150px;
+  max-width: 200px;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid oklch(0.9 0.015 250);
+  border-radius: 8px;
+  background: oklch(0.99 0.005 250);
+  padding: 6px 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: transform .2s cubic-bezier(.16, 1, .3, 1), border-color .2s ease, box-shadow .2s ease, background .2s ease;
+  box-shadow: 0 1px 3px oklch(0 0 0 / .03);
+}
+.copilot-source-strip button:hover, .copilot-source-strip button:focus-visible {
+  border-color: oklch(0.72 0.1 260);
+  background: #fff;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px oklch(0.5 0.15 260 / .08);
+  outline: none;
+}
+.copilot-source-strip button > i {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: oklch(0.94 0.03 260);
+  color: oklch(0.52 0.18 265);
+  font-size: 12px;
+}
+.copilot-source-strip button > i.fa-file-pdf { background: oklch(0.95 0.04 25); color: oklch(0.58 0.19 28); }
+.copilot-source-strip button > i.fa-table { background: oklch(0.94 0.05 100); color: oklch(0.52 0.15 105); }
+.copilot-source-strip button > span { min-width: 0; }
+.copilot-source-strip .copilot-ref-index {
+  display: inline-flex;
+  width: 17px;
+  height: 17px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  background: oklch(0.57 0.21 263);
+  color: oklch(0.98 0.01 260);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
 .copilot-source-strip strong, .copilot-source-strip small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .copilot-source-strip strong { color: oklch(0.32 0.03 255); font-size: 12px; }
 .copilot-source-strip small { margin-top: 4px; color: oklch(0.58 0.02 250); font-size: 10px; }
+.copilot-source-strip .copilot-ref-page-badge {
+  flex: 0 0 auto;
+  margin-left: auto;
+  border-radius: 999px;
+  background: oklch(0.945 0.014 250);
+  padding: 2px 7px;
+  color: oklch(0.5 0.03 255);
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+}
 .copilot-answer { color: oklch(0.35 0.03 255) !important; font-size: 13px !important; line-height: 1.8 !important; word-break: break-word; }
 .copilot-answer :deep(p) { margin: 0 0 10px; }
 .copilot-answer :deep(p:last-child) { margin-bottom: 0; }
 .copilot-answer :deep(pre) { overflow-x: auto; margin: 10px 0; border-radius: 8px; background: oklch(0.16 0.02 250); padding: 12px; color: oklch(0.92 0.01 250); font-size: 12px; line-height: 1.6; white-space: pre; }
+.copilot-answer :deep(pre.copilot-pre) { position: relative; }
+.copilot-answer :deep(pre.copilot-pre > .copilot-code-copy) {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: oklch(0.28 0.03 250 / .9);
+  color: oklch(0.85 0.02 250);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.copilot-answer :deep(pre.copilot-pre > .copilot-code-copy:hover) { background: oklch(0.57 0.21 263); color: #fff; }
 .copilot-answer :deep(code) { border-radius: 4px; background: oklch(0.93 0.012 250); padding: 1.5px 5px; font-family: ui-monospace, SFMono-Regular, Consolas, 'Courier New', monospace; font-size: 0.92em; }
 .copilot-answer :deep(pre code) { background: transparent; padding: 0; color: inherit; font-size: 12px; }
 .copilot-answer :deep(ul), .copilot-answer :deep(ol) { margin: 8px 0 10px; padding-left: 22px; }
@@ -1118,6 +1660,31 @@ onBeforeUnmount(() => {
 .copilot-answer :deep(h1), .copilot-answer :deep(h2), .copilot-answer :deep(h3), .copilot-answer :deep(h4) { margin: 12px 0 8px; color: oklch(0.3 0.035 255); line-height: 1.45; }
 .copilot-answer :deep(h1) { font-size: 15px; }.copilot-answer :deep(h2) { font-size: 14.5px; }.copilot-answer :deep(h3) { font-size: 14px; }.copilot-answer :deep(h4) { font-size: 13.5px; }
 .copilot-answer :deep(a) { color: oklch(0.5 0.16 262); text-decoration: underline; }
+.copilot-answer :deep(sup.copilot-citation) {
+  display: inline-flex;
+  position: relative;
+  top: -4px;
+  min-width: 15px;
+  height: 15px;
+  align-items: center;
+  justify-content: center;
+  margin: 0 1px;
+  border-radius: 4px;
+  background: oklch(0.93 0.04 260);
+  padding: 0 3px;
+  color: oklch(0.5 0.17 262);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  vertical-align: baseline;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, transform .15s ease;
+}
+.copilot-answer :deep(sup.copilot-citation:hover), .copilot-answer :deep(sup.copilot-citation:focus-visible) {
+  background: oklch(0.57 0.21 263);
+  color: oklch(0.98 0.01 260);
+  transform: translateY(-1px);
+}
 .copilot-answer :deep(table) { margin: 10px 0; border-collapse: collapse; font-size: 12px; }
 .copilot-answer :deep(th), .copilot-answer :deep(td) { border: 1px solid oklch(0.88 0.015 250); padding: 6px 10px; text-align: left; }
 .copilot-answer :deep(th) { background: oklch(0.955 0.015 250); }
@@ -1131,6 +1698,16 @@ onBeforeUnmount(() => {
 .copilot-answer-actions button:disabled { cursor: not-allowed; opacity: .45; }
 .copilot-answer-actions button:disabled:hover { color: oklch(0.54 0.04 255); }
 .copilot-answer-actions button.is-submitted { color: oklch(0.55 0.15 262); }
+.copilot-answer-actions .copilot-adopt-button { color: oklch(0.5 0.16 262); font-weight: 700; }
+.copilot-answer-actions .copilot-adopt-button:hover { color: oklch(0.4 0.17 263); }
+.copilot-answer-actions .copilot-adopt-button.is-adopted { color: oklch(0.52 0.15 155); }
+.copilot-adopt-body :global(.copilot-adopt-order-pick) { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.copilot-adopt-body :global(.copilot-adopt-order-pick > label) { flex: 0 0 auto; color: oklch(0.45 0.03 255); font-size: 12px; font-weight: 700; }
+.copilot-adopt-order-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid oklch(0.82 0.04 260); border-radius: 999px; background: oklch(0.955 0.02 260); padding: 5px 12px; color: oklch(0.46 0.15 262); font-size: 12px; font-weight: 800; }
+.copilot-adopt-body :global(.copilot-adopt-section) { margin-bottom: 12px; }
+.copilot-adopt-body :global(.copilot-adopt-head) { margin-bottom: 6px; color: oklch(0.4 0.035 255); font-size: 12px; font-weight: 800; }
+.copilot-adopt-raw-tip { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; color: oklch(0.55 0.1 60); font-size: 11px; }
+.copilot-adopt-raw-tip i { color: oklch(0.58 0.14 70); }
 .copilot-feedback-body { padding: 2px 0; }
 .copilot-feedback-body :global(.copilot-feedback-tip) { margin: 0 0 10px; color: oklch(0.45 0.03 255); font-size: 12.5px; line-height: 1.6; }
 .copilot-feedback-body :global(.copilot-feedback-types) { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 14px; }
@@ -1139,9 +1716,32 @@ onBeforeUnmount(() => {
 .copilot-quick-actions { display: flex; gap: 8px; margin-bottom: 11px; overflow-x: auto; }
 .copilot-quick-actions button { flex: 0 0 auto; border: 1px solid oklch(0.87 0.018 250); border-radius: 999px; background: oklch(0.995 0.004 250); padding: 7px 12px; color: oklch(0.4 0.035 255); font-size: 11px; font-weight: 700; cursor: pointer; }
 .copilot-quick-actions button:hover, .copilot-quick-actions button:focus-visible { border-color: oklch(0.72 0.08 260); color: oklch(0.48 0.17 263); outline: none; }
-.copilot-attachments { display: flex; gap: 7px; overflow-x: auto; margin-bottom: 9px; }
-.copilot-attachments button { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; min-width: 150px; border: 1px solid oklch(0.88 0.02 250); border-radius: 8px; background: oklch(0.975 0.009 250); padding: 7px 9px; text-align: left; }
-.copilot-attachments i { grid-row: span 2; align-self: center; color: oklch(0.56 0.17 263); }.copilot-attachments span, .copilot-attachments small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.copilot-attachments span { color: oklch(0.38 0.03 255); font-size: 10px; }.copilot-attachments small { color: oklch(0.62 0.02 250); font-size: 9px; }
+.copilot-attachments { display: flex; align-items: flex-start; gap: 7px; overflow-x: auto; margin-bottom: 9px; }
+.copilot-attachment-chip { position: relative; display: inline-flex; flex: 0 0 auto; }
+.copilot-attachment-chip > button { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; min-width: 150px; border: 1px solid oklch(0.88 0.02 250); border-radius: 8px; background: oklch(0.975 0.009 250); padding: 7px 24px 7px 9px; text-align: left; }
+.copilot-attachment-chip > button:disabled { cursor: default; }
+.copilot-attachment-chip > button i { grid-row: span 2; align-self: center; color: oklch(0.56 0.17 263); }
+.copilot-attachment-chip > button i.fa-file-circle-xmark { color: oklch(0.6 0.06 60); }
+.copilot-attachment-chip > button span, .copilot-attachment-chip > button small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copilot-attachment-chip > button span { color: oklch(0.38 0.03 255); font-size: 10px; }
+.copilot-attachment-chip > button small { color: oklch(0.62 0.02 250); font-size: 9px; }
+.copilot-attachment-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: inline-flex;
+  width: 17px;
+  height: 17px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: oklch(0.91 0.02 250);
+  color: oklch(0.55 0.03 255);
+  font-size: 9px;
+  cursor: pointer;
+}
+.copilot-attachment-remove:hover { background: oklch(0.87 0.04 25); color: oklch(0.5 0.18 25); }
 .copilot-attachment-notice { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 9px; color: oklch(0.5 0.05 60); font-size: 10.5px; line-height: 1.5; }
 .copilot-attachment-notice i { margin-top: 1px; color: oklch(0.58 0.14 70); font-size: 11px; }
 .copilot-input-shell { border: 1px solid oklch(0.84 0.02 250); border-radius: 14px; background: oklch(0.98 0.006 250); transition: border-color .18s ease, box-shadow .18s ease, background .18s ease; }
@@ -1151,8 +1751,10 @@ onBeforeUnmount(() => {
 .copilot-input-shell textarea::placeholder { color: oklch(0.67 0.02 250); }
 .copilot-input-actions { display: flex; align-items: center; justify-content: space-between; padding: 5px 9px 9px; }
 .copilot-file-input { display: none; }
-.copilot-attach-button, .copilot-send-button { display: inline-flex; width: 36px; height: 36px; align-items: center; justify-content: center; border: 0; border-radius: 9px; cursor: pointer; }
-.copilot-attach-button { background: transparent; color: oklch(0.62 0.025 250); font-size: 17px; }.copilot-attach-button:hover:not(:disabled) { background: oklch(0.94 0.02 255); color: oklch(0.52 0.17 263); }
+.copilot-attach-button, .copilot-send-button, .copilot-camera-button { display: inline-flex; width: 36px; height: 36px; align-items: center; justify-content: center; border: 0; border-radius: 9px; cursor: pointer; }
+.copilot-attach-button, .copilot-camera-button { background: transparent; color: oklch(0.62 0.025 250); font-size: 17px; }
+.copilot-attach-button:hover:not(:disabled), .copilot-camera-button:hover:not(:disabled) { background: oklch(0.94 0.02 255); color: oklch(0.52 0.17 263); }
+.copilot-camera-button { font-size: 15px; }
 .copilot-send-button { background: oklch(0.57 0.21 263); color: oklch(0.98 0.01 260); font-size: 15px; box-shadow: 0 4px 9px oklch(0.5 0.17 263 / 0.17); }.copilot-send-button:hover:not(:disabled) { background: oklch(0.51 0.21 263); }.copilot-send-button:disabled { cursor: not-allowed; opacity: .42; box-shadow: none; }
 .copilot-history { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; background: oklch(0.995 0.004 250); box-shadow: -7px 0 20px oklch(0.35 0.03 250 / 0.1); }
 .copilot-history > header { display: flex; min-height: 72px; align-items: center; justify-content: space-between; border-bottom: 1px solid oklch(0.91 0.01 250); padding: 13px 18px; }
@@ -1162,5 +1764,5 @@ onBeforeUnmount(() => {
 .copilot-drawer-enter-active, .copilot-drawer-leave-active { transition: transform .22s cubic-bezier(.16, 1, .3, 1), opacity .18s ease; }.copilot-drawer-enter-from, .copilot-drawer-leave-to { opacity: 0; transform: translateX(100%); }
 @keyframes copilotPulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .copilot-thinking span, .copilot-drawer-enter-active, .copilot-drawer-leave-active { animation: none; transition: none; }.copilot-chat-stream { scroll-behavior: auto; } }
-@media (max-width: 1180px) { .copilot-shell { width: 420px; }.copilot-context-pill select { max-width: 150px; } }
+@media (max-width: 1180px) { .copilot-shell { width: 420px; }.copilot-welcome-device-select select { max-width: 150px; } }
 </style>
