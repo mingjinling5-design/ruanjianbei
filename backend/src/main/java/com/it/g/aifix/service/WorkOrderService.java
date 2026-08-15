@@ -45,6 +45,10 @@ public class WorkOrderService {
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final long SUMMARY_MODEL_TIMEOUT_SECONDS = 30L;
     private static final int MAX_BATCH_SIZE = 500;
+    /** 文本步骤高风险关键词（LOTO 门禁）：命中任一即视为高风险 SOP 步骤。 */
+    private static final List<String> HIGH_RISK_KEYWORDS = List.of(
+            "停机", "断电", "挂牌", "上锁", "LOTO", "锁闭", "高压", "登高", "受限空间", "动火", "吊装", "带电"
+    );
 
     private final WorkOrderMapper workOrderMapper;
     private final DeviceMapper deviceMapper;
@@ -398,7 +402,12 @@ public class WorkOrderService {
                 1. 只允许使用检修建议与引用证据中的内容，不得编造参数、步骤、材料或结论。
                 2. 输出严格的 JSON 对象（不要 Markdown 代码块，不要任何解释文字），字段：
                    - "cause": 故障根本原因分析（结论式，1-3 句）
-                   - "steps": 排查与处置措施（编号步骤，直接可执行）
+                   - "steps": 排查与处置步骤数组（可为空数组），每个元素为对象：
+                     - "title": 步骤标题
+                     - "content": 步骤执行说明（1-2 句，含安全与测量要求）
+                     - "risk": 风险等级（高/中/低）；涉及停机断电、挂牌上锁、高压、登高、受限空间等作业必须为"高"
+                     - "required": 是否必填（boolean，安全类步骤必须为 true）
+                     - "safetyChecks": 安全确认项数组（高风险步骤必须包含，如 ["设备已停机","主电源已断开"]，其余为空数组）
                    - "materials": 更换配件与耗材建议（没有则空字符串）
                    - "riskReminder": 安全风险提醒（没有则空字符串）
                 3. 引用证据中的内容可在字段内标注来源编号（如 [1]），编号必须来自引用证据列表。
@@ -435,10 +444,10 @@ public class WorkOrderService {
             });
             Map<String, Object> draft = new LinkedHashMap<>();
             draft.put("cause", text(parsed, "cause", ""));
-            draft.put("steps", text(parsed, "steps", ""));
+            draft.put("steps", normalizeAdoptDraftSteps(parsed.get("steps")));
             draft.put("materials", text(parsed, "materials", ""));
             draft.put("riskReminder", text(parsed, "riskReminder", ""));
-            if (text(parsed, "steps", "").isBlank() && text(parsed, "cause", "").isBlank()) {
+            if (isEmptyDraftSteps(parsed.get("steps")) && text(parsed, "cause", "").isBlank()) {
                 return null;
             }
             return draft;
@@ -446,6 +455,43 @@ public class WorkOrderService {
             log.warn("采纳草案 JSON 解析失败: {}", exception.getClass().getSimpleName());
             return null;
         }
+    }
+
+    /** 兼容旧版字符串步骤与新版结构化步骤数组：字符串原样保留，数组归一化为结构化步骤对象。 */
+    private Object normalizeAdoptDraftSteps(Object stepsValue) {
+        if (stepsValue instanceof String stepText) {
+            return stepText.isBlank() ? "" : stepText;
+        }
+        if (!(stepsValue instanceof List<?> stepList)) {
+            return "";
+        }
+        List<Map<String, Object>> normalized = new ArrayList<>();
+        for (Object item : stepList) {
+            Map<String, Object> step = item instanceof Map<?, ?> map
+                    ? mapValue(map)
+                    : new LinkedHashMap<>(Map.of("title", String.valueOf(item)));
+            String title = text(step, "title", "");
+            if (title.isBlank()) {
+                continue;
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("id", text(step, "id", "step-" + (normalized.size() + 1)));
+            out.put("title", title);
+            out.put("content", text(step, "content", ""));
+            out.put("risk", text(step, "risk", "中"));
+            Object required = step.get("required");
+            out.put("required", required == null || Boolean.TRUE.equals(required));
+            out.put("safetyChecks", step.get("safetyChecks") instanceof List<?> checks ? checks : List.of());
+            out.put("measurementFields", step.get("measurementFields") instanceof List<?> fields ? fields : List.of());
+            normalized.add(out);
+        }
+        return normalized;
+    }
+
+    private boolean isEmptyDraftSteps(Object stepsValue) {
+        if (stepsValue == null) return true;
+        if (stepsValue instanceof String stepText) return stepText.isBlank();
+        return !(stepsValue instanceof List<?> stepList) || stepList.isEmpty();
     }
 
     private Map<String, Object> fallbackAdoptDraft(String content) {
@@ -955,12 +1001,28 @@ public class WorkOrderService {
     private boolean containsHighRiskStep(Object rawSteps) {
         if (!(rawSteps instanceof List<?> steps)) return false;
         for (Object rawStep : steps) {
+            if (rawStep instanceof String stepText) {
+                if (isHighRiskStepText(stepText)) return true;
+                continue;
+            }
             if (!(rawStep instanceof Map<?, ?> step)) continue;
             Object risk = step.containsKey("risk") ? step.get("risk") : step.get("riskLevel");
             String normalized = risk == null ? "" : String.valueOf(risk).strip().toUpperCase(Locale.ROOT);
             if ("高".equals(normalized) || "HIGH".equals(normalized)) return true;
+            // 结构化但未标注风险字段的步骤（如 Chat 采纳回填的简单包装对象）：
+            // 按标题与内容文本做关键词兜底，避免漏掉 LOTO 门禁。
+            String stepText = String.valueOf(step.get("title")) + " "
+                    + String.valueOf(step.get("content"));
+            if (isHighRiskStepText(stepText)) return true;
         }
         return false;
+    }
+
+    /** 文本形式步骤的高风险关键词识别：停机断电、挂牌上锁、高压、登高、受限空间等作业必须走 LOTO 许可门禁。 */
+    private boolean isHighRiskStepText(String text) {
+        if (text == null || text.isBlank()) return false;
+        String upper = text.toUpperCase(Locale.ROOT);
+        return HIGH_RISK_KEYWORDS.stream().anyMatch(upper::contains);
     }
 
     private boolean isAdministratorOrReviewer(AuthPrincipal principal) {

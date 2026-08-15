@@ -816,7 +816,10 @@ const workOrderClosed = computed(() => {
 function openEmbeddedWorkOrder(order: DataRow) {
   const id = entityId(order, ['id', 'workOrderNo', 'code'])
   if (!id) return
-  workOrderEmbedUrl.value = `/user/workorder-detail?id=${encodeURIComponent(id)}`
+  const conversationId = localStorage.getItem('aifix-chat-conversation-id') || ''
+  const params = new URLSearchParams({ id: String(id) })
+  if (conversationId) params.set('conversationId', conversationId)
+  workOrderEmbedUrl.value = `/user/workorder-detail?${params.toString()}`
   workOrderEmbedded.value = true
 }
 
@@ -897,9 +900,39 @@ function handleWorkspaceRoute(event: Event) {
 function handleEmbeddedRouteMessage(event: MessageEvent) {
   if (event.source === window || event.origin !== window.location.origin) return
   const payload = event.data
-  if (!payload || typeof payload !== 'object' || (payload as { type?: string }).type !== 'aifix:open-workbench-route') return
-  const route = (payload as { route?: unknown }).route
-  if (typeof route === 'string' && route) openRoute(route)
+  if (!payload || typeof payload !== 'object' || typeof (payload as { type?: string }).type !== 'string') return
+  if ((payload as { type?: string }).type === 'aifix:open-workbench-route') {
+    const route = (payload as { route?: unknown }).route
+    if (typeof route === 'string' && route) openRoute(route)
+    return
+  }
+  // 嵌入的工单详情页完成写操作后通知工作台刷新摘要与详情标签页。
+  if ((payload as { type?: string }).type === 'aifix:work-order-updated') {
+    void refreshOnWorkOrderUpdated((payload as { workOrderId?: unknown }).workOrderId)
+  }
+}
+
+/** 工单更新后的即时刷新：概览摘要 + 若当前标签页是该工单则重读详情（嵌入态 iframe 由详情页自身监听刷新，不重建 iframe）。 */
+function refreshOnWorkOrderUpdated(rawId: unknown) {
+  const workOrderId = rawId == null ? '' : String(rawId)
+  if (activeTab.value.kind === 'overview') {
+    void loadOverview()
+    return
+  }
+  if (activeTab.value.kind === 'workorder' && workOrderId && String(activeTab.value.entityId) === workOrderId) {
+    if (workOrderEmbedded.value) {
+      void loadOverview()
+      return
+    }
+    void loadActiveTab()
+    return
+  }
+  void loadOverview()
+}
+
+function handleWorkOrderUpdatedEvent(event: Event) {
+  const detail = (event as CustomEvent<{ workOrderId?: string }>).detail
+  void refreshOnWorkOrderUpdated(detail?.workOrderId)
 }
 
 function handleLegacyDocumentLink(event: MouseEvent) {
@@ -921,6 +954,7 @@ watch(carouselOrders, (orders) => {
 onMounted(() => {
   window.addEventListener('aifix:open-workbench-tab', handleWorkspaceRoute)
   window.addEventListener('message', handleEmbeddedRouteMessage)
+  window.addEventListener('aifix:work-order-updated', handleWorkOrderUpdatedEvent)
   document.addEventListener('click', handleLegacyDocumentLink, true)
   void loadOverview()
 })
@@ -934,6 +968,7 @@ useAutoRefresh(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener('aifix:open-workbench-tab', handleWorkspaceRoute)
   window.removeEventListener('message', handleEmbeddedRouteMessage)
+  window.removeEventListener('aifix:work-order-updated', handleWorkOrderUpdatedEvent)
   document.removeEventListener('click', handleLegacyDocumentLink, true)
   if (documentPreviewUrl.value) URL.revokeObjectURL(documentPreviewUrl.value.split('#')[0])
 })

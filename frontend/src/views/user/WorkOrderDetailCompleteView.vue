@@ -960,6 +960,8 @@ const route = useRoute()
 const router = useRouter()
 const isEmbedded = window.self !== window.top
 const orderId = computed(() => String(route.query.id || ''))
+/** 工作台 Chat 会话透传：详情页 AI 开工规划与 Chat 共用同一 conversationId，形成统一审计链路。 */
+const embedConversationId = computed(() => String(route.query.conversationId || ''))
 
 const loading = ref(false)
 const loadError = ref('')
@@ -1245,10 +1247,26 @@ async function updateStatus(nextStatus: string, extraPayload: DataRow = {}) {
     if (order.value) {
       order.value = { ...order.value, ...serverOrder }
     }
+    notifyWorkOrderUpdated()
     return true
   } catch (error) {
     ElMessage.error((error as Error)?.message || '状态更新失败')
     return false
+  }
+}
+
+/** 工单已更新：嵌入态通知父窗口（工作台摘要/详情标签页刷新），顶层窗口走 CustomEvent。 */
+function notifyWorkOrderUpdated() {
+  const payload = {
+    type: 'aifix:work-order-updated',
+    workOrderId: orderId.value,
+    workOrderNo: String(order.value?.code || orderId.value || ''),
+    updatedAt: Date.now()
+  }
+  if (isEmbedded) {
+    parent?.postMessage?.(payload, '*')
+  } else {
+    window.dispatchEvent(new CustomEvent('aifix:work-order-updated', { detail: payload }))
   }
 }
 
@@ -1762,8 +1780,24 @@ const sopPhase = computed(() => {
   return 'empty'
 })
 
-/** 后端工单字段 / Agent 输出 → 前端步骤模型 */
-function toSopStep(step: DataRow): SopStep {
+/** 后端工单字段 / Agent 输出 → 前端步骤模型（兼容旧版字符串步骤：Chat 采纳早期写入的编号文本行） */
+function toSopStep(step: DataRow | string): SopStep {
+  if (typeof step === 'string') {
+    return {
+      id: `step-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: step.trim() || '未命名步骤',
+      content: '',
+      risk: '',
+      required: false,
+      safetyChecks: [],
+      measurementFields: [],
+      completed: false,
+      safetyConfirmed: false,
+      safetyChecksDone: {},
+      note: '',
+      measurements: {}
+    }
+  }
   return {
     id: text(step.id, `step-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`),
     title: text(step.title, '未命名步骤'),
@@ -2439,7 +2473,14 @@ async function runAgent() {
         deviceId: current.deviceId ? Number(current.deviceId) : undefined,
         deviceModel: current.type || undefined,
         inspectionLevel: 'A',
-        metadata: { workOrderId: current.id, source: 'work-order-detail', constraintQuery: current.fault }
+        conversationId: embedConversationId.value || undefined,
+        metadata: {
+          workOrderId: current.id,
+          source: 'work-order-detail',
+          mode: 'draft',
+          constraintQuery: current.fault,
+          conversationId: embedConversationId.value || ''
+        }
       },
       {
         onStepStarted: (event) => {
@@ -2532,11 +2573,49 @@ watch(() => route.fullPath, () => {
   void loadAll()
 })
 
+/** 外部工单更新事件（工作台 Chat 采纳 / 其他窗口更新）：命中当前工单时防抖刷新，消除短时数据不一致。 */
+function handleExternalWorkOrderUpdated(workOrderId?: string) {
+  if (!workOrderId || !orderId.value) return
+  if (String(workOrderId) !== orderId.value) return
+  if (workOrderReloadTimer) {
+    window.clearTimeout(workOrderReloadTimer)
+  }
+  workOrderReloadTimer = window.setTimeout(() => {
+    workOrderReloadTimer = null
+    void loadAll()
+  }, 400)
+}
+
+let workOrderReloadTimer: number | null = null
+
+function handleWorkOrderUpdateMessage(event: MessageEvent) {
+  const payload = event.data
+  if (!payload || typeof payload !== 'object' || (payload as { type?: string }).type !== 'aifix:work-order-updated') return
+  handleExternalWorkOrderUpdated((payload as { workOrderId?: string }).workOrderId)
+}
+
+function handleWorkOrderUpdateStorage(event: StorageEvent) {
+  if (event.key !== 'aifix.work-order-updated' || !event.newValue) return
+  try {
+    const payload = JSON.parse(event.newValue) as { workOrderId?: string }
+    handleExternalWorkOrderUpdated(payload.workOrderId)
+  } catch {
+    /* 忽略解析失败 */
+  }
+}
+
 onMounted(() => {
   void loadAll()
+  window.addEventListener('message', handleWorkOrderUpdateMessage)
+  window.addEventListener('storage', handleWorkOrderUpdateStorage)
 })
 
 onBeforeUnmount(() => {
+  if (workOrderReloadTimer) {
+    window.clearTimeout(workOrderReloadTimer)
+  }
+  window.removeEventListener('message', handleWorkOrderUpdateMessage)
+  window.removeEventListener('storage', handleWorkOrderUpdateStorage)
   if (isEmbedded) parent?.postMessage?.({ type: 'aifix:workorder-detail-closed' }, '*')
 })
 </script>

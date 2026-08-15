@@ -233,7 +233,24 @@
         </div>
         <div class="copilot-adopt-section">
           <div class="copilot-adopt-head"><span>排查与处置措施</span></div>
-          <el-input v-model="adoptDraft.steps" type="textarea" :rows="6" placeholder="生成中…" />
+          <div v-if="Array.isArray(adoptDraft.steps) && adoptDraft.steps.length" class="copilot-adopt-steps">
+            <div v-for="(step, index) in adoptDraft.steps" :key="step.id || index" class="copilot-adopt-step">
+              <span class="copilot-adopt-step-index">{{ index + 1 }}</span>
+              <div class="copilot-adopt-step-main">
+                <div class="copilot-adopt-step-title">
+                  <span>{{ step.title }}</span>
+                  <em v-if="step.risk" :class="`is-${String(step.risk)}`">{{ step.risk }}</em>
+                  <i v-if="step.required" class="fa-solid fa-circle-check" aria-label="必填"></i>
+                </div>
+                <p v-if="step.content">{{ step.content }}</p>
+                <ul v-if="step.safetyChecks?.length" class="copilot-adopt-step-checks">
+                  <li v-for="check in step.safetyChecks" :key="check">{{ check }}</li>
+                </ul>
+              </div>
+            </div>
+            <p class="copilot-adopt-steps-tip"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>回填后将同步写入工单 SOP 步骤，可在工单详情页继续微调。</p>
+          </div>
+          <el-input v-else v-model="adoptStepsText" type="textarea" :rows="6" placeholder="生成中…" />
         </div>
         <div class="copilot-adopt-section">
           <div class="copilot-adopt-head"><span>更换配件与耗材</span></div>
@@ -418,6 +435,15 @@ const adoptMessage = ref<CopilotMessage | null>(null)
 const adoptTargetOrderId = ref('')
 const adoptTargetOrder = ref<DataRow | null>(null)
 const adoptDraft = ref<WorkOrderAdoptDraft>({ cause: '', steps: '', materials: '', riskReminder: '' })
+/** 步骤文本编辑视图：结构化步骤序列化为标题文本，便于人工整理。 */
+const adoptStepsText = computed({
+  get: () => (Array.isArray(adoptDraft.value.steps)
+    ? adoptDraft.value.steps.map((step) => String(step.title || '')).filter(Boolean).join('\n')
+    : adoptDraft.value.steps),
+  set: (value: string) => {
+    adoptDraft.value.steps = value
+  }
+})
 const adoptGenerating = ref(false)
 const adoptRaw = ref(false)
 const adoptSubmitting = ref(false)
@@ -1121,9 +1147,10 @@ async function submitAdopt() {
   if (!target || !message || adoptSubmitting.value) return
   adoptSubmitting.value = true
   try {
+    const stepsText = adoptStepsText.value.trim()
     const notes: string[] = []
     if (adoptDraft.value.cause.trim()) notes.push(`【故障原因】${adoptDraft.value.cause.trim()}`)
-    if (adoptDraft.value.steps.trim()) notes.push(`【处置措施】${adoptDraft.value.steps.trim()}`)
+    if (stepsText) notes.push(`【处置措施】${stepsText}`)
     if (adoptDraft.value.materials.trim()) notes.push(`【更换耗材】${adoptDraft.value.materials.trim()}`)
     if (adoptDraft.value.riskReminder.trim()) notes.push(`【风险提醒】${adoptDraft.value.riskReminder.trim()}`)
     if (adoptIncludeSources.value && message.references?.length) {
@@ -1134,19 +1161,62 @@ async function submitAdopt() {
       replaceMaterials: adoptDraft.value.materials.trim() || undefined,
       riskReminder: adoptDraft.value.riskReminder.trim() || undefined
     }
-    const steps = adoptDraft.value.steps.trim()
-    if (steps) {
-      payload.aiSteps = steps.split('\n').map((line) => line.trim()).filter(Boolean)
+    const steps = structuredAdoptSteps()
+    if (steps.length) {
+      // SOP 数据契约：aiSteps 必须是结构化步骤数组（含 risk/safetyChecks），详情页与 LOTO 门禁才能识别。
+      payload.aiSteps = steps
     }
     if (notes.length) payload.record = notes.join('\n')
     await api.updateWorkOrder(adoptOrderKey(target), payload as never)
     message.adopted = true
     adoptOpen.value = false
+    notifyWorkOrderUpdated(adoptOrderKey(target))
     ElMessage.success(`已回填至工单 ${shortOrderCode(target)}`)
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '回填失败，请稍后重试')
   } finally {
     adoptSubmitting.value = false
+  }
+}
+
+/** 采纳步骤统一为结构化 SopStep 数据契约；旧版文本行转换为带标题的结构化步骤。 */
+function structuredAdoptSteps() {
+  const steps = adoptDraft.value.steps
+  if (Array.isArray(steps)) {
+    return steps
+      .filter((step) => step && String(step.title || '').trim())
+      .map((step, index) => ({
+        id: String(step.id || `adopt-${Date.now()}-${index + 1}`),
+        title: String(step.title).trim(),
+        content: String(step.content || ''),
+        risk: String(step.risk || '中'),
+        required: step.required !== false,
+        safetyChecks: Array.isArray(step.safetyChecks) ? step.safetyChecks : [],
+        measurementFields: Array.isArray(step.measurementFields) ? step.measurementFields : []
+      }))
+  }
+  return String(steps || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line, index) => ({
+      id: `adopt-${Date.now()}-${index + 1}`,
+      title: line,
+      content: '',
+      risk: '',
+      required: true,
+      safetyChecks: []
+    }))
+}
+
+/** 工单已更新事件：同窗口 CustomEvent + localStorage 通道（跨 iframe 窗口）。 */
+function notifyWorkOrderUpdated(workOrderId: string) {
+  const payload = { type: 'aifix:work-order-updated', workOrderId, workOrderNo: workOrderId, updatedAt: Date.now() }
+  window.dispatchEvent(new CustomEvent('aifix:work-order-updated', { detail: payload }))
+  try {
+    localStorage.setItem('aifix.work-order-updated', JSON.stringify(payload))
+  } catch {
+    /* 忽略存储失败，同窗口事件已派发 */
   }
 }
 
@@ -1708,6 +1778,21 @@ onBeforeUnmount(() => {
 .copilot-adopt-body :global(.copilot-adopt-head) { margin-bottom: 6px; color: oklch(0.4 0.035 255); font-size: 12px; font-weight: 800; }
 .copilot-adopt-raw-tip { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; color: oklch(0.55 0.1 60); font-size: 11px; }
 .copilot-adopt-raw-tip i { color: oklch(0.58 0.14 70); }
+.copilot-adopt-steps { display: flex; max-height: 220px; flex-direction: column; gap: 6px; overflow-y: auto; border: 1px solid oklch(0.87 0.03 260); border-radius: 10px; background: oklch(0.975 0.01 260); padding: 8px; }
+.copilot-adopt-step { display: flex; gap: 8px; border: 1px solid oklch(0.9 0.025 260); border-radius: 8px; background: #fff; padding: 8px 10px; }
+.copilot-adopt-step-index { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: oklch(0.92 0.05 260); color: oklch(0.42 0.14 262); font-size: 11px; font-weight: 800; }
+.copilot-adopt-step-main { min-width: 0; flex: 1 1 auto; }
+.copilot-adopt-step-title { display: flex; align-items: center; gap: 6px; color: oklch(0.3 0.03 260); font-size: 12.5px; font-weight: 700; }
+.copilot-adopt-step-title em { flex: 0 0 auto; border-radius: 4px; padding: 1px 6px; font-size: 10px; font-style: normal; font-weight: 800; }
+.copilot-adopt-step-title em.is-高, .copilot-adopt-step-title em.is-HIGH { background: oklch(0.94 0.08 25); color: oklch(0.5 0.2 25); }
+.copilot-adopt-step-title em.is-中, .copilot-adopt-step-title em.is-MEDIUM { background: oklch(0.94 0.06 85); color: oklch(0.55 0.14 80); }
+.copilot-adopt-step-title em.is-低, .copilot-adopt-step-title em.is-LOW { background: oklch(0.94 0.05 160); color: oklch(0.5 0.12 160); }
+.copilot-adopt-step-title i { color: oklch(0.55 0.14 262); font-size: 11px; }
+.copilot-adopt-step-main p { margin: 3px 0 0; color: oklch(0.45 0.03 255); font-size: 12px; line-height: 1.55; white-space: pre-wrap; }
+.copilot-adopt-step-checks { display: flex; flex-wrap: wrap; gap: 4px; margin: 5px 0 0; padding: 0; list-style: none; }
+.copilot-adopt-step-checks li { border-radius: 999px; background: oklch(0.95 0.04 30); padding: 1px 8px; color: oklch(0.55 0.12 30); font-size: 10.5px; }
+.copilot-adopt-steps-tip { display: flex; align-items: center; gap: 5px; margin: 4px 2px 0; color: oklch(0.5 0.04 255); font-size: 11px; }
+.copilot-adopt-steps-tip i { color: oklch(0.55 0.14 262); }
 .copilot-feedback-body { padding: 2px 0; }
 .copilot-feedback-body :global(.copilot-feedback-tip) { margin: 0 0 10px; color: oklch(0.45 0.03 255); font-size: 12.5px; line-height: 1.6; }
 .copilot-feedback-body :global(.copilot-feedback-types) { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 14px; }

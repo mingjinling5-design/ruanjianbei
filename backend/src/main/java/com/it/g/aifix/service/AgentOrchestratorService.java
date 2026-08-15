@@ -319,6 +319,15 @@ public class AgentOrchestratorService {
     }
 
     private List<PlannedStep> fixedPlan(AgentRunCreateRequest request) {
+        if (isDraftOnlyMode(request)) {
+            // 草案模式（详情页 AI 开工规划）：只生成 SOP 草案，禁止 work_order_submit，避免误建新工单。
+            return List.of(
+                    new PlannedStep(1, "TOOL_CALL", KnowledgeSearchAgentTool.TOOL_NAME, knowledgeInput(request)),
+                    new PlannedStep(2, "TOOL_CALL", DeviceLookupAgentTool.TOOL_NAME, deviceInput(request)),
+                    new PlannedStep(3, "TOOL_CALL", SopLookupAgentTool.TOOL_NAME, sopInput(request, null)),
+                    new PlannedStep(4, "RESULT_SUMMARY", null, Map.of("source", "fixed_backend_plan_draft"))
+            );
+        }
         return List.of(
                 new PlannedStep(1, "TOOL_CALL", KnowledgeSearchAgentTool.TOOL_NAME, knowledgeInput(request)),
                 new PlannedStep(2, "TOOL_CALL", DeviceLookupAgentTool.TOOL_NAME, deviceInput(request)),
@@ -333,6 +342,9 @@ public class AgentOrchestratorService {
             String query = normalizedQuery(request);
             String deviceModel = firstNotBlank(request.deviceModel(), "");
             String planPrompt = renderPlanningPrompt(query, deviceModel);
+            if (isDraftOnlyMode(request)) {
+                planPrompt += "\n重要：本次为工单草案模式（仅为现有工单生成 SOP 检修草案），禁止选择 work_order_submit。";
+            }
             String llmResponse = languageModelService.chatWithoutTrace(planPrompt, ChatGenerationOptions.none());
             if (llmResponse == null || llmResponse.isBlank()) {
                 log.warn("动态规划返回空响应，降级为固定计划");
@@ -349,6 +361,16 @@ public class AgentOrchestratorService {
                 log.warn("动态规划未解析出有效工具步骤，降级为固定计划");
                 return fixedPlan(request);
             }
+            boolean draftOnly = isDraftOnlyMode(request);
+            if (draftOnly) {
+                // 草案模式：动态规划即使选择 work_order_submit 也强制剔除，只保留只读规划。
+                toolSteps = toolSteps.stream()
+                        .filter(step -> !WorkOrderSubmitAgentTool.TOOL_NAME.equals(step.toolName()))
+                        .toList();
+                if (toolSteps.isEmpty()) {
+                    return fixedPlan(request);
+                }
+            }
             List<PlannedStep> fullPlan = new ArrayList<>();
             int stepIndex = 1;
             boolean hasConfirmationTool = toolSteps.stream().anyMatch(step ->
@@ -359,7 +381,7 @@ public class AgentOrchestratorService {
                 }
                 fullPlan.add(new PlannedStep(stepIndex++, step.stepType(), step.toolName(), step.request()));
             }
-            if (hasConfirmationTool) {
+            if (hasConfirmationTool && !draftOnly) {
                 fullPlan.add(new PlannedStep(stepIndex++, "RESULT_SUMMARY", null, Map.of("source", "dynamic_llm_plan")));
                 fullPlan.add(new PlannedStep(stepIndex, "TOOL_CALL", WorkOrderSubmitAgentTool.TOOL_NAME, workOrderSubmitInput(request, null)));
             } else {
@@ -774,6 +796,19 @@ public class AgentOrchestratorService {
         input.put("deviceModel", firstNotBlank(request.deviceModel(), discoveredDeviceModel, ""));
         input.put("inspectionLevel", normalizedInspectionLevel(request));
         return input;
+    }
+
+    /** 草案模式：详情页"AI 开工规划"仅生成当前工单的 SOP 草案，禁止任何落库写工具。 */
+    private boolean isDraftOnlyMode(AgentRunCreateRequest request) {
+        if (request == null || request.metadata() == null) {
+            return false;
+        }
+        Object mode = request.metadata().get("mode");
+        if (mode != null && "draft".equalsIgnoreCase(String.valueOf(mode).strip())) {
+            return true;
+        }
+        Object source = request.metadata().get("source");
+        return source != null && "work-order-detail".equalsIgnoreCase(String.valueOf(source).strip());
     }
 
     private Map<String, Object> workOrderSubmitInput(AgentRunCreateRequest request, String discoveredDeviceModel) {

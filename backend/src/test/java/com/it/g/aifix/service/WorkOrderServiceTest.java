@@ -467,6 +467,67 @@ class WorkOrderServiceTest {
     }
 
     @Test
+    void stringSopStepsWithLotoKeywordsRequireClosedLotoBeforeConfirmation() {
+        WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        WorkOrder workOrder = new WorkOrder();
+        workOrder.setId(16L);
+        workOrder.setStatus("处理中");
+        workOrder.setAiStepsJson("[\"1. 停机、断电与挂牌上锁\",\"2. 更换故障部件\"]");
+        workOrder.setDeleted(0);
+        when(workOrderMapper.selectById(16L)).thenReturn(workOrder);
+        when(jdbcTemplate.queryForObject(any(String.class), any(Class.class), any(Object[].class))).thenReturn(0);
+        UserContextHolder.set(new AuthPrincipal(2L, "admin", List.of("ADMINISTRATOR")));
+        WorkOrderService service = newService(workOrderMapper, deviceMapper, jdbcTemplate);
+
+        assertThatThrownBy(() -> service.update("16", Map.of("status", "待确认")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("高风险 SOP")
+                .hasMessageContaining("LOTO");
+    }
+
+    @Test
+    void structuredSopStepWithoutRiskFieldButWithLotoKeywordsRequiresClosedLoto() {
+        WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        WorkOrder workOrder = new WorkOrder();
+        workOrder.setId(17L);
+        workOrder.setStatus("处理中");
+        workOrder.setAiStepsJson("[{\"id\":\"step-1\",\"title\":\"高压设备登高检修\",\"completed\":true}]");
+        workOrder.setDeleted(0);
+        when(workOrderMapper.selectById(17L)).thenReturn(workOrder);
+        when(jdbcTemplate.queryForObject(any(String.class), any(Class.class), any(Object[].class))).thenReturn(0);
+        UserContextHolder.set(new AuthPrincipal(2L, "admin", List.of("ADMINISTRATOR")));
+        WorkOrderService service = newService(workOrderMapper, deviceMapper, jdbcTemplate);
+
+        assertThatThrownBy(() -> service.update("17", Map.of("status", "待确认")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("高风险 SOP")
+                .hasMessageContaining("LOTO");
+    }
+
+    @Test
+    void plainStringSopStepsWithoutLotoKeywordsDoNotBlockConfirmation() {
+        WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
+        DeviceMapper deviceMapper = mock(DeviceMapper.class);
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        WorkOrder workOrder = new WorkOrder();
+        workOrder.setId(18L);
+        workOrder.setStatus("处理中");
+        workOrder.setAiStepsJson("[\"1. 更换故障部件\",\"2. 复测运行参数\"]");
+        workOrder.setDeleted(0);
+        when(workOrderMapper.selectById(18L)).thenReturn(workOrder);
+        when(jdbcTemplate.queryForObject(any(String.class), any(Class.class), any(Object[].class))).thenReturn(0);
+        UserContextHolder.set(new AuthPrincipal(2L, "admin", List.of("ADMINISTRATOR")));
+        WorkOrderService service = newService(workOrderMapper, deviceMapper, jdbcTemplate);
+
+        service.update("18", Map.of("status", "待确认"));
+        verify(workOrderMapper).updateById(any(WorkOrder.class));
+    }
+
+    @Test
     void maintenanceUserCannotCreateOrderForAnotherAssignee() {
         WorkOrderMapper workOrderMapper = mock(WorkOrderMapper.class);
         DeviceMapper deviceMapper = mock(DeviceMapper.class);

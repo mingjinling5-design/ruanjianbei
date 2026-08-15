@@ -267,9 +267,20 @@ export interface ChatStreamDone {
   canAdopt?: boolean
 }
 
+export interface WorkOrderAdoptDraftStep {
+  id?: string
+  title: string
+  content?: string
+  risk?: string
+  required?: boolean
+  safetyChecks?: string[]
+  measurementFields?: Array<{ name: string; unit: string; required?: boolean }>
+}
+
 export interface WorkOrderAdoptDraft {
   cause: string
-  steps: string
+  /** 结构化步骤数组（新契约）或旧版编号步骤文本（向后兼容） */
+  steps: string | WorkOrderAdoptDraftStep[]
   materials: string
   riskReminder: string
 }

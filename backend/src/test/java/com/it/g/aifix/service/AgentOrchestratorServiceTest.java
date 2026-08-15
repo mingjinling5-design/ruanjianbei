@@ -365,7 +365,7 @@ class AgentOrchestratorServiceTest {
     void markdownCodeBlockLlmPlanIsParsedAsDynamicPlan() throws Exception {
         MapperFixture fixture = new MapperFixture();
         LanguageModelService markdownLlm = mock(LanguageModelService.class);
-        when(markdownLlm.chat(any(), any())).thenReturn("""
+        when(markdownLlm.chatWithoutTrace(any(), any())).thenReturn("""
                 好的，我的规划如下：
                 ```json
                 [{"tool": "knowledge_search", "reason": "查询维修手册"}]
@@ -390,7 +390,7 @@ class AgentOrchestratorServiceTest {
     void unknownToolInLlmPlanIsSkippedWithoutCrash() throws Exception {
         MapperFixture fixture = new MapperFixture();
         LanguageModelService unknownToolLlm = mock(LanguageModelService.class);
-        when(unknownToolLlm.chat(any(), any())).thenReturn(
+        when(unknownToolLlm.chatWithoutTrace(any(), any())).thenReturn(
                 "[{\"tool\":\"not_a_real_tool\",\"reason\":\"x\"},{\"tool\":\"knowledge_search\",\"reason\":\"y\"}]");
         AgentOrchestratorService service = newServiceWithLlm(
                 fixture,
@@ -402,6 +402,28 @@ class AgentOrchestratorServiceTest {
 
         assertThat(fixture.insertedSteps).extracting(AgentRunStep::getToolName)
                 .containsExactly(KnowledgeSearchAgentTool.TOOL_NAME, null);
+        assertThat(response.status()).isEqualTo("SUCCEEDED");
+        assertThat(response.degraded()).isFalse();
+    }
+
+    @Test
+    void draftModeExcludesWorkOrderSubmitFromFixedPlan() throws Exception {
+        MapperFixture fixture = new MapperFixture();
+        AgentOrchestratorService service = newService(
+                fixture,
+                successTool(KnowledgeSearchAgentTool.TOOL_NAME, Map.of("evidences", List.of("manual-1"))),
+                successTool(DeviceLookupAgentTool.TOOL_NAME, Map.of("device", Map.of("id", 1001L))),
+                successTool(SopLookupAgentTool.TOOL_NAME, Map.of("content", List.of(Map.of("id", "s1", "title", "停机断电"))))
+        );
+        AgentRunCreateRequest draftRequest = new AgentRunCreateRequest(
+                "conv-2", "工单 9，请生成该工单的 SOP 检修步骤", 1001L, null, "A",
+                List.of("msg-1"), Map.of("workOrderId", "9", "source", "work-order-detail", "mode", "draft"));
+
+        AgentRunStartResponse response = service.createRun(draftRequest, 7L, "user");
+
+        assertThat(fixture.insertedSteps).extracting(AgentRunStep::getToolName)
+                .doesNotContain(WorkOrderSubmitAgentTool.TOOL_NAME)
+                .contains(KnowledgeSearchAgentTool.TOOL_NAME, SopLookupAgentTool.TOOL_NAME, null);
         assertThat(response.status()).isEqualTo("SUCCEEDED");
         assertThat(response.degraded()).isFalse();
     }
