@@ -83,15 +83,6 @@
               </button>
               <button
                 type="button"
-                class="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-all hover:from-indigo-700 hover:to-blue-700"
-                :disabled="formLocked || agentRunning"
-                @click="requestSopAgent"
-              >
-                <i class="fa-solid fa-wand-magic-sparkles text-amber-300"></i>
-                <span>{{ agentRunning ? 'AI 规划中…' : 'AI 生成/更新 SOP' }}</span>
-              </button>
-              <button
-                type="button"
                 class="flex items-center gap-2 rounded-lg px-5 py-2.5 text-xs font-bold shadow-xs transition-all"
                 :class="primaryButtonClass"
                 :disabled="!primaryEnabled || actionBusy"
@@ -259,6 +250,15 @@
                   </div>
                 </div>
                 <div class="flex items-center gap-2">
+                  <button
+                    type="button"
+                    class="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-2xs transition-all hover:from-indigo-700 hover:to-blue-700"
+                    :disabled="formLocked"
+                    @click="requestSopAgent"
+                  >
+                    <i class="fa-solid fa-wand-magic-sparkles text-amber-300"></i>
+                    <span>{{ agentRunning ? 'AI 规划中…' : 'AI 生成/更新 SOP' }}</span>
+                  </button>
                   <button
                     type="button"
                     class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50"
@@ -607,7 +607,7 @@
                   <button
                     type="button"
                     class="flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 transition-all hover:bg-indigo-100"
-                    :disabled="formLocked || agentRunning"
+                    :disabled="formLocked"
                     @click="adoptGenerating ? cancelAgentRun() : runDisposalDraftAgent()"
                   >
                     <i :class="adoptGenerating ? 'fa-solid fa-stop text-indigo-600' : 'fa-solid fa-wand-magic-sparkles text-indigo-600'"></i>
@@ -854,7 +854,7 @@
                     <button
                       type="button"
                       class="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs font-bold text-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-                      :disabled="!maintenanceEditable || actionBusy || agentRunning"
+                      :disabled="!maintenanceEditable || actionBusy"
                       @click="maintenanceDrafting ? cancelAgentRun() : runMaintenanceEventDraftAgent()"
                     >
                       <i :class="maintenanceDrafting ? 'fa-solid fa-stop mr-1' : 'fa-solid fa-wand-magic-sparkles mr-1'"></i>{{ maintenanceDrafting ? '取消提炼' : 'AI 提炼维修历史' }}
@@ -2062,7 +2062,11 @@ function updateDisposalForm() {
 /** 报告页签「AI 生成处置草案」：真实 AgentRun（DRAFT_DISPOSAL），只生成草案，应用只回填表单。 */
 async function runDisposalDraftAgent() {
   const current = order.value
-  if (!current || adoptGenerating.value || agentRunning.value) return
+  if (!current) return
+  if (anyAgentRunning.value) {
+    if (!adoptGenerating.value) warnAgentBusy()
+    return
+  }
   adoptGenerating.value = true
   aiFilled.value = false
   disposalDraft.value = null
@@ -3353,6 +3357,14 @@ let agentTimer: number | null = null
 /** Agent 运行超时（毫秒）：运行约 35-45s，2 分钟未完成视为超时并停止。 */
 const AGENT_RUN_TIMEOUT_MS = 120000
 
+/** 任一 Agent（SOP / 处置草案 / 维修历史）运行中：三个入口互斥，不静默并发。 */
+const anyAgentRunning = computed(() => agentRunning.value || adoptGenerating.value || maintenanceDrafting.value || agentResuming.value)
+
+/** 互斥提示：另一个 Agent 运行时点击入口给出明确反馈。 */
+function warnAgentBusy() {
+  ElMessage.warning('另一个 Agent 正在运行（SOP / 处置草案 / 维修历史），请等待完成或先取消。')
+}
+
 /** 进行中 run 的本地持久化：离开页面后重进可恢复订阅（仅存元信息，状态以服务端为准）。 */
 function activeRunStorageKey() {
   return `aifix.active-run.${orderId.value}`
@@ -3548,7 +3560,11 @@ function requestSopAgent() {
 
 async function runAgent() {
   const current = order.value
-  if (!current || agentRunning.value) return
+  if (!current) return
+  if (anyAgentRunning.value) {
+    if (!agentRunning.value) warnAgentBusy()
+    return
+  }
   agentRunning.value = true
   agentFailed.value = false
   agentCanceled.value = false
@@ -3712,7 +3728,11 @@ async function handleSopRunDone(event: DataRow) {
 const maintenanceDrafting = ref(false)
 async function runMaintenanceEventDraftAgent() {
   const current = order.value
-  if (!current || maintenanceDrafting.value || agentRunning.value) return
+  if (!current) return
+  if (anyAgentRunning.value) {
+    if (!maintenanceDrafting.value) warnAgentBusy()
+    return
+  }
   if (!maintenanceEditable.value) {
     maintenanceHint.value = '请先接单，使工单进入"处理中"状态，再提炼维修历史。'
     return
