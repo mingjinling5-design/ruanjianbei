@@ -92,6 +92,28 @@ export interface WorkOrderDisplayRow extends Record<string, any> {
   hours?: number | null
 }
 
+/**
+ * 高风险 SOP 关键词（与后端 WorkOrderService.HIGH_RISK_KEYWORDS 保持一致）：
+ * 命中任一即视为高风险步骤，触发 LOTO 许可门禁，禁止跳过安全前置。
+ */
+export const HIGH_RISK_SOP_KEYWORDS: Readonly<string[]> = Object.freeze([
+  '停机', '断电', '挂牌', '上锁', 'LOTO', '锁闭', '高压', '登高', '受限空间', '动火', '吊装', '带电'
+])
+
+/** 与后端 containsHighRiskStep 同一套结构化风险判断：risk=高/HIGH 或标题/内容命中高风险关键词。 */
+export function isHighRiskSopStep(step: unknown): boolean {
+  if (typeof step === 'string') {
+    return HIGH_RISK_SOP_KEYWORDS.some((keyword) => step.toUpperCase().includes(keyword))
+  }
+  if (!step || typeof step !== 'object') return false
+  const record = step as Record<string, unknown>
+  const risk = String(record.risk ?? record.riskLevel ?? '').trim().toUpperCase()
+  if (risk === '高' || risk === 'HIGH') return true
+  const text = `${String(record.title ?? '')} ${String(record.content ?? '')}`.toUpperCase()
+  return HIGH_RISK_SOP_KEYWORDS.some((keyword) => text.includes(keyword))
+}
+
+
 export function normalizeWorkOrderDisplayRow<T extends Record<string, any>>(row: T): WorkOrderDisplayRow {
   const normalized = normalizeWorkOrderRow(row)
   const acceptedAt = row.acceptedAt ?? row.accepted_at ?? row.acceptedTime ?? row.accepted_time

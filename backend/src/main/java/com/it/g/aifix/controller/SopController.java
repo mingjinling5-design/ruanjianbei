@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Map;
+
 @RestController
 @RequestMapping("/api/sop")
 @Tag(name = "标准作业", description = "SOP 模板查询与执行记录接口")
@@ -30,12 +32,14 @@ public class SopController {
     }
 
     @GetMapping("/template")
-    @Operation(summary = "查询 SOP 模板", description = "根据设备型号和点检级别查询 SOP 模板。")
-    public ApiResponse<SopTemplate> getTemplate(
+    @Operation(summary = "查询 SOP 模板（级联兜底）", description = "按 设备型号+检修等级 → 设备型号通用 → 设备族 → 任务类型 → 通用安全基线 的顺序返回已发布模板；均缺失时返回内置通用安全基线（missing=true）。")
+    public ApiResponse<Map<String, Object>> getTemplate(
             @RequestParam @NotBlank String deviceModel,
-            @RequestParam @NotBlank String inspectionLevel
+            @RequestParam @NotBlank String inspectionLevel,
+            @RequestParam(required = false) String deviceFamily,
+            @RequestParam(required = false) String taskType
     ) {
-        return ApiResponse.success(sopService.getTemplate(deviceModel, inspectionLevel));
+        return ApiResponse.success(sopService.getTemplate(deviceModel, inspectionLevel, deviceFamily, taskType));
     }
 
     @PostMapping("/record")

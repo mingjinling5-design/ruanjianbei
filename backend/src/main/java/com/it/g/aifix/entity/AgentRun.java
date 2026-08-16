@@ -13,6 +13,7 @@ public class AgentRun {
     private Long id;
     private String runId;
     private String conversationId;
+    private String workOrderId;
     private Long userId;
     private String agentType;
     private String status;
@@ -47,6 +48,14 @@ public class AgentRun {
 
     public void setConversationId(String conversationId) {
         this.conversationId = conversationId;
+    }
+
+    public String getWorkOrderId() {
+        return workOrderId;
+    }
+
+    public void setWorkOrderId(String workOrderId) {
+        this.workOrderId = workOrderId;
     }
 
     public Long getUserId() {

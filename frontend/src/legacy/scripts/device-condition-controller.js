@@ -154,6 +154,10 @@
       }
     });
 
+    window.__syncDeviceCondition = async function () {
+      await Promise.allSettled([loadHealthAndMeasurements(), loadReliability(), loadBom(), loadMaintenanceContext()]);
+    };
+
     await Promise.allSettled([loadHealthAndMeasurements(), loadReliability(), loadBom(), loadMaintenanceContext()]);
   }
 

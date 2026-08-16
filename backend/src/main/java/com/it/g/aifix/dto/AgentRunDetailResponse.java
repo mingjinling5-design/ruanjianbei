@@ -6,11 +6,13 @@ import java.util.List;
 public record AgentRunDetailResponse(
         String runId,
         String conversationId,
+        String workOrderId,
         Long userId,
         String agentType,
         String status,
         String inputJson,
         String outputJson,
+        String outputSummary,
         String errorMessage,
         LocalDateTime startedAt,
         LocalDateTime finishedAt,

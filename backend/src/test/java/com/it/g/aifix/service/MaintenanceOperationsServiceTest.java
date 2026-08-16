@@ -294,7 +294,7 @@ class MaintenanceOperationsServiceTest {
     }
 
     @Test
-    void maintenanceEventDefaultsTolerateSmallClockSkew() {
+    void maintenanceEventDefaultsDoNotAutoSubmitWithoutUserConfirmation() {
         WorkOrder order = new WorkOrder();
         order.setId(14L);
         order.setDeviceId(5L);
@@ -316,7 +316,62 @@ class MaintenanceOperationsServiceTest {
                 "failureMode", "周期保养", "repairAction", "完成保养与复测"
         ));
 
-        assertThat(order.getStatus()).isEqualTo("待确认");
+        // 维修历史未人工确认：不自动提交工单，状态保持处理中
+        assertThat(order.getStatus()).isEqualTo("处理中");
+    }
+
+    @Test
+    void maintenanceEventPersistsStructuredFieldsAndMetrics() {
+        WorkOrder order = new WorkOrder();
+        order.setId(15L);
+        order.setDeviceId(5L);
+        order.setAssignedUserId(7L);
+        order.setStatus("处理中");
+        order.setAcceptedAt(LocalDateTime.now().minusHours(2));
+        order.setSubmitTime(LocalDateTime.now().minusHours(3));
+        order.setDeleted(0);
+        Device device = new Device();
+        device.setId(5L);
+        device.setStatus(1);
+        device.setDeleted(0);
+        when(workOrderMapper.selectById(15L)).thenReturn(order);
+        when(deviceMapper.selectById(5L)).thenReturn(device);
+        when(jdbcTemplate.queryForList(anyString(), any(Object[].class))).thenReturn(List.of());
+        UserContextHolder.set(new AuthPrincipal(7L, "worker", List.of("USER")));
+
+        service.saveMaintenanceEvent("15", Map.ofEntries(
+                Map.entry("failureMode", "轴承温升"),
+                Map.entry("failureComponent", "水泵总成"),
+                Map.entry("rootCause", "轴承润滑不足"),
+                Map.entry("rootCauseCode", "LUBRICATION"),
+                Map.entry("repairAction", "更换轴承并复测"),
+                Map.entry("repairActionCode", "REPLACE"),
+                Map.entry("spareParts", "深沟球轴承 6205 ×1"),
+                Map.entry("cost", 320.5),
+                Map.entry("requiresFollowup", true),
+                Map.entry("repeatFailure", true),
+                Map.entry("downtimeStartedAt", "2026-08-15T10:00:00"),
+                Map.entry("restoredAt", "2026-08-15T12:30:00"),
+                Map.entry("repairStartedAt", "2026-08-15T10:30:00"),
+                Map.entry("repairCompletedAt", "2026-08-15T11:20:00")
+        ));
+
+        org.mockito.ArgumentCaptor<Object[]> captor = org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(jdbcTemplate).update(org.mockito.ArgumentMatchers.contains("INSERT INTO maintenance_events"), captor.capture());
+        Object[] args = captor.getValue();
+        // 结构化字段顺序：work_order_id, device_id, failure_mode, failure_component, root_cause, root_cause_code,
+        // repair_action, repair_action_code, spare_parts, cost, requires_followup, 时间×4, downtime_minutes, repair_minutes, ...
+        assertThat(args[2]).isEqualTo("轴承温升");
+        assertThat(args[5]).isEqualTo("LUBRICATION");
+        assertThat(args[7]).isEqualTo("REPLACE");
+        assertThat(args[8]).isEqualTo("深沟球轴承 6205 ×1");
+        assertThat(((Number) args[9]).doubleValue()).isEqualTo(320.5);
+        assertThat(((Number) args[10]).intValue()).isEqualTo(1);
+        // 系统计算：停机 150 分钟，维修 50 分钟
+        assertThat(((Number) args[15]).longValue()).isEqualTo(150L);
+        assertThat(((Number) args[16]).longValue()).isEqualTo(50L);
+        // 未显式确认提交：状态保持处理中
+        assertThat(order.getStatus()).isEqualTo("处理中");
     }
 
     @Test

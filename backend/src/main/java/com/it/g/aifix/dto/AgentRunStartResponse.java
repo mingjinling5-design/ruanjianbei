@@ -4,6 +4,8 @@ public record AgentRunStartResponse(
         String runId,
         String status,
         boolean degraded,
-        String outputJson
+        String outputJson,
+        String workOrderId,
+        String outputSummary
 ) {
 }

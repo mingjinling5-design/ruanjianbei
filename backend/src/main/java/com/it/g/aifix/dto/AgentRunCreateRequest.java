@@ -10,6 +10,7 @@ public record AgentRunCreateRequest(
         String deviceModel,
         String inspectionLevel,
         List<String> selectedMessageIds,
-        Map<String, Object> metadata
+        Map<String, Object> metadata,
+        String workOrderId
 ) {
 }

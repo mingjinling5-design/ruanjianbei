@@ -17,12 +17,18 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
 public class SopService {
 
     private static final DateTimeFormatter RECORD_NO_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    /** 模板状态：0=DRAFT 1=APPROVED(已发布) 2=REVIEWING 3=RETIRED（历史数据仅使用 1=已发布）。 */
+    private static final int TEMPLATE_STATUS_APPROVED = 1;
 
     private final SopTemplateMapper sopTemplateMapper;
     private final SopRecordMapper sopRecordMapper;
@@ -34,22 +40,210 @@ public class SopService {
         this.objectMapper = objectMapper;
     }
 
-    public SopTemplate getTemplate(String deviceModel, String inspectionLevel) {
+    /**
+     * SOP 模板级联查询（最小可用兜底，扩展位已保留）：
+     * 1. 设备型号 + 检修等级 的已发布模板
+     * 2. 设备型号通用（任意检修等级）
+     * 3. 设备族通用模板（deviceFamily，可选参数）
+     * 4. 任务类型模板（taskType，可选参数）
+     * 5. 通用安全基线（SAFETY_BASELINE 模板，缺失时返回内置基线）
+     * 返回统一结构化契约：templateId/deviceFamily/deviceModel/inspectionLevel/taskType/version/status/
+     * prerequisites/steps/riskPolicy/lotoPolicy/tools/measurementFields/acceptanceCriteria/sources/sourceLabel。
+     */
+    public Map<String, Object> getTemplate(String deviceModel, String inspectionLevel, String deviceFamily, String taskType) {
         if (deviceModel == null || deviceModel.isBlank()) {
             throw new BusinessException("设备型号不能为空");
         }
         if (inspectionLevel == null || inspectionLevel.isBlank()) {
             throw new BusinessException("检修等级不能为空");
         }
-        return sopTemplateMapper.selectList(new LambdaQueryWrapper<SopTemplate>()
-                        .eq(SopTemplate::getDeleted, 0)
-                        .eq(SopTemplate::getTemplateStatus, 1)
-                        .eq(SopTemplate::getDeviceModel, deviceModel.strip())
-                        .eq(SopTemplate::getInspectionLevel, inspectionLevel.strip())
-                        .orderByDesc(SopTemplate::getId))
-                .stream()
-                .findFirst()
-                .orElseThrow(() -> new BusinessException("未找到匹配的SOP模板"));
+        String model = deviceModel.strip();
+        String level = inspectionLevel.strip();
+
+        // 1. 设备型号 + 检修等级
+        SopTemplate exact = selectFirst(wrapper -> wrapper
+                .eq(SopTemplate::getTemplateStatus, TEMPLATE_STATUS_APPROVED)
+                .eq(SopTemplate::getDeviceModel, model)
+                .eq(SopTemplate::getInspectionLevel, level));
+        if (exact != null) {
+            return buildTemplateResponse(exact, 1, "template");
+        }
+        // 2. 设备型号通用
+        SopTemplate modelAnyLevel = selectFirst(wrapper -> wrapper
+                .eq(SopTemplate::getTemplateStatus, TEMPLATE_STATUS_APPROVED)
+                .eq(SopTemplate::getDeviceModel, model));
+        if (modelAnyLevel != null) {
+            return buildTemplateResponse(modelAnyLevel, 2, "template");
+        }
+        // 3. 设备族通用模板
+        if (deviceFamily != null && !deviceFamily.isBlank()) {
+            SopTemplate family = selectFirst(wrapper -> wrapper
+                    .eq(SopTemplate::getTemplateStatus, TEMPLATE_STATUS_APPROVED)
+                    .eq(SopTemplate::getDeviceFamily, deviceFamily.strip()));
+            if (family != null) {
+                return buildTemplateResponse(family, 3, "device_family");
+            }
+        }
+        // 4. 任务类型模板
+        if (taskType != null && !taskType.isBlank()) {
+            SopTemplate byTask = selectFirst(wrapper -> wrapper
+                    .eq(SopTemplate::getTemplateStatus, TEMPLATE_STATUS_APPROVED)
+                    .eq(SopTemplate::getTaskType, taskType.strip()));
+            if (byTask != null) {
+                return buildTemplateResponse(byTask, 4, "task_type");
+            }
+        }
+        // 5. 通用安全基线：优先库内 SAFETY_BASELINE 模板，缺失时使用内置基线
+        SopTemplate baseline = selectFirst(wrapper -> wrapper
+                .eq(SopTemplate::getTemplateStatus, TEMPLATE_STATUS_APPROVED)
+                .eq(SopTemplate::getTemplateCode, "SAFETY_BASELINE"));
+        if (baseline != null) {
+            return buildTemplateResponse(baseline, 5, "baseline");
+        }
+        return buildBaselineResponse();
+    }
+
+    private interface TemplateWrapperConsumer {
+        void accept(LambdaQueryWrapper<SopTemplate> wrapper);
+    }
+
+    private SopTemplate selectFirst(TemplateWrapperConsumer consumer) {
+        LambdaQueryWrapper<SopTemplate> wrapper = new LambdaQueryWrapper<SopTemplate>()
+                .eq(SopTemplate::getDeleted, 0);
+        consumer.accept(wrapper);
+        wrapper.orderByDesc(SopTemplate::getId);
+        return sopTemplateMapper.selectList(wrapper).stream().findFirst().orElse(null);
+    }
+
+    private Map<String, Object> buildBaselineResponse() {
+        List<Map<String, Object>> steps = List.of(
+                step("baseline-1", "停机与安全隔离确认", "确认设备已停机并处于安全状态；涉及旋转/带压部位时先泄压降温。",
+                        "中", true, List.of("设备已停机", "现场已隔离"), List.of(), List.of()),
+                step("baseline-2", "检查作业与测量记录", "按故障描述检查关键部位，记录实测参数；异常时拍照留证。",
+                        "中", true, List.of("已佩戴 PPE"), List.of(Map.of("name", "关键参数", "unit", "—", "required", true)), List.of()),
+                step("baseline-3", "复测与归档", "恢复现场并复测确认；结果写入处置记录后归档。",
+                        "中", true, List.of(), List.of(), List.of("复测结果符合预期"))
+        );
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("templateId", null);
+        response.put("deviceFamily", "");
+        response.put("deviceModel", "");
+        response.put("inspectionLevel", "");
+        response.put("taskType", "");
+        response.put("version", "");
+        response.put("status", "BASELINE");
+        response.put("sourceLabel", "通用安全兜底");
+        response.put("sourceLevel", 5);
+        response.put("missing", true);
+        response.put("aiDraftAllowed", true);
+        response.put("prerequisites", List.of("已佩戴 PPE", "现场环境安全"));
+        response.put("riskPolicy", "默认按中风险执行；涉及停机断电/挂牌上锁等作业时按高风险执行并启用 LOTO。");
+        response.put("lotoPolicy", "SOP 步骤含高风险作业时，必须完成 LOTO 许可复核与关闭后才能提交验收。");
+        response.put("tools", List.of());
+        response.put("steps", steps);
+        response.put("measurementFields", List.of());
+        response.put("acceptanceCriteria", List.of());
+        response.put("sources", List.of());
+        return response;
+    }
+
+    private Map<String, Object> buildTemplateResponse(SopTemplate template, int sourceLevel, String sourceKind) {
+        Object content = readContent(template.getContentJson());
+        List<Object> steps = content instanceof List<?> list
+                ? new ArrayList<>(list)
+                : content instanceof Map<?, ?> map && map.get("steps") instanceof List<?> stepsList
+                ? new ArrayList<>(stepsList)
+                : new ArrayList<>();
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("templateId", template.getId());
+        response.put("templateCode", nullToText(template.getTemplateCode()));
+        response.put("title", nullToText(template.getTitle()));
+        response.put("deviceId", template.getDeviceId());
+        response.put("deviceFamily", nullToText(template.getDeviceFamily()));
+        response.put("deviceModel", nullToText(template.getDeviceModel()));
+        response.put("inspectionLevel", nullToText(template.getInspectionLevel()));
+        response.put("taskType", nullToText(template.getTaskType()));
+        response.put("version", nullToText(template.getVersion()));
+        response.put("status", templateStatusString(template.getTemplateStatus()));
+        response.put("templateStatus", template.getTemplateStatus());
+        response.put("contentJson", template.getContentJson());
+        response.put("stepCount", template.getStepCount());
+        response.put("sourceLabel", sourceLabel(template, sourceLevel, sourceKind));
+        response.put("sourceLevel", sourceLevel);
+        response.put("missing", false);
+        response.put("aiDraftAllowed", true);
+        Map<String, Object> meta = content instanceof Map<?, ?> map ? mapValue(map) : new LinkedHashMap<>();
+        response.put("prerequisites", meta.get("prerequisites") instanceof List<?> list ? list : List.of());
+        response.put("riskPolicy", meta.get("riskPolicy") == null ? "" : String.valueOf(meta.get("riskPolicy")));
+        response.put("lotoPolicy", meta.get("lotoPolicy") == null ? "" : String.valueOf(meta.get("lotoPolicy")));
+        response.put("tools", meta.get("tools") instanceof List<?> list ? list : List.of());
+        response.put("measurementFields", meta.get("measurementFields") instanceof List<?> list ? list : List.of());
+        response.put("acceptanceCriteria", meta.get("acceptanceCriteria") instanceof List<?> list ? list : List.of());
+        response.put("sources", meta.get("sources") instanceof List<?> list ? list : List.of());
+        response.put("steps", steps);
+        return response;
+    }
+
+    private String sourceLabel(SopTemplate template, int sourceLevel, String sourceKind) {
+        return switch (sourceKind) {
+            case "device_family" -> "设备族通用模板";
+            case "task_type" -> "任务类型模板";
+            case "baseline" -> "通用安全兜底";
+            default -> nullToText(template.getVersion()).isBlank()
+                    ? "模板"
+                    : "模板 v" + template.getVersion();
+        };
+    }
+
+    private String templateStatusString(Integer status) {
+        if (status == null) return "DRAFT";
+        return switch (status) {
+            case 0 -> "DRAFT";
+            case 1 -> "APPROVED";
+            case 2 -> "REVIEWING";
+            case 3 -> "RETIRED";
+            default -> "DRAFT";
+        };
+    }
+
+    private Map<String, Object> step(String id, String title, String content, String risk, boolean required,
+                                     List<String> safetyChecks, List<Map<String, Object>> measurementFields,
+                                     List<String> acceptanceCriteria) {
+        Map<String, Object> step = new LinkedHashMap<>();
+        step.put("id", id);
+        step.put("title", title);
+        step.put("content", content);
+        step.put("risk", risk);
+        step.put("required", required);
+        step.put("safetyChecks", safetyChecks);
+        step.put("measurementFields", measurementFields);
+        step.put("acceptanceCriteria", acceptanceCriteria);
+        return step;
+    }
+
+    private Object readContent(String contentJson) {
+        if (contentJson == null || contentJson.isBlank()) {
+            return new ArrayList<>();
+        }
+        try {
+            return objectMapper.readValue(contentJson, Object.class);
+        } catch (JsonProcessingException exception) {
+            return new ArrayList<>();
+        }
+    }
+
+    private Map<String, Object> mapValue(Map<?, ?> rawMap) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        rawMap.forEach((key, value) -> {
+            if (key != null) {
+                result.put(String.valueOf(key), value);
+            }
+        });
+        return result;
+    }
+
+    private String nullToText(Object value) {
+        return value == null ? "" : String.valueOf(value);
     }
 
     @Transactional

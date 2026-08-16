@@ -211,6 +211,8 @@ export const apiRoutes = {
     createAgentRun: { method: 'POST', path: '/agent/work-orders/draft' },
     streamAgentRun: { method: 'POST', path: '/agent/work-orders/draft/stream' },
     getAgentRun: { method: 'GET', path: '/agent/runs/{runId}' },
+    cancelAgentRun: { method: 'POST', path: '/agent/runs/{runId}/cancel' },
+    listActiveAgentRuns: { method: 'GET', path: '/agent/runs/active' },
     streamAgentRunById: { method: 'GET', path: '/agent/runs/{runId}/stream' },
     listPendingConfirmations: { method: 'GET', path: '/agent/tool-confirmations/pending' },
     confirmTool: { method: 'POST', path: '/agent/tool-confirmations/{confirmationId}/confirm' },
@@ -1035,7 +1037,7 @@ export const api = {
   closeSafetyPermit: (id: string | number, data?: Record<string, unknown>) =>
     routeRequest<Record<string, unknown>>(apiRoutes.operations.closeSafetyPermit, { pathParams: { id }, data }),
 
-  getSopTemplate: (params: { deviceModel: string; inspectionLevel: string }) =>
+  getSopTemplate: (params: { deviceModel: string; inspectionLevel: string; deviceFamily?: string; taskType?: string }) =>
     routeRequest<Record<string, unknown>>(apiRoutes.sop.getTemplate, { params }),
 
   submitSopRecord: (data: Record<string, unknown>) =>
@@ -1149,7 +1151,7 @@ export const api = {
   submitSmartWorkOrder: (data: WorkOrderSummary) =>
     request<WorkOrderDetail>(() => mockApi.submitSmartWorkOrder(data), () => http.post('/work-orders/smart-submit', data)),
 
-  generateWorkOrderAdoptDraft: (id: string, data: { content: string; sources?: unknown[] }) =>
+  generateWorkOrderAdoptDraft: (id: string, data: { content: string; sources?: unknown[]; conversationId?: string }) =>
     request<WorkOrderAdoptDraftResponse>(() => Promise.reject(new Error('mock unavailable')), () => http.post(`/work-orders/${encodeURIComponent(id)}/ai-adopt`, data)),
 
   multimodalSearch: (data: FormData | Record<string, unknown>) =>
@@ -1250,6 +1252,12 @@ export const api = {
 
   getAgentRun: (runId: string) =>
     routeRequest(apiRoutes.agent.getAgentRun, { pathParams: { runId } }),
+
+  cancelAgentRun: (runId: string) =>
+    routeRequest(apiRoutes.agent.cancelAgentRun, { pathParams: { runId } }),
+
+  listActiveAgentRuns: (workOrderId: string) =>
+    routeRequest(apiRoutes.agent.listActiveAgentRuns, { params: { workOrderId } }),
 
   streamAgentRunById: (runId: string, callbacks?: AgentStreamCallbacks) =>
     streamAgentRequest(fillPath(apiRoutes.agent.streamAgentRunById.path, { runId }), { method: 'GET', callbacks }),

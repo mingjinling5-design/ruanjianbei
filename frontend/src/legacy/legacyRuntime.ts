@@ -5,6 +5,14 @@ declare global {
   interface Window {
     echarts?: typeof echarts
     LegacyVueNavigate?: (target: string) => boolean
+    __renderHomeDashboard?: () => Promise<void>
+    __syncHealthDashboard?: () => void
+    __refreshKnowledgeCategory?: () => Promise<void>
+    __refreshDeviceDetail?: () => Promise<void>
+    __syncDeviceHealth?: () => Promise<void>
+    __syncDeviceCondition?: () => Promise<void>
+    __refreshAttachmentDetail?: () => Promise<void>
+    __refreshKnowledgeDetailMeta?: () => Promise<void>
   }
 }
 

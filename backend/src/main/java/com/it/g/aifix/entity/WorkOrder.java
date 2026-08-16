@@ -36,6 +36,13 @@ public class WorkOrder {
     private String faultPhenomenon;
     private String aiFaultCause;
     private String manualFaultCause;
+    private String rootCauseNarrative;
+    private String repairActionNarrative;
+    private String repairResult;
+    private String verificationResult;
+    private String confirmedBy;
+    private String rootCauseCode;
+    private String repairActionCode;
     private String diagnosisSource;
     private String replaceMaterials;
     private String resultImagesJson;
@@ -256,6 +263,62 @@ public class WorkOrder {
 
     public void setManualFaultCause(String manualFaultCause) {
         this.manualFaultCause = manualFaultCause;
+    }
+
+    public String getRootCauseNarrative() {
+        return rootCauseNarrative;
+    }
+
+    public void setRootCauseNarrative(String rootCauseNarrative) {
+        this.rootCauseNarrative = rootCauseNarrative;
+    }
+
+    public String getRepairActionNarrative() {
+        return repairActionNarrative;
+    }
+
+    public void setRepairActionNarrative(String repairActionNarrative) {
+        this.repairActionNarrative = repairActionNarrative;
+    }
+
+    public String getRepairResult() {
+        return repairResult;
+    }
+
+    public void setRepairResult(String repairResult) {
+        this.repairResult = repairResult;
+    }
+
+    public String getVerificationResult() {
+        return verificationResult;
+    }
+
+    public void setVerificationResult(String verificationResult) {
+        this.verificationResult = verificationResult;
+    }
+
+    public String getConfirmedBy() {
+        return confirmedBy;
+    }
+
+    public void setConfirmedBy(String confirmedBy) {
+        this.confirmedBy = confirmedBy;
+    }
+
+    public String getRootCauseCode() {
+        return rootCauseCode;
+    }
+
+    public void setRootCauseCode(String rootCauseCode) {
+        this.rootCauseCode = rootCauseCode;
+    }
+
+    public String getRepairActionCode() {
+        return repairActionCode;
+    }
+
+    public void setRepairActionCode(String repairActionCode) {
+        this.repairActionCode = repairActionCode;
     }
 
     public String getDiagnosisSource() {

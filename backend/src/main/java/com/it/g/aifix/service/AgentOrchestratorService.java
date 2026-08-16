@@ -53,6 +53,14 @@ public class AgentOrchestratorService {
 
     private static final Logger log = LoggerFactory.getLogger(AgentOrchestratorService.class);
     private static final String AGENT_TYPE_WORK_ORDER_DRAFT = "WORK_ORDER_DRAFT";
+    /** 草案模式（只读 Agent，禁止任何落库写工具）：与前端 metadata.mode 保持一致。 */
+    private static final String DRAFT_MODE_SOP = "DRAFT_SOP";
+    private static final String DRAFT_MODE_DISPOSAL = "DRAFT_DISPOSAL";
+    private static final String DRAFT_MODE_MAINTENANCE_EVENT = "DRAFT_MAINTENANCE_EVENT";
+    /** 草案生成步骤：非注册工具，由编排器内联 LLM 生成并作为步骤输出持久化。 */
+    private static final String STEP_TYPE_DRAFT_GENERATE = "DRAFT_GENERATE";
+    private static final String ACTIVITY_DISPOSAL_DRAFT = "disposal_draft_generate";
+    private static final String ACTIVITY_MAINTENANCE_EVENT_DRAFT = "maintenance_event_draft_generate";
     private static final String STATUS_CREATED = "CREATED";
     private static final String STATUS_RUNNING = "RUNNING";
     private static final String STATUS_SUCCESS = "SUCCESS";
@@ -81,6 +89,7 @@ public class AgentOrchestratorService {
     private final Executor agentRunExecutor;
     private final Set<String> validToolNames;
     private final PromptTemplateService promptTemplateService;
+    private final WorkOrderService workOrderService;
     private final long streamTimeoutMillis;
     private final long streamPollIntervalMillis;
     private final int maxActiveRunsPerUser;
@@ -95,6 +104,7 @@ public class AgentOrchestratorService {
             ObjectMapper objectMapper,
             @Qualifier("agentRunExecutor") Executor agentRunExecutor,
             PromptTemplateService promptTemplateService,
+            WorkOrderService workOrderService,
             @Value("${aifix.agent.stream.timeout-seconds:300}") long streamTimeoutSeconds,
             @Value("${aifix.agent.stream.poll-interval-ms:1000}") long streamPollIntervalMillis,
             @Value("${aifix.agent.max-active-runs-per-user:3}") int maxActiveRunsPerUser
@@ -107,6 +117,7 @@ public class AgentOrchestratorService {
         this.objectMapper = objectMapper;
         this.agentRunExecutor = agentRunExecutor == null ? Runnable::run : agentRunExecutor;
         this.promptTemplateService = promptTemplateService;
+        this.workOrderService = workOrderService;
         this.streamTimeoutMillis = Math.max(1L, streamTimeoutSeconds) * 1000L;
         this.streamPollIntervalMillis = Math.max(100L, streamPollIntervalMillis);
         this.maxActiveRunsPerUser = Math.max(1, maxActiveRunsPerUser);
@@ -126,7 +137,7 @@ public class AgentOrchestratorService {
             PromptTemplateService promptTemplateService
     ) {
         this(agentRunMapper, agentRunStepMapper, agentToolRegistry, agentToolConfirmationService,
-                languageModelService, objectMapper, agentRunExecutor, promptTemplateService,
+                languageModelService, objectMapper, agentRunExecutor, promptTemplateService, null,
                 DEFAULT_STREAM_TIMEOUT_SECONDS, DEFAULT_STREAM_POLL_INTERVAL_MILLIS,
                 DEFAULT_MAX_ACTIVE_RUNS_PER_USER);
     }
@@ -153,7 +164,7 @@ public class AgentOrchestratorService {
                 UserContextHolder.clear();
             }
         }, agentRunExecutor);
-        return new AgentRunStartResponse(state.runId(), STATUS_CREATED, false, null);
+        return new AgentRunStartResponse(state.runId(), STATUS_CREATED, false, null, state.workOrderId(), null);
     }
 
     public void streamNewRun(AgentRunCreateRequest request, AgentRunEventSink sink) {
@@ -198,7 +209,7 @@ public class AgentOrchestratorService {
             throw BusinessException.unauthorized("用户未登录");
         }
         AgentRunCreateRequest normalized = request == null
-                ? new AgentRunCreateRequest(null, null, null, null, null, List.of(), Map.of())
+                ? new AgentRunCreateRequest(null, null, null, null, null, List.of(), Map.of(), null)
                 : request;
         Long activeRuns = agentRunMapper.selectCount(new LambdaQueryWrapper<AgentRun>()
                 .eq(AgentRun::getUserId, userId)
@@ -212,7 +223,7 @@ public class AgentOrchestratorService {
         List<PlannedStep> plan = dynamicPlan(normalized);
         String planType = detectPlanType(plan);
         List<AgentRunStep> steps = insertPlannedSteps(runId, plan);
-        return new RunExecutionState(runId, normalized, run, plan, steps, planType);
+        return new RunExecutionState(runId, normalized, run, plan, steps, planType, resolveWorkOrderId(normalized));
     }
 
     private AgentRunStartResponse executeRun(RunExecutionState state, Long userId, String role, AgentRunEventSink sink) {
@@ -244,11 +255,12 @@ public class AgentOrchestratorService {
             boolean waitingConfirmation = executions.stream().anyMatch(StepExecution::confirmationRequired);
             String status = waitingConfirmation ? STATUS_WAITING_CONFIRMATION : (degraded ? STATUS_PARTIAL_SUCCESS : STATUS_SUCCEEDED);
             String outputJson = writeJson(output);
+            String outputSummary = extractOutputSummary(output);
             updateRunStatus(run, status, outputJson, firstError(executions), waitingConfirmation ? null : LocalDateTime.now());
             emitDone(sink, run);
             log.info("Agent run finished: runId={}, status={}, degraded={}, latencyMs={}",
                     state.runId(), status, degraded, (System.nanoTime() - startedNanos) / 1_000_000L);
-            return new AgentRunStartResponse(state.runId(), status, degraded, outputJson);
+            return new AgentRunStartResponse(state.runId(), status, degraded, outputJson, state.workOrderId(), outputSummary);
         } catch (Exception exception) {
             String error = sanitizeError(exception.getMessage());
             updateRunStatus(run, STATUS_FAILED, null, error, LocalDateTime.now());
@@ -256,7 +268,7 @@ public class AgentOrchestratorService {
             log.warn("Agent run failed: runId={}, latencyMs={}, error={}",
                     state.runId(), (System.nanoTime() - startedNanos) / 1_000_000L, error);
             if (sink != null) {
-                return new AgentRunStartResponse(state.runId(), STATUS_FAILED, true, null);
+                return new AgentRunStartResponse(state.runId(), STATUS_FAILED, true, null, state.workOrderId(), null);
             }
             throw BusinessException.internalError(error);
         }
@@ -274,19 +286,63 @@ public class AgentOrchestratorService {
         return buildRunDetail(run);
     }
 
+    /**
+     * 取消 Agent run（幂等）：置为 CANCELLED 终态并记录结束时间。
+     * 用于用户显式取消；离开页面不自动取消（后台可继续，重进后恢复订阅）。
+     */
+    public AgentRunDetailResponse cancelRunForCurrentUser(String runId) {
+        AuthPrincipal principal = UserContextHolder.get();
+        AgentRun run = loadRun(normalizeRunId(runId));
+        ensureRunOwner(run, principal);
+        if (!isTerminalRunStatus(run.getStatus())) {
+            LocalDateTime now = LocalDateTime.now();
+            run.setStatus("CANCELLED");
+            run.setFinishedAt(now);
+            run.setUpdatedAt(now);
+            agentRunMapper.updateById(run);
+            log.info("Agent run cancelled by user: runId={}", run.getRunId());
+        }
+        return buildRunDetail(run);
+    }
+
+    /** 查询当前用户某个工单进行中的 Agent run（重进详情页时恢复订阅）。 */
+    public List<AgentRunDetailResponse> listActiveRunsByWorkOrderForCurrentUser(String workOrderId) {
+        AuthPrincipal principal = UserContextHolder.get();
+        if (principal == null || principal.userId() == null) {
+            throw BusinessException.unauthorized("用户未登录");
+        }
+        if (workOrderId == null || workOrderId.isBlank()) {
+            throw BusinessException.badRequest("workOrderId 不能为空");
+        }
+        List<AgentRun> runs = agentRunMapper.selectList(new LambdaQueryWrapper<AgentRun>()
+                .eq(AgentRun::getDeleted, 0)
+                .eq(AgentRun::getUserId, principal.userId())
+                .eq(AgentRun::getWorkOrderId, workOrderId.strip())
+                .in(AgentRun::getStatus, List.of(STATUS_CREATED, STATUS_RUNNING, STATUS_WAITING_CONFIRMATION))
+                .orderByDesc(AgentRun::getCreatedAt)
+                .last("LIMIT 5"));
+        if (runs == null || runs.isEmpty()) {
+            return List.of();
+        }
+        return runs.stream().map(this::buildRunDetail).toList();
+    }
+
     private AgentRunDetailResponse buildRunDetail(AgentRun run) {
         List<AgentRunStep> steps = agentRunStepMapper.selectList(new LambdaQueryWrapper<AgentRunStep>()
                 .eq(AgentRunStep::getRunId, run.getRunId())
                 .eq(AgentRunStep::getDeleted, 0)
                 .orderByAsc(AgentRunStep::getStepIndex));
+        Map<String, Object> output = readJsonMap(run.getOutputJson());
         return new AgentRunDetailResponse(
                 run.getRunId(),
                 run.getConversationId(),
+                run.getWorkOrderId(),
                 run.getUserId(),
                 run.getAgentType(),
                 run.getStatus(),
                 run.getInputJson(),
                 run.getOutputJson(),
+                nullToEmpty(output.get("outputSummary")),
                 run.getErrorMessage(),
                 run.getStartedAt(),
                 run.getFinishedAt(),
@@ -299,11 +355,13 @@ public class AgentOrchestratorService {
         AgentRun run = new AgentRun();
         run.setRunId(runId);
         run.setConversationId(blankToNull(request.conversationId()));
+        run.setWorkOrderId(blankToNull(resolveWorkOrderId(request)));
         run.setUserId(userId);
         run.setAgentType(AGENT_TYPE_WORK_ORDER_DRAFT);
         run.setStatus(STATUS_CREATED);
         Map<String, Object> input = new LinkedHashMap<>();
         input.put("conversationId", nullToEmpty(request.conversationId()));
+        input.put("workOrderId", nullToEmpty(resolveWorkOrderId(request)));
         input.put("query", normalizedQuery(request));
         input.put("deviceId", request.deviceId());
         input.put("deviceModel", nullToEmpty(request.deviceModel()));
@@ -319,14 +377,20 @@ public class AgentOrchestratorService {
     }
 
     private List<PlannedStep> fixedPlan(AgentRunCreateRequest request) {
-        if (isDraftOnlyMode(request)) {
-            // 草案模式（详情页 AI 开工规划）：只生成 SOP 草案，禁止 work_order_submit，避免误建新工单。
-            return List.of(
-                    new PlannedStep(1, "TOOL_CALL", KnowledgeSearchAgentTool.TOOL_NAME, knowledgeInput(request)),
-                    new PlannedStep(2, "TOOL_CALL", DeviceLookupAgentTool.TOOL_NAME, deviceInput(request)),
-                    new PlannedStep(3, "TOOL_CALL", SopLookupAgentTool.TOOL_NAME, sopInput(request, null)),
-                    new PlannedStep(4, "RESULT_SUMMARY", null, Map.of("source", "fixed_backend_plan_draft"))
-            );
+        String draftMode = resolveDraftMode(request);
+        if (draftMode != null) {
+            // 草案模式（详情页/工作台 Chat）：只生成当前工单的草案，禁止 work_order_submit，避免误建新工单或自动落库。
+            List<PlannedStep> steps = new ArrayList<>();
+            int index = 1;
+            steps.add(new PlannedStep(index++, "TOOL_CALL", KnowledgeSearchAgentTool.TOOL_NAME, knowledgeInput(request)));
+            steps.add(new PlannedStep(index++, "TOOL_CALL", DeviceLookupAgentTool.TOOL_NAME, deviceInput(request)));
+            steps.add(new PlannedStep(index++, "TOOL_CALL", SopLookupAgentTool.TOOL_NAME, sopInput(request, null)));
+            String activity = draftActivityName(draftMode);
+            if (activity != null) {
+                steps.add(new PlannedStep(index++, STEP_TYPE_DRAFT_GENERATE, activity, Map.of("source", "fixed_backend_plan_draft")));
+            }
+            steps.add(new PlannedStep(index, "RESULT_SUMMARY", null, Map.of("source", "fixed_backend_plan_draft")));
+            return steps;
         }
         return List.of(
                 new PlannedStep(1, "TOOL_CALL", KnowledgeSearchAgentTool.TOOL_NAME, knowledgeInput(request)),
@@ -342,8 +406,9 @@ public class AgentOrchestratorService {
             String query = normalizedQuery(request);
             String deviceModel = firstNotBlank(request.deviceModel(), "");
             String planPrompt = renderPlanningPrompt(query, deviceModel);
-            if (isDraftOnlyMode(request)) {
-                planPrompt += "\n重要：本次为工单草案模式（仅为现有工单生成 SOP 检修草案），禁止选择 work_order_submit。";
+            String draftMode = resolveDraftMode(request);
+            if (draftMode != null) {
+                planPrompt += "\n重要：本次为工单草案模式（仅为现有工单生成检修草案），禁止选择 work_order_submit。";
             }
             String llmResponse = languageModelService.chatWithoutTrace(planPrompt, ChatGenerationOptions.none());
             if (llmResponse == null || llmResponse.isBlank()) {
@@ -361,7 +426,7 @@ public class AgentOrchestratorService {
                 log.warn("动态规划未解析出有效工具步骤，降级为固定计划");
                 return fixedPlan(request);
             }
-            boolean draftOnly = isDraftOnlyMode(request);
+            boolean draftOnly = draftMode != null;
             if (draftOnly) {
                 // 草案模式：动态规划即使选择 work_order_submit 也强制剔除，只保留只读规划。
                 toolSteps = toolSteps.stream()
@@ -394,6 +459,10 @@ public class AgentOrchestratorService {
                 fullPlan.add(new PlannedStep(stepIndex++, "RESULT_SUMMARY", null, Map.of("source", "dynamic_llm_plan")));
                 fullPlan.add(new PlannedStep(stepIndex, "TOOL_CALL", WorkOrderSubmitAgentTool.TOOL_NAME, workOrderSubmitInput(request, null)));
             } else {
+                String activity = draftActivityName(draftMode);
+                if (activity != null) {
+                    fullPlan.add(new PlannedStep(stepIndex++, STEP_TYPE_DRAFT_GENERATE, activity, Map.of("source", "dynamic_llm_plan_draft")));
+                }
                 fullPlan.add(new PlannedStep(stepIndex, "RESULT_SUMMARY", null, Map.of("source", "dynamic_llm_plan")));
             }
             return fullPlan;
@@ -528,6 +597,13 @@ public class AgentOrchestratorService {
     ) {
         markStepRunning(step);
         emitStep(sink, "step_started", step);
+        if (STEP_TYPE_DRAFT_GENERATE.equals(plannedStep.stepType())) {
+            // 草案生成步骤：内联 LLM 生成并持久化到步骤输出，全程只读，不触碰工单数据。
+            Map<String, Object> draftOutput = generateDraftForActivity(context, request, plannedStep.toolName(), previousExecutions);
+            markStepSuccess(step, draftOutput);
+            emitStep(sink, "step_finished", step);
+            return new StepExecution(plannedStep, true, draftOutput, null, false);
+        }
         if (plannedStep.toolName() == null) {
             Map<String, Object> summary = buildSummaryStepOutput(request, previousExecutions);
             markStepSuccess(step, summary);
@@ -551,11 +627,28 @@ public class AgentOrchestratorService {
                     .filter(AgentTool::requiresConfirmation)
                     .map(tool -> agentToolConfirmationService.createPendingConfirmation(tool.name(), context, input, step))
                     .orElseGet(() -> agentToolRegistry.execute(plannedStep.toolName(), context, input));
-            // SOP 模板缺失时，由 LLM 根据设备型号与故障描述生成步骤，避免降级后无任何输出
-            if (!result.success() && plannedStep.toolName().equals(SopLookupAgentTool.TOOL_NAME)) {
-                AgentToolResult generated = generateSopSteps(request, previousExecutions);
+            // SOP 草案模式（DRAFT_SOP，详情页「AI 生成/更新 SOP」）：
+            // - 模板缺失（回退通用安全基线）→ AI 在基线之上生成建议草案；
+            // - 已有正式模板 → AI 基于模板步骤 + RAG 证据执行复核更新，产出 AI 复核草案；
+            // 两者均只生成草案（不自动发布、不落库工单），由用户在详情页预览差异后人工应用。
+            if (plannedStep.toolName().equals(SopLookupAgentTool.TOOL_NAME)
+                    && (isSopResultMissing(result) || isDraftSopMode(request))) {
+                boolean missing = isSopResultMissing(result);
+                AgentToolResult generated = generateSopSteps(request, previousExecutions, result);
                 if (generated != null) {
-                    result = generated;
+                    Map<String, Object> data = generated.data() instanceof Map<?, ?> map
+                            ? new LinkedHashMap<>(mapValue(map))
+                            : new LinkedHashMap<>();
+                    data.put("baselineMissing", missing);
+                    if (missing) {
+                        data.put("baselineSteps", extractData(result));
+                        data.put("message", "未找到正式模板，已启用通用安全基线；以下为 AI 在基线之上生成的建议草案（不发布）");
+                    } else {
+                        data.put("templateSteps", extractData(result));
+                        data.put("message", "已载入正式模板；以下为 AI 复核更新后的建议草案（不发布），请预览差异后应用");
+                    }
+                    result = AgentToolResult.success(SopLookupAgentTool.TOOL_NAME,
+                            missing ? "模板缺失，已生成 AI 建议草案" : "模板已载入，已生成 AI 复核草案", data);
                 }
             }
             if (result.success()) {
@@ -593,11 +686,33 @@ public class AgentOrchestratorService {
         }
     }
 
+    /** SOP 模板查询结果是否处于"模板缺失→通用安全基线"状态（missing=true）。 */
+    private boolean isSopResultMissing(AgentToolResult result) {
+        if (result == null || !result.success()) {
+            return false;
+        }
+        Object data = extractData(result);
+        if (!(data instanceof Map<?, ?> map)) {
+            return false;
+        }
+        return Boolean.TRUE.equals(map.get("missing"));
+    }
+
+    /** 草案模式是否为 DRAFT_SOP（详情页「AI 生成/更新 SOP」）。 */
+    private boolean isDraftSopMode(AgentRunCreateRequest request) {
+        return DRAFT_MODE_SOP.equals(resolveDraftMode(request));
+    }
+
     /** SOP 模板缺失时：由 LLM 根据设备型号、故障描述与 knowledge_search 的 RAG 证据生成 SOP 步骤清单。 */
     private AgentToolResult generateSopSteps(AgentRunCreateRequest request, List<StepExecution> previousExecutions) {
+        return generateSopSteps(request, previousExecutions, null);
+    }
+
+    private AgentToolResult generateSopSteps(AgentRunCreateRequest request, List<StepExecution> previousExecutions, AgentToolResult referenceResult) {
         String deviceModel = firstNotBlank(request.deviceModel(), findDeviceModel(previousExecutions), "");
         String query = normalizedQuery(request);
         String evidenceBlock = buildRagEvidenceBlock(previousExecutions);
+        String referenceBlock = buildSopReferenceBlock(referenceResult);
         String prompt = """
                 你是设备检修 SOP 生成助手。根据设备型号、故障描述与下方检索到的维修知识证据，生成一份可直接执行的 SOP 检修步骤清单。
                 输出严格的 JSON 数组（不要 Markdown 代码块，不要解释文字），每个元素包含：
@@ -608,14 +723,16 @@ public class AgentOrchestratorService {
                 - required: 是否必填（boolean，安全类步骤必须为 true）
                 - safetyChecks: 安全确认项数组（涉及停机断电等高风险操作时必须包含，否则为空数组）
                 - measurementFields: 实测参数数组，元素为 {"name":"参数名","unit":"单位","required":true}（无则空数组）
+                - acceptanceCriteria: 验收标准数组（如 ["复测温升低于 40K"]，无则空数组）
                 要求：生成 3-6 步；第 1 步必须是停机、断电与安全隔离；中间步骤按故障排查与处理逻辑展开；最后一步必须是复测、试运行与归档。
                 检索证据只能作为依据，不得编造证据中不存在的具体参数；证据为空时按通用检修规范生成。
-
+                %s
                 设备型号：%s
                 故障描述：%s
                 检索到的维修知识证据：
                 %s
                 """.formatted(
+                referenceBlock.isBlank() ? "" : "参考现有 SOP 步骤（请复核其安全要求并在此基础上优化、补充，不得删除必要的安全隔离步骤）：\n" + referenceBlock + "\n",
                 deviceModel.isBlank() ? "未指定" : deviceModel,
                 query.isBlank() ? "未提供" : query,
                 evidenceBlock
@@ -691,6 +808,48 @@ public class AgentOrchestratorService {
         return "";
     }
 
+    /** 从 sop_lookup 结果中提取现有模板/基线步骤文本，作为 AI 复核的参考上下文。 */
+    private String buildSopReferenceBlock(AgentToolResult referenceResult) {
+        if (referenceResult == null || !referenceResult.success()) {
+            return "";
+        }
+        Object data = extractData(referenceResult);
+        Object content = null;
+        if (data instanceof Map<?, ?> map) {
+            content = map.get("content");
+        }
+        if (!(content instanceof List<?> steps) || steps.isEmpty()) {
+            return "";
+        }
+        StringBuilder block = new StringBuilder();
+        int index = 1;
+        for (Object rawStep : steps) {
+            if (!(rawStep instanceof Map<?, ?> step)) {
+                continue;
+            }
+            String title = step.get("title") == null ? "" : String.valueOf(step.get("title"));
+            String stepContent = step.get("content") == null ? "" : String.valueOf(step.get("content"));
+            Object risk = step.get("risk");
+            if (title.isBlank() && stepContent.isBlank()) {
+                continue;
+            }
+            if (block.length() > 0) {
+                block.append("\n");
+            }
+            block.append(index++).append(". ");
+            if (!title.isBlank()) {
+                block.append(title);
+            }
+            if (!stepContent.isBlank()) {
+                block.append("：").append(stepContent.length() > 200 ? stepContent.substring(0, 200) : stepContent);
+            }
+            if (risk != null && !String.valueOf(risk).isBlank()) {
+                block.append("（风险：").append(risk).append("）");
+            }
+        }
+        return block.toString();
+    }
+
     private List<Map<String, Object>> parseSopSteps(String raw) {
         if (raw == null || raw.isBlank()) {
             return List.of();
@@ -720,6 +879,7 @@ public class AgentOrchestratorService {
                 step.put("required", item.get("required") == null || Boolean.TRUE.equals(item.get("required")));
                 step.put("safetyChecks", item.get("safetyChecks") instanceof List<?> list ? list : List.of());
                 step.put("measurementFields", item.get("measurementFields") instanceof List<?> fields ? fields : List.of());
+                step.put("acceptanceCriteria", item.get("acceptanceCriteria") instanceof List<?> criteria ? criteria : List.of());
                 steps.add(step);
             }
             return steps;
@@ -728,6 +888,403 @@ public class AgentOrchestratorService {
             return List.of();
         }
     }
+
+    /** 按草案活动分发内联 LLM 生成：处置说明草案 / 维修历史结构化草案。 */
+    private Map<String, Object> generateDraftForActivity(
+            AgentToolContext context,
+            AgentRunCreateRequest request,
+            String activity,
+            List<StepExecution> previousExecutions
+    ) {
+        if (ACTIVITY_DISPOSAL_DRAFT.equals(activity)) {
+            AgentToolResult result = generateDisposalDraft(request, previousExecutions);
+            return Map.of(
+                    "toolName", activity,
+                    "success", true,
+                    "data", result == null ? Map.of() : result.data()
+            );
+        }
+        if (ACTIVITY_MAINTENANCE_EVENT_DRAFT.equals(activity)) {
+            AgentToolResult result = generateMaintenanceEventDraft(request, previousExecutions);
+            return Map.of(
+                    "toolName", activity,
+                    "success", true,
+                    "data", result == null ? Map.of() : result.data()
+            );
+        }
+        return Map.of("toolName", nullToEmpty(activity), "success", true, "data", Map.of());
+    }
+
+    /** 生成"采纳到工单"结构化回填草案（DRAFT_DISPOSAL）：cause/steps/materials/riskReminder。 */
+    private AgentToolResult generateDisposalDraft(AgentRunCreateRequest request, List<StepExecution> previousExecutions) {
+        String content = normalizedQuery(request);
+        Map<String, Object> workOrder = loadWorkOrderInfo(request);
+        String evidenceBlock = buildRagEvidenceBlock(previousExecutions);
+        String prompt = buildDisposalDraftPrompt(workOrder, content, adoptSources(request), evidenceBlock);
+        try {
+            String raw = languageModelService.chatWithoutTrace(content, new ChatGenerationOptions(prompt, List.of()));
+            Map<String, Object> draft = parseAdoptDraft(raw);
+            if (draft == null) {
+                log.warn("采纳草案解析失败，降级返回原文");
+                return AgentToolResult.success(ACTIVITY_DISPOSAL_DRAFT, Map.of(
+                        "draft", fallbackAdoptDraft(content), "source", "fallback", "raw", true));
+            }
+            return AgentToolResult.success(ACTIVITY_DISPOSAL_DRAFT, Map.of(
+                    "draft", draft, "source", "llm_generated", "raw", false));
+        } catch (Exception exception) {
+            log.warn("采纳草案生成失败，降级返回原文: {}", exception.getClass().getSimpleName());
+            return AgentToolResult.success(ACTIVITY_DISPOSAL_DRAFT, Map.of(
+                    "draft", fallbackAdoptDraft(content), "source", "fallback", "raw", true));
+        }
+    }
+
+    /** 生成维修历史结构化草案（DRAFT_MAINTENANCE_EVENT）：failureMode/failureComponent/rootCause/repairAction 等。 */
+    private AgentToolResult generateMaintenanceEventDraft(AgentRunCreateRequest request, List<StepExecution> previousExecutions) {
+        String content = normalizedQuery(request);
+        Map<String, Object> workOrder = loadWorkOrderInfo(request);
+        String evidenceBlock = buildRagEvidenceBlock(previousExecutions);
+        String phenomenon = firstNonBlankText(workOrder.get("problemDesc"), workOrder.get("faultPhenomenon"), "");
+        StringBuilder prompt = new StringBuilder("""
+                你是设备维修历史归档助手。请基于工单故障信息与检索证据，输出维修历史结构化草案，用于人工核对后归档。
+                输出严格的 JSON 对象（不要 Markdown 代码块，不要解释文字），字段：
+                - "failureMode": 故障模式（如轴承振动、密封泄漏）
+                - "failureComponent": 故障部件（如水泵总成）
+                - "rootCause": 根本原因（结论式，1-3 句）
+                - "repairAction": 维修动作与复测结果（1-3 句）
+                - "effectiveness": "RESOLVED" | "PARTIAL" | "MONITORING" | "FAILED"
+                - "repeatFailure": boolean（是否属于重复故障）
+                检索证据只能作为依据，不得编造参数。
+
+                工单信息：单号 %s，标题 %s，故障现象：%s
+
+                检索到的维修知识证据：
+                %s
+
+                JSON:
+                """.formatted(
+                nullToText(workOrder.get("code")),
+                nullToText(workOrder.get("title")),
+                phenomenon,
+                evidenceBlock.isBlank() ? "无" : evidenceBlock
+        ));
+        if (!content.isBlank()) {
+            prompt.append("\n\n补充处置内容（供提炼根因与维修动作参考）：\n").append(content);
+        }
+        try {
+            String raw = languageModelService.chatWithoutTrace(content, new ChatGenerationOptions(prompt.toString(), List.of()));
+            Map<String, Object> draft = parseMaintenanceEventDraft(raw);
+            return AgentToolResult.success(ACTIVITY_MAINTENANCE_EVENT_DRAFT, Map.of(
+                    "draft", draft, "source", "llm_generated", "raw", false));
+        } catch (Exception exception) {
+            log.warn("维修历史草案生成失败，返回空草案: {}", exception.getClass().getSimpleName());
+            return AgentToolResult.success(ACTIVITY_MAINTENANCE_EVENT_DRAFT, Map.of(
+                    "draft", Map.of(), "source", "fallback", "raw", true));
+        }
+    }
+
+    /** 工单详情（标题/单号/故障现象）读取失败只降级为空，不阻断草案生成。 */
+    private Map<String, Object> loadWorkOrderInfo(AgentRunCreateRequest request) {
+        String workOrderId = resolveWorkOrderId(request);
+        if (workOrderService == null || workOrderId.isBlank()) {
+            return Map.of();
+        }
+        try {
+            return workOrderService.detail(workOrderId);
+        } catch (Exception exception) {
+            log.warn("草案模式读取工单信息失败（继续生成）: workOrderId={}, error={}",
+                    workOrderId, sanitizeError(exception.getMessage()));
+            return Map.of();
+        }
+    }
+
+    private List<Object> adoptSources(AgentRunCreateRequest request) {
+        if (request == null || request.metadata() == null) {
+            return List.of();
+        }
+        Object sources = request.metadata().get("sources");
+        return sources instanceof List<?> list ? new ArrayList<>(list) : List.of();
+    }
+
+    private String buildDisposalDraftPrompt(Map<String, Object> workOrder, String content, List<Object> sources, String evidenceBlock) {
+        StringBuilder evidence = new StringBuilder();
+        if (sources != null && !sources.isEmpty()) {
+            int index = 1;
+            for (Object item : sources) {
+                Map<String, Object> source = mapValue(item);
+                String title = text(source, "title", "");
+                String page = text(source, "page", "");
+                String section = text(source, "sectionTitle", "");
+                evidence.append("[").append(index++).append("] ")
+                        .append(title.isBlank() ? "知识库资料" : title)
+                        .append(page.isBlank() ? "" : " 第" + page + "页")
+                        .append(section.isBlank() ? "" : " " + section)
+                        .append("\n");
+            }
+        }
+        if (evidence.length() == 0) {
+            evidence.append("无\n");
+        }
+        if (!evidenceBlock.isBlank()) {
+            evidence.append("（Agent 知识库检索证据摘要：）\n")
+                    .append(evidenceBlock.length() > 800 ? evidenceBlock.substring(0, 800) : evidenceBlock)
+                    .append("\n");
+        }
+        String phenomenon = firstNonBlankText(workOrder.get("problemDesc"), workOrder.get("faultPhenomenon"), "");
+        return """
+                你是工单处置内容整理助手。请基于用户提供的"检修建议"与"引用证据"生成结构化工单回填草稿。
+                硬性要求：
+                1. 只允许使用检修建议与引用证据中的内容，不得编造参数、步骤、材料或结论。
+                2. 输出严格的 JSON 对象（不要 Markdown 代码块，不要任何解释文字），字段：
+                   - "cause": 故障根本原因分析（结论式，1-3 句）
+                   - "steps": 排查与处置步骤数组（可为空数组），每个元素为对象：
+                     - "title": 步骤标题
+                     - "content": 步骤执行说明（1-2 句，含安全与测量要求）
+                     - "risk": 风险等级（高/中/低）；涉及停机断电、挂牌上锁、高压、登高、受限空间等作业必须为"高"
+                     - "required": 是否必填（boolean，安全类步骤必须为 true）
+                     - "safetyChecks": 安全确认项数组（高风险步骤必须包含，如 ["设备已停机","主电源已断开"]，其余为空数组）
+                     - "measurementFields": 实测参数数组（无则空数组）
+                     - "acceptanceCriteria": 验收标准数组（无则空数组）
+                   - "materials": 更换配件与耗材建议（没有则空字符串）
+                   - "riskReminder": 安全风险提醒（没有则空字符串）
+                3. 引用证据中的内容可在字段内标注来源编号（如 [1]），编号必须来自引用证据列表。
+
+                工单信息：单号 %s，标题 %s，故障现象：%s
+
+                引用证据：
+                %s
+                检修建议：
+                %s
+
+                JSON:
+                """.formatted(
+                nullToText(workOrder.get("code")),
+                nullToText(workOrder.get("title")),
+                phenomenon,
+                evidence,
+                content
+        );
+    }
+
+    private Map<String, Object> parseAdoptDraft(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String json = raw.strip();
+        int start = json.indexOf('{');
+        int end = json.lastIndexOf('}');
+        if (start < 0 || end <= start) {
+            return null;
+        }
+        try {
+            Map<String, Object> parsed = objectMapper.readValue(json.substring(start, end + 1), new TypeReference<>() {
+            });
+            Map<String, Object> draft = new LinkedHashMap<>();
+            draft.put("cause", text(parsed, "cause", ""));
+            draft.put("steps", normalizeAdoptDraftSteps(parsed.get("steps")));
+            draft.put("materials", text(parsed, "materials", ""));
+            draft.put("riskReminder", text(parsed, "riskReminder", ""));
+            if (isEmptyDraftSteps(parsed.get("steps")) && text(parsed, "cause", "").isBlank()) {
+                return null;
+            }
+            return draft;
+        } catch (Exception exception) {
+            log.warn("采纳草案 JSON 解析失败: {}", exception.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    /** 兼容旧版字符串步骤与新版结构化步骤数组：字符串原样保留，数组归一化为结构化步骤对象。 */
+    private Object normalizeAdoptDraftSteps(Object stepsValue) {
+        if (stepsValue instanceof String stepText) {
+            return stepText.isBlank() ? "" : stepText;
+        }
+        if (!(stepsValue instanceof List<?> stepList)) {
+            return "";
+        }
+        List<Map<String, Object>> normalized = new ArrayList<>();
+        for (Object item : stepList) {
+            Map<String, Object> step = item instanceof Map<?, ?> map
+                    ? mapValue(map)
+                    : new LinkedHashMap<>(Map.of("title", String.valueOf(item)));
+            String title = text(step, "title", "");
+            if (title.isBlank()) {
+                continue;
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("id", text(step, "id", "step-" + (normalized.size() + 1)));
+            out.put("title", title);
+            out.put("content", text(step, "content", ""));
+            out.put("risk", text(step, "risk", "中"));
+            Object required = step.get("required");
+            out.put("required", required == null || Boolean.TRUE.equals(required));
+            out.put("safetyChecks", step.get("safetyChecks") instanceof List<?> checks ? checks : List.of());
+            out.put("measurementFields", step.get("measurementFields") instanceof List<?> fields ? fields : List.of());
+            out.put("acceptanceCriteria", step.get("acceptanceCriteria") instanceof List<?> criteria ? criteria : List.of());
+            normalized.add(out);
+        }
+        return normalized;
+    }
+
+    private boolean isEmptyDraftSteps(Object stepsValue) {
+        if (stepsValue == null) return true;
+        if (stepsValue instanceof String stepText) return stepText.isBlank();
+        return !(stepsValue instanceof List<?> stepList) || stepList.isEmpty();
+    }
+
+    private Map<String, Object> fallbackAdoptDraft(String content) {
+        Map<String, Object> draft = new LinkedHashMap<>();
+        draft.put("cause", "");
+        draft.put("steps", content);
+        draft.put("materials", "");
+        draft.put("riskReminder", "");
+        return draft;
+    }
+
+    private Map<String, Object> parseMaintenanceEventDraft(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return Map.of();
+        }
+        String json = raw.strip();
+        int start = json.indexOf('{');
+        int end = json.lastIndexOf('}');
+        if (start < 0 || end <= start) {
+            return Map.of();
+        }
+        try {
+            Map<String, Object> parsed = objectMapper.readValue(json.substring(start, end + 1), new TypeReference<>() {
+            });
+            Map<String, Object> draft = new LinkedHashMap<>();
+            draft.put("failureMode", text(parsed, "failureMode", ""));
+            draft.put("failureComponent", text(parsed, "failureComponent", ""));
+            draft.put("rootCause", text(parsed, "rootCause", ""));
+            draft.put("repairAction", text(parsed, "repairAction", ""));
+            draft.put("effectiveness", text(parsed, "effectiveness", "RESOLVED"));
+            draft.put("repeatFailure", Boolean.TRUE.equals(parsed.get("repeatFailure")));
+            return draft;
+        } catch (Exception exception) {
+            log.warn("维修历史草案 JSON 解析失败: {}", exception.getClass().getSimpleName());
+            return Map.of();
+        }
+    }
+
+    private String firstNonBlankText(Object... values) {
+        for (Object value : values) {
+            if (value != null && !String.valueOf(value).isBlank()) {
+                return String.valueOf(value).strip();
+            }
+        }
+        return "";
+    }
+
+    private String nullToText(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private String text(Map<String, Object> body, String key, String defaultValue) {
+        Object value = body.get(key);
+        if (value == null) {
+            return defaultValue;
+        }
+        String text = String.valueOf(value);
+        return text.isBlank() ? defaultValue : text.strip();
+    }
+
+    private Map<String, Object> mapValue(Object value) {
+        if (!(value instanceof Map<?, ?> rawMap)) {
+            return Map.of();
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        rawMap.forEach((key, item) -> {
+            if (key != null) {
+                result.put(String.valueOf(key), item);
+            }
+        });
+        return result;
+    }
+
+    /** 读取工单字段（Map 或 JSON 字符串）为 Map。 */
+    private Map<String, Object> readJsonMap(String json) {
+        if (json == null || json.isBlank()) {
+            return Map.of();
+        }
+        try {
+            Object parsed = objectMapper.readValue(json, Object.class);
+            return parsed instanceof Map<?, ?> map ? mapValue(map) : Map.of();
+        } catch (Exception exception) {
+            return Map.of();
+        }
+    }
+
+    private String extractOutputSummary(Map<String, Object> output) {
+        Object summary = output.get("summary");
+        return summary == null ? "" : String.valueOf(summary);
+    }
+
+    /**
+     * 生成"采纳到工单"结构化回填草案（真实 AgentRun，DRAFT_DISPOSAL 模式，仅预览不落库）。
+     * 返回字段：draft/raw/runId/workOrderId/conversationId/status/outputSummary/errorMessage。
+     */
+    public Map<String, Object> generateAdoptDraft(String idOrNo, Map<String, Object> body) {
+        Map<String, Object> request = body == null ? Map.of() : body;
+        String content = text(request, "content", "").strip();
+        if (content.isBlank()) {
+            throw BusinessException.badRequest("回填内容不能为空");
+        }
+        // 权限与存在性校验：无权限访问该工单时直接拒绝。
+        workOrderService.detail(idOrNo);
+        String conversationId = text(request, "conversationId", "");
+        Object sourcesValue = request.get("sources");
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("mode", DRAFT_MODE_DISPOSAL);
+        metadata.put("workOrderId", idOrNo);
+        metadata.put("source", "work-order-adopt");
+        metadata.put("constraintQuery", content);
+        metadata.put("sources", sourcesValue instanceof List<?> list ? list : List.of());
+        AgentRunCreateRequest agentRequest = new AgentRunCreateRequest(
+                blankToNull(conversationId),
+                content,
+                null,
+                null,
+                "A",
+                List.of(),
+                metadata,
+                idOrNo
+        );
+        try {
+            AgentRunStartResponse response = createRun(agentRequest);
+            Map<String, Object> output = readJsonMap(response.outputJson());
+            Object draftValue = output.get("draft");
+            Map<String, Object> draft = draftValue instanceof Map<?, ?> map ? mapValue(map) : null;
+            boolean raw = draft == null;
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("draft", raw ? fallbackAdoptDraft(content) : draft);
+            result.put("raw", raw);
+            result.put("runId", response.runId());
+            result.put("draftId", "draft-" + response.runId());
+            result.put("workOrderId", idOrNo);
+            result.put("conversationId", blankToNull(conversationId));
+            result.put("status", response.status());
+            result.put("outputSummary", firstNotBlank(response.outputSummary(), extractOutputSummary(output), ""));
+            result.put("errorMessage", "");
+            return result;
+        } catch (BusinessException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            log.warn("采纳草案 Agent 运行失败: {}", exception.getClass().getSimpleName());
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("draft", fallbackAdoptDraft(content));
+            result.put("raw", true);
+            result.put("runId", "");
+            result.put("draftId", "");
+            result.put("workOrderId", idOrNo);
+            result.put("conversationId", blankToNull(conversationId));
+            result.put("status", STATUS_FAILED);
+            result.put("outputSummary", "");
+            result.put("errorMessage", sanitizeError(exception.getMessage()));
+            return result;
+        }
+    }
+
 
     private void markStepRunning(AgentRunStep step) {
         LocalDateTime now = LocalDateTime.now();
@@ -807,17 +1364,57 @@ public class AgentOrchestratorService {
         return input;
     }
 
-    /** 草案模式：详情页"AI 开工规划"仅生成当前工单的 SOP 草案，禁止任何落库写工具。 */
-    private boolean isDraftOnlyMode(AgentRunCreateRequest request) {
+    /** 草案模式：详情页/工作台 Chat 仅生成当前工单草案，禁止任何落库写工具。旧 mode=draft / source=work-order-detail 兼容为 DRAFT_SOP。 */
+    private String resolveDraftMode(AgentRunCreateRequest request) {
         if (request == null || request.metadata() == null) {
-            return false;
+            return null;
         }
         Object mode = request.metadata().get("mode");
-        if (mode != null && "draft".equalsIgnoreCase(String.valueOf(mode).strip())) {
-            return true;
+        String rawMode = mode == null ? "" : String.valueOf(mode).strip();
+        if (DRAFT_MODE_DISPOSAL.equalsIgnoreCase(rawMode)) {
+            return DRAFT_MODE_DISPOSAL;
+        }
+        if (DRAFT_MODE_MAINTENANCE_EVENT.equalsIgnoreCase(rawMode)) {
+            return DRAFT_MODE_MAINTENANCE_EVENT;
+        }
+        if (DRAFT_MODE_SOP.equalsIgnoreCase(rawMode) || "draft".equalsIgnoreCase(rawMode)) {
+            return DRAFT_MODE_SOP;
         }
         Object source = request.metadata().get("source");
-        return source != null && "work-order-detail".equalsIgnoreCase(String.valueOf(source).strip());
+        if (source != null && "work-order-detail".equalsIgnoreCase(String.valueOf(source).strip())) {
+            return DRAFT_MODE_SOP;
+        }
+        return null;
+    }
+
+    /** 草案模式下需要内联 LLM 生成的步骤活动名；DRAFT_SOP 由 sop_lookup 工具内回退生成，无需额外步骤。 */
+    private String draftActivityName(String draftMode) {
+        if (DRAFT_MODE_DISPOSAL.equals(draftMode)) {
+            return ACTIVITY_DISPOSAL_DRAFT;
+        }
+        if (DRAFT_MODE_MAINTENANCE_EVENT.equals(draftMode)) {
+            return ACTIVITY_MAINTENANCE_EVENT_DRAFT;
+        }
+        return null;
+    }
+
+    /** 工单 ID 解析：优先请求顶层字段，其次 metadata（兼容旧前端只传 metadata.workOrderId）。 */
+    private String resolveWorkOrderId(AgentRunCreateRequest request) {
+        if (request == null) {
+            return "";
+        }
+        String direct = firstNotBlank(request.workOrderId(), "");
+        if (!direct.isBlank()) {
+            return direct;
+        }
+        if (request.metadata() == null) {
+            return "";
+        }
+        Object metadataWorkOrderId = request.metadata().get("workOrderId");
+        if (metadataWorkOrderId == null) {
+            return "";
+        }
+        return String.valueOf(metadataWorkOrderId).strip();
     }
 
     private Map<String, Object> workOrderSubmitInput(AgentRunCreateRequest request, String discoveredDeviceModel) {
@@ -859,8 +1456,10 @@ public class AgentOrchestratorService {
                 .toList();
         Map<String, Object> output = new LinkedHashMap<>();
         output.put("runId", runId);
+        output.put("workOrderId", nullToEmpty(resolveWorkOrderId(request)));
         output.put("agentType", AGENT_TYPE_WORK_ORDER_DRAFT);
         output.put("planType", planType == null ? "fixed_backend_plan" : planType);
+        output.put("draftMode", nullToEmpty(resolveDraftMode(request)));
         output.put("degraded", degraded);
         output.put("warnings", warnings);
         output.put("query", normalizedQuery(request));
@@ -875,8 +1474,37 @@ public class AgentOrchestratorService {
                 .filter(StepExecution::confirmationRequired)
                 .map(execution -> extractData(execution.response()))
                 .toList());
-        output.put("summary", buildDynamicSummary(request, executions, degraded));
+        String summary = buildDynamicSummary(request, executions, degraded);
+        output.put("summary", summary);
+        output.put("outputSummary", summary);
+        Object draft = extractDraft(executions);
+        if (draft != null) {
+            output.put("draft", draft);
+        }
+        if (DRAFT_MODE_DISPOSAL.equals(resolveDraftMode(request))) {
+            // 处置草案统一标识：Chat 与详情页用同一 draftId 追踪同一份草案
+            output.put("draftId", "draft-" + runId);
+        }
         return output;
+    }
+
+    /** 从 DRAFT_GENERATE 步骤输出中提取草案对象（处置草案/维修历史草案）。 */
+    private Object extractDraft(List<StepExecution> executions) {
+        for (StepExecution execution : executions) {
+            if (!STEP_TYPE_DRAFT_GENERATE.equals(execution.plannedStep().stepType()) || !execution.success()) {
+                continue;
+            }
+            Object data = extractData(execution.response());
+            if (data instanceof Map<?, ?> map && map.get("draft") != null) {
+                return map.get("draft");
+            }
+            // 兼容编排器包装结构 {toolName, success, data:{draft,...}}
+            if (data instanceof Map<?, ?> wrapper && wrapper.get("data") instanceof Map<?, ?> nested
+                    && nested.get("draft") != null) {
+                return nested.get("draft");
+            }
+        }
+        return null;
     }
 
     private String buildDynamicSummary(AgentRunCreateRequest request, List<StepExecution> executions, boolean degraded) {
@@ -1099,6 +1727,7 @@ public class AgentOrchestratorService {
         emit(sink, "run", Map.of(
                 "runId", run.getRunId(),
                 "conversationId", nullToEmpty(run.getConversationId()),
+                "workOrderId", nullToEmpty(run.getWorkOrderId()),
                 "agentType", run.getAgentType(),
                 "status", run.getStatus(),
                 "startedAt", nullToEmpty(run.getStartedAt()),
@@ -1133,10 +1762,13 @@ public class AgentOrchestratorService {
     }
 
     private void emitDone(AgentRunEventSink sink, AgentRun run) {
+        Map<String, Object> output = readJsonMap(run.getOutputJson());
         emit(sink, "done", Map.of(
                 "runId", run.getRunId(),
+                "workOrderId", nullToEmpty(run.getWorkOrderId()),
                 "status", run.getStatus(),
-                "output", readJsonValue(run.getOutputJson()),
+                "output", output,
+                "outputSummary", nullToEmpty(output.get("outputSummary")),
                 "errorMessage", nullToEmpty(run.getErrorMessage()),
                 "finishedAt", nullToEmpty(run.getFinishedAt())
         ));
@@ -1247,7 +1879,8 @@ public class AgentOrchestratorService {
             AgentRun run,
             List<PlannedStep> plan,
             List<AgentRunStep> steps,
-            String planType
+            String planType,
+            String workOrderId
     ) {
     }
 

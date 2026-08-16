@@ -15,7 +15,9 @@ public class SopTemplate {
     private String title;
     private Long deviceId;
     private String deviceModel;
+    private String deviceFamily;
     private String inspectionLevel;
+    private String taskType;
     private String version;
     private Integer stepCount;
     private String contentJson;
@@ -66,12 +68,28 @@ public class SopTemplate {
         this.deviceModel = deviceModel;
     }
 
+    public String getDeviceFamily() {
+        return deviceFamily;
+    }
+
+    public void setDeviceFamily(String deviceFamily) {
+        this.deviceFamily = deviceFamily;
+    }
+
     public String getInspectionLevel() {
         return inspectionLevel;
     }
 
     public void setInspectionLevel(String inspectionLevel) {
         this.inspectionLevel = inspectionLevel;
+    }
+
+    public String getTaskType() {
+        return taskType;
+    }
+
+    public void setTaskType(String taskType) {
+        this.taskType = taskType;
     }
 
     public String getVersion() {

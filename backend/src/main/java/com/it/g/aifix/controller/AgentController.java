@@ -99,6 +99,20 @@ public class AgentController {
         return ApiResponse.success(agentOrchestratorService.getRunDetailForCurrentUser(runId));
     }
 
+    @PostMapping("/runs/{runId}/cancel")
+    @Operation(summary = "取消 Agent run", description = "幂等取消：置为 CANCELLED 终态；离开页面不自动取消，重进可恢复订阅。")
+    public ApiResponse<AgentRunDetailResponse> cancelRun(@PathVariable String runId) {
+        return ApiResponse.success(agentOrchestratorService.cancelRunForCurrentUser(runId));
+    }
+
+    @GetMapping("/runs/active")
+    @Operation(summary = "查询工单进行中的 Agent run", description = "按 workOrderId 查询当前用户该工单未完成的 Agent run，用于详情页恢复订阅。")
+    public ApiResponse<List<AgentRunDetailResponse>> activeRuns(
+            @RequestParam String workOrderId
+    ) {
+        return ApiResponse.success(agentOrchestratorService.listActiveRunsByWorkOrderForCurrentUser(workOrderId));
+    }
+
     @GetMapping(value = "/runs/{runId}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @Operation(summary = "订阅 Agent run 流", description = "按 runId 订阅当前 MySQL 状态变化；断线后可重新查询 run 详情。")
     public SseEmitter streamRun(@PathVariable String runId) {

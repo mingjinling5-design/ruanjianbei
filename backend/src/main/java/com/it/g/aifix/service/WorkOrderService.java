@@ -329,6 +329,13 @@ public class WorkOrderService {
         if (request.containsKey("aiFaultCause")) workOrder.setAiFaultCause(text(request, "aiFaultCause", workOrder.getAiFaultCause()));
         if (request.containsKey("aiJudgement")) workOrder.setAiFaultCause(text(request, "aiJudgement", workOrder.getAiFaultCause()));
         if (request.containsKey("manualFaultCause")) workOrder.setManualFaultCause(text(request, "manualFaultCause", workOrder.getManualFaultCause()));
+        if (request.containsKey("rootCauseNarrative")) workOrder.setRootCauseNarrative(text(request, "rootCauseNarrative", workOrder.getRootCauseNarrative()));
+        if (request.containsKey("repairActionNarrative")) workOrder.setRepairActionNarrative(text(request, "repairActionNarrative", workOrder.getRepairActionNarrative()));
+        if (request.containsKey("repairResult")) workOrder.setRepairResult(text(request, "repairResult", workOrder.getRepairResult()));
+        if (request.containsKey("verificationResult")) workOrder.setVerificationResult(text(request, "verificationResult", workOrder.getVerificationResult()));
+        if (request.containsKey("confirmedBy")) workOrder.setConfirmedBy(text(request, "confirmedBy", workOrder.getConfirmedBy()));
+        if (request.containsKey("rootCauseCode")) workOrder.setRootCauseCode(text(request, "rootCauseCode", workOrder.getRootCauseCode()));
+        if (request.containsKey("repairActionCode")) workOrder.setRepairActionCode(text(request, "repairActionCode", workOrder.getRepairActionCode()));
         if (request.containsKey("diagnosisSource")) workOrder.setDiagnosisSource(text(request, "diagnosisSource", workOrder.getDiagnosisSource()));
         if (request.containsKey("replaceMaterials")) workOrder.setReplaceMaterials(text(request, "replaceMaterials", workOrder.getReplaceMaterials()));
         if (request.containsKey("record")) workOrder.setRecord(text(request, "record", workOrder.getRecord()));
@@ -349,172 +356,9 @@ public class WorkOrderService {
     }
 
     /**
-     * 生成"采纳到工单"结构化回填草稿（仅预览，不落库）。
-     * 要求模型只基于检修建议与引用证据输出 JSON（cause/steps/materials/riskReminder）；
-     * 模型调用失败或解析失败时降级返回原文，由前端编辑兜底。
+     * 采纳到工单草案已迁移至 AgentOrchestratorService.generateAdoptDraft（真实 AgentRun，DRAFT_DISPOSAL 模式）。
+     * 本方法不再使用：Chat 采纳只生成草案，应用草案由用户在工单详情页人工确认。
      */
-    public Map<String, Object> generateAdoptDraft(String idOrNo, Map<String, Object> body) {
-        Map<String, Object> request = normalizeBody(body);
-        WorkOrder workOrder = findByIdOrNo(idOrNo);
-        ensureCanModify(workOrder, request);
-        String content = text(request, "content", "").strip();
-        if (content.isBlank()) {
-            throw BusinessException.badRequest("鍥炲～鍐呭涓嶈兘涓虹┖");
-        }
-        String prompt = buildAdoptDraftPrompt(workOrder, content, request.get("sources"));
-        String rawAnswer;
-        try {
-            rawAnswer = languageModelService.chatWithoutTrace(content, new ChatGenerationOptions(prompt, List.of()));
-        } catch (Exception exception) {
-            log.warn("采纳草案生成失败，降级返回原文: {}", exception.getClass().getSimpleName());
-            return Map.of("draft", fallbackAdoptDraft(content), "raw", true);
-        }
-        Map<String, Object> draft = parseAdoptDraft(rawAnswer);
-        if (draft == null) {
-            return Map.of("draft", fallbackAdoptDraft(content), "raw", true);
-        }
-        return Map.of("draft", draft, "raw", false);
-    }
-
-    private String buildAdoptDraftPrompt(WorkOrder workOrder, String content, Object sourcesValue) {
-        StringBuilder evidence = new StringBuilder();
-        if (sourcesValue instanceof List<?> rawList) {
-            int index = 1;
-            for (Object item : rawList) {
-                Map<String, Object> source = mapValue(item);
-                String title = text(source, "title", "");
-                String page = text(source, "page", "");
-                String section = text(source, "sectionTitle", "");
-                evidence.append("[").append(index++).append("] ")
-                        .append(title.isBlank() ? "知识库资料" : title)
-                        .append(page.isBlank() ? "" : " 第" + page + "页")
-                        .append(section.isBlank() ? "" : " " + section)
-                        .append("\n");
-            }
-        }
-        if (evidence.isEmpty()) {
-            evidence.append("无\n");
-        }
-        String phenomenon = firstNonBlank(workOrder.getProblemDesc(), workOrder.getFaultPhenomenon(), "");
-        return """
-                你是工单处置内容整理助手。请基于用户提供的"检修建议"与"引用证据"生成结构化工单回填草稿。
-                硬性要求：
-                1. 只允许使用检修建议与引用证据中的内容，不得编造参数、步骤、材料或结论。
-                2. 输出严格的 JSON 对象（不要 Markdown 代码块，不要任何解释文字），字段：
-                   - "cause": 故障根本原因分析（结论式，1-3 句）
-                   - "steps": 排查与处置步骤数组（可为空数组），每个元素为对象：
-                     - "title": 步骤标题
-                     - "content": 步骤执行说明（1-2 句，含安全与测量要求）
-                     - "risk": 风险等级（高/中/低）；涉及停机断电、挂牌上锁、高压、登高、受限空间等作业必须为"高"
-                     - "required": 是否必填（boolean，安全类步骤必须为 true）
-                     - "safetyChecks": 安全确认项数组（高风险步骤必须包含，如 ["设备已停机","主电源已断开"]，其余为空数组）
-                   - "materials": 更换配件与耗材建议（没有则空字符串）
-                   - "riskReminder": 安全风险提醒（没有则空字符串）
-                3. 引用证据中的内容可在字段内标注来源编号（如 [1]），编号必须来自引用证据列表。
-
-                工单信息：单号 %s，标题 %s，故障现象：%s
-
-                引用证据：
-                %s
-                检修建议：
-                %s
-
-                JSON:
-                """.formatted(
-                nullToText(workOrder.getWorkOrderNo()),
-                nullToText(workOrder.getTitle()),
-                phenomenon,
-                evidence,
-                content
-        );
-    }
-
-    private Map<String, Object> parseAdoptDraft(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        String json = raw.strip();
-        int start = json.indexOf('{');
-        int end = json.lastIndexOf('}');
-        if (start < 0 || end <= start) {
-            return null;
-        }
-        try {
-            Map<String, Object> parsed = objectMapper.readValue(json.substring(start, end + 1), new TypeReference<>() {
-            });
-            Map<String, Object> draft = new LinkedHashMap<>();
-            draft.put("cause", text(parsed, "cause", ""));
-            draft.put("steps", normalizeAdoptDraftSteps(parsed.get("steps")));
-            draft.put("materials", text(parsed, "materials", ""));
-            draft.put("riskReminder", text(parsed, "riskReminder", ""));
-            if (isEmptyDraftSteps(parsed.get("steps")) && text(parsed, "cause", "").isBlank()) {
-                return null;
-            }
-            return draft;
-        } catch (Exception exception) {
-            log.warn("采纳草案 JSON 解析失败: {}", exception.getClass().getSimpleName());
-            return null;
-        }
-    }
-
-    /** 兼容旧版字符串步骤与新版结构化步骤数组：字符串原样保留，数组归一化为结构化步骤对象。 */
-    private Object normalizeAdoptDraftSteps(Object stepsValue) {
-        if (stepsValue instanceof String stepText) {
-            return stepText.isBlank() ? "" : stepText;
-        }
-        if (!(stepsValue instanceof List<?> stepList)) {
-            return "";
-        }
-        List<Map<String, Object>> normalized = new ArrayList<>();
-        for (Object item : stepList) {
-            Map<String, Object> step = item instanceof Map<?, ?> map
-                    ? mapValue(map)
-                    : new LinkedHashMap<>(Map.of("title", String.valueOf(item)));
-            String title = text(step, "title", "");
-            if (title.isBlank()) {
-                continue;
-            }
-            Map<String, Object> out = new LinkedHashMap<>();
-            out.put("id", text(step, "id", "step-" + (normalized.size() + 1)));
-            out.put("title", title);
-            out.put("content", text(step, "content", ""));
-            out.put("risk", text(step, "risk", "中"));
-            Object required = step.get("required");
-            out.put("required", required == null || Boolean.TRUE.equals(required));
-            out.put("safetyChecks", step.get("safetyChecks") instanceof List<?> checks ? checks : List.of());
-            out.put("measurementFields", step.get("measurementFields") instanceof List<?> fields ? fields : List.of());
-            normalized.add(out);
-        }
-        return normalized;
-    }
-
-    private boolean isEmptyDraftSteps(Object stepsValue) {
-        if (stepsValue == null) return true;
-        if (stepsValue instanceof String stepText) return stepText.isBlank();
-        return !(stepsValue instanceof List<?> stepList) || stepList.isEmpty();
-    }
-
-    private Map<String, Object> fallbackAdoptDraft(String content) {
-        Map<String, Object> draft = new LinkedHashMap<>();
-        draft.put("cause", "");
-        draft.put("steps", content);
-        draft.put("materials", "");
-        draft.put("riskReminder", "");
-        return draft;
-    }
-
-    private String firstNonBlank(String... values) {
-        for (String value : values) {
-            if (value != null && !value.isBlank()) {
-                return value.strip();
-            }
-        }
-        return "";
-    }
-
-    private String nullToText(Object value) {
-        return value == null ? "" : String.valueOf(value);
-    }
 
     @Transactional
     public Map<String, Object> batch(Map<String, Object> body) {
@@ -744,6 +588,21 @@ public class WorkOrderService {
         result.put("faultPhenomenon", emptyIfNull(workOrder.getFaultPhenomenon()));
         result.put("aiFaultCause", emptyIfNull(workOrder.getAiFaultCause()));
         result.put("manualFaultCause", emptyIfNull(workOrder.getManualFaultCause()));
+        // 处置与根因归档新字段：空值时回退旧字段，保证旧数据正常展示
+        result.put("rootCauseNarrative", firstNonBlankText(
+                workOrder.getRootCauseNarrative(),
+                workOrder.getManualFaultCause(),
+                workOrder.getAiFaultCause()));
+        result.put("repairActionNarrative", firstNonBlankText(
+                workOrder.getRepairActionNarrative(),
+                workOrder.getRecord()));
+        result.put("repairResult", firstNonBlankText(
+                workOrder.getRepairResult(),
+                workOrder.getFinalResult()));
+        result.put("verificationResult", emptyIfNull(workOrder.getVerificationResult()));
+        result.put("confirmedBy", emptyIfNull(workOrder.getConfirmedBy()));
+        result.put("rootCauseCode", emptyIfNull(workOrder.getRootCauseCode()));
+        result.put("repairActionCode", emptyIfNull(workOrder.getRepairActionCode()));
         result.put("diagnosisSource", emptyIfNull(workOrder.getDiagnosisSource()));
         result.put("replaceMaterials", emptyIfNull(workOrder.getReplaceMaterials()));
         result.put("resultImages", readJson(workOrder.getResultImagesJson(), List.of()));
@@ -765,27 +624,46 @@ public class WorkOrderService {
 
     private Map<String, Object> maintenanceEvent(Long workOrderId) {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
-                SELECT id,
-                       failure_mode AS failureMode,
-                       failure_component AS failureComponent,
-                       root_cause AS rootCause,
-                       repair_action AS repairAction,
-                       downtime_started_at AS downtimeStartedAt,
-                       restored_at AS restoredAt,
-                       repair_started_at AS repairStartedAt,
-                       repair_completed_at AS repairCompletedAt,
-                       downtime_minutes AS downtimeMinutes,
-                       repair_minutes AS repairMinutes,
-                       repeat_failure AS repeatFailure,
-                       effectiveness,
-                       created_by AS createdBy,
-                       created_at AS createdAt,
-                       updated_at AS updatedAt
-                FROM maintenance_events
-                WHERE work_order_id=?
+                SELECT e.id,
+                       e.failure_mode AS failureMode,
+                       e.failure_component AS failureComponent,
+                       e.root_cause AS rootCause,
+                       e.root_cause_code AS rootCauseCode,
+                       e.repair_action AS repairAction,
+                       e.repair_action_code AS repairActionCode,
+                       e.spare_parts AS spareParts,
+                       e.cost AS cost,
+                       e.requires_followup AS requiresFollowup,
+                       e.downtime_started_at AS downtimeStartedAt,
+                       e.restored_at AS restoredAt,
+                       e.repair_started_at AS repairStartedAt,
+                       e.repair_completed_at AS repairCompletedAt,
+                       e.downtime_minutes AS downtimeMinutes,
+                       e.repair_minutes AS repairMinutes,
+                       e.repeat_failure AS repeatFailure,
+                       e.effectiveness,
+                       e.created_by AS createdBy,
+                       e.created_at AS createdAt,
+                       e.updated_at AS updatedAt,
+                       w.work_order_no AS sourceWorkOrderNo,
+                       w.device_name AS sourceDeviceName,
+                       w.record AS sourceRecord,
+                       w.final_result AS sourceFinalResult
+                FROM maintenance_events e
+                JOIN work_order w ON w.id=e.work_order_id
+                WHERE e.work_order_id=?
                 LIMIT 1
                 """, workOrderId);
         return rows == null || rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private String firstNonBlankText(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value.strip();
+            }
+        }
+        return "";
     }
 
     private Map<String, String> parseSummaryFromLlm(String llmResult) {
@@ -998,7 +876,8 @@ public class WorkOrderService {
         }
     }
 
-    private boolean containsHighRiskStep(Object rawSteps) {
+    /** 高风险 SOP 判断（与前端 isHighRiskSopStep 使用同一套结构化风险判断）：risk=高/HIGH 或标题/内容命中高风险关键词。 */
+    public boolean containsHighRiskStep(Object rawSteps) {
         if (!(rawSteps instanceof List<?> steps)) return false;
         for (Object rawStep : steps) {
             if (rawStep instanceof String stepText) {

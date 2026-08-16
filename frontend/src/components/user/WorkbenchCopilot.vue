@@ -96,8 +96,11 @@
             <div v-else class="copilot-answer" v-html="renderMarkdownWithCitations(message.content, message.references)" @click="handleAnswerClick($event, message)"></div>
             <div v-if="!message.loading && message.content" class="copilot-answer-actions">
               <button type="button" @click="copyAnswer(message.content)"><i class="fa-regular fa-copy" aria-hidden="true"></i>复制</button>
-              <button v-if="message.canAdopt && !message.adopted" class="copilot-adopt-button" type="button" title="将回答内容结构化回填至工单处置记录" @click="openAdoptDialog(message)">
+              <button v-if="message.canAdopt && !message.adopted && !message.draftSent" class="copilot-adopt-button" type="button" title="将回答内容生成为工单处置草案（AgentRun），应用需在详情页确认" @click="openAdoptDialog(message)">
                 <i class="fa-solid fa-file-import" aria-hidden="true"></i>采纳到工单
+              </button>
+              <button v-if="message.draftSent && !message.adopted" class="copilot-adopt-button is-adopted" type="button" disabled title="草案已发送到工单详情页，应用后自动确认">
+                <i class="fa-solid fa-clock" aria-hidden="true"></i>草案已发送，等待详情页应用
               </button>
               <button v-if="message.adopted" class="copilot-adopt-button is-adopted" type="button" disabled title="该回答已回填至工单">
                 <i class="fa-solid fa-circle-check" aria-hidden="true"></i>已回填工单
@@ -118,6 +121,38 @@
       </template>
 
       <p v-if="chatError" class="copilot-error" role="alert"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>{{ chatError }}</p>
+    </div>
+
+    <div v-if="agentMirror" class="copilot-agent-mirror" :class="{ 'is-running': agentMirrorIsRunning, 'is-error': agentMirrorIsError, 'is-done': agentMirrorIsDone }" role="status">
+      <span class="copilot-agent-mirror-dot" :class="{ 'is-pulse': agentMirrorIsRunning }">
+        <i v-if="agentMirrorIsDone" class="fa-solid fa-check"></i>
+        <i v-else-if="agentMirrorIsError" class="fa-solid fa-triangle-exclamation"></i>
+      </span>
+      <span class="copilot-agent-mirror-copy">
+        <b>{{ agentMirrorLabel }}</b>
+        <em>{{ agentMirror.message }}</em>
+      </span>
+      <div v-if="agentMirrorIsRunning" class="copilot-agent-mirror-stages" aria-label="Agent 阶段">
+        <span
+          v-for="(phase, index) in ADOPT_AGENT_PHASES"
+          :key="phase"
+          class="copilot-agent-mirror-stage"
+          :class="{ 'is-done': agentMirrorPhaseIndex > index, 'is-current': agentMirrorPhaseIndex === index }"
+          :title="phase"
+        ></span>
+      </div>
+      <button
+        v-if="agentMirror.workOrderId"
+        class="copilot-agent-mirror-open"
+        type="button"
+        title="打开当前工单详情查看草案"
+        @click="openMirroredWorkOrder"
+      >
+        <i class="fa-solid fa-file-lines" aria-hidden="true"></i>查看工单详情
+      </button>
+      <button type="button" title="关闭 Agent 状态提示" aria-label="关闭 Agent 状态提示" @click="agentMirror = null">
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+      </button>
     </div>
 
     <footer class="copilot-composer">
@@ -216,6 +251,27 @@
 
     <el-dialog v-model="adoptOpen" title="采纳到工单" width="600px" append-to-body>
       <div class="copilot-adopt-body">
+        <!-- Chat 内 Agent 运行阶段（DRAFT_DISPOSAL，流式） -->
+        <div v-if="adoptGenerating" class="copilot-adopt-agent">
+          <div class="copilot-adopt-agent-head">
+            <span class="copilot-adopt-agent-spinner"></span>
+            <b>Agent 正在生成处置草案</b>
+            <em>{{ adoptPhase }}</em>
+            <button type="button" title="取消生成" aria-label="取消生成" @click="cancelAdoptGeneration"><i class="fa-solid fa-stop"></i></button>
+          </div>
+          <div class="copilot-adopt-agent-stages">
+            <span
+              v-for="(phase, index) in ADOPT_AGENT_PHASES"
+              :key="phase"
+              class="copilot-adopt-agent-stage"
+              :class="{ 'is-done': adoptPhaseIndex > index, 'is-current': adoptPhaseIndex === index }"
+            >
+              <i :class="adoptPhaseIndex > index ? 'fa-solid fa-check' : adoptPhaseIndex === index ? 'fa-solid fa-spinner fa-spin' : 'fa-regular fa-circle'"></i>
+              {{ phase }}
+            </span>
+          </div>
+        </div>
+
         <div v-if="!referencedOrder" class="copilot-adopt-order-pick">
           <label for="copilot-adopt-order">目标工单</label>
           <el-select id="copilot-adopt-order" v-model="adoptTargetOrderId" placeholder="选择当前设备的未结工单" filterable style="width: 100%">
@@ -229,7 +285,7 @@
 
         <div class="copilot-adopt-section">
           <div class="copilot-adopt-head"><span>故障原因分析</span></div>
-          <el-input v-model="adoptDraft.cause" type="textarea" :rows="2" placeholder="生成中…" />
+          <el-input v-model="adoptDraft.cause" type="textarea" :rows="2" readonly placeholder="生成中…" />
         </div>
         <div class="copilot-adopt-section">
           <div class="copilot-adopt-head"><span>排查与处置措施</span></div>
@@ -248,26 +304,27 @@
                 </ul>
               </div>
             </div>
-            <p class="copilot-adopt-steps-tip"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>回填后将同步写入工单 SOP 步骤，可在工单详情页继续微调。</p>
+            <p class="copilot-adopt-steps-tip"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>草案由真实 AgentRun 生成（DRAFT_DISPOSAL），应用需在工单详情页预览差异后点击「应用草案」。</p>
           </div>
-          <el-input v-else v-model="adoptStepsText" type="textarea" :rows="6" placeholder="生成中…" />
+          <el-input v-else v-model="adoptStepsText" type="textarea" :rows="6" readonly placeholder="生成中…" />
         </div>
         <div class="copilot-adopt-section">
           <div class="copilot-adopt-head"><span>更换配件与耗材</span></div>
-          <el-input v-model="adoptDraft.materials" type="textarea" :rows="2" placeholder="生成中…" />
+          <el-input v-model="adoptDraft.materials" type="textarea" :rows="2" readonly placeholder="生成中…" />
         </div>
         <div class="copilot-adopt-section">
           <div class="copilot-adopt-head"><span>安全风险提醒</span></div>
-          <el-input v-model="adoptDraft.riskReminder" type="textarea" :rows="2" placeholder="生成中…" />
+          <el-input v-model="adoptDraft.riskReminder" type="textarea" :rows="2" readonly placeholder="生成中…" />
         </div>
 
         <el-checkbox v-model="adoptIncludeSources">附带本次引用的手册来源（便于工单质量审计与定责）</el-checkbox>
-        <p v-if="adoptRaw" class="copilot-adopt-raw-tip"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>草稿生成受限，已直接带入回答原文，请人工核对整理后提交。</p>
+        <p v-if="adoptRunId" class="copilot-adopt-run-tip"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>Agent 运行：{{ adoptRunId }}<template v-if="adoptDraftId"> · 草案 {{ adoptDraftId }}</template><template v-if="adoptRunStatus"> · {{ adoptRunStatus }}</template></p>
+        <p v-if="adoptRaw" class="copilot-adopt-raw-tip"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>草稿生成受限，已直接带入回答原文，请人工核对。</p>
       </div>
       <template #footer>
         <el-button :loading="adoptGenerating" :disabled="!adoptTargetOrder" @click="loadAdoptDraft">重新生成</el-button>
         <el-button @click="adoptOpen = false">取消</el-button>
-        <el-button type="primary" :loading="adoptSubmitting" :disabled="!adoptTargetOrder || adoptGenerating" @click="submitAdopt">确认回填</el-button>
+        <el-button type="primary" :loading="adoptSubmitting" :disabled="!adoptTargetOrder || adoptGenerating || !adoptRunId" @click="submitAdopt">发送草案到详情页待应用</el-button>
       </template>
     </el-dialog>
   </aside>
@@ -279,6 +336,18 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '@/api/modules'
 import { renderMarkdownWithCitations } from '@/utils/markdown'
 import type { AiFeedbackCategory, AiFeedbackSubmitRequest, ChatReferenceEvidence, WorkOrderAdoptDraft } from '@/types'
+import {
+  AGENT_EVENT_APPLIED,
+  AGENT_EVENT_BIND_WORK_ORDER,
+  AGENT_EVENT_DRAFT_READY,
+  AGENT_EVENT_FAILED,
+  AGENT_EVENT_PROGRESS,
+  AGENT_EVENT_STARTED,
+  agentPendingDraftKey,
+  dispatchAgentEvent,
+  normalizeAgentPayload,
+  type AgentEventPayload
+} from '@/services/agentEvents'
 
 type DataRow = Record<string, unknown>
 type MessageRole = 'user' | 'assistant' | 'system'
@@ -301,6 +370,10 @@ type CopilotMessage = {
   imageUrls?: string[]
   canAdopt?: boolean
   adopted?: boolean
+  /** 采纳草案已发送到详情页（AgentRun），等待用户应用 */
+  draftSent?: boolean
+  /** 采纳草案对应的 AgentRun id */
+  draftRunId?: string
   question?: string
   backendMessageId?: string
   feedback?: 'like' | 'dislike'
@@ -447,7 +520,32 @@ const adoptStepsText = computed({
 const adoptGenerating = ref(false)
 const adoptRaw = ref(false)
 const adoptSubmitting = ref(false)
+const adoptRunId = ref('')
+const adoptDraftId = ref('')
+const adoptRunStatus = ref('')
+const adoptPhase = ref('')
+let adoptAbortController: AbortController | null = null
+
+const ADOPT_AGENT_PHASES = ['准备上下文', '检索知识', '生成草案', '风险检查', '等待人工确认'] as const
+const adoptPhaseIndex = computed(() => {
+  const index = ADOPT_AGENT_PHASES.findIndex((phase) => adoptPhase.value.includes(phase))
+  return index
+})
+
+function cancelAdoptGeneration() {
+  adoptAbortController?.abort()
+  adoptGenerating.value = false
+  adoptPhase.value = ''
+}
 const adoptIncludeSources = ref(true)
+/** 当前工单 Agent 运行状态镜像（详情页/工作台派发，Chat 只展示不重复启动）。 */
+const agentMirror = ref<AgentEventPayload | null>(null)
+const agentMirrorLabel = computed(() => {
+  const mirror = agentMirror.value
+  if (!mirror) return ''
+  if (mirror.workOrderId) return `工单 ${shortOrderCode({ id: mirror.workOrderId, workOrderId: mirror.workOrderId } as DataRow)} Agent`
+  return 'Agent'
+})
 let abortController: AbortController | null = null
 let conversationEpoch = 0
 let historyRequestEpoch = 0
@@ -757,6 +855,87 @@ async function onReferenceWorkOrder(event: Event) {
 function setMessage(id: string, patch: Partial<CopilotMessage>) {
   const index = messages.value.findIndex((message) => message.id === id)
   if (index >= 0) messages.value[index] = { ...messages.value[index], ...patch }
+}
+
+/** 工作台打开工单详情后自动绑定当前工单：已绑定其他工单或对话进行中时弹窗确认，绝不静默切换。 */
+function onBindWorkOrder(event: Event) {
+  if (!(event instanceof CustomEvent)) return
+  const detail = event.detail
+  const order = detail && typeof detail === 'object' && !Array.isArray(detail) ? (detail as { order?: DataRow }).order : undefined
+  if (!order) return
+  const targetKey = adoptOrderKey(order) || rowText(order, ['id', 'workOrderId', 'code'], '')
+  if (!targetKey) return
+  const currentKey = referencedOrder.value ? adoptOrderKey(referencedOrder.value) : ''
+  if (currentKey && currentKey === targetKey) return
+  const conversationActive = messages.value.length > 0 || Boolean(conversationId.value)
+  if (conversationActive) {
+    const hint = currentKey
+      ? `当前对话已绑定工单 ${orderCode(referencedOrder.value)}，切换为 ${orderCode(order)} 将开启新对话并归档当前对话。`
+      : `绑定工单 ${orderCode(order)} 将开启新对话并归档当前对话。`
+    void ElMessageBox.confirm(hint, '切换工单上下文', {
+      type: 'warning',
+      confirmButtonText: '切换并绑定',
+      cancelButtonText: '取消'
+    }).then(() => {
+      switchToOrderDevice(order)
+    }).catch(() => undefined)
+    return
+  }
+  switchToOrderDevice(order)
+}
+
+/** Chat 镜像工作台/详情页的 Agent 状态：只展示，不启动第二个 Agent。
+ *  注意：Agent 运行不一定属于当前对话上下文（设备/工单），因此不按当前绑定工单过滤，
+ *  卡面通过 workOrderId 明确标注归属工单，避免静默丢失其他工单的运行状态。 */
+function handleAgentMirrorEvent(event: Event) {
+  if (!(event instanceof CustomEvent)) return
+  const parsed = normalizeAgentPayload(event.detail)
+  if (!parsed.runId && !parsed.workOrderId) return
+  agentMirror.value = parsed
+}
+
+const agentMirrorIsRunning = computed(() => {
+  const mirror = agentMirror.value
+  if (!mirror) return false
+  const status = String(mirror.status || '').toUpperCase()
+  if (status === 'RUNNING' || status === 'CREATED' || status === 'WAITING_CONFIRMATION') return true
+  return ADOPT_AGENT_PHASES.some((phase) => mirror.message.includes(phase))
+})
+const agentMirrorIsError = computed(() => String(agentMirror.value?.status || '').toUpperCase() === 'FAILED')
+const agentMirrorIsDone = computed(() => {
+  const status = String(agentMirror.value?.status || '').toUpperCase()
+  return ['SUCCEEDED', 'SUCCESS', 'PARTIAL_SUCCESS', 'CANCELLED'].includes(status)
+})
+const agentMirrorPhaseIndex = computed(() => {
+  const message = agentMirror.value?.message || ''
+  const index = ADOPT_AGENT_PHASES.findIndex((phase) => message.includes(phase))
+  return index
+})
+
+/** 从镜像状态卡跳转当前工单详情（工作台标签页打开，详情页/草案均在详情页查看）。 */
+function openMirroredWorkOrder() {
+  const workOrderId = agentMirror.value?.workOrderId
+  if (workOrderId) {
+    dispatchWorkspaceRoute(`workorders/${encodeURIComponent(workOrderId)}`)
+    return
+  }
+  if (referencedOrder.value) openWorkOrder(referencedOrder.value)
+}
+
+/** 详情页应用草案后：把对应 Chat 消息标记为已回填。 */
+function handleAgentApplied(event: Event) {
+  if (!(event instanceof CustomEvent)) return
+  const parsed = normalizeAgentPayload(event.detail)
+  const runId = parsed.runId
+  if (!runId) return
+  const matched = messages.value.find((message) => message.draftRunId === runId || message.draftSent)
+  if (matched) {
+    setMessage(matched.id, { adopted: true, draftSent: false, draftRunId: undefined })
+    ElMessage.success(`草案已应用至工单 ${parsed.workOrderId ? shortOrderCode({ id: parsed.workOrderId, workOrderId: parsed.workOrderId } as DataRow) : ''}`)
+  }
+  if (agentMirror.value && (!agentMirror.value.workOrderId || agentMirror.value.workOrderId === parsed.workOrderId)) {
+    agentMirror.value = null
+  }
 }
 
 function setMessageReferences(id: string, references: Array<string | ChatReferenceEvidence> | undefined) {
@@ -1115,108 +1294,137 @@ watch(adoptTargetOrder, (order, previous) => {
   if (order && previous !== order && adoptOpen.value && !adoptGenerating.value) void loadAdoptDraft()
 })
 
-/** 调后端生成结构化回填草稿（基于回答
- 引用证据，模型生成，可重新生成）。*/
+/** 调后端生成结构化回填草稿（真实 AgentRun，DRAFT_DISPOSAL 模式，SSE 流式展示阶段）。 */
 async function loadAdoptDraft() {
   const target = adoptTargetOrder.value
   const message = adoptMessage.value
   if (!target || !message) return
   adoptGenerating.value = true
+  adoptRaw.value = false
+  adoptRunId.value = ''
+  adoptDraftId.value = ''
+  adoptRunStatus.value = ''
+  adoptPhase.value = '准备上下文'
+  adoptAbortController = new AbortController()
   try {
-    const response = await api.generateWorkOrderAdoptDraft(adoptOrderKey(target), {
-      content: message.content,
-      sources: message.references?.map((reference) => ({
-        title: reference.title,
-        page: reference.page,
-        sectionTitle: reference.subtitle
-      }))
-    })
-    adoptDraft.value = response.draft
-    adoptRaw.value = Boolean(response.raw)
+    await api.startAgentRun(
+      {
+        query: message.content,
+        workOrderId: adoptOrderKey(target),
+        conversationId: conversationId.value || undefined,
+        metadata: {
+          mode: 'DRAFT_DISPOSAL',
+          workOrderId: adoptOrderKey(target),
+          source: 'work-order-adopt',
+          constraintQuery: message.content,
+          sources: message.references?.map((reference) => ({
+            title: reference.title,
+            page: reference.page,
+            sectionTitle: reference.subtitle
+          })) || []
+        }
+      },
+      {
+        signal: adoptAbortController.signal,
+        onRun: (event) => {
+          adoptRunId.value = String(event.runId || '')
+          adoptPhase.value = '准备上下文'
+        },
+        onStepStarted: (event) => {
+          const toolName = String(event.toolName || '')
+          adoptPhase.value = toolName === 'knowledge_search' || toolName === 'device_lookup'
+            ? '检索知识'
+            : toolName === 'sop_lookup'
+              ? '生成草案'
+              : '生成草案'
+        },
+        onStepFinished: () => {
+          adoptPhase.value = '风险检查'
+        },
+        onDone: (event) => {
+          const output = (event.output as Record<string, unknown>) || {}
+          const draft = output.draft as WorkOrderAdoptDraft | undefined
+          if (draft) {
+            adoptDraft.value = draft
+          } else {
+            adoptDraft.value = { cause: '', steps: '', materials: '', riskReminder: '' }
+            adoptRaw.value = true
+          }
+          adoptRunId.value = String(event.runId || adoptRunId.value)
+          adoptDraftId.value = String(output.draftId || `draft-${adoptRunId.value}`)
+          adoptRunStatus.value = String(event.status || '')
+          adoptPhase.value = '等待人工确认'
+          if (event.outputSummary) {
+            agentMirror.value = normalizeAgentPayload({
+              runId: adoptRunId.value,
+              workOrderId: adoptOrderKey(target),
+              conversationId: conversationId.value || '',
+              status: event.status,
+              message: String(event.outputSummary),
+              outputSummary: String(event.outputSummary)
+            })
+          }
+        },
+        onError: (error) => {
+          if ((error as Error)?.name !== 'AbortError') {
+            ElMessage.error(error instanceof Error ? error.message : '草稿生成失败，请稍后重试')
+          }
+        }
+      }
+    )
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '草稿生成失败，请稍后重试')
+    if ((error as Error)?.name !== 'AbortError') {
+      ElMessage.error(error instanceof Error ? error.message : '草稿生成失败，请稍后重试')
+    }
   } finally {
     adoptGenerating.value = false
+    adoptAbortController = null
   }
 }
 
-/** 确认回填：结构化字段映射到工单既有字段（aiFaultCause/aiSteps/replaceMaterials/riskReminder/record）。*/
+/** 采纳草案发送到工单详情页应用：Chat 不直接写工单，由用户在详情页预览差异后点击「应用草案」。 */
 async function submitAdopt() {
   const target = adoptTargetOrder.value
   const message = adoptMessage.value
   if (!target || !message || adoptSubmitting.value) return
+  if (!adoptRunId.value) {
+    ElMessage.warning('请先生成草案，再发送到详情页应用。')
+    return
+  }
   adoptSubmitting.value = true
   try {
-    const stepsText = adoptStepsText.value.trim()
-    const notes: string[] = []
-    if (adoptDraft.value.cause.trim()) notes.push(`【故障原因】${adoptDraft.value.cause.trim()}`)
-    if (stepsText) notes.push(`【处置措施】${stepsText}`)
-    if (adoptDraft.value.materials.trim()) notes.push(`【更换耗材】${adoptDraft.value.materials.trim()}`)
-    if (adoptDraft.value.riskReminder.trim()) notes.push(`【风险提醒】${adoptDraft.value.riskReminder.trim()}`)
-    if (adoptIncludeSources.value && message.references?.length) {
-      notes.push(`【依据】${message.references.map((reference) => `【${reference.title}】${reference.page != null ? `第${reference.page}页` : ''}`).join('；')}`)
+    const targetId = adoptOrderKey(target)
+    dispatchAgentEvent(AGENT_EVENT_DRAFT_READY, {
+      runId: adoptRunId.value,
+      draftId: adoptDraftId.value,
+      workOrderId: targetId,
+      conversationId: conversationId.value || '',
+      status: 'WAITING_CONFIRMATION',
+      message: 'Chat 采纳草案已生成，请在工单详情页预览差异后应用到处置记录。',
+      outputSummary: ''
+    })
+    // 跨窗口兜底：详情页重新打开时按 workOrderId 拉取待应用草案。
+    try {
+      localStorage.setItem(agentPendingDraftKey(targetId), JSON.stringify({
+        type: AGENT_EVENT_DRAFT_READY,
+        runId: adoptRunId.value,
+        draftId: adoptDraftId.value,
+        workOrderId: targetId,
+        conversationId: conversationId.value || '',
+        status: 'WAITING_CONFIRMATION',
+        updatedAt: Date.now()
+      }))
+    } catch {
+      /* 忽略存储失败，同窗口事件与 postMessage 通道仍可用 */
     }
-    const payload: Record<string, unknown> = {
-      aiFaultCause: adoptDraft.value.cause.trim() || undefined,
-      replaceMaterials: adoptDraft.value.materials.trim() || undefined,
-      riskReminder: adoptDraft.value.riskReminder.trim() || undefined
-    }
-    const steps = structuredAdoptSteps()
-    if (steps.length) {
-      // SOP 数据契约：aiSteps 必须是结构化步骤数组（含 risk/safetyChecks），详情页与 LOTO 门禁才能识别。
-      payload.aiSteps = steps
-    }
-    if (notes.length) payload.record = notes.join('\n')
-    await api.updateWorkOrder(adoptOrderKey(target), payload as never)
-    message.adopted = true
+    message.draftSent = true
+    message.draftRunId = adoptRunId.value
     adoptOpen.value = false
-    notifyWorkOrderUpdated(adoptOrderKey(target))
-    ElMessage.success(`已回填至工单 ${shortOrderCode(target)}`)
+    ElMessage.success('草案已发送到工单详情页，请应用到处置记录后保存。')
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '回填失败，请稍后重试')
+    ElMessage.error(error instanceof Error ? error.message : '发送失败，请稍后重试')
   } finally {
     adoptSubmitting.value = false
-  }
-}
-
-/** 采纳步骤统一为结构化 SopStep 数据契约；旧版文本行转换为带标题的结构化步骤。 */
-function structuredAdoptSteps() {
-  const steps = adoptDraft.value.steps
-  if (Array.isArray(steps)) {
-    return steps
-      .filter((step) => step && String(step.title || '').trim())
-      .map((step, index) => ({
-        id: String(step.id || `adopt-${Date.now()}-${index + 1}`),
-        title: String(step.title).trim(),
-        content: String(step.content || ''),
-        risk: String(step.risk || '中'),
-        required: step.required !== false,
-        safetyChecks: Array.isArray(step.safetyChecks) ? step.safetyChecks : [],
-        measurementFields: Array.isArray(step.measurementFields) ? step.measurementFields : []
-      }))
-  }
-  return String(steps || '')
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line, index) => ({
-      id: `adopt-${Date.now()}-${index + 1}`,
-      title: line,
-      content: '',
-      risk: '',
-      required: true,
-      safetyChecks: []
-    }))
-}
-
-/** 工单已更新事件：同窗口 CustomEvent + localStorage 通道（跨 iframe 窗口）。 */
-function notifyWorkOrderUpdated(workOrderId: string) {
-  const payload = { type: 'aifix:work-order-updated', workOrderId, workOrderNo: workOrderId, updatedAt: Date.now() }
-  window.dispatchEvent(new CustomEvent('aifix:work-order-updated', { detail: payload }))
-  try {
-    localStorage.setItem('aifix.work-order-updated', JSON.stringify(payload))
-  } catch {
-    /* 忽略存储失败，同窗口事件已派发 */
   }
 }
 
@@ -1502,6 +1710,12 @@ watch(messages, () => {
 onMounted(() => {
   window.addEventListener('aifix:focus-copilot-input', focusInput)
   window.addEventListener('aifix:reference-work-order', onReferenceWorkOrder)
+  window.addEventListener(AGENT_EVENT_BIND_WORK_ORDER, onBindWorkOrder)
+  window.addEventListener(AGENT_EVENT_STARTED, handleAgentMirrorEvent)
+  window.addEventListener(AGENT_EVENT_PROGRESS, handleAgentMirrorEvent)
+  window.addEventListener(AGENT_EVENT_DRAFT_READY, handleAgentMirrorEvent)
+  window.addEventListener(AGENT_EVENT_FAILED, handleAgentMirrorEvent)
+  window.addEventListener(AGENT_EVENT_APPLIED, handleAgentApplied)
   window.addEventListener('storage', onStorageChange)
   void loadContext()
   void loadServerHistory()
@@ -1513,6 +1727,12 @@ onBeforeUnmount(() => {
   cancelPendingDelta()
   window.removeEventListener('aifix:focus-copilot-input', focusInput)
   window.removeEventListener('aifix:reference-work-order', onReferenceWorkOrder)
+  window.removeEventListener(AGENT_EVENT_BIND_WORK_ORDER, onBindWorkOrder)
+  window.removeEventListener(AGENT_EVENT_STARTED, handleAgentMirrorEvent)
+  window.removeEventListener(AGENT_EVENT_PROGRESS, handleAgentMirrorEvent)
+  window.removeEventListener(AGENT_EVENT_DRAFT_READY, handleAgentMirrorEvent)
+  window.removeEventListener(AGENT_EVENT_FAILED, handleAgentMirrorEvent)
+  window.removeEventListener(AGENT_EVENT_APPLIED, handleAgentApplied)
   window.removeEventListener('storage', onStorageChange)
 })
 </script>
@@ -1778,6 +1998,44 @@ onBeforeUnmount(() => {
 .copilot-adopt-body :global(.copilot-adopt-head) { margin-bottom: 6px; color: oklch(0.4 0.035 255); font-size: 12px; font-weight: 800; }
 .copilot-adopt-raw-tip { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; color: oklch(0.55 0.1 60); font-size: 11px; }
 .copilot-adopt-raw-tip i { color: oklch(0.58 0.14 70); }
+.copilot-adopt-run-tip { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; color: oklch(0.48 0.11 260); font-family: ui-monospace, monospace; font-size: 10px; }
+.copilot-agent-mirror { display: flex; flex: 0 0 auto; align-items: center; gap: 9px; border-top: 1px solid oklch(0.9 0.02 260); background: oklch(0.955 0.025 262); padding: 9px 18px; color: oklch(0.42 0.12 262); font-size: 11px; transition: background 0.25s ease; }
+.copilot-agent-mirror.is-running { background: oklch(0.95 0.03 262); }
+.copilot-agent-mirror.is-error { background: oklch(0.96 0.03 20); }
+.copilot-agent-mirror.is-done { background: oklch(0.96 0.03 155); }
+.copilot-agent-mirror-dot { display: inline-flex; width: 18px; height: 18px; flex: 0 0 auto; align-items: center; justify-content: center; border-radius: 50%; background: oklch(0.62 0.18 262); color: #fff; font-size: 10px; }
+.copilot-agent-mirror-dot.is-pulse { animation: copilotMirrorPulse 1.4s ease-in-out infinite; }
+@keyframes copilotMirrorPulse {
+  0%, 100% { box-shadow: 0 0 0 0 oklch(0.62 0.18 262 / 0.45); transform: scale(1); }
+  50% { box-shadow: 0 0 0 6px oklch(0.62 0.18 262 / 0); transform: scale(1.08); }
+}
+.copilot-agent-mirror-stages { display: flex; flex: 0 0 auto; align-items: center; gap: 3px; }
+.copilot-agent-mirror-stage { width: 14px; height: 4px; border-radius: 2px; background: oklch(0.88 0.02 262); transition: background 0.3s ease, width 0.3s ease; }
+.copilot-agent-mirror-stage.is-done { background: oklch(0.62 0.18 262); }
+.copilot-agent-mirror-stage.is-current { width: 22px; background: oklch(0.52 0.2 262); animation: copilotStageShimmer 1.2s ease-in-out infinite; }
+@keyframes copilotStageShimmer {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.copilot-agent-mirror-copy { display: flex; min-width: 0; flex: 1 1 auto; flex-direction: column; gap: 1px; }
+.copilot-agent-mirror-copy b { color: oklch(0.4 0.12 262); font-size: 11px; }
+.copilot-agent-mirror-copy em { overflow: hidden; color: oklch(0.52 0.08 262); font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+.copilot-agent-mirror button { display: inline-flex; width: 22px; height: 22px; flex: 0 0 auto; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: transparent; color: oklch(0.55 0.05 262); cursor: pointer; }
+.copilot-agent-mirror button:hover { background: oklch(0.9 0.03 262); }
+.copilot-agent-mirror-open { width: auto !important; gap: 4px; border: 1px solid oklch(0.82 0.04 262) !important; background: oklch(0.955 0.02 262) !important; padding: 0 8px !important; color: oklch(0.46 0.15 262) !important; font-size: 10px !important; font-weight: 700; white-space: nowrap; }
+.copilot-agent-mirror-open:hover { background: oklch(0.93 0.03 262) !important; }
+.copilot-adopt-agent { margin-bottom: 12px; border: 1px solid oklch(0.88 0.035 262); border-radius: 10px; background: oklch(0.96 0.02 262); padding: 10px 12px; }
+.copilot-adopt-agent-head { display: flex; align-items: center; gap: 8px; font-size: 11px; color: oklch(0.42 0.12 262); }
+.copilot-adopt-agent-head b { flex: 0 0 auto; }
+.copilot-adopt-agent-head em { flex: 1 1 auto; color: oklch(0.55 0.08 262); font-style: normal; }
+.copilot-adopt-agent-spinner { width: 12px; height: 12px; border: 2px solid oklch(0.8 0.05 262); border-top-color: oklch(0.56 0.2 262); border-radius: 50%; animation: copilotSpin 0.8s linear infinite; }
+@keyframes copilotSpin { to { transform: rotate(360deg); } }
+.copilot-adopt-agent-head button { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; border: 0; border-radius: 5px; background: transparent; color: oklch(0.55 0.08 262); cursor: pointer; }
+.copilot-adopt-agent-head button:hover { background: oklch(0.9 0.03 262); }
+.copilot-adopt-agent-stages { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.copilot-adopt-agent-stage { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; background: #fff; padding: 2px 8px; color: oklch(0.6 0.02 262); font-size: 10px; font-weight: 700; }
+.copilot-adopt-agent-stage.is-done { background: oklch(0.93 0.05 262); color: oklch(0.5 0.18 262); }
+.copilot-adopt-agent-stage.is-current { background: oklch(0.6 0.2 262); color: #fff; }
 .copilot-adopt-steps { display: flex; max-height: 220px; flex-direction: column; gap: 6px; overflow-y: auto; border: 1px solid oklch(0.87 0.03 260); border-radius: 10px; background: oklch(0.975 0.01 260); padding: 8px; }
 .copilot-adopt-step { display: flex; gap: 8px; border: 1px solid oklch(0.9 0.025 260); border-radius: 8px; background: #fff; padding: 8px 10px; }
 .copilot-adopt-step-index { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: oklch(0.92 0.05 260); color: oklch(0.42 0.14 262); font-size: 11px; font-weight: 800; }

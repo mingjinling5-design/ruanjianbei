@@ -80,6 +80,7 @@
 
   document.addEventListener('DOMContentLoaded', function () {
     const chartData = window.MaintenanceChartData;
+    window.__syncDeviceHealth = render;
     let attempts = 0;
     function waitForRefresh() {
       if (chartData && chartData.healthOverview && (chartData.healthOverview.loaded || attempts >= 200)) {

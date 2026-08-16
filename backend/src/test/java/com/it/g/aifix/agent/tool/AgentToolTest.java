@@ -20,6 +20,8 @@ import com.it.g.aifix.service.vector.VectorSearchFilter;
 import com.it.g.aifix.service.vector.VectorStoreService;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -144,10 +146,25 @@ class AgentToolTest {
 
         assertThat(tool.requiresConfirmation()).isFalse();
         assertThat(result.success()).isTrue();
-        assertThat(result.data()).isInstanceOf(SopLookupAgentTool.SopTemplateOutput.class);
-        SopLookupAgentTool.SopTemplateOutput output = (SopLookupAgentTool.SopTemplateOutput) result.data();
-        assertThat(output.templateId()).isEqualTo(9L);
-        assertThat(output.content()).isInstanceOf(Map.class);
+        assertThat(result.data()).isInstanceOf(Map.class);
+        Map<?, ?> output = (Map<?, ?>) result.data();
+        assertThat(output.get("templateId")).isEqualTo(9L);
+        assertThat(output.get("missing")).isEqualTo(false);
+        assertThat(output.get("content")).asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST).hasSize(1);
+    }
+
+    @Test
+    void sopLookupToolMarksMissingBaselineForUnknownModel() {
+        SopService sopService = new StubSopService(null, null);
+        SopLookupAgentTool tool = new SopLookupAgentTool(sopService, new ObjectMapper());
+
+        AgentToolResult result = tool.execute(
+                AgentToolContext.anonymous(),
+                Map.of("deviceModel", "UNKNOWN-MODEL", "inspectionLevel", "B")
+        );
+
+        assertThat(result.success()).isTrue();
+        assertThat((Map<String, Object>) result.data()).containsEntry("missing", true);
     }
 
     @Test
@@ -268,11 +285,47 @@ class AgentToolTest {
         }
 
         @Override
-        public SopTemplate getTemplate(String deviceModel, String inspectionLevel) {
+        public Map<String, Object> getTemplate(String deviceModel, String inspectionLevel, String deviceFamily, String taskType) {
             if (exception != null) {
                 throw exception;
             }
-            return template;
+            if (template == null) {
+                // 与真实级联一致：模板缺失时返回通用安全基线（missing=true），而非抛异常
+                Map<String, Object> baseline = new LinkedHashMap<>();
+                baseline.put("templateId", null);
+                baseline.put("status", "BASELINE");
+                baseline.put("sourceLabel", "通用安全兜底");
+                baseline.put("sourceLevel", 5);
+                baseline.put("missing", true);
+                baseline.put("steps", new ArrayList<>());
+                return baseline;
+            }
+            Map<String, Object> response = new LinkedHashMap<>();
+            response.put("templateId", template.getId());
+            response.put("templateCode", template.getTemplateCode());
+            response.put("title", template.getTitle());
+            response.put("deviceId", template.getDeviceId());
+            response.put("deviceModel", template.getDeviceModel());
+            response.put("inspectionLevel", template.getInspectionLevel());
+            response.put("version", template.getVersion());
+            response.put("stepCount", template.getStepCount());
+            response.put("templateStatus", template.getTemplateStatus());
+            response.put("status", "APPROVED");
+            response.put("sourceLabel", "模板 v" + template.getVersion());
+            response.put("sourceLevel", 1);
+            response.put("missing", false);
+            try {
+                Object parsed = new ObjectMapper().readValue(template.getContentJson(), Object.class);
+                Object steps = parsed instanceof Map<?, ?> map && map.get("steps") instanceof List<?> list
+                        ? new ArrayList<>(list)
+                        : parsed instanceof List<?> list
+                        ? new ArrayList<>(list)
+                        : new ArrayList<>();
+                response.put("steps", steps);
+            } catch (Exception ignored) {
+                response.put("steps", new ArrayList<>());
+            }
+            return response;
         }
     }
 

@@ -277,7 +277,12 @@
               </div>
               <button class="workspace-document-open" type="button" title="返回工单摘要" @click="workOrderEmbedded = false"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>返回摘要</button>
             </header>
-            <iframe class="workspace-detail-frame" :src="workOrderEmbedUrl" :title="`${activeTab.title}完整处理页面`"></iframe>
+            <iframe
+              ref="detailFrame"
+              class="workspace-detail-frame"
+              :src="workOrderEmbedUrl"
+              :title="`${activeTab.title}完整处理页面`"
+            ></iframe>
           </section>
         </template>
 
@@ -345,6 +350,18 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '@/api/modules'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { normalizeWorkOrderRow, normalizeWorkOrderStatus, workOrderProgress } from '@/services/workOrderStatus'
+import {
+  AGENT_EVENT_BIND_WORK_ORDER,
+  AGENT_EVENT_DRAFT_READY,
+  AGENT_EVENT_APPLIED,
+  AGENT_EVENT_FAILED,
+  AGENT_EVENT_PROGRESS,
+  AGENT_EVENT_STARTED,
+  dispatchAgentEvent,
+  isTrustedAgentMessage,
+  parseAgentEventData,
+  postAgentEventToFrame
+} from '@/services/agentEvents'
 
 type TabKind = 'overview' | 'tasks' | 'devices' | 'knowledge-list' | 'workorder' | 'device' | 'knowledge' | 'attachment'
 type DataRow = Record<string, unknown>
@@ -390,6 +407,7 @@ const documentPreviewMessage = ref('')
 const currentOrderIndex = ref(0)
 const workOrderEmbedded = ref(false)
 const workOrderEmbedUrl = ref('')
+const detailFrame = ref<HTMLIFrameElement | null>(null)
 
 const activeTab = computed(() => tabs.value.find((tab) => tab.id === activeTabId.value) || tabs.value[0])
 const userName = computed(() => {
@@ -898,7 +916,7 @@ function handleWorkspaceRoute(event: Event) {
 
 /** 工作台容器内 iframe（如工单处理页）点击链接时，把路由交回工作台以标签页打开。 */
 function handleEmbeddedRouteMessage(event: MessageEvent) {
-  if (event.source === window || event.origin !== window.location.origin) return
+  if (event.source === window || !isTrustedAgentMessage(event)) return
   const payload = event.data
   if (!payload || typeof payload !== 'object' || typeof (payload as { type?: string }).type !== 'string') return
   if ((payload as { type?: string }).type === 'aifix:open-workbench-route') {
@@ -909,6 +927,44 @@ function handleEmbeddedRouteMessage(event: MessageEvent) {
   // 嵌入的工单详情页完成写操作后通知工作台刷新摘要与详情标签页。
   if ((payload as { type?: string }).type === 'aifix:work-order-updated') {
     void refreshOnWorkOrderUpdated((payload as { workOrderId?: unknown }).workOrderId)
+    return
+  }
+  // 详情页 Agent 状态事件：转发为同窗口 CustomEvent，右侧 Chat 镜像但不重复启动 Agent。
+  const parsed = parseAgentEventData(payload)
+  if (parsed) {
+    dispatchAgentEvent(parsed.type, parsed.payload)
+  }
+}
+
+/** 工作台打开工单详情后，右侧 Chat 自动绑定当前 workOrderId（只绑定上下文，不自动发送消息）。 */
+function dispatchBindWorkOrder(order: DataRow) {
+  const backendId = String(order.backendId || entityId(order, ['id', 'workOrderId']) || '')
+  if (!backendId) return
+  // 统一以服务端数字 id 作为 workOrderId：详情页 URL id、Chat 草案事件、工作台标签页一致。
+  window.dispatchEvent(new CustomEvent(AGENT_EVENT_BIND_WORK_ORDER, {
+    detail: { order: { ...order, id: backendId, workOrderId: backendId } },
+    bubbles: true,
+    cancelable: true
+  }))
+}
+
+function bindActiveWorkOrder() {
+  if (activeTab.value.kind !== 'workorder') return
+  const id = String(activeTab.value.entityId || '')
+  if (!id) return
+  const order = entityData.value && String(entityId(entityData.value, ['id', 'workOrderNo', 'code'])) === id
+    ? entityData.value
+    : findWorkOrderByReference(id)
+  if (order) dispatchBindWorkOrder(order)
+}
+
+/** 把 Chat（父窗口）的 Agent 草案/状态事件转发给嵌入的详情页 iframe（接收方做来源校验）。 */
+function handleAgentEventForward(event: Event) {
+  if (!(event instanceof CustomEvent)) return
+  const parsed = parseAgentEventData(event.detail)
+  if (!parsed || !parsed.payload.workOrderId) return
+  if (activeTab.value.kind === 'workorder' && String(activeTab.value.entityId) === String(parsed.payload.workOrderId)) {
+    postAgentEventToFrame(detailFrame.value, parsed.type, parsed.payload)
   }
 }
 
@@ -947,6 +1003,10 @@ watch(activeTabId, () => {
   void loadActiveTab()
 })
 
+watch([activeTabId, entityData], () => {
+  bindActiveWorkOrder()
+})
+
 watch(carouselOrders, (orders) => {
   if (!orders.length || currentOrderIndex.value >= orders.length) currentOrderIndex.value = 0
 })
@@ -955,6 +1015,11 @@ onMounted(() => {
   window.addEventListener('aifix:open-workbench-tab', handleWorkspaceRoute)
   window.addEventListener('message', handleEmbeddedRouteMessage)
   window.addEventListener('aifix:work-order-updated', handleWorkOrderUpdatedEvent)
+  window.addEventListener(AGENT_EVENT_STARTED, handleAgentEventForward)
+  window.addEventListener(AGENT_EVENT_PROGRESS, handleAgentEventForward)
+  window.addEventListener(AGENT_EVENT_DRAFT_READY, handleAgentEventForward)
+  window.addEventListener(AGENT_EVENT_APPLIED, handleAgentEventForward)
+  window.addEventListener(AGENT_EVENT_FAILED, handleAgentEventForward)
   document.addEventListener('click', handleLegacyDocumentLink, true)
   void loadOverview()
 })
@@ -969,6 +1034,11 @@ onBeforeUnmount(() => {
   window.removeEventListener('aifix:open-workbench-tab', handleWorkspaceRoute)
   window.removeEventListener('message', handleEmbeddedRouteMessage)
   window.removeEventListener('aifix:work-order-updated', handleWorkOrderUpdatedEvent)
+  window.removeEventListener(AGENT_EVENT_STARTED, handleAgentEventForward)
+  window.removeEventListener(AGENT_EVENT_PROGRESS, handleAgentEventForward)
+  window.removeEventListener(AGENT_EVENT_DRAFT_READY, handleAgentEventForward)
+  window.removeEventListener(AGENT_EVENT_APPLIED, handleAgentEventForward)
+  window.removeEventListener(AGENT_EVENT_FAILED, handleAgentEventForward)
   document.removeEventListener('click', handleLegacyDocumentLink, true)
   if (documentPreviewUrl.value) URL.revokeObjectURL(documentPreviewUrl.value.split('#')[0])
 })

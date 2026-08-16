@@ -187,6 +187,59 @@ class AgentOrchestratorServiceTest {
     }
 
     @Test
+    void cancelRunForCurrentUserMarksRunCancelledIdempotently() {
+        MapperFixture fixture = new MapperFixture();
+        AgentOrchestratorService service = newService(fixture);
+        AgentRun run = new AgentRun();
+        run.setRunId("run-9");
+        run.setUserId(7L);
+        run.setStatus("RUNNING");
+        when(fixture.runMapper.selectOne(any())).thenReturn(run);
+
+        UserContextHolder.set(new AuthPrincipal(7L, "u7", List.of("user")));
+        try {
+            AgentRunDetailResponse cancelled = service.cancelRunForCurrentUser("run-9");
+            assertThat(cancelled.status()).isEqualTo("CANCELLED");
+            assertThat(cancelled.finishedAt()).isNotNull();
+            assertThat(fixture.runUpdates).isNotEmpty();
+
+            // 幂等：终态再次取消不再更新
+            int updates = fixture.runUpdates.size();
+            run.setStatus("CANCELLED");
+            service.cancelRunForCurrentUser("run-9");
+            assertThat(fixture.runUpdates.size()).isEqualTo(updates);
+        } finally {
+            UserContextHolder.clear();
+        }
+    }
+
+    @Test
+    void listActiveRunsByWorkOrderReturnsOnlyNonTerminalRuns() {
+        MapperFixture fixture = new MapperFixture();
+        AgentOrchestratorService service = newService(fixture);
+        AgentRun active = new AgentRun();
+        active.setRunId("run-10");
+        active.setUserId(7L);
+        active.setStatus("RUNNING");
+        AgentRun waiting = new AgentRun();
+        waiting.setRunId("run-11");
+        waiting.setUserId(7L);
+        waiting.setStatus("WAITING_CONFIRMATION");
+        when(fixture.runMapper.selectList(any())).thenReturn(List.of(active, waiting));
+        when(fixture.stepMapper.selectList(any())).thenReturn(List.of());
+
+        UserContextHolder.set(new AuthPrincipal(7L, "u7", List.of("user")));
+        try {
+            List<AgentRunDetailResponse> runs = service.listActiveRunsByWorkOrderForCurrentUser("9");
+            assertThat(runs).hasSize(2);
+            assertThat(runs).extracting(AgentRunDetailResponse::runId)
+                    .containsExactly("run-10", "run-11");
+        } finally {
+            UserContextHolder.clear();
+        }
+    }
+
+    @Test
     void streamNewRunEmitsStableAuditableEvents() {
         MapperFixture fixture = new MapperFixture();
         AgentOrchestratorService service = newServiceWithDirectExecutor(
@@ -267,7 +320,8 @@ class AgentOrchestratorServiceTest {
                 null,
                 "A",
                 List.of("msg-1"),
-                Map.of("source", "test")
+                Map.of("source", "test"),
+                null
         );
     }
 
@@ -417,7 +471,7 @@ class AgentOrchestratorServiceTest {
         );
         AgentRunCreateRequest draftRequest = new AgentRunCreateRequest(
                 "conv-2", "工单 9，请生成该工单的 SOP 检修步骤", 1001L, null, "A",
-                List.of("msg-1"), Map.of("workOrderId", "9", "source", "work-order-detail", "mode", "draft"));
+                List.of("msg-1"), Map.of("workOrderId", "9", "source", "work-order-detail", "mode", "draft"), "9");
 
         AgentRunStartResponse response = service.createRun(draftRequest, 7L, "user");
 
@@ -426,6 +480,152 @@ class AgentOrchestratorServiceTest {
                 .contains(KnowledgeSearchAgentTool.TOOL_NAME, SopLookupAgentTool.TOOL_NAME, null);
         assertThat(response.status()).isEqualTo("SUCCEEDED");
         assertThat(response.degraded()).isFalse();
+        Map<String, Object> output = readMap(response.outputJson());
+        assertThat(output).containsEntry("draftMode", "DRAFT_SOP").containsEntry("workOrderId", "9");
+        assertThat(response.workOrderId()).isEqualTo("9");
+        assertThat(fixture.runUpdates.get(fixture.runUpdates.size() - 1).getWorkOrderId()).isEqualTo("9");
+    }
+
+    @Test
+    void disposalDraftModeRunsDraftGenerateStepAndProducesStructuredDraft() throws Exception {
+        MapperFixture fixture = new MapperFixture();
+        LanguageModelService llm = mock(LanguageModelService.class);
+        when(llm.chatWithoutTrace(any(), any())).thenReturn("""
+                {"cause":"密封垫圈老化失效","steps":[{"title":"停机断电","content":"断开主电源","risk":"高","required":true,"safetyChecks":["设备已停机"]}],"materials":"密封垫圈","riskReminder":"断电后作业"}
+                """);
+        AgentOrchestratorService service = newServiceWithLlm(
+                fixture,
+                llm,
+                successTool(KnowledgeSearchAgentTool.TOOL_NAME, Map.of("evidences", List.of("manual-1"))),
+                successTool(DeviceLookupAgentTool.TOOL_NAME, Map.of("devices", List.of(Map.of("deviceModel", "DX-2025")))),
+                successTool(SopLookupAgentTool.TOOL_NAME, Map.of("templateCode", "SOP-DX-A"))
+        );
+        AgentRunCreateRequest draftRequest = new AgentRunCreateRequest(
+                "conv-3", "请把以上建议整理成处置草案", 1001L, null, "A",
+                List.of(), Map.of("mode", "DRAFT_DISPOSAL", "workOrderId", "9", "sources", List.of(Map.of("title", "维修手册", "page", "3"))), "9");
+
+        AgentRunStartResponse response = service.createRun(draftRequest, 7L, "user");
+
+        assertThat(fixture.insertedSteps).extracting(AgentRunStep::getToolName)
+                .doesNotContain(WorkOrderSubmitAgentTool.TOOL_NAME);
+        assertThat(fixture.insertedSteps)
+                .anySatisfy(step -> assertThat(step.getStepType()).isEqualTo("DRAFT_GENERATE"));
+        Map<String, Object> output = readMap(response.outputJson());
+        assertThat(output).containsEntry("draftMode", "DRAFT_DISPOSAL")
+                .containsEntry("workOrderId", "9")
+                .containsKey("outputSummary")
+                .containsKey("draftId");
+        assertThat(String.valueOf(output.get("draftId"))).startsWith("draft-");
+        Object draft = output.get("draft");
+        assertThat(draft).isInstanceOf(Map.class);
+        assertThat((Map<String, Object>) draft).containsKey("cause").containsKey("steps").containsKey("materials").containsKey("riskReminder");
+    }
+
+    @Test
+    void sopLookupMissingBaselineTriggersAiDraftGeneration() throws Exception {
+        MapperFixture fixture = new MapperFixture();
+        LanguageModelService llm = mock(LanguageModelService.class);
+        when(llm.chatWithoutTrace(any(), any())).thenReturn("""
+                [{"id":"ai-1","title":"AI 生成步骤","content":"按证据检查","risk":"中","required":true,"safetyChecks":[],"measurementFields":[],"acceptanceCriteria":[]}]
+                """);
+        AgentOrchestratorService service = newServiceWithLlm(
+                fixture,
+                llm,
+                successTool(KnowledgeSearchAgentTool.TOOL_NAME, Map.of("evidences", List.of("manual-1"))),
+                successTool(DeviceLookupAgentTool.TOOL_NAME, Map.of("devices", List.of(Map.of("deviceModel", "DX-2025")))),
+                successTool(SopLookupAgentTool.TOOL_NAME, Map.of(
+                        "missing", true,
+                        "sourceLabel", "通用安全兜底",
+                        "sourceLevel", 5,
+                        "content", List.of(Map.of("id", "baseline-1", "title", "停机与安全隔离确认"))
+                ))
+        );
+        AgentRunCreateRequest draftRequest = new AgentRunCreateRequest(
+                "conv-5", "请生成该工单的 SOP", 1001L, null, "A",
+                List.of(), Map.of("mode", "DRAFT_SOP", "workOrderId", "9"), "9");
+
+        AgentRunStartResponse response = service.createRun(draftRequest, 7L, "user");
+
+        assertThat(response.status()).isEqualTo("SUCCEEDED");
+        Map<String, Object> output = readMap(response.outputJson());
+        assertThat((List<?>) output.get("toolResults")).anySatisfy(item -> {
+            Map<?, ?> result = (Map<?, ?>) item;
+            if ("sop_lookup".equals(result.get("toolName"))) {
+                Map<?, ?> data = (Map<?, ?>) result.get("data");
+                // 模板缺失：AI 在基线之上生成建议草案，而不是直接返回基线
+                assertThat(data.get("source")).isEqualTo("llm_generated");
+                assertThat(data.get("baselineMissing")).isEqualTo(true);
+                assertThat(data.get("baselineSteps")).isNotNull();
+            }
+        });
+    }
+
+    @Test
+    void draftSopModeWithExistingTemplateGeneratesAiReviewDraft() throws Exception {
+        MapperFixture fixture = new MapperFixture();
+        LanguageModelService llm = mock(LanguageModelService.class);
+        when(llm.chatWithoutTrace(any(), any())).thenReturn("""
+                [{"id":"ai-1","title":"AI 复核步骤","content":"按证据优化","risk":"中","required":true,"safetyChecks":[],"measurementFields":[],"acceptanceCriteria":[]}]
+                """);
+        AgentOrchestratorService service = newServiceWithLlm(
+                fixture,
+                llm,
+                successTool(KnowledgeSearchAgentTool.TOOL_NAME, Map.of("evidences", List.of("manual-1"))),
+                successTool(DeviceLookupAgentTool.TOOL_NAME, Map.of("devices", List.of(Map.of("deviceModel", "DX-2025")))),
+                successTool(SopLookupAgentTool.TOOL_NAME, Map.of(
+                        "templateId", 2L,
+                        "sourceLabel", "模板 v1.0",
+                        "sourceLevel", 1,
+                        "missing", false,
+                        "content", List.of(Map.of("id", "t1", "title", "停机、断电与挂牌隔离", "risk", "高"))
+                ))
+        );
+        AgentRunCreateRequest draftRequest = new AgentRunCreateRequest(
+                "conv-6", "请复核并更新该工单的 SOP", 1001L, null, "A",
+                List.of(), Map.of("mode", "DRAFT_SOP", "workOrderId", "9"), "9");
+
+        AgentRunStartResponse response = service.createRun(draftRequest, 7L, "user");
+
+        assertThat(response.status()).isEqualTo("SUCCEEDED");
+        Map<String, Object> output = readMap(response.outputJson());
+        assertThat((List<?>) output.get("toolResults")).anySatisfy(item -> {
+            Map<?, ?> result = (Map<?, ?>) item;
+            if ("sop_lookup".equals(result.get("toolName"))) {
+                Map<?, ?> data = (Map<?, ?>) result.get("data");
+                // 有正式模板时：AI 复核更新，仍产出 AI 草案（不直接透传模板）
+                assertThat(data.get("source")).isEqualTo("llm_generated");
+                assertThat(data.get("baselineMissing")).isEqualTo(false);
+                assertThat(data.get("templateSteps")).isNotNull();
+            }
+        });
+    }
+
+    @Test
+    void maintenanceEventDraftModeRunsDraftGenerateStepWithoutWorkOrderSubmit() throws Exception {
+        MapperFixture fixture = new MapperFixture();
+        LanguageModelService llm = mock(LanguageModelService.class);
+        when(llm.chatWithoutTrace(any(), any())).thenReturn("""
+                {"failureMode":"轴承振动","failureComponent":"水泵总成","rootCause":"轴承润滑不足","repairAction":"更换轴承并复测","effectiveness":"RESOLVED","repeatFailure":false}
+                """);
+        AgentOrchestratorService service = newServiceWithLlm(
+                fixture,
+                llm,
+                successTool(KnowledgeSearchAgentTool.TOOL_NAME, Map.of("evidences", List.of("manual-1"))),
+                successTool(SopLookupAgentTool.TOOL_NAME, Map.of("templateCode", "SOP-DX-A"))
+        );
+        AgentRunCreateRequest draftRequest = new AgentRunCreateRequest(
+                "conv-4", "请生成维修历史草案", 1001L, null, "A",
+                List.of(), Map.of("mode", "DRAFT_MAINTENANCE_EVENT", "workOrderId", "9"), "9");
+
+        AgentRunStartResponse response = service.createRun(draftRequest, 7L, "user");
+
+        assertThat(fixture.insertedSteps).extracting(AgentRunStep::getToolName)
+                .doesNotContain(WorkOrderSubmitAgentTool.TOOL_NAME);
+        Map<String, Object> output = readMap(response.outputJson());
+        assertThat(output).containsEntry("draftMode", "DRAFT_MAINTENANCE_EVENT");
+        Object draft = output.get("draft");
+        assertThat(draft).isInstanceOf(Map.class);
+        assertThat((Map<String, Object>) draft).containsKey("failureMode").containsKey("rootCause");
     }
 
     private AgentOrchestratorService newServiceWithLlm(
@@ -458,6 +658,7 @@ class AgentOrchestratorServiceTest {
         AgentRun copy = new AgentRun();
         copy.setId(source.getId());
         copy.setRunId(source.getRunId());
+        copy.setWorkOrderId(source.getWorkOrderId());
         copy.setStatus(source.getStatus());
         copy.setOutputJson(source.getOutputJson());
         copy.setErrorMessage(source.getErrorMessage());

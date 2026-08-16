@@ -417,25 +417,39 @@ public class MaintenanceOperationsService {
         if (!List.of("RESOLVED", "PARTIAL", "MONITORING", "FAILED").contains(effectiveness)) {
             throw BusinessException.badRequest("处理效果必须为 RESOLVED/PARTIAL/MONITORING/FAILED");
         }
+        String rootCauseCode = text(body.get("rootCauseCode"), "");
+        String repairActionCode = text(body.get("repairActionCode"), "");
+        String spareParts = text(body.get("spareParts"), "");
+        BigDecimal cost = body.get("cost") == null ? BigDecimal.ZERO
+                : new BigDecimal(String.valueOf(body.get("cost"))).max(BigDecimal.ZERO);
+        boolean requiresFollowup = bool(body.get("requiresFollowup")) == 1;
+        int requiresFollowupFlag = bool(body.get("requiresFollowup"));
         jdbcTemplate.update("""
                 INSERT INTO maintenance_events
-                (work_order_id, device_id, failure_mode, failure_component, root_cause, repair_action,
+                (work_order_id, device_id, failure_mode, failure_component, root_cause, root_cause_code,
+                 repair_action, repair_action_code, spare_parts, cost, requires_followup,
                  downtime_started_at, restored_at, repair_started_at, repair_completed_at,
                  downtime_minutes, repair_minutes, repeat_failure, effectiveness, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE failure_mode=VALUES(failure_mode), failure_component=VALUES(failure_component),
-                root_cause=VALUES(root_cause), repair_action=VALUES(repair_action),
+                root_cause=VALUES(root_cause), root_cause_code=VALUES(root_cause_code),
+                repair_action=VALUES(repair_action), repair_action_code=VALUES(repair_action_code),
+                spare_parts=VALUES(spare_parts), cost=VALUES(cost), requires_followup=VALUES(requires_followup),
                 downtime_started_at=VALUES(downtime_started_at), restored_at=VALUES(restored_at),
                 repair_started_at=VALUES(repair_started_at), repair_completed_at=VALUES(repair_completed_at),
                 downtime_minutes=VALUES(downtime_minutes), repair_minutes=VALUES(repair_minutes),
                 repeat_failure=VALUES(repeat_failure), effectiveness=VALUES(effectiveness), updated_at=NOW()
                 """, order.getId(), order.getDeviceId(), required(body, "failureMode", "故障模式不能为空"),
                 text(body.get("failureComponent"), ""), text(body.get("rootCause"), order.getManualFaultCause()),
-                required(body, "repairAction", "维修动作不能为空"), Timestamp.valueOf(downtimeStart), Timestamp.valueOf(restoredAt),
+                rootCauseCode,
+                required(body, "repairAction", "维修动作不能为空"), repairActionCode, spareParts, cost, requiresFollowupFlag,
+                Timestamp.valueOf(downtimeStart), Timestamp.valueOf(restoredAt),
                 Timestamp.valueOf(repairStart), Timestamp.valueOf(repairCompleted), downtimeMinutes, repairMinutes,
                 bool(body.get("repeatFailure")), effectiveness,
                 UserContextHolder.get().userId());
-        boolean submitForConfirmation = bool(first(body, "submitForConfirmation", 1)) == 1;
+        // 维修历史未人工确认时默认不自动提交工单（submitForConfirmation 缺省为 0），
+        // 只有用户显式"确认归档并提交验收"才流转到待确认。
+        boolean submitForConfirmation = bool(first(body, "submitForConfirmation", 0)) == 1;
         order.setRecord(text(body.get("record"), text(body.get("repairAction"), order.getRecord())));
         order.setFinalResult(text(body.get("finalResult"), text(body.get("repairAction"), order.getFinalResult())));
         if (submitForConfirmation) order.setStatus("待确认");

@@ -1,11 +1,14 @@
 package com.it.g.aifix.controller;
 
 import com.it.g.aifix.common.ApiResponse;
+import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.domain.RoleCodes;
 import com.it.g.aifix.security.RequireRoles;
+import com.it.g.aifix.service.AgentOrchestratorService;
 import com.it.g.aifix.service.WorkOrderService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -24,9 +27,16 @@ import java.util.Map;
 public class WorkOrderController {
 
     private final WorkOrderService workOrderService;
+    private final AgentOrchestratorService agentOrchestratorService;
+
+    @Autowired
+    public WorkOrderController(WorkOrderService workOrderService, AgentOrchestratorService agentOrchestratorService) {
+        this.workOrderService = workOrderService;
+        this.agentOrchestratorService = agentOrchestratorService;
+    }
 
     public WorkOrderController(WorkOrderService workOrderService) {
-        this.workOrderService = workOrderService;
+        this(workOrderService, null);
     }
 
     @GetMapping("/work-orders")
@@ -98,11 +108,14 @@ public class WorkOrderController {
         return ApiResponse.success(workOrderService.smartSubmit(body));
     }
     @PostMapping("/work-orders/{id}/ai-adopt")
-    @Operation(summary = "生成采纳到工单草稿", description = "基于对话检修建议与引用证据生成结构化回填草稿（仅预览，不落库），字段：cause/steps/materials/riskReminder。")
+    @Operation(summary = "生成采纳到工单草稿", description = "基于对话检修建议与引用证据生成结构化回填草稿（真实 AgentRun，DRAFT_DISPOSAL 模式，仅预览不落库），字段：draft/runId/workOrderId/conversationId/status/outputSummary。")
     public ApiResponse<Map<String, Object>> generateAdoptDraft(
             @PathVariable String id,
             @RequestBody Map<String, Object> body
     ) {
-        return ApiResponse.success(workOrderService.generateAdoptDraft(id, body));
+        if (agentOrchestratorService == null) {
+            throw BusinessException.internalError("Agent 服务不可用，请稍后重试");
+        }
+        return ApiResponse.success(agentOrchestratorService.generateAdoptDraft(id, body));
     }
 }

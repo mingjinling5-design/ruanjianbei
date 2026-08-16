@@ -275,6 +275,7 @@ export interface WorkOrderAdoptDraftStep {
   required?: boolean
   safetyChecks?: string[]
   measurementFields?: Array<{ name: string; unit: string; required?: boolean }>
+  acceptanceCriteria?: string[]
 }
 
 export interface WorkOrderAdoptDraft {
@@ -288,6 +289,15 @@ export interface WorkOrderAdoptDraft {
 export interface WorkOrderAdoptDraftResponse {
   draft: WorkOrderAdoptDraft
   raw: boolean
+  /** 真实 AgentRun 元信息（DRAFT_DISPOSAL 模式）：草案以服务端 run 输出为准，详情页按 runId 拉取。 */
+  runId?: string
+  /** 处置草案统一标识：Chat 与详情页用同一 draftId 追踪同一份草案。 */
+  draftId?: string
+  workOrderId?: string
+  conversationId?: string
+  status?: string
+  outputSummary?: string
+  errorMessage?: string
 }
 
 export interface ChatStreamCallbacks {

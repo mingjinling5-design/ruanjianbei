@@ -127,6 +127,10 @@
   document.addEventListener('DOMContentLoaded', function () {
     const chartData = window.MaintenanceChartData;
     if (!chartData) return;
+    if (window.__syncHealthDashboard) {
+      window.__syncHealthDashboard();
+      return;
+    }
     let attempts = 0;
     function sync() {
       if (chartData.healthOverview && !chartData.healthOverview.loaded && attempts < 200) {
@@ -157,6 +161,7 @@
     renderWarningList(devices, scores.length, noDataCount);
     updateTodoHealthCount(criticalCount, warningCount, openOrderCount);
     }
+    window.__syncHealthDashboard = sync;
     sync();
   });
 })();
