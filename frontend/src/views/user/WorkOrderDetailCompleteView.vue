@@ -2068,6 +2068,7 @@ async function runDisposalDraftAgent() {
     return
   }
   adoptGenerating.value = true
+  agentStepsKind.value = 'disposal'
   aiFilled.value = false
   disposalDraft.value = null
   disposalDraftId.value = ''
@@ -3345,7 +3346,9 @@ function stepOriginClass(origin: string) {
 const agentRunning = ref(false)
 const agentError = ref('')
 const agentMessage = ref('')
-const agentSteps = ref<Array<{ toolName: string; status: string; error: string }>>([])
+const agentSteps = ref<Array<{ toolName: string; status: string; error: string; kind?: string }>>([])
+/** 当前 Agent 步骤归属（sop/disposal/maintenance）：进度显示按类型隔离，避免处置运行误显 SOP 进度。 */
+const agentStepsKind = ref('')
 const agentFailed = ref(false)
 const agentElapsedSeconds = ref(0)
 const agentCanceled = ref(false)
@@ -3495,13 +3498,14 @@ function emitAgentEvent(type: string, payload: Record<string, unknown>) {
   if (isEmbedded) postAgentEventToParent(type, payload)
 }
 
-function agentStepFromEvent(steps: Array<{ toolName: string; status: string; error: string }>, event: DataRow, finished = false) {
+function agentStepFromEvent(steps: Array<{ toolName: string; status: string; error: string; kind?: string }>, event: DataRow, finished = false) {
   const toolName = text(event.toolName, '')
-  const next = steps.filter((step) => step.toolName !== toolName)
+  const next = steps.filter((step) => step.toolName !== toolName || step.kind !== agentStepsKind.value)
   next.push({
     toolName,
     status: finished && text(event.errorMessage) ? 'error' : finished ? 'done' : 'running',
-    error: text(event.errorMessage, '')
+    error: text(event.errorMessage, ''),
+    kind: agentStepsKind.value
   })
   return next
 }
@@ -3566,6 +3570,7 @@ async function runAgent() {
     return
   }
   agentRunning.value = true
+  agentStepsKind.value = 'sop'
   agentFailed.value = false
   agentCanceled.value = false
   agentError.value = ''
@@ -3738,6 +3743,7 @@ async function runMaintenanceEventDraftAgent() {
     return
   }
   maintenanceDrafting.value = true
+  agentStepsKind.value = 'maintenance'
   agentCanceled.value = false
   const signal = createAgentAbortSignal()
   startAgentTimer()
@@ -3926,7 +3932,9 @@ async function restoreActiveRun() {
   }
 }
 
-/** 接收 Chat 采纳生成的处置草案（aifix:agent-draft-ready）：命中当前工单时按 runId 拉取服务端草案并展示。 */
+/** 接收 Agent 草案事件（Chat 采纳 / 详情页自身生成的 draft-ready 广播）：
+ *  按 run 的 draftMode 分流——处置草案（DRAFT_DISPOSAL）只进入处置表单，绝不写入 sopDraft，
+ *  避免"处置 agent 完成后 SOP 草案被覆盖"的误更新。 */
 async function handleAgentDraftReady(payload: { runId?: string; workOrderId?: string }) {
   const targetId = String(payload.workOrderId ?? '')
   if (!targetId || targetId !== orderId.value) return
@@ -3937,15 +3945,12 @@ async function handleAgentDraftReady(payload: { runId?: string; workOrderId?: st
     const output = (detail.outputJson ? JSON.parse(String(detail.outputJson)) : {}) as DataRow
     const draft = output.draft as DataRow | undefined
     if (!draft || typeof draft !== 'object') return
+    const mode = text(output.draftMode, '')
     const steps = Array.isArray(draft.steps) ? draft.steps : []
-    if (steps.length) {
-      sopDraftSource.value = 'Chat 采纳'
-      sopDraftRunId.value = runId
-      sopDraft.value = (steps as DataRow[]).map((step) => toSopStep(step as DataRow, 'Chat 采纳'))
-      agentMessage.value = `收到 Chat 采纳草案（${steps.length} 步），请预览差异后人工应用。`
-      selectTab('sop')
-    }
-    if (text(draft.cause, '') || text(draft.materials, '') || text(draft.riskReminder, '')) {
+    const isDisposal = mode === 'DRAFT_DISPOSAL'
+      || Boolean(text(draft.cause, '') || text(draft.materials, '') || text(draft.riskReminder, ''))
+    if (isDisposal) {
+      // 处置草案：只设置处置表单预览，不触碰 SOP
       disposalDraft.value = {
         cause: text(draft.cause, ''),
         steps: draft.steps ?? '',
@@ -3955,7 +3960,15 @@ async function handleAgentDraftReady(payload: { runId?: string; workOrderId?: st
       disposalDraftRunId.value = runId
       disposalDraftId.value = text(output.draftId, `draft-${runId}`)
       disposalDraftSource.value = 'Chat 采纳'
-      if (!steps.length) selectTab('report')
+      agentMessage.value = '收到处置草案，请在「处置与归档」页签预览后应用到处置记录。'
+      selectTab('report')
+    } else if (steps.length) {
+      // SOP 草案（DRAFT_SOP 产物）
+      sopDraftSource.value = 'Chat 采纳'
+      sopDraftRunId.value = runId
+      sopDraft.value = (steps as DataRow[]).map((step) => toSopStep(step as DataRow, 'Chat 采纳'))
+      agentMessage.value = `收到 Chat 采纳草案（${steps.length} 步），请预览差异后人工应用。`
+      selectTab('sop')
     }
     ElMessage.info('收到新的 Agent 草案，请在详情页预览差异后应用。')
   } catch {

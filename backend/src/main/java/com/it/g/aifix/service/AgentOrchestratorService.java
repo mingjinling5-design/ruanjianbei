@@ -630,9 +630,9 @@ public class AgentOrchestratorService {
             // SOP 草案模式（DRAFT_SOP，详情页「AI 生成/更新 SOP」）：
             // - 模板缺失（回退通用安全基线）→ AI 在基线之上生成建议草案；
             // - 已有正式模板 → AI 基于模板步骤 + RAG 证据执行复核更新，产出 AI 复核草案；
-            // 两者均只生成草案（不自动发布、不落库工单），由用户在详情页预览差异后人工应用。
-            if (plannedStep.toolName().equals(SopLookupAgentTool.TOOL_NAME)
-                    && (isSopResultMissing(result) || isDraftSopMode(request))) {
+            // 仅 DRAFT_SOP 触发 SOP 生成；DRAFT_DISPOSAL/DRAFT_MAINTENANCE_EVENT 的 sop_lookup
+            // 只作为模板/基线查询，不在处置/维修历史 run 内重复生成 SOP 草案。
+            if (plannedStep.toolName().equals(SopLookupAgentTool.TOOL_NAME) && isDraftSopMode(request)) {
                 boolean missing = isSopResultMissing(result);
                 AgentToolResult generated = generateSopSteps(request, previousExecutions, result);
                 if (generated != null) {
