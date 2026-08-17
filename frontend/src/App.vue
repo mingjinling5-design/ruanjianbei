@@ -1,9 +1,11 @@
 <template>
-  <router-view v-slot="{ Component }">
-    <transition :name="isUserRoute ? 'page-fade' : ''" mode="out-in">
-      <component :is="Component" :key="isUserRoute ? route.path : undefined" />
-    </transition>
-  </router-view>
+  <div class="app-viewport">
+    <router-view v-slot="{ Component }">
+      <transition :name="isUserRoute ? 'page-fade' : ''" mode="out-in">
+        <component :is="Component" :key="isUserRoute ? route.path : undefined" />
+      </transition>
+    </router-view>
+  </div>
   <!-- 嵌入态（工作台 iframe 内的详情页）隐藏内部新手教学入口，避免与工作台外层按钮重复。 -->
   <GuidedTour v-if="!embedded" />
   <ConfirmDialogHost />
@@ -27,11 +29,15 @@ onMounted(() => {
 </script>
 
 <style>
+.app-viewport {
+  min-height: 100vh;
+  background: #f0f2f5;
+}
 .page-fade-enter-active {
-  animation: page-fade-in 140ms ease-out;
+  animation: page-fade-in 160ms ease-out;
 }
 .page-fade-leave-active {
-  animation: page-fade-out 120ms ease-in;
+  animation: page-fade-out 110ms ease-in;
 }
 @keyframes page-fade-in {
   from { opacity: 0; transform: translateY(3px); }
