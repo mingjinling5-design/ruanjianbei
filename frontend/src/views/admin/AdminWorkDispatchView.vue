@@ -56,6 +56,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { api } from '@/api/modules'
 import AdminOperationsNav from '@/components/admin/AdminOperationsNav.vue'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
@@ -63,6 +64,7 @@ import { requestConfirm as confirmAction } from '@/services/confirmDialog'
 import { normalizeWorkOrderRow, normalizeWorkOrderStatus } from '@/services/workOrderStatus'
 
 const orders = ref<any[]>([])
+const route = useRoute()
 const users = ref<any[]>([])
 const teams = ref<any[]>([])
 const history = ref<any[]>([])
@@ -285,6 +287,13 @@ async function closeApprovedPermits(item: any) {
   }
 }
 function actionLabel(action: string) { return ({ ASSIGN: '分派', TRANSFER: '转派', ACCEPT: '接单', PAUSE: '暂停', RESUME: '恢复', AUTO_ASSIGN: '自动分派' } as Record<string, string>)[action] || action }
-onMounted(() => { load().catch(err => { error.value = true; message.value = err.message || '数据加载失败' }) })
+onMounted(() => {
+  load().then(() => {
+    const requested = Array.isArray(route.query.orderId) ? route.query.orderId[0] : route.query.orderId
+    if (!requested) return
+    const target = orders.value.find(item => String(item.id) === String(requested) || String(item.code || item.workOrderNo || '') === String(requested))
+    if (target) chooseOrder(target)
+  }).catch(err => { error.value = true; message.value = err.message || '数据加载失败' })
+})
 useAutoRefresh(() => load())
 </script>

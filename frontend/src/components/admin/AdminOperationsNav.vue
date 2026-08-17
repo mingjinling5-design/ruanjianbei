@@ -80,8 +80,9 @@ const router = useRouter()
 
 const activePrimary = computed(() => findAdminPrimaryByPath(route.path))
 const activePage = computed(() => findAdminTabByPath(route.path) || activePrimary.value || defaultAdminTab)
+const subpageLabel = computed(() => String(route.meta.adminSubpage || ''))
 const detailIdentifier = computed(() => {
-  const value = route.query.code || route.query.workOrderNo || route.query.id
+  const value = route.params.id || route.query.code || route.query.workOrderNo || route.query.id
   return Array.isArray(value) ? String(value[0] || '') : String(value || '')
 })
 
@@ -97,7 +98,7 @@ const backTarget = computed(() => {
 })
 
 const backLabel = computed(() => {
-  if (detailIdentifier.value && activePrimary.value?.key === 'orders') return '返回工单列表'
+  if (detailIdentifier.value && activePrimary.value?.key === 'orders') return '返回工单监管'
   if (parentPage.value) return `返回${parentPage.value.label}`
   return '返回管理总览'
 })
@@ -119,8 +120,9 @@ const breadcrumbs = computed(() => {
     items.push({ label: current.label })
   }
 
+  if (subpageLabel.value) items.push({ label: subpageLabel.value, to: detailIdentifier.value ? route.path : undefined })
   if (detailIdentifier.value) items.push({ label: detailIdentifier.value })
-  if (parentPage.value || detailIdentifier.value) {
+  if ((parentPage.value || detailIdentifier.value) && !subpageLabel.value) {
     const last = items[items.length - 1]
     if (!detailIdentifier.value && last?.label !== current.label) items.push({ label: current.label })
   }

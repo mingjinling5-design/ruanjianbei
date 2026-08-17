@@ -5829,6 +5829,23 @@ onMounted(() => {
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${nextHash}`)
   }
 
+  const handleOrderPageRouting = (event: MouseEvent) => {
+    const target = event.target as Element | null
+    const detail = target?.closest?.('[data-order-detail]') as HTMLElement | null
+    const edit = target?.closest?.('[data-order-edit]') as HTMLElement | null
+    const trigger = edit || detail
+    if (!trigger) return
+    const id = edit?.dataset.orderEdit || detail?.dataset.orderDetail || ''
+    if (!id) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    void router.push({
+      name: edit ? 'AdminWorkOrderEdit' : 'AdminWorkOrderDetail',
+      params: { id }
+    })
+  }
+  document.addEventListener('click', handleOrderPageRouting, true)
+
   runLegacyScripts(prepareLegacyScripts())
 
   const handleAdminTabRouting = (event: MouseEvent) => {
@@ -5840,6 +5857,7 @@ onMounted(() => {
   document.addEventListener('click', handleAdminTabRouting)
   cleanupAdminTabRouting = () => {
     document.removeEventListener('click', handleAuxAdminTab, true)
+    document.removeEventListener('click', handleOrderPageRouting, true)
     document.removeEventListener('click', handleAdminTabRouting)
   }
   window.setTimeout(() => {

@@ -6,6 +6,7 @@ const AuthSiteView = () => import('@/views/AuthSiteView.vue')
 const AdminCompleteView = () => import('@/views/admin/AdminCompleteView.vue')
 const AdminOperationsView = () => import('@/views/admin/AdminOperationsView.vue')
 const AdminWorkDispatchView = () => import('@/views/admin/AdminWorkDispatchView.vue')
+const AdminWorkOrderDetailView = () => import('@/views/admin/AdminWorkOrderDetailView.vue')
 const AdminTeamsView = () => import('@/views/admin/AdminTeamsView.vue')
 const AdminSafetyPermitsView = () => import('@/views/admin/AdminSafetyPermitsView.vue')
 const AdminSparePartsView = () => import('@/views/admin/AdminSparePartsView.vue')
@@ -101,7 +102,18 @@ const router = createRouter({
     { path: '/admin/settings', name: 'AdminSettings', component: AdminCompleteView, meta: { role: 'admin', adminView: 'settings' } },
     { path: '/admin/logs', name: 'AdminLogs', component: AdminCompleteView, meta: { role: 'admin', adminView: 'logs' } },
     { path: '/admin/operations', name: 'AdminOperations', component: AdminOperationsView, meta: { role: 'admin' } },
-    { path: '/admin/orders/dispatch', name: 'AdminWorkDispatch', component: AdminWorkDispatchView, meta: { role: 'admin' } },
+    { path: '/admin/orders/dispatch', name: 'AdminWorkDispatch', component: AdminWorkDispatchView, meta: { role: 'admin', adminView: 'orders', adminSubpage: '工单分派' } },
+    { path: '/admin/orders/detail/:id', name: 'AdminWorkOrderDetail', component: AdminWorkOrderDetailView, meta: { role: 'admin', adminView: 'orders', adminSubpage: '查看工单' } },
+    { path: '/admin/orders/edit/:id', name: 'AdminWorkOrderEdit', component: AdminWorkOrderDetailView, meta: { role: 'admin', adminView: 'orders', adminSubpage: '编辑工单' } },
+    {
+      path: '/admin/orders/:id',
+      name: 'AdminWorkOrderLegacyDetail',
+      redirect: to => ({
+        name: String(to.query.mode || '') === 'edit' ? 'AdminWorkOrderEdit' : 'AdminWorkOrderDetail',
+        params: { id: to.params.id },
+        query: {}
+      })
+    },
     { path: '/admin/users/teams', name: 'AdminTeams', component: AdminTeamsView, meta: { role: 'admin' } },
     { path: '/admin/audit/permits', name: 'AdminSafetyPermits', component: AdminSafetyPermitsView, meta: { role: 'admin' } },
     { path: '/admin/spare-parts', name: 'AdminSpareParts', component: AdminSparePartsView, meta: { role: 'admin' } },

@@ -79,7 +79,7 @@ export function findAdminTabByPath(path: string) {
 
 export function findAdminPrimaryByPath(path: string) {
   return adminPrimaryItems.find(item => {
-    if (item.to === path) return true
+    if (item.to === path || path.startsWith(`${item.to}/`)) return true
     return (item.relatedPaths || []).some(relatedPath => path === relatedPath || path.startsWith(`${relatedPath}/`))
   })
 }
