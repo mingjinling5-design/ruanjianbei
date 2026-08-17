@@ -23,8 +23,12 @@ echo "[1/4] 校验/应用 milvus-loongarch.patch"
 if git apply --check "$PATCH_DIR/milvus-loongarch.patch" 2>/dev/null; then
     git apply "$PATCH_DIR/milvus-loongarch.patch"
     echo "已应用补丁"
+elif git apply --reverse --check "$PATCH_DIR/milvus-loongarch.patch" 2>/dev/null; then
+    echo "补丁已经应用，继续构建"
 else
-    echo "补丁已应用或与工作区不一致，跳过（如需强制重置：git checkout . && git apply）"
+    echo "[FAIL] 补丁既不能正向应用，也不能判定为已应用：$PATCH_DIR/milvus-loongarch.patch" >&2
+    echo "请检查源码提交是否为 8222eca，以及工作区是否存在未完成的手工修改。" >&2
+    exit 1
 fi
 
 echo "[2/4] 检查依赖构建产物 (etcd/minio)"
@@ -35,7 +39,7 @@ echo "[2/4] 检查依赖构建产物 (etcd/minio)"
 
 echo "[3/4] 构建 C++ 核心 (cmake, 由 make milvus 触发)"
 echo "[4/4] 构建 Go 二进制并产出 bin/milvus"
-make milvus
+make -j"${MILVUS_BUILD_JOBS:-1}" milvus
 
 echo
 echo "=== 构建完成 ==="

@@ -18,6 +18,7 @@ Milvus `v2.6.14`（milvus-io/milvus @ `8222eca`）在 **LoongArch64 + 银河麒�
 | RocksMQ | ✅ 数据写入 vmuser 可写路径 `rdb_data/`，不再报 `/var/lib/milvus` 权限错误 |
 
 详细验收：见 [`verification/report-2026-08-08.md`](verification/report-2026-08-08.md)。
+构建失败复盘与比赛讲解：见 [`docs/loongarch-build-retrospective-2026-08.md`](docs/loongarch-build-retrospective-2026-08.md)。
 
 ## 目录结构
 
@@ -26,6 +27,7 @@ milvus-loongarch/
 ├── README.md                      # 本文件
 ├── docs/
 │   ├── build-guide.md             # 构建步骤（环境/依赖/补丁/命令）
+│   ├── loongarch-build-retrospective-2026-08.md # 龙芯失败日志复盘与比赛说明
 │   ├── deploy-and-verify.md       # 部署与连通性验收手册
 │   ├── deploy-app-local-milvus-2026-08-08.md # 后端接入本机 Milvus 部署记录
 │   ├── local-llm-rerank-embed-2026-08-08.md  # llama.cpp rerank/embedding 本地化
@@ -39,6 +41,7 @@ milvus-loongarch/
 │   ├── libunwind-loongarch.patch  # libunwind conan recipe：loong64 config.guess/sub
 │   └── cargo-config.toml          # tantivy cargo git-fetch-with-cli
 ├── scripts/
+│   ├── bootstrap-loongarch.sh     # 一键构建/启动/验收（默认断点续跑、不清数据）
 │   ├── build-deps.sh              # 一键构建 etcd 3.5.17 + MinIO（原始脚本）
 │   ├── build-etcd.sh              # 单独构建 etcd
 │   ├── build-minio.sh             # 单独构建 MinIO
@@ -67,6 +70,17 @@ milvus-loongarch/
 ## 快速开始
 
 在 **LoongArch64 + 银河麒麟** 目标机上（已具备 Go 1.25.8 loong64、gcc 12、cmake 3.27.9、conan 1.x）：
+
+```bash
+# 推荐：一键检查补丁、复用/构建依赖、启动并验收（不会清理已有数据）
+export MILVUS_POC_BASE=/home/vmuser/milvus-loongarch-poc
+bash scripts/bootstrap-loongarch.sh
+
+# 如果明确需要重新编译，再执行：
+MILVUS_FORCE_BUILD=1 MILVUS_BUILD_JOBS=1 bash scripts/bootstrap-loongarch.sh
+```
+
+如需手动拆分步骤：
 
 ```bash
 # 1. 准备源码（v2.6.14 对应提交）

@@ -29,8 +29,9 @@ echo
 echo
 echo "===== 6. REST v2 全链路（list/create/insert/load/search/query/drop）====="
 python3 - <<'PY'
-import json, urllib.request, time
+import json, os, urllib.request, time
 BASE = "http://127.0.0.1:19530"
+COLLECTION = "aifix_connectivity_test_%s" % os.getpid()
 
 def post(path, payload, timeout=30):
     data = json.dumps(payload).encode("utf-8")
@@ -53,7 +54,7 @@ def ok(path, payload, label):
 r = True
 r &= ok("/v2/vectordb/collections/list", {}, "LIST")
 schema = {
-    "collectionName": "conn_test",
+    "collectionName": COLLECTION,
     "dimension": 8, "metricType": "L2",
     "primaryFieldName": "id", "vectorFieldName": "vector",
     "fields": [
@@ -64,24 +65,24 @@ schema = {
 }
 r &= ok("/v2/vectordb/collections/create", schema, "CREATE")
 r &= ok("/v2/vectordb/entities/insert", {
-    "collectionName": "conn_test",
+    "collectionName": COLLECTION,
     "data": [
         {"id": 1, "vector": [0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8], "text": "hello"},
         {"id": 2, "vector": [0.9,0.8,0.7,0.6,0.5,0.4,0.3,0.2], "text": "world"},
         {"id": 3, "vector": [0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5], "text": "milvus"},
     ],
 }, "INSERT")
-r &= ok("/v2/vectordb/collections/load", {"collectionName": "conn_test"}, "LOAD")
+r &= ok("/v2/vectordb/collections/load", {"collectionName": COLLECTION}, "LOAD")
 time.sleep(3)
 r &= ok("/v2/vectordb/entities/search", {
-    "collectionName": "conn_test",
+    "collectionName": COLLECTION,
     "data": [[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8]],
     "annsField": "vector", "limit": 2, "outputFields": ["id", "text"],
 }, "SEARCH")
 r &= ok("/v2/vectordb/entities/query", {
-    "collectionName": "conn_test", "filter": "id >= 0", "outputFields": ["count(*)"],
+    "collectionName": COLLECTION, "filter": "id >= 0", "outputFields": ["count(*)"],
 }, "QUERY_COUNT")
-r &= ok("/v2/vectordb/collections/drop", {"collectionName": "conn_test"}, "DROP")
+r &= ok("/v2/vectordb/collections/drop", {"collectionName": COLLECTION}, "DROP")
 print("REST_V2_ALL_OK" if r else "REST_V2_FAILED")
 if not r:
     raise SystemExit(1)
