@@ -24,9 +24,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -88,9 +90,9 @@ public class AgentController {
     @PostMapping(value = "/work-orders/draft/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @Operation(summary = "启动并订阅智能开单 Agent", description = "创建 Agent run 并返回 run/step/done/error SSE 事件。")
     public SseEmitter streamWorkOrderAgentRun(@RequestBody(required = false) AgentRunCreateRequest request) {
-        SseEmitter emitter = createEmitter();
-        agentOrchestratorService.streamNewRun(request, new SseAgentRunEventSink(emitter));
-        return emitter;
+        SseEmitterLifecycle lifecycle = createEmitter();
+        agentOrchestratorService.streamNewRun(request, new SseAgentRunEventSink(lifecycle));
+        return lifecycle.emitter();
     }
 
     @GetMapping("/runs/{runId}")
@@ -116,9 +118,9 @@ public class AgentController {
     @GetMapping(value = "/runs/{runId}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @Operation(summary = "订阅 Agent run 流", description = "按 runId 订阅当前 MySQL 状态变化；断线后可重新查询 run 详情。")
     public SseEmitter streamRun(@PathVariable String runId) {
-        SseEmitter emitter = createEmitter();
-        agentOrchestratorService.streamExistingRun(runId, new SseAgentRunEventSink(emitter));
-        return emitter;
+        SseEmitterLifecycle lifecycle = createEmitter();
+        agentOrchestratorService.streamExistingRun(runId, new SseAgentRunEventSink(lifecycle));
+        return lifecycle.emitter();
     }
 
     @GetMapping("/tool-confirmations/pending")
@@ -145,29 +147,82 @@ public class AgentController {
         return ApiResponse.success(confirmationService.reject(confirmationId, reason == null ? null : String.valueOf(reason)));
     }
 
-    private class SseAgentRunEventSink implements AgentOrchestratorService.AgentRunEventSink {
+    /**
+     * 统一管理 SSE 的关闭状态。客户端断开后，Agent 异步线程和心跳线程都必须停止写入，
+     * 否则 Tomcat 可能已经回收响应对象，但后台线程仍尝试 send/complete。
+     */
+    private static final class SseEmitterLifecycle {
         private final SseEmitter emitter;
+        private final AtomicBoolean closed = new AtomicBoolean(false);
+        private final AtomicBoolean cleanupCalled = new AtomicBoolean(false);
+        private volatile Runnable cleanup = () -> { };
+
+        private SseEmitterLifecycle(SseEmitter emitter) {
+            this.emitter = emitter;
+        }
+
+        private SseEmitter emitter() {
+            return emitter;
+        }
+
+        private boolean isClosed() {
+            return closed.get();
+        }
+
+        private void setCleanup(Runnable cleanup) {
+            this.cleanup = cleanup == null ? () -> { } : cleanup;
+        }
+
+        private void send(Object event) throws IOException {
+            if (!closed.get()) {
+                emitter.send(event);
+            }
+        }
+
+        private void complete() {
+            if (!closed.compareAndSet(false, true)) return;
+            runCleanup();
+            emitter.complete();
+        }
+
+        /** 容器已经完成/回收响应时只标记状态，不再次调用 emitter.complete()。 */
+        private void markClosed() {
+            closed.set(true);
+            runCleanup();
+        }
+
+        private void runCleanup() {
+            if (cleanupCalled.compareAndSet(false, true)) {
+                cleanup.run();
+            }
+        }
+    }
+
+    private class SseAgentRunEventSink implements AgentOrchestratorService.AgentRunEventSink {
+        private final SseEmitterLifecycle lifecycle;
         private String runId;
         private String conversationId;
 
-        private SseAgentRunEventSink(SseEmitter emitter) {
-            this.emitter = emitter;
+        private SseAgentRunEventSink(SseEmitterLifecycle lifecycle) {
+            this.lifecycle = lifecycle;
         }
 
         @Override
         public void emit(String eventName, Object payload) {
+            if (lifecycle.isClosed()) return;
             try {
                 rememberScope(payload);
+                if (lifecycle.isClosed()) return;
                 String eventId = appendEvent(eventName, payload);
-                emitter.send(SseEmitter.event().id(eventId).name(eventName).data(objectMapper.writeValueAsString(payload)));
+                lifecycle.send(SseEmitter.event().id(eventId).name(eventName).data(objectMapper.writeValueAsString(payload)));
             } catch (Exception exception) {
-                emitter.complete();
+                lifecycle.complete();
             }
         }
 
         @Override
         public void complete() {
-            emitter.complete();
+            lifecycle.complete();
         }
 
         private String appendEvent(String eventName, Object payload) {
@@ -192,22 +247,23 @@ public class AgentController {
         }
     }
 
-    private SseEmitter createEmitter() {
-        SseEmitter emitter = new SseEmitter(streamTimeoutMillis);
-        if (heartbeatScheduler == null) {
-            return emitter;
+    private SseEmitterLifecycle createEmitter() {
+        SseEmitterLifecycle lifecycle = new SseEmitterLifecycle(new SseEmitter(streamTimeoutMillis));
+        if (heartbeatScheduler != null) {
+            ScheduledFuture<?> heartbeat = heartbeatScheduler.scheduleAtFixedRate(() -> {
+                if (lifecycle.isClosed()) return;
+                try {
+                    lifecycle.send(SseEmitter.event().name("heartbeat").data(Map.of("timestamp", System.currentTimeMillis())));
+                } catch (Exception exception) {
+                    lifecycle.complete();
+                }
+            }, heartbeatIntervalSeconds, heartbeatIntervalSeconds, TimeUnit.SECONDS);
+            lifecycle.setCleanup(() -> heartbeat.cancel(false));
         }
-        ScheduledFuture<?> heartbeat = heartbeatScheduler.scheduleAtFixedRate(() -> {
-            try {
-                emitter.send(SseEmitter.event().name("heartbeat").data(Map.of("timestamp", System.currentTimeMillis())));
-            } catch (Exception exception) {
-                emitter.complete();
-            }
-        }, heartbeatIntervalSeconds, heartbeatIntervalSeconds, TimeUnit.SECONDS);
-        Runnable cancel = () -> heartbeat.cancel(false);
-        emitter.onCompletion(cancel);
-        emitter.onTimeout(cancel);
-        emitter.onError(error -> cancel.run());
-        return emitter;
+        SseEmitter emitter = lifecycle.emitter();
+        emitter.onCompletion(lifecycle::markClosed);
+        emitter.onTimeout(lifecycle::complete);
+        emitter.onError(error -> lifecycle.complete());
+        return lifecycle;
     }
 }

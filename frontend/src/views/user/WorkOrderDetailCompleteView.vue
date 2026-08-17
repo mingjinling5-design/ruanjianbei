@@ -2173,6 +2173,7 @@ async function runDisposalDraftAgent() {
 
 /** 处置草案完成处理（runDisposalDraftAgent 与恢复订阅共用）。 */
 function handleDisposalRunDone(event: DataRow) {
+  if (!claimAgentRunCompletion(event)) return
   const output = (event.output as DataRow) || {}
   const draft = output.draft as { cause?: string; steps?: unknown; materials?: string; riskReminder?: string } | undefined
   if (draft && (draft.cause || draft.steps || draft.materials || draft.riskReminder)) {
@@ -3377,6 +3378,10 @@ const agentElapsedSeconds = ref(0)
 const agentCanceled = ref(false)
 const agentResuming = ref(false)
 let currentRunId = ''
+/** 同一 AgentRun 可能从实时流和恢复订阅各收到一次 done，完成处理必须幂等。 */
+const completedAgentRunIds = new Set<string>()
+/** 同一草案会经 CustomEvent / postMessage / storage 到达，避免重复查询与重复提醒。 */
+const handledAgentDraftKeys = new Set<string>()
 let pendingToolConfirmations: DataRow[] = []
 let agentAbortController: AbortController | null = null
 let agentTimer: number | null = null
@@ -3491,6 +3496,8 @@ function stepLabel(toolName: string) {
     knowledge_search: '检索维修知识库',
     device_lookup: '查询设备台账',
     sop_lookup: '查询 SOP 标准作业规程',
+    disposal_draft_generate: '生成处置草案',
+    maintenance_event_draft_generate: '生成维修历史草案',
     work_order_submit: '提交工单（需人工确认）'
   }
   return labels[toolName] || toolName || 'Agent 执行中'
@@ -3511,8 +3518,21 @@ function agentEventPayload(event: DataRow, message = agentMessage.value): Record
     conversationId: text(event.conversationId, embedConversationId.value),
     status: text(event.status, agentRunning.value ? 'RUNNING' : ''),
     message,
-    outputSummary: text(event.outputSummary ?? output.outputSummary ?? output.summary, '')
+    outputSummary: text(event.outputSummary ?? output.outputSummary ?? output.summary, ''),
+    source: text(event.source, 'work-order-detail')
   }
+}
+
+function claimAgentRunCompletion(event: DataRow) {
+  const runId = text(event.runId, currentRunId)
+  if (!runId) return true
+  if (completedAgentRunIds.has(runId)) return false
+  completedAgentRunIds.add(runId)
+  if (completedAgentRunIds.size > 100) {
+    const oldest = completedAgentRunIds.values().next().value
+    if (oldest) completedAgentRunIds.delete(oldest)
+  }
+  return true
 }
 
 /** 派发统一 Agent 事件：同窗口 CustomEvent + 父窗口 postMessage（来源校验由接收方负责）。 */
@@ -3692,6 +3712,7 @@ async function runAgent() {
 
 /** SOP 草案完成处理（runAgent 与恢复订阅共用）。 */
 async function handleSopRunDone(event: DataRow) {
+  if (!claimAgentRunCompletion(event)) return
   const output = (event.output as DataRow) || {}
   const toolResults: DataRow[] = Array.isArray(output.toolResults) ? output.toolResults : []
   const sopResult = toolResults.find((item) => String(item.toolName) === 'sop_lookup')
@@ -3839,6 +3860,7 @@ async function runMaintenanceEventDraftAgent() {
 
 /** 维修历史草案完成处理（runMaintenanceEventDraftAgent 与恢复订阅共用）。 */
 function handleMaintenanceRunDone(event: DataRow) {
+  if (!claimAgentRunCompletion(event)) return
   const output = (event.output as DataRow) || {}
   const draft = output.draft as DataRow | undefined
   if (draft && text(draft.failureMode, '') && text(draft.repairAction, '')) {
@@ -3958,16 +3980,26 @@ async function restoreActiveRun() {
 /** 接收 Agent 草案事件（Chat 采纳 / 详情页自身生成的 draft-ready 广播）：
  *  按 run 的 draftMode 分流——处置草案（DRAFT_DISPOSAL）只进入处置表单，绝不写入 sopDraft，
  *  避免"处置 agent 完成后 SOP 草案被覆盖"的误更新。 */
-async function handleAgentDraftReady(payload: { runId?: string; workOrderId?: string }) {
+async function handleAgentDraftReady(payload: { runId?: string; workOrderId?: string; draftId?: string; source?: string }) {
   const targetId = String(payload.workOrderId ?? '')
   if (!targetId || targetId !== orderId.value) return
   const runId = String(payload.runId ?? '')
   if (!runId) return
+  const source = String(payload.source ?? '')
+  const ownRunIds = [currentRunId, disposalDraftRunId.value, sopDraftRunId.value]
+  // 详情页自己广播的完成事件会经父窗口和 storage 回流，不应再次当成外部草案提醒。
+  if (source === 'work-order-detail' && ownRunIds.includes(runId)) return
+  const draftKey = `${targetId}:${runId}:${String(payload.draftId ?? '')}`
+  if (handledAgentDraftKeys.has(draftKey)) return
+  handledAgentDraftKeys.add(draftKey)
   try {
     const detail = (unwrap(await api.getAgentRun(runId)) as DataRow) || {}
     const output = (detail.outputJson ? JSON.parse(String(detail.outputJson)) : {}) as DataRow
     const draft = output.draft as DataRow | undefined
-    if (!draft || typeof draft !== 'object') return
+    if (!draft || typeof draft !== 'object') {
+      handledAgentDraftKeys.delete(draftKey)
+      return
+    }
     const mode = text(output.draftMode, '')
     const steps = Array.isArray(draft.steps) ? draft.steps : []
     const isDisposal = mode === 'DRAFT_DISPOSAL'
@@ -3993,8 +4025,11 @@ async function handleAgentDraftReady(payload: { runId?: string; workOrderId?: st
       agentMessage.value = `收到 Chat 采纳草案（${steps.length} 步），请预览差异后人工应用。`
       selectTab('sop')
     }
-    ElMessage.info('收到新的 Agent 草案，请在详情页预览差异后应用。')
+    if (source !== 'work-order-detail') {
+      ElMessage.info('收到新的 Agent 草案，请在详情页预览差异后应用。')
+    }
   } catch {
+    handledAgentDraftKeys.delete(draftKey)
     ElMessage.warning('草案读取失败，可稍后重试。')
   }
 }

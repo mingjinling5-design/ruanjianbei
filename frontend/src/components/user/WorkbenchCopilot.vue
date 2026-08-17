@@ -343,7 +343,6 @@ import {
   AGENT_EVENT_FAILED,
   AGENT_EVENT_PROGRESS,
   AGENT_EVENT_STARTED,
-  agentPendingDraftKey,
   dispatchAgentEvent,
   normalizeAgentPayload,
   type AgentEventPayload
@@ -1406,22 +1405,9 @@ async function submitAdopt() {
       conversationId: conversationId.value || '',
       status: 'WAITING_CONFIRMATION',
       message: 'Chat 采纳草案已生成，请在工单详情页预览差异后应用到处置记录。',
-      outputSummary: ''
+      outputSummary: '',
+      source: 'chat-adopt'
     })
-    // 跨窗口兜底：详情页重新打开时按 workOrderId 拉取待应用草案。
-    try {
-      localStorage.setItem(agentPendingDraftKey(targetId), JSON.stringify({
-        type: AGENT_EVENT_DRAFT_READY,
-        runId: adoptRunId.value,
-        draftId: adoptDraftId.value,
-        workOrderId: targetId,
-        conversationId: conversationId.value || '',
-        status: 'WAITING_CONFIRMATION',
-        updatedAt: Date.now()
-      }))
-    } catch {
-      /* 忽略存储失败，同窗口事件与 postMessage 通道仍可用 */
-    }
     message.draftSent = true
     message.draftRunId = adoptRunId.value
     adoptOpen.value = false

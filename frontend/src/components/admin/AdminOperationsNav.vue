@@ -28,7 +28,7 @@
       </div>
     </nav>
 
-    <nav class="admin-contextbar" aria-label="当前位置">
+    <nav v-if="showContextbar" class="admin-contextbar" aria-label="当前位置">
       <button
         type="button"
         class="admin-contextbar-back"
@@ -85,6 +85,8 @@ const detailIdentifier = computed(() => {
   const value = route.params.id || route.query.code || route.query.workOrderNo || route.query.id
   return Array.isArray(value) ? String(value[0] || '') : String(value || '')
 })
+/** 一级页面直接使用主导航，只有二级页/详情页才显示上下文返回栏。 */
+const showContextbar = computed(() => activePage.value.level !== '一级' || Boolean(subpageLabel.value) || Boolean(detailIdentifier.value))
 
 const parentPage = computed(() => {
   if (activePage.value.level !== '二级') return undefined
@@ -243,30 +245,30 @@ function goBack() {
 
 .admin-contextbar {
   display: flex;
-  min-height: 78px;
+  min-height: 58px;
   min-width: 0;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   border-bottom: 1px solid #dbe3ee;
   background: #ffffff;
-  padding: 0 42px;
+  padding: 0 24px;
   color: #475569;
 }
 
 .admin-contextbar-back {
   display: inline-flex;
-  min-height: 46px;
+  min-height: 36px;
   flex: 0 0 auto;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
   border: 1px solid #cbd7e6;
-  border-radius: 8px;
+  border-radius: 7px;
   background: #ffffff;
-  padding: 0 15px;
+  padding: 0 11px;
   color: #263b57;
   cursor: pointer;
   font: inherit;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 800;
   transition: border-color 180ms ease, background-color 180ms ease, color 180ms ease, transform 120ms ease;
   white-space: nowrap;
@@ -274,7 +276,7 @@ function goBack() {
 
 .admin-contextbar-back i {
   color: #8ba0b9;
-  font-size: 14px;
+  font-size: 12px;
 }
 
 .admin-contextbar-back:hover:not(:disabled) {
@@ -288,7 +290,7 @@ function goBack() {
 
 .admin-contextbar-divider {
   width: 1px;
-  height: 24px;
+  height: 20px;
   flex: 0 0 auto;
   background: #d7e0eb;
 }
@@ -311,13 +313,13 @@ function goBack() {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 11px;
+  gap: 8px;
   color: #4f6683;
-  font-size: 16px;
+  font-size: 14px;
   white-space: nowrap;
 }
 
-.admin-breadcrumb li + li { margin-left: 11px; }
+.admin-breadcrumb li + li { margin-left: 8px; }
 .admin-breadcrumb li > i { color: #95a8bf; font-size: 12px; }
 
 .admin-breadcrumb-link {
@@ -334,12 +336,12 @@ function goBack() {
 
 .admin-breadcrumb-current {
   display: inline-flex;
-  min-height: 34px;
+  min-height: 30px;
   align-items: center;
   border: 1px solid #cfe0fa;
   border-radius: 7px;
   background: #eef5ff;
-  padding: 0 12px;
+  padding: 0 10px;
   color: #1455d9;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
@@ -396,15 +398,15 @@ function goBack() {
   }
 
   .admin-contextbar {
-    min-height: 68px;
+    min-height: 54px;
     gap: 10px;
     padding: 0 12px;
   }
 
   .admin-contextbar-back {
-    min-height: 42px;
-    padding: 0 12px;
-    font-size: 14px;
+    min-height: 34px;
+    padding: 0 10px;
+    font-size: 13px;
   }
 
   .admin-contextbar-divider { height: 22px; }
