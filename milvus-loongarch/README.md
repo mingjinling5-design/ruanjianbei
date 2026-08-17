@@ -28,6 +28,7 @@ milvus-loongarch/
 ├── docs/
 │   ├── build-guide.md             # 构建步骤（环境/依赖/补丁/命令）
 │   ├── loongarch-build-retrospective-2026-08.md # 龙芯失败日志复盘与比赛说明
+│   ├── loongarch-env-sync-2026-08.md # 本机 env 同步与龙芯本地模型地址规则
 │   ├── deploy-and-verify.md       # 部署与连通性验收手册
 │   ├── deploy-app-local-milvus-2026-08-08.md # 后端接入本机 Milvus 部署记录
 │   ├── local-llm-rerank-embed-2026-08-08.md  # llama.cpp rerank/embedding 本地化
