@@ -34,6 +34,9 @@ SKIP_VERIFY="${MILVUS_SKIP_VERIFY:-0}"
 MILVUS_COMMIT="${MILVUS_COMMIT:-8222eca}"
 MILVUS_REPO_URL="${MILVUS_REPO_URL:-https://github.com/milvus-io/milvus.git}"
 
+# systemd/runuser 的非登录环境可能没有把 sbin 放入 PATH；ss 等验收命令通常位于这里。
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+
 die() {
     echo "[FAIL] $*" >&2
     exit 1
@@ -163,7 +166,7 @@ elif ! grep -Fq 'git-fetch-with-cli = true' "$CARGO_CONFIG"; then
     cat "$PATCH_DIR/cargo-config.toml" >> "$CARGO_CONFIG"
 fi
 
-export PATH="$BASE/tools/go/bin:$BASE/tools/conan-venv/bin:/usr/bin:/bin:${PATH:-}"
+export PATH="$BASE/tools/go/bin:$BASE/tools/conan-venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
 export GOPATH="${GOPATH:-$HOME/go}"
 export GOMODCACHE="${GOMODCACHE:-$GOPATH/pkg/mod}"
 export GOPROXY="${GOPROXY:-https://goproxy.cn,direct}"
