@@ -121,7 +121,19 @@ router.beforeEach((to) => {
   const requiredRole = to.meta.role as Role | undefined
   const session = getAuthSession()
   if (!session) return requiredRole === 'admin' ? '/admin/login' : '/user/login'
-  if (requiredRole && session.role !== requiredRole) return session.role === 'admin' ? '/admin/overview' : '/user/home'
+  const isEmbeddedUserWorkOrder = to.path === '/user/workorder-detail'
+    && String(to.query.embedded || '') === '1'
+    && window.self !== window.top
+    && (() => {
+      try {
+        return window.parent.location.pathname.startsWith('/user/')
+      } catch {
+        return false
+      }
+    })()
+  // 工作台中的详情页是同一用户门户的嵌入页面。管理员权限本身也具备
+  // 工单详情的后端访问权，不能因为 iframe 重新启动路由守卫而跳回管理总览。
+  if (requiredRole && session.role !== requiredRole && !isEmbeddedUserWorkOrder) return session.role === 'admin' ? '/admin/overview' : '/user/home'
   return true
 })
 

@@ -279,7 +279,7 @@
                   <button
                     type="button"
                     class="rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
-                    :disabled="formLocked || !sopSteps.length || sopSaving || sopLotoBlocked"
+                    :disabled="formLocked || !sopSteps.length || sopSaving"
                     :title="sopLotoBlocked ? '本工单含高风险步骤，须先完成 LOTO 许可复核并关闭后才能提交 SOP 完成记录' : '提交 SOP 执行记录'"
                     @click="submitSopRecord"
                   >
@@ -2397,6 +2397,11 @@ interface SopStep {
 
 const sopSteps = ref<SopStep[]>([])
 const sopTemplate = ref<DataRow | null>(null)
+const sopTemplateId = computed(() => {
+  const rawId = sopTemplate.value?.templateId ?? sopTemplate.value?.id
+  const id = Number(rawId)
+  return Number.isInteger(id) && id > 0 ? id : null
+})
 const sopTemplateSourceLabel = ref('')
 const sopTemplateMissing = ref(false)
 const sopSaving = ref(false)
@@ -2523,7 +2528,7 @@ function toSopStep(step: DataRow | string, originBadge?: string): SopStep {
 
 /** 将当前 SOP 步骤持久化到工单 aiSteps 字段（刷新后可恢复），失败时明确提示 */
 async function persistSopSteps() {
-  if (!order.value) return false
+  if (!order.value?.id || !orderId.value) return false
   try {
     await api.updateWorkOrder(orderId.value, { aiSteps: sopSteps.value } as never)
     return true
@@ -2553,12 +2558,9 @@ function restoreSopFromWorkOrder() {
 async function loadSopTemplate() {
   const current = order.value
   if (!current) return
-  if (restoreSopFromWorkOrder()) return
-  const deviceModel = text(current.type, '')
-  if (!deviceModel) {
-    sopHint.value = '工单未关联设备型号，无法加载 SOP 模板，可手动添加步骤。'
-    return
-  }
+  const restored = restoreSopFromWorkOrder()
+  // 没有关联型号时仍请求通用基线，避免后续提交拿不到可持久化的模板 ID。
+  const deviceModel = text(current.type, '通用设备')
   // 设备族：优先取工单元数据中的设备快照（category），缺省空（后端自动跳过设备族级）。
   const snapshot = (order.value?.metadata as DataRow | undefined)?.deviceSnapshot as DataRow | undefined
   const deviceFamily = text(snapshot?.category ?? '', '')
@@ -2575,12 +2577,20 @@ async function loadSopTemplate() {
   }
   if (!template) {
     // 后端始终返回兜底（missing=true），此处仅防御性处理
-    sopHint.value = '未找到正式模板，已启用通用安全基线；可点击「AI 生成/更新 SOP」由 Agent 在基线之上生成建议草案。'
+    if (!restored) sopHint.value = '未找到正式模板，已启用通用安全基线；可点击「AI 生成/更新 SOP」由 Agent 在基线之上生成建议草案。'
     return
   }
   sopTemplate.value = template
   sopTemplateMissing.value = Boolean(template.missing)
   sopTemplateSourceLabel.value = text(template.sourceLabel, '模板')
+  // 工单 aiSteps 已经保存时只恢复执行状态，不用模板初始步骤覆盖用户现场记录；
+  // 但必须继续加载模板元数据，否则提交时 templateId 会丢失。
+  if (restored) {
+    sopHint.value = sopTemplateMissing.value
+      ? '已恢复本工单保存的 SOP 步骤，并关联通用安全基线模板。'
+      : `已恢复本工单保存的 SOP 步骤，并关联${sopTemplateSourceLabel.value}。`
+    return
+  }
   const stepsValue = template.steps
   let steps: DataRow[] = Array.isArray(stepsValue) ? (stepsValue as DataRow[]) : []
   if (!steps.length && text(template.contentJson, '')) {
@@ -2693,7 +2703,6 @@ function localDateTimeNow() {
 
 async function submitSopRecord() {
   const current = order.value
-  const template = sopTemplate.value
   if (!current || sopSaving.value || !sopSteps.value.length) return
   if (sopLotoBlocked.value) {
     sopHint.value = '本工单含高风险 SOP 步骤，须先完成 LOTO 许可复核并关闭后才能提交 SOP 完成记录。'
@@ -2704,6 +2713,12 @@ async function submitSopRecord() {
   if (issues.length) {
     sopHint.value = `暂不能提交 SOP 完成记录：${issues.join('；')}。`
     ElMessage.warning('请先完成全部必填 SOP 项。')
+    return
+  }
+  const templateId = sopTemplateId.value
+  if (!templateId) {
+    sopHint.value = '当前 SOP 模板尚未持久化，请刷新工单详情后重试。'
+    ElMessage.error('当前 SOP 模板未关联有效模板 ID，暂不能提交。')
     return
   }
   sopSaving.value = true
@@ -2717,7 +2732,7 @@ async function submitSopRecord() {
       measurements: Object.keys(step.measurements).length ? step.measurements : undefined
     }))
     const payload: DataRow = {
-      templateId: template ? Number(template.id) : undefined,
+      templateId,
       deviceId: current.deviceId ? Number(current.deviceId) : undefined,
       workOrderNo: orderId.value,
       startedAt: current.acceptedAt || undefined,

@@ -500,6 +500,14 @@ function entityId(row: DataRow | null | undefined, keys: string[]): string {
   return rowText(row, keys, '')
 }
 
+/**
+ * 工单详情接口同时接受数据库 ID 和业务工单号，但工作台内部事件必须优先
+ * 使用数据库 ID。这样可以避免展示层把 code/id 互换后被错误路由到别的门户。
+ */
+function workOrderBackendId(order: DataRow | null | undefined): string {
+  return entityId(order, ['backendId', 'id', 'workOrderId', 'workOrderNo', 'code'])
+}
+
 function orderIdentity(order: DataRow) {
   return entityId(order, ['id', 'workOrderNo', 'code']) || orderTitle(order)
 }
@@ -627,7 +635,7 @@ function findOrOpenTab(kind: TabKind, title: string, entity?: string, subtitle?:
 }
 
 function openWorkOrder(order: DataRow) {
-  const id = entityId(order, ['id', 'workOrderNo', 'code'])
+  const id = workOrderBackendId(order)
   if (!id) return
   findOrOpenTab('workorder', rowText(order, ['code', 'workOrderNo'], '工单详情'), id, orderTitle(order))
   openEmbeddedWorkOrder(order)
@@ -668,7 +676,7 @@ function matchesReference(row: DataRow, reference: string, keys: string[]) {
 }
 
 function findWorkOrderByReference(reference: string) {
-  return workOrders.value.find((order) => matchesReference(order, reference, ['id', 'code', 'workOrderNo']))
+  return workOrders.value.find((order) => matchesReference(order, reference, ['backendId', 'id', 'workOrderId', 'code', 'workOrderNo']))
 }
 
 function findDeviceByReference(reference: string) {
@@ -680,7 +688,7 @@ async function resolveWorkOrderRoute(reference: string) {
   if (!order) {
     try {
       const loadedOrders = rows(await (api.listMyWorkOrders() as Promise<unknown>))
-      if (loadedOrders.length) workOrders.value = loadedOrders
+      if (loadedOrders.length) workOrders.value = loadedOrders.map((row) => normalizeWorkOrderRow(row))
       order = findWorkOrderByReference(reference)
     } catch {
       // Keep the detail tab available below so a numeric route can still be loaded directly.
@@ -841,13 +849,13 @@ async function loadDocumentPreview(id: string, viewer: DataRow | null, documentP
     : '该文件格式暂不支持内嵌阅读，可从知识资料页面获取原文件。'
 }
 
-/** 在工作台容器内直接嵌入完整工单处理页面，不再经过摘要中间态。 */
+/** 去处理/查看：在工作台容器内以 iframe 嵌入完整工单处理页面（不离开当前工作台）。 */
 function openEmbeddedWorkOrder(order: DataRow) {
-  const id = entityId(order, ['id', 'workOrderNo', 'code'])
+  const id = workOrderBackendId(order)
   if (!id) return
   entityData.value = order
   const conversationId = localStorage.getItem('aifix-chat-conversation-id') || ''
-  const params = new URLSearchParams({ id: String(id) })
+  const params = new URLSearchParams({ id: String(id), embedded: '1' })
   if (conversationId) params.set('conversationId', conversationId)
   workOrderEmbedUrl.value = `/user/workorder-detail?${params.toString()}`
   workOrderEmbedded.value = true

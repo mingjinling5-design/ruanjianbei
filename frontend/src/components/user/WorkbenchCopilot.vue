@@ -635,6 +635,10 @@ function orderCode(order: DataRow | null | undefined) {
   return rowText(order, ['code', 'workOrderNo', 'id'], '当前工单')
 }
 
+function orderReference(order: DataRow | null | undefined) {
+  return rowText(order, ['backendId', 'id', 'workOrderId', 'workOrderNo', 'code'], '')
+}
+
 /** 工单号过长时省略显示，例如 WO20260808225215A737DA4B -> WO2026…A737DA4B。 */
 function shortOrderCode(order: DataRow | null | undefined) {
   const code = orderCode(order)
@@ -703,7 +707,8 @@ function openReference(reference: CopilotReference) {
 }
 
 function openWorkOrder(order: DataRow) {
-  dispatchWorkspaceRoute(`workorders/${encodeURIComponent(orderCode(order))}`)
+  const reference = orderReference(order) || orderCode(order)
+  dispatchWorkspaceRoute(`workorders/${encodeURIComponent(reference)}`)
 }
 
 function openManual() {

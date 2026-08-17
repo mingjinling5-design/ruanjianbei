@@ -6,7 +6,8 @@ import jakarta.validation.constraints.NotNull;
 import java.time.LocalDateTime;
 
 public record SubmitSopRecordRequest(
-        @NotNull Long templateId,
+        /** 正式模板 ID；缺省时由服务端绑定可持久化的通用安全基线。 */
+        Long templateId,
         Long deviceId,
         String workOrderNo,
         LocalDateTime startedAt,

@@ -800,7 +800,7 @@ async function selectWorkOrder(id: string) {
     currentOrderIndex.value = index
     syncCurrentOrderDevice(false)
   }
-  await navigateUserLink('/user/tasks')
+  await router.push(`/user/workorder-detail?id=${encodeURIComponent(id)}`)
 }
 
 async function selectDevice(id: string) {

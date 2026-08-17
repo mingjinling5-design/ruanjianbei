@@ -12,6 +12,7 @@ import com.it.g.aifix.entity.SopTemplate;
 import com.it.g.aifix.mapper.SopRecordMapper;
 import com.it.g.aifix.mapper.SopTemplateMapper;
 import com.it.g.aifix.security.UserContextHolder;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +30,9 @@ public class SopService {
     private static final DateTimeFormatter RECORD_NO_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     /** 模板状态：0=DRAFT 1=APPROVED(已发布) 2=REVIEWING 3=RETIRED（历史数据仅使用 1=已发布）。 */
     private static final int TEMPLATE_STATUS_APPROVED = 1;
+    private static final String BASELINE_TEMPLATE_CODE = "SAFETY_BASELINE";
+    private static final String BASELINE_DEVICE_MODEL = "通用设备";
+    private static final String BASELINE_INSPECTION_LEVEL = "A";
 
     private final SopTemplateMapper sopTemplateMapper;
     private final SopRecordMapper sopRecordMapper;
@@ -50,6 +54,7 @@ public class SopService {
      * 返回统一结构化契约：templateId/deviceFamily/deviceModel/inspectionLevel/taskType/version/status/
      * prerequisites/steps/riskPolicy/lotoPolicy/tools/measurementFields/acceptanceCriteria/sources/sourceLabel。
      */
+    @Transactional
     public Map<String, Object> getTemplate(String deviceModel, String inspectionLevel, String deviceFamily, String taskType) {
         if (deviceModel == null || deviceModel.isBlank()) {
             throw new BusinessException("设备型号不能为空");
@@ -96,11 +101,11 @@ public class SopService {
         // 5. 通用安全基线：优先库内 SAFETY_BASELINE 模板，缺失时使用内置基线
         SopTemplate baseline = selectFirst(wrapper -> wrapper
                 .eq(SopTemplate::getTemplateStatus, TEMPLATE_STATUS_APPROVED)
-                .eq(SopTemplate::getTemplateCode, "SAFETY_BASELINE"));
+                .eq(SopTemplate::getTemplateCode, BASELINE_TEMPLATE_CODE));
         if (baseline != null) {
             return buildTemplateResponse(baseline, 5, "baseline");
         }
-        return buildBaselineResponse();
+        return buildBaselineResponse(ensureBaselineTemplate());
     }
 
     private interface TemplateWrapperConsumer {
@@ -115,8 +120,8 @@ public class SopService {
         return sopTemplateMapper.selectList(wrapper).stream().findFirst().orElse(null);
     }
 
-    private Map<String, Object> buildBaselineResponse() {
-        List<Map<String, Object>> steps = List.of(
+    private List<Map<String, Object>> baselineSteps() {
+        return List.of(
                 step("baseline-1", "停机与安全隔离确认", "确认设备已停机并处于安全状态；涉及旋转/带压部位时先泄压降温。",
                         "中", true, List.of("设备已停机", "现场已隔离"), List.of(), List.of()),
                 step("baseline-2", "检查作业与测量记录", "按故障描述检查关键部位，记录实测参数；异常时拍照留证。",
@@ -124,26 +129,69 @@ public class SopService {
                 step("baseline-3", "复测与归档", "恢复现场并复测确认；结果写入处置记录后归档。",
                         "中", true, List.of(), List.of(), List.of("复测结果符合预期"))
         );
-        Map<String, Object> response = new LinkedHashMap<>();
-        response.put("templateId", null);
-        response.put("deviceFamily", "");
-        response.put("deviceModel", "");
-        response.put("inspectionLevel", "");
-        response.put("taskType", "");
-        response.put("version", "");
+    }
+
+    /**
+     * 将内置基线也落成真实模板记录。sop_records.template_id 是非空列，
+     * 仅返回 templateId=null 会让前端永远无法提交执行记录。
+     */
+    private SopTemplate ensureBaselineTemplate() {
+        SopTemplate existing = selectAnyBaseline();
+        if (existing != null) {
+            if (!Integer.valueOf(TEMPLATE_STATUS_APPROVED).equals(existing.getTemplateStatus())
+                    || !Integer.valueOf(0).equals(existing.getDeleted())) {
+                existing.setTemplateStatus(TEMPLATE_STATUS_APPROVED);
+                existing.setDeleted(0);
+                sopTemplateMapper.updateById(existing);
+            }
+            return existing;
+        }
+
+        SopTemplate created = new SopTemplate();
+        created.setTemplateCode(BASELINE_TEMPLATE_CODE);
+        created.setTitle("通用安全基线");
+        created.setDeviceModel(BASELINE_DEVICE_MODEL);
+        created.setInspectionLevel(BASELINE_INSPECTION_LEVEL);
+        created.setVersion("1.0");
+        created.setStepCount(baselineSteps().size());
+        created.setContentJson(writeBaselineJson());
+        created.setTemplateStatus(TEMPLATE_STATUS_APPROVED);
+        created.setDeleted(0);
+        try {
+            sopTemplateMapper.insert(created);
+            return created;
+        } catch (DuplicateKeyException exception) {
+            // 兼容多个请求并发首次加载基线的情况：插入竞争失败后重新读取已创建记录。
+            SopTemplate concurrent = selectAnyBaseline();
+            if (concurrent != null) return concurrent;
+            throw exception;
+        }
+    }
+
+    private SopTemplate selectAnyBaseline() {
+        LambdaQueryWrapper<SopTemplate> wrapper = new LambdaQueryWrapper<SopTemplate>()
+                .eq(SopTemplate::getTemplateCode, BASELINE_TEMPLATE_CODE)
+                .orderByDesc(SopTemplate::getId);
+        return sopTemplateMapper.selectList(wrapper).stream().findFirst().orElse(null);
+    }
+
+    private String writeBaselineJson() {
+        try {
+            return objectMapper.writeValueAsString(baselineSteps());
+        } catch (JsonProcessingException exception) {
+            throw new BusinessException("通用安全基线模板生成失败");
+        }
+    }
+
+    private Map<String, Object> buildBaselineResponse(SopTemplate baseline) {
+        Map<String, Object> response = buildTemplateResponse(baseline, 5, "baseline");
         response.put("status", "BASELINE");
         response.put("sourceLabel", "通用安全兜底");
-        response.put("sourceLevel", 5);
         response.put("missing", true);
         response.put("aiDraftAllowed", true);
         response.put("prerequisites", List.of("已佩戴 PPE", "现场环境安全"));
         response.put("riskPolicy", "默认按中风险执行；涉及停机断电/挂牌上锁等作业时按高风险执行并启用 LOTO。");
         response.put("lotoPolicy", "SOP 步骤含高风险作业时，必须完成 LOTO 许可复核与关闭后才能提交验收。");
-        response.put("tools", List.of());
-        response.put("steps", steps);
-        response.put("measurementFields", List.of());
-        response.put("acceptanceCriteria", List.of());
-        response.put("sources", List.of());
         return response;
     }
 
@@ -248,7 +296,9 @@ public class SopService {
 
     @Transactional
     public SopRecord submitRecord(SubmitSopRecordRequest request) {
-        SopTemplate template = sopTemplateMapper.selectById(request.templateId());
+        SopTemplate template = request.templateId() == null
+                ? ensureBaselineTemplate()
+                : sopTemplateMapper.selectById(request.templateId());
         if (template == null || Integer.valueOf(1).equals(template.getDeleted())) {
             throw new BusinessException("SOP模板不存在");
         }

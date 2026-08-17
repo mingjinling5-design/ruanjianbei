@@ -19,6 +19,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -77,15 +78,49 @@ class SopServiceTest {
         SopTemplateMapper templateMapper = mock(SopTemplateMapper.class);
         SopRecordMapper recordMapper = mock(SopRecordMapper.class);
         when(templateMapper.selectList(any())).thenReturn(List.of());
+        doAnswer(invocation -> {
+            ((SopTemplate) invocation.getArgument(0)).setId(99L);
+            return 1;
+        }).when(templateMapper).insert(any(SopTemplate.class));
         SopService service = new SopService(templateMapper, recordMapper, objectMapper);
 
         Map<String, Object> response = service.getTemplate("UNKNOWN-MODEL", "A", "", "");
 
+        assertThat(response.get("templateId")).isEqualTo(99L);
         assertThat(response.get("missing")).isEqualTo(true);
         assertThat(response.get("sourceLabel")).isEqualTo("通用安全兜底");
         assertThat(response.get("status")).isEqualTo("BASELINE");
         assertThat(response.get("aiDraftAllowed")).isEqualTo(true);
         assertThat(response.get("steps")).asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST).hasSize(3);
+    }
+
+    @Test
+    void missingTemplateIdUsesPersistedSafetyBaseline() throws Exception {
+        SopTemplateMapper templateMapper = mock(SopTemplateMapper.class);
+        SopRecordMapper recordMapper = mock(SopRecordMapper.class);
+        when(templateMapper.selectList(any())).thenReturn(List.of());
+        doAnswer(invocation -> {
+            ((SopTemplate) invocation.getArgument(0)).setId(99L);
+            return 1;
+        }).when(templateMapper).insert(any(SopTemplate.class));
+        UserContextHolder.set(new AuthPrincipal(9L, "worker", List.of("USER")));
+        SopService service = new SopService(templateMapper, recordMapper, objectMapper);
+
+        SubmitSopRecordRequest request = new SubmitSopRecordRequest(
+                null, null, "WO-BASELINE", null, null, 1,
+                objectMapper.readTree("{\"steps\":["
+                        + "{\"id\":\"baseline-1\",\"completed\":true,\"safetyConfirmed\":true},"
+                        + "{\"id\":\"baseline-2\",\"completed\":true,\"safetyConfirmed\":true},"
+                        + "{\"id\":\"baseline-3\",\"completed\":true,\"safetyConfirmed\":true}"
+                        + "]}"),
+                null
+        );
+
+        SopRecord record = service.submitRecord(request);
+
+        assertThat(record.getTemplateId()).isEqualTo(99L);
+        assertThat(record.getDeviceModel()).isEqualTo("通用设备");
+        verify(recordMapper).insert(any(SopRecord.class));
     }
 
     @Test
