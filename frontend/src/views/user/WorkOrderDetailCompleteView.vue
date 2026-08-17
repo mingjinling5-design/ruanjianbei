@@ -1169,18 +1169,6 @@
                     </div>
                   </div>
                   <template v-if="permitStatusRaw === 'APPROVED'">
-                    <label class="flex cursor-pointer items-start gap-2 rounded-lg border border-amber-200 bg-white/80 p-2.5 text-[11px] leading-5 text-amber-950">
-                      <input v-model="permitCloseConfirmed" type="checkbox" class="mt-0.5 h-4 w-4 rounded text-amber-600" />
-                      <span>我已确认高风险作业结束、工具和人员已撤离、设备恢复至可交付的安全状态。</span>
-                    </label>
-                    <button
-                      type="button"
-                      class="w-full rounded-lg border border-amber-300 bg-white py-2.5 text-xs font-bold text-amber-800 shadow-2xs transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
-                      :disabled="actionBusy || !permitCloseConfirmed"
-                      @click="closePermit"
-                    >
-                      <i class="fa-solid fa-lock-open mr-1"></i>确认现场完工并关闭许可
-                    </button>
                   </template>
                 </template>
 
@@ -1211,17 +1199,35 @@
                   <input v-model="permitForm.lockTagNo" type="text" placeholder="挂牌或锁具编号" class="w-full rounded border border-amber-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none" />
                   <input v-model="permitForm.operatorSignature" type="text" placeholder="操作人签名" class="w-full rounded border border-amber-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none" />
                   <input v-model="permitForm.evidence" type="text" placeholder="现场照片 URL 或证据说明（可来自影像凭证页签上传）" class="w-full rounded border border-amber-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none" />
-                  <button
-                    type="button"
-                    class="w-full rounded bg-amber-600 py-2.5 text-xs font-bold text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:bg-slate-300"
-                    :disabled="actionBusy"
-                    @click="submitPermit"
-                  >
-                    {{ permitSubmitLabel }}
-                  </button>
                 </template>
-                <p class="text-[11px] leading-5 text-gray-500">{{ permitHint }}</p>
               </div>
+              <footer v-if="permit && !permitEditable && permitStatusRaw === 'APPROVED'" class="wo-loto-footer">
+                <label class="flex cursor-pointer items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 text-[11px] leading-5 text-amber-950">
+                  <input v-model="permitCloseConfirmed" type="checkbox" class="mt-0.5 h-4 w-4 rounded text-amber-600" />
+                  <span>我已确认高风险作业结束、工具和人员已撤离、设备恢复至可交付的安全状态。</span>
+                </label>
+                <button
+                  type="button"
+                  class="w-full rounded-lg border border-amber-300 bg-white py-2.5 text-xs font-bold text-amber-800 shadow-2xs transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                  :disabled="actionBusy || !permitCloseConfirmed"
+                  @click="closePermit"
+                >
+                  <i class="fa-solid fa-lock-open mr-1"></i>确认现场完工并关闭许可
+                </button>
+                <p class="wo-loto-footer-hint">{{ permitHint }}</p>
+              </footer>
+              <footer v-else-if="!permit || permitEditable" class="wo-loto-footer">
+                <button
+                  type="button"
+                  class="w-full rounded bg-amber-600 py-2.5 text-xs font-bold text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                  :disabled="actionBusy"
+                  @click="submitPermit"
+                >
+                  {{ permitSubmitLabel }}
+                </button>
+                <p class="wo-loto-footer-hint">{{ permitHint }}</p>
+              </footer>
+              <p v-else class="wo-loto-footer-hint px-4 pb-3">{{ permitHint }}</p>
             </aside>
           </div>
 
@@ -2074,6 +2080,7 @@ async function runDisposalDraftAgent() {
   disposalDraftId.value = ''
   agentFailed.value = false
   agentCanceled.value = false
+  currentRunId = ''
   const signal = createAgentAbortSignal()
   startAgentTimer()
   armAgentTimeout()
@@ -2136,6 +2143,7 @@ async function runDisposalDraftAgent() {
           agentSteps.value = agentStepFromEvent(agentSteps.value, event, true)
         },
         onDone: (event) => {
+          currentRunId = text(event.runId, currentRunId)
           handleDisposalRunDone(event)
           clearActiveRun()
         },
@@ -4172,5 +4180,20 @@ onBeforeUnmount(() => {
   flex: 1 1 auto;
   overflow-y: auto;
   border-radius: 0 0 14px 14px;
+}
+.wo-loto-footer {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 8px;
+  border-top: 1px solid oklch(0.9 0.04 80);
+  background: #fffaf0;
+  padding: 10px 16px 12px;
+  box-shadow: 0 -8px 18px rgba(120, 78, 12, 0.08);
+}
+.wo-loto-footer-hint {
+  margin: 0;
+  color: #6b7280;
+  font-size: 11px;
+  line-height: 1.45;
 }
 </style>
