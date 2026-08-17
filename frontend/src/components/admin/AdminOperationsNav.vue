@@ -28,60 +28,47 @@
       </div>
     </nav>
 
-    <div class="admin-workspace-tabbar" aria-label="已打开的管理员页面标签">
-      <div class="admin-workspace-heading">
-        <span class="admin-workspace-kicker">工作区</span>
-        <span class="admin-workspace-count">{{ openTabs.length }} 个标签</span>
-      </div>
+    <nav class="admin-contextbar" aria-label="当前位置">
+      <button
+        type="button"
+        class="admin-contextbar-back"
+        :disabled="!backTarget"
+        @click="goBack"
+      >
+        <i class="fa-solid fa-angle-left" aria-hidden="true"></i>
+        <span>{{ backLabel }}</span>
+      </button>
 
-      <div class="admin-workspace-tab-scroll" role="tablist" aria-label="可切换页面标签">
-        <div
-          v-for="tab in openTabs"
-          :key="tab.key"
-          :class="['admin-workspace-tab', { 'is-active': isTabActive(tab) }]"
-          role="tab"
-          :aria-selected="isTabActive(tab)"
-          :tabindex="isTabActive(tab) ? 0 : -1"
-          @click="activateTab(tab)"
-          @keydown.enter.prevent="activateTab(tab)"
-          @keydown.space.prevent="activateTab(tab)"
-        >
-          <span class="admin-workspace-tab-icon"><i :class="tab.icon" aria-hidden="true"></i></span>
-          <span class="admin-workspace-tab-copy">
-            <small>
-              <span class="admin-workspace-tab-level">{{ tab.level }}</span>
-              <template v-if="tab.parentLabel"><span class="admin-workspace-tab-parent">{{ tab.parentLabel }}</span><span class="admin-workspace-tab-divider">/</span></template>
-            </small>
-            <strong>{{ tab.label }}</strong>
-          </span>
-          <button type="button" class="admin-workspace-tab-close" :aria-label="`关闭${tab.label}`" @click.stop="closeTab(tab)">
-            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+      <span class="admin-contextbar-divider" aria-hidden="true"></span>
+
+      <ol class="admin-breadcrumb">
+        <li v-for="(crumb, index) in breadcrumbs" :key="`${crumb.label}-${index}`">
+          <button
+            v-if="crumb.to"
+            type="button"
+            class="admin-breadcrumb-link"
+            @click="navigateTo(crumb.to)"
+          >
+            {{ crumb.label }}
           </button>
-        </div>
-      </div>
-
-      <div class="admin-workspace-actions">
-        <button type="button" title="关闭其他标签" aria-label="关闭其他标签" :disabled="openTabs.length < 2" @click="closeOtherTabs">
-          <i class="fa-solid fa-compress" aria-hidden="true"></i>
-        </button>
-        <button type="button" title="关闭全部标签" aria-label="关闭全部标签" @click="closeAllTabs">
-          <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
-        </button>
-      </div>
-    </div>
+          <span v-else class="admin-breadcrumb-current">{{ crumb.label }}</span>
+          <i v-if="index < breadcrumbs.length - 1" class="fa-solid fa-angle-right" aria-hidden="true"></i>
+        </li>
+      </ol>
+    </nav>
   </header>
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AdminTopbarActions from '@/components/admin/AdminTopbarActions.vue'
 import {
   adminPrimaryItems,
   defaultAdminTab,
   findAdminPrimaryByPath,
-  type AdminTabDefinition,
-  useAdminTabs
+  findAdminTabByPath,
+  type AdminTabDefinition
 } from '@/stores/adminTabs'
 
 const props = withDefaults(defineProps<{ compactMobile?: boolean }>(), {
@@ -90,45 +77,71 @@ const props = withDefaults(defineProps<{ compactMobile?: boolean }>(), {
 
 const route = useRoute()
 const router = useRouter()
-const { openTabs, ensureAdminTab, closeAdminTab, closeOtherAdminTabs, closeAllAdminTabs } = useAdminTabs()
-
-watch(() => route.path, path => {
-  ensureAdminTab(path)
-}, { immediate: true })
 
 const activePrimary = computed(() => findAdminPrimaryByPath(route.path))
-const activeTabKey = computed(() => openTabs.value.find(tab => tab.to === route.path)?.key || defaultAdminTab.key)
+const activePage = computed(() => findAdminTabByPath(route.path) || activePrimary.value || defaultAdminTab)
+const detailIdentifier = computed(() => {
+  const value = route.query.code || route.query.workOrderNo || route.query.id
+  return Array.isArray(value) ? String(value[0] || '') : String(value || '')
+})
+
+const parentPage = computed(() => {
+  if (activePage.value.level !== '二级') return undefined
+  return adminPrimaryItems.find(item => item.label === activePage.value.parentLabel)
+})
+
+const backTarget = computed(() => {
+  if (detailIdentifier.value && activePrimary.value?.key === 'orders') return '/admin/orders'
+  if (parentPage.value) return parentPage.value.to
+  return route.path === defaultAdminTab.to ? '' : defaultAdminTab.to
+})
+
+const backLabel = computed(() => {
+  if (detailIdentifier.value && activePrimary.value?.key === 'orders') return '返回工单列表'
+  if (parentPage.value) return `返回${parentPage.value.label}`
+  return '返回管理总览'
+})
+
+const breadcrumbs = computed(() => {
+  const items: Array<{ label: string; to?: string }> = []
+  const current = activePage.value
+
+  items.push({
+    label: '运维管理',
+    to: route.path === defaultAdminTab.to && !detailIdentifier.value ? undefined : defaultAdminTab.to
+  })
+
+  if (parentPage.value) {
+    items.push({ label: parentPage.value.label, to: parentPage.value.to })
+  } else if (current.key !== defaultAdminTab.key) {
+    items.push({ label: current.label, to: detailIdentifier.value ? current.to : undefined })
+  } else if (!detailIdentifier.value) {
+    items.push({ label: current.label })
+  }
+
+  if (detailIdentifier.value) items.push({ label: detailIdentifier.value })
+  if (parentPage.value || detailIdentifier.value) {
+    const last = items[items.length - 1]
+    if (!detailIdentifier.value && last?.label !== current.label) items.push({ label: current.label })
+  }
+
+  return items
+})
 
 function isPrimaryActive(item: AdminTabDefinition) {
   return activePrimary.value?.key === item.key
 }
 
 function openTab(tab: AdminTabDefinition) {
-  ensureAdminTab(tab.to)
   if (tab.to !== route.path) void router.push(tab.to)
 }
 
-function isTabActive(tab: AdminTabDefinition) {
-  return tab.to === route.path
+function navigateTo(path: string) {
+  if (path !== route.path) void router.push(path)
 }
 
-function activateTab(tab: AdminTabDefinition) {
-  if (tab.to !== route.path) void router.push(tab.to)
-}
-
-function closeTab(tab: AdminTabDefinition) {
-  const wasActive = isTabActive(tab)
-  const next = closeAdminTab(tab.key)
-  if (wasActive) void router.push(next.to)
-}
-
-function closeOtherTabs() {
-  closeOtherAdminTabs(activeTabKey.value)
-}
-
-function closeAllTabs() {
-  closeAllAdminTabs()
-  if (route.path !== defaultAdminTab.to) void router.push(defaultAdminTab.to)
+function goBack() {
+  if (backTarget.value) void router.push(backTarget.value)
 }
 </script>
 
@@ -226,87 +239,121 @@ function closeAllTabs() {
   gap: 12px;
 }
 
-.admin-workspace-tabbar {
+.admin-contextbar {
   display: flex;
-  min-height: 48px;
-  align-items: flex-end;
-  gap: 12px;
-  border-bottom: 1px solid #cfd9e6;
-  background: #e9eef5;
-  padding: 7px 18px 0;
+  min-height: 78px;
+  min-width: 0;
+  align-items: center;
+  gap: 16px;
+  border-bottom: 1px solid #dbe3ee;
+  background: #ffffff;
+  padding: 0 42px;
   color: #475569;
 }
 
-.admin-workspace-heading {
-  display: flex;
+.admin-contextbar-back {
+  display: inline-flex;
+  min-height: 46px;
   flex: 0 0 auto;
-  flex-direction: column;
-  justify-content: center;
-  align-self: stretch;
-  gap: 2px;
-  border-right: 1px solid #d0dae6;
-  padding: 0 6px 7px 0;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid #cbd7e6;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 0 15px;
+  color: #263b57;
+  cursor: pointer;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  transition: border-color 180ms ease, background-color 180ms ease, color 180ms ease, transform 120ms ease;
+  white-space: nowrap;
 }
 
-.admin-workspace-kicker { color: #1e3a63; font-size: 12px; font-weight: 850; }
-.admin-workspace-count { color: #94a3b8; font-size: 10px; white-space: nowrap; }
+.admin-contextbar-back i {
+  color: #8ba0b9;
+  font-size: 14px;
+}
 
-.admin-workspace-tab-scroll {
+.admin-contextbar-back:hover:not(:disabled) {
+  border-color: #9eb8d9;
+  background: #f7faff;
+  color: #16428c;
+}
+
+.admin-contextbar-back:active:not(:disabled) { transform: translateY(1px); }
+.admin-contextbar-back:disabled { cursor: default; opacity: .52; }
+
+.admin-contextbar-divider {
+  width: 1px;
+  height: 24px;
+  flex: 0 0 auto;
+  background: #d7e0eb;
+}
+
+.admin-breadcrumb {
   display: flex;
   min-width: 0;
-  flex: 1 1 auto;
-  align-items: flex-end;
-  gap: 5px;
+  align-items: center;
+  gap: 0;
   overflow-x: auto;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
   scrollbar-width: none;
 }
 
-.admin-workspace-tab-scroll::-webkit-scrollbar { display: none; }
+.admin-breadcrumb::-webkit-scrollbar { display: none; }
 
-.admin-workspace-tab {
-  position: relative;
-  display: flex;
-  min-width: 156px;
-  max-width: 244px;
-  min-height: 39px;
+.admin-breadcrumb li {
+  display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 8px;
-  border: 1px solid #d5deea;
-  border-bottom-color: #cfd9e6;
-  border-radius: 9px 9px 0 0;
-  background: #dfe6ef;
-  padding: 6px 8px 7px 10px;
-  color: #64748b;
-  cursor: pointer;
-  outline: none;
-  transition: background 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out, transform 150ms ease-out;
+  gap: 11px;
+  color: #4f6683;
+  font-size: 16px;
+  white-space: nowrap;
 }
 
-.admin-workspace-tab:hover { background: #f2f6fb; color: #334155; transform: translateY(-1px); }
-.admin-workspace-tab.is-active { border-color: #c3d4e8; border-bottom-color: #fbfdff; background: #fbfdff; color: #1e293b; box-shadow: 0 -2px 0 #3478d4 inset; }
-.admin-workspace-tab:focus-visible { box-shadow: 0 0 0 2px #60a5fa, 0 -2px 0 #3478d4 inset; }
-.admin-workspace-tab-icon { display: inline-flex; width: 25px; height: 25px; flex: 0 0 auto; align-items: center; justify-content: center; border-radius: 7px; background: #d2deeb; color: #54708f; font-size: 11px; }
-.admin-workspace-tab.is-active .admin-workspace-tab-icon { background: #dceafe; color: #2563eb; }
-.admin-workspace-tab-copy { display: grid; min-width: 0; flex: 1 1 auto; gap: 2px; text-align: left; }
-.admin-workspace-tab-copy small { display: flex; min-width: 0; align-items: center; gap: 5px; overflow: hidden; color: #94a3b8; font-size: 10px; line-height: 1; white-space: nowrap; }
-.admin-workspace-tab-level { color: #2563eb; font-weight: 850; }
-.admin-workspace-tab-parent { overflow: hidden; text-overflow: ellipsis; }
-.admin-workspace-tab-divider { color: #c0cad7; }
-.admin-workspace-tab-copy strong { overflow: hidden; color: inherit; font-size: 12px; font-weight: 850; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
-.admin-workspace-tab-close { display: inline-flex; width: 23px; height: 23px; flex: 0 0 auto; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: transparent; color: #94a3b8; cursor: pointer; }
-.admin-workspace-tab-close:hover { background: #fee2e2; color: #dc2626; }
-.admin-workspace-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; padding-bottom: 7px; }
-.admin-workspace-actions button { display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; border: 1px solid #d5deea; border-radius: 6px; background: #f5f8fc; color: #64748b; cursor: pointer; font-size: 11px; }
-.admin-workspace-actions button:hover:not(:disabled) { border-color: #a9c7e9; background: #ffffff; color: #2563eb; }
-.admin-workspace-actions button:disabled { cursor: not-allowed; opacity: .45; }
+.admin-breadcrumb li + li { margin-left: 11px; }
+.admin-breadcrumb li > i { color: #95a8bf; font-size: 12px; }
+
+.admin-breadcrumb-link {
+  border: 0;
+  background: transparent;
+  padding: 7px 0;
+  color: #4f6683;
+  cursor: pointer;
+  font: inherit;
+  transition: color 180ms ease;
+}
+
+.admin-breadcrumb-link:hover { color: #16428c; }
+
+.admin-breadcrumb-current {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  border: 1px solid #cfe0fa;
+  border-radius: 7px;
+  background: #eef5ff;
+  padding: 0 12px;
+  color: #1455d9;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
 
 .admin-topbar-logo:focus-visible,
 .admin-topbar-link:focus-visible,
-.admin-workspace-actions button:focus-visible,
-.admin-workspace-tab-close:focus-visible {
+.admin-contextbar-back:focus-visible,
+.admin-breadcrumb-link:focus-visible {
   outline: 2px solid rgba(255, 255, 255, .9);
   outline-offset: 2px;
+}
+
+.admin-contextbar-back:focus-visible,
+.admin-breadcrumb-link:focus-visible {
+  outline-color: #2563eb;
 }
 
 @media (max-width: 1120px) {
@@ -346,13 +393,27 @@ function closeAllTabs() {
     font-size: 12px;
   }
 
-  .admin-workspace-heading { display: none; }
-  .admin-workspace-tabbar { gap: 8px; padding-right: 12px; padding-left: 12px; }
-  .admin-workspace-tab { min-width: 148px; }
+  .admin-contextbar {
+    min-height: 68px;
+    gap: 10px;
+    padding: 0 12px;
+  }
+
+  .admin-contextbar-back {
+    min-height: 42px;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+
+  .admin-contextbar-divider { height: 22px; }
+  .admin-breadcrumb li { gap: 8px; font-size: 14px; }
+  .admin-breadcrumb li + li { margin-left: 8px; }
+  .admin-breadcrumb-current { min-height: 32px; padding: 0 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .admin-topbar-link,
-  .admin-workspace-tab { transition: none; }
+  .admin-contextbar-back,
+  .admin-breadcrumb-link { transition: none; }
 }
 </style>

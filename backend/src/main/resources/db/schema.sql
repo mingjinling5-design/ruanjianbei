@@ -483,6 +483,10 @@ CREATE TABLE IF NOT EXISTS work_order (
     ai_fault_cause TEXT NULL,
     manual_fault_cause TEXT NULL,
     diagnosis_source VARCHAR(255) NULL,
+    review_status VARCHAR(20) NOT NULL DEFAULT '待复检',
+    review_comment VARCHAR(1000) NULL,
+    reviewed_by BIGINT NULL,
+    reviewed_at DATETIME NULL,
     replace_materials TEXT NULL,
     result_images_json JSON NULL,
     knowledge_sources_json JSON NULL,
@@ -576,6 +580,22 @@ CREATE TABLE IF NOT EXISTS work_order_assignment_events (
     CONSTRAINT fk_assignment_to_user FOREIGN KEY (to_user_id) REFERENCES users(id),
     CONSTRAINT fk_assignment_actor_user FOREIGN KEY (actor_user_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工单分派与流转记录';
+
+CREATE TABLE IF NOT EXISTS work_order_revisions (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    work_order_id BIGINT NOT NULL,
+    action VARCHAR(40) NOT NULL,
+    actor_id BIGINT NULL,
+    actor_name VARCHAR(120) NULL,
+    changed_fields JSON NOT NULL,
+    before_snapshot JSON NULL,
+    after_snapshot JSON NULL,
+    comment VARCHAR(1000) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_work_order_revision_order_time (work_order_id, created_at),
+    CONSTRAINT fk_work_order_revision_order FOREIGN KEY (work_order_id) REFERENCES work_order(id),
+    CONSTRAINT fk_work_order_revision_actor FOREIGN KEY (actor_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工单 AI 生成与人工复检修正留痕';
 
 CREATE TABLE IF NOT EXISTS maintenance_events (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,

@@ -155,6 +155,12 @@ public class WorkOrderService {
         workOrder.setDeleted(0);
         workOrder.setStatus(normalizeStatus(workOrder.getStatus(), "待处理"));
         workOrderMapper.insert(workOrder);
+        if ("AI 生成".equalsIgnoreCase(workOrder.getSource()) || request.containsKey("aiFaultCause") || request.containsKey("aiSteps")) {
+            Map<String, Object> revisionRequest = new LinkedHashMap<>(request);
+            revisionRequest.put("reviewAction", "AI_GENERATED");
+            revisionRequest.putIfAbsent("reviewComment", "AI 已生成工单处置草案，等待人工复检。");
+            recordRevision(workOrder, Map.of(), revisionRequest);
+        }
         return toDetailMap(workOrder);
     }
 
@@ -267,11 +273,27 @@ public class WorkOrderService {
         return toDetailMap(workOrder);
     }
 
+    public List<Map<String, Object>> revisions(String idOrNo) {
+        WorkOrder workOrder = findByIdOrNo(idOrNo);
+        ensureCanView(workOrder);
+        return jdbcTemplate.queryForList("""
+                SELECT r.id, r.action, r.actor_id AS actorId, COALESCE(r.actor_name, u.real_name, u.username, '系统') AS actorName,
+                       r.changed_fields AS changedFields, r.before_snapshot AS beforeSnapshot,
+                       r.after_snapshot AS afterSnapshot, r.comment, r.created_at AS createdAt
+                FROM work_order_revisions r
+                LEFT JOIN users u ON u.id=r.actor_id
+                WHERE r.work_order_id=?
+                ORDER BY r.created_at DESC, r.id DESC
+                LIMIT 100
+                """, workOrder.getId());
+    }
+
     @Transactional
     public Map<String, Object> update(String idOrNo, Map<String, Object> body) {
         Map<String, Object> request = normalizeBody(body);
         WorkOrder workOrder = findByIdOrNo(idOrNo);
         ensureCanModify(workOrder, request);
+        Map<String, Object> beforeSnapshot = revisionSnapshot(workOrder);
         if (request.containsKey("assignedUserId") || request.containsKey("assignedTeam")) {
             throw BusinessException.badRequest("工单分派或转派必须使用专用分派接口");
         }
@@ -351,6 +373,8 @@ public class WorkOrderService {
             workOrder.setMetadataJson(writeJson(valueOrDefault(request, "metadata", Map.of())));
         }
         workOrderMapper.updateById(workOrder);
+        updateReviewFields(workOrder.getId(), request);
+        recordRevision(workOrder, beforeSnapshot, request);
         if (closing) restoreDeviceAfterMaintenance(workOrder.getDeviceId());
         return toDetailMap(workOrder);
     }
@@ -431,6 +455,10 @@ public class WorkOrderService {
         workOrder.setDeleted(0);
         workOrder.setStatus(WorkOrderStatus.normalize(workOrder.getStatus(), workOrder.getAcceptedAt(), "待确认"));
         workOrderMapper.insert(workOrder);
+        Map<String, Object> revisionRequest = new LinkedHashMap<>(request);
+        revisionRequest.put("reviewAction", "AI_GENERATED");
+        revisionRequest.putIfAbsent("reviewComment", "AI 已生成工单处置草案，等待人工复检。");
+        recordRevision(workOrder, Map.of(), revisionRequest);
         return toDetailMap(workOrder);
     }
 
@@ -613,6 +641,13 @@ public class WorkOrderService {
         result.put("maintenanceAdvice", emptyIfNull(workOrder.getMaintenanceAdvice()));
         result.put("metadata", readJson(workOrder.getMetadataJson(), Map.of()));
         result.put("maintenanceEvent", maintenanceEvent(workOrder.getId()));
+        result.put("sparePartTransactions", sparePartTransactions(workOrder.getId()));
+        Map<String, Object> review = reviewFields(workOrder.getId());
+        result.put("reviewStatus", review.getOrDefault("reviewStatus", "待复检"));
+        result.put("reviewComment", review.getOrDefault("reviewComment", ""));
+        result.put("reviewedBy", review.getOrDefault("reviewedBy", ""));
+        result.put("reviewedAt", review.getOrDefault("reviewedAt", ""));
+        result.put("revisions", revisionsForDetail(workOrder.getId()));
         String status = WorkOrderStatus.normalize(workOrder.getStatus(), workOrder.getAcceptedAt());
         result.put("timeline", List.of(Map.of(
                 "time", workOrder.getSubmitTime() == null ? "\u521a\u521a" : workOrder.getSubmitTime().format(DateTimeFormatter.ofPattern("HH:mm")),
@@ -620,6 +655,103 @@ public class WorkOrderService {
                 "desc", workOrder.getSource() + "\uff0c\u5f53\u524d\u72b6\u6001\uff1a" + status
         )));
         return result;
+    }
+
+    private List<Map<String, Object>> revisionsForDetail(Long workOrderId) {
+        return jdbcTemplate.queryForList("""
+                SELECT r.id, r.action, r.actor_id AS actorId, COALESCE(r.actor_name, u.real_name, u.username, '系统') AS actorName,
+                       r.changed_fields AS changedFields, r.before_snapshot AS beforeSnapshot,
+                       r.after_snapshot AS afterSnapshot, r.comment, r.created_at AS createdAt
+                FROM work_order_revisions r LEFT JOIN users u ON u.id=r.actor_id
+                WHERE r.work_order_id=? ORDER BY r.created_at DESC, r.id DESC LIMIT 20
+                """, workOrderId);
+    }
+
+    private Map<String, Object> reviewFields(Long workOrderId) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                SELECT w.review_status AS reviewStatus, w.review_comment AS reviewComment,
+                       COALESCE(u.real_name, u.username, '') AS reviewedBy, w.reviewed_at AS reviewedAt
+                FROM work_order w LEFT JOIN users u ON u.id=w.reviewed_by WHERE w.id=? LIMIT 1
+                """, workOrderId);
+        return rows.isEmpty() ? Map.of("reviewStatus", "待复检") : rows.get(0);
+    }
+
+    private void updateReviewFields(Long workOrderId, Map<String, Object> request) {
+        boolean correction = request.keySet().stream().anyMatch(key -> List.of("faultPhenomenon", "aiFaultCause", "manualFaultCause", "rootCauseNarrative", "repairActionNarrative", "repairResult", "verificationResult", "replaceMaterials", "record", "resultImages", "aiSteps", "completedSteps").contains(key));
+        if (!request.containsKey("reviewStatus") && !request.containsKey("reviewComment") && !request.containsKey("reviewAction")) {
+            if (correction) jdbcTemplate.update("UPDATE work_order SET review_status='待复检', reviewed_by=NULL, reviewed_at=NULL WHERE id=?", workOrderId);
+            return;
+        }
+        String status = text(request, "reviewStatus", "待复检");
+        String action = text(request, "reviewAction", "");
+        if ("CONFIRM".equalsIgnoreCase(action) || "已复检".equals(status)) status = "已复检";
+        if ("REOPEN".equalsIgnoreCase(action)) status = "待复检";
+        String comment = text(request, "reviewComment", "");
+        AuthPrincipal principal = principalOrNull();
+        Long actorId = principal == null ? null : principal.userId();
+        if ("已复检".equals(status)) {
+            jdbcTemplate.update("UPDATE work_order SET review_status=?, review_comment=?, reviewed_by=?, reviewed_at=NOW() WHERE id=?",
+                    status, comment, actorId, workOrderId);
+        } else {
+            jdbcTemplate.update("UPDATE work_order SET review_status=?, review_comment=?, reviewed_by=NULL, reviewed_at=NULL WHERE id=?",
+                    status, comment, workOrderId);
+        }
+    }
+
+    private Map<String, Object> revisionSnapshot(WorkOrder workOrder) {
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("title", workOrder.getTitle());
+        snapshot.put("status", WorkOrderStatus.normalize(workOrder.getStatus(), workOrder.getAcceptedAt()));
+        snapshot.put("faultPhenomenon", workOrder.getFaultPhenomenon());
+        snapshot.put("aiFaultCause", workOrder.getAiFaultCause());
+        snapshot.put("manualFaultCause", workOrder.getManualFaultCause());
+        snapshot.put("rootCauseNarrative", workOrder.getRootCauseNarrative());
+        snapshot.put("repairActionNarrative", workOrder.getRepairActionNarrative());
+        snapshot.put("repairResult", workOrder.getRepairResult());
+        snapshot.put("verificationResult", workOrder.getVerificationResult());
+        snapshot.put("replaceMaterials", workOrder.getReplaceMaterials());
+        snapshot.put("record", workOrder.getRecord());
+        snapshot.put("resultImages", readJson(workOrder.getResultImagesJson(), List.of()));
+        snapshot.put("aiSteps", readJson(workOrder.getAiStepsJson(), List.of()));
+        snapshot.put("finalResult", workOrder.getFinalResult());
+        return snapshot;
+    }
+
+    private void recordRevision(WorkOrder workOrder, Map<String, Object> before, Map<String, Object> request) {
+        Map<String, Object> after = revisionSnapshot(workOrder);
+        Map<String, Object> changed = new LinkedHashMap<>();
+        after.forEach((key, value) -> {
+            Object previous = before.get(key);
+            if (!revisionValue(previous).equals(revisionValue(value))) {
+                Map<String, Object> diff = new LinkedHashMap<>();
+                diff.put("before", previous);
+                diff.put("after", value);
+                changed.put(key, diff);
+            }
+        });
+        if (changed.isEmpty() && !request.containsKey("reviewAction") && !request.containsKey("reviewStatus")) return;
+        String action = text(request, "reviewAction", "");
+        if (action.isBlank()) {
+            boolean manual = changed.keySet().stream().anyMatch(key -> List.of("faultPhenomenon", "aiFaultCause", "manualFaultCause", "rootCauseNarrative", "repairActionNarrative", "repairResult", "verificationResult", "replaceMaterials", "record", "resultImages", "aiSteps").contains(key));
+            action = manual ? "MANUAL_CORRECTION" : "UPDATE";
+        }
+        AuthPrincipal principal = principalOrNull();
+        Long actorId = principal == null ? null : principal.userId();
+        String actorName = principal == null ? "系统" : principal.username();
+        jdbcTemplate.update("""
+                INSERT INTO work_order_revisions(work_order_id, action, actor_id, actor_name, changed_fields, before_snapshot, after_snapshot, comment)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, workOrder.getId(), action, actorId, actorName, writeJson(changed), writeJson(before), writeJson(after), text(request, "reviewComment", text(request, "record", "")));
+    }
+
+    private String revisionValue(Object value) {
+        if (value == null) return "";
+        if (value instanceof CharSequence || value instanceof Number || value instanceof Boolean) return String.valueOf(value);
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException exception) {
+            return String.valueOf(value);
+        }
     }
 
     private Map<String, Object> maintenanceEvent(Long workOrderId) {
@@ -655,6 +787,21 @@ public class WorkOrderService {
                 LIMIT 1
                 """, workOrderId);
         return rows == null || rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private List<Map<String, Object>> sparePartTransactions(Long workOrderId) {
+        return jdbcTemplate.queryForList("""
+                SELECT t.id, p.part_code AS partCode, p.part_name AS partName, p.specification, p.unit,
+                       t.transaction_type AS transactionType, t.quantity,
+                       t.before_quantity AS beforeQuantity, t.after_quantity AS afterQuantity,
+                       COALESCE(u.real_name, u.username, '') AS operatorName,
+                       t.note, t.created_at AS createdAt
+                FROM inventory_transactions t
+                JOIN spare_parts p ON p.id=t.spare_part_id
+                LEFT JOIN users u ON u.id=t.operator_id
+                WHERE t.work_order_id=?
+                ORDER BY t.created_at DESC, t.id DESC
+                """, workOrderId);
     }
 
     private String firstNonBlankText(String... values) {
@@ -809,6 +956,9 @@ public class WorkOrderService {
     private void ensureCanModify(WorkOrder workOrder, Map<String, Object> request) {
         AuthPrincipal principal = principalOrNull();
         if (principal == null || isAdministratorOrReviewer(principal)) return;
+        if (request.containsKey("reviewStatus") || request.containsKey("reviewComment") || request.containsKey("reviewAction")) {
+            throw BusinessException.forbidden("只有管理员可以执行人工复检");
+        }
         if (workOrder.getAssignedUserId() == null || !workOrder.getAssignedUserId().equals(principal.userId())) {
             throw BusinessException.forbidden("只能处理分派给自己的工单");
         }

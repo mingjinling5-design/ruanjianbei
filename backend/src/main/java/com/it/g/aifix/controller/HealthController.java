@@ -1,6 +1,7 @@
 package com.it.g.aifix.controller;
 
 import com.it.g.aifix.common.ApiResponse;
+import com.it.g.aifix.config.MilvusProperties;
 import com.it.g.aifix.service.RedisHealthService;
 import com.it.g.aifix.service.vector.MilvusImageVectorStoreService;
 import com.it.g.aifix.service.vector.MilvusVectorStoreService;
@@ -22,6 +23,7 @@ import java.util.concurrent.TimeoutException;
 public class HealthController {
 
     private final RedisHealthService redisHealthService;
+    private final MilvusProperties milvusProperties;
     private final MilvusVectorStoreService milvusVectorStoreService;
     private final MilvusImageVectorStoreService milvusImageVectorStoreService;
     private final MilvusVisualVectorStoreService milvusVisualVectorStoreService;
@@ -35,11 +37,13 @@ public class HealthController {
 
     public HealthController(
             RedisHealthService redisHealthService,
+            MilvusProperties milvusProperties,
             MilvusVectorStoreService milvusVectorStoreService,
             MilvusImageVectorStoreService milvusImageVectorStoreService,
             MilvusVisualVectorStoreService milvusVisualVectorStoreService
     ) {
         this.redisHealthService = redisHealthService;
+        this.milvusProperties = milvusProperties;
         this.milvusVectorStoreService = milvusVectorStoreService;
         this.milvusImageVectorStoreService = milvusImageVectorStoreService;
         this.milvusVisualVectorStoreService = milvusVisualVectorStoreService;
@@ -104,7 +108,14 @@ public class HealthController {
                 )
         );
         // 视觉集合是增量能力：缺失/不可用只影响“以图搜图”，不拉低整体健康状态。
-        String overallStatus = redis.available() && textVector.available() && imageVector.available() ? "UP" : "DEGRADED";
+        // A fresh local Milvus instance has no collections yet. The vector services
+        // create them lazily on the first write, so a reachable endpoint is healthy
+        // when automatic collection creation is enabled.
+        boolean vectorsProvisionable = milvusProperties.shouldAutoCreateCollection()
+                && textVector.error() == null
+                && imageVector.error() == null;
+        boolean vectorsHealthy = (textVector.available() && imageVector.available()) || vectorsProvisionable;
+        String overallStatus = redis.available() && vectorsHealthy ? "UP" : "DEGRADED";
 
         Map<String, Object> components = new LinkedHashMap<>();
         components.put("application", Map.of("status", "UP"));

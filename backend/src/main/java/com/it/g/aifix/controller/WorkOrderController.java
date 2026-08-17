@@ -64,6 +64,12 @@ public class WorkOrderController {
         return ApiResponse.success(workOrderService.detail(id));
     }
 
+    @GetMapping("/work-orders/{id}/revisions")
+    @Operation(summary = "查询工单修订留痕", description = "查询 AI 生成、员工修正和管理员人工复检的前后版本。")
+    public ApiResponse<List<Map<String, Object>>> workOrderRevisions(@PathVariable String id) {
+        return ApiResponse.success(workOrderService.revisions(id));
+    }
+
     @PostMapping("/work-orders")
     @Operation(summary = "创建工单", description = "根据提交的故障信息创建工单。")
     public ApiResponse<Map<String, Object>> createWorkOrder(@RequestBody Map<String, Object> body) {

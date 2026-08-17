@@ -870,7 +870,7 @@
       </main>
 
       <div id="orderDetailModal" class="fixed inset-0 z-[55] hidden items-center justify-center bg-slate-950/40 p-4" role="dialog" aria-modal="true" aria-labelledby="orderDetailTitle">
-        <div class="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-xl border border-gray-100 bg-white shadow-2xl">
+        <div class="max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-xl border border-gray-100 bg-white shadow-2xl">
           <div class="flex items-start justify-between gap-4 border-b border-gray-100 px-6 py-5">
             <div>
               <div class="flex flex-wrap items-center gap-2">
@@ -879,6 +879,10 @@
               </div>
               <h3 id="orderDetailTitle" class="mt-2 text-xl font-black text-slate-900">工单详情</h3>
               <p id="orderDetailSubtitle" class="mt-1 text-sm text-slate-500"></p>
+              <div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                <span id="orderDetailReviewChip" class="chip chip-orange">待复检</span>
+                <span><i class="fa-solid fa-rotate mr-1 text-blue-500"></i>最后同步：<b id="orderDetailSyncedAt" class="font-semibold text-slate-700">正在同步</b></span>
+              </div>
             </div>
             <button type="button" data-order-detail-close class="focus-ring btn-quiet flex h-9 w-9 items-center justify-center rounded-lg" aria-label="关闭"><i class="fa-solid fa-xmark"></i></button>
           </div>
@@ -921,7 +925,59 @@
                 <div class="mt-3 h-2 overflow-hidden rounded-full bg-slate-100"><div id="orderDetailProgressBar" class="h-full rounded-full bg-blue-600 transition-all duration-300"></div></div>
                 <div id="orderDetailTimeline" class="mt-4 grid grid-cols-4 gap-2 text-center text-xs"></div>
               </section>
+
+              <section class="border-t border-gray-100 pt-5">
+                <div class="flex items-center justify-between gap-3">
+                  <h4 class="text-xs font-black text-slate-500"><i class="fa-solid fa-list-check mr-2 text-blue-500"></i>SOP 作业规程</h4>
+                  <span id="orderDetailSopSummary" class="text-xs font-bold text-slate-500">暂无步骤</span>
+                </div>
+                <div id="orderDetailSop" class="mt-3 space-y-2"></div>
+              </section>
+
+              <section class="border-t border-gray-100 pt-5">
+                <h4 class="text-xs font-black text-slate-500"><i class="fa-solid fa-camera-retro mr-2 text-blue-500"></i>故障现象与影像凭证</h4>
+                <p id="orderDetailFaultPhenomenon" class="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-700"></p>
+                <div id="orderDetailEvidence" class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3"></div>
+              </section>
+
+              <section class="border-t border-gray-100 pt-5">
+                <h4 class="text-xs font-black text-slate-500"><i class="fa-solid fa-pen-to-square mr-2 text-blue-500"></i>实际处置与根因归档</h4>
+                <div id="orderDetailDisposal" class="mt-3 grid gap-3 sm:grid-cols-2"></div>
+              </section>
+
+              <section class="border-t border-gray-100 pt-5">
+                <div class="flex items-center justify-between gap-3">
+                  <h4 class="text-xs font-black text-slate-500"><i class="fa-solid fa-boxes-stacked mr-2 text-blue-500"></i>备件领退登记</h4>
+                  <span id="orderDetailPartsSummary" class="text-xs font-bold text-slate-500">暂无流水</span>
+                </div>
+                <div id="orderDetailParts" class="mt-3 overflow-hidden rounded-lg border border-gray-100"></div>
+              </section>
+
+              <section class="border-t border-gray-100 pt-5">
+                <div class="flex items-center justify-between gap-3">
+                  <h4 class="text-xs font-black text-slate-500"><i class="fa-solid fa-clock-rotate-left mr-2 text-blue-500"></i>AI 与人工修订留痕</h4>
+                  <span class="text-xs text-slate-400">保留修改前后版本</span>
+                </div>
+                <div id="orderDetailRevisions" class="mt-3 space-y-2"></div>
+              </section>
             </div>
+            <div class="space-y-4">
+            <form id="orderReviewForm" class="space-y-4 rounded-lg border border-amber-200 bg-amber-50/60 p-4">
+              <div>
+                <div class="flex items-center justify-between gap-2">
+                  <h4 class="font-black text-slate-900">人工复检</h4>
+                  <span id="orderReviewStatusText" class="chip chip-orange">待复检</span>
+                </div>
+                <p class="mt-1 text-xs leading-5 text-slate-500">AI 结果可由管理员修正，保存后自动记录修改字段、修改人和时间。</p>
+              </div>
+              <label class="block text-xs font-bold text-amber-800">复检意见
+                <textarea id="orderReviewComment" rows="4" class="mt-1 w-full rounded-lg border border-amber-200 bg-white p-3 text-sm leading-5 outline-none focus:border-amber-500" placeholder="填写核对依据、修正说明或退回原因"></textarea>
+              </label>
+              <div class="grid grid-cols-2 gap-2">
+                <button id="orderReviewReopen" type="button" class="focus-ring btn-quiet rounded-lg px-3 py-2 text-xs font-bold">标记待复检</button>
+                <button id="orderReviewConfirm" type="submit" class="focus-ring rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-700"><i class="fa-solid fa-check mr-1"></i>确认人工复检</button>
+              </div>
+            </form>
             <form id="orderAssignmentForm" class="space-y-4 rounded-lg border border-blue-100 bg-blue-50/50 p-4">
               <div>
                 <h4 class="font-black text-slate-900">任务分配</h4>
@@ -942,6 +998,7 @@
               </label>
               <button id="orderAssignmentSubmit" type="submit" class="focus-ring btn-primary w-full rounded-lg px-4 py-2.5 text-sm font-bold"><i class="fa-solid fa-floppy-disk mr-1.5"></i>保存任务安排</button>
             </form>
+            </div>
           </div>
         </div>
       </div>
@@ -1823,6 +1880,21 @@ document.addEventListener('DOMContentLoaded', function() {
       '    <label class="text-xs font-bold text-blue-700 sm:col-span-2">人工复核',
       '      <textarea name="manualFaultCause" rows="3" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm leading-6 focus:border-blue-500 focus:outline-none"></textarea>',
       '    </label>',
+      '    <label class="text-xs font-bold text-blue-700 sm:col-span-2">根因说明',
+      '      <textarea name="rootCauseNarrative" rows="3" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm leading-6 focus:border-blue-500 focus:outline-none" placeholder="人工核对后的根因说明"></textarea>',
+      '    </label>',
+      '    <label class="text-xs font-bold text-blue-700 sm:col-span-2">实际处置过程',
+      '      <textarea name="repairActionNarrative" rows="4" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm leading-6 focus:border-blue-500 focus:outline-none" placeholder="实际操作、复测参数和备件批次"></textarea>',
+      '    </label>',
+      '    <label class="text-xs font-bold text-blue-700">维修结果',
+      '      <textarea name="repairResult" rows="3" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm leading-6 focus:border-blue-500 focus:outline-none"></textarea>',
+      '    </label>',
+      '    <label class="text-xs font-bold text-blue-700">验证结果',
+      '      <textarea name="verificationResult" rows="3" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm leading-6 focus:border-blue-500 focus:outline-none"></textarea>',
+      '    </label>',
+      '    <label class="text-xs font-bold text-blue-700 sm:col-span-2">人工确认人',
+      '      <input name="confirmedBy" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">',
+      '    </label>',
       '    <label class="text-xs font-bold text-blue-700">诊断来源',
       '      <input name="diagnosisSource" class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none">',
       '    </label>',
@@ -2020,6 +2092,11 @@ document.addEventListener('DOMContentLoaded', function() {
     form.elements.faultPhenomenon.value = firstText(data.faultPhenomenon, data.problemDesc, data.fault);
     form.elements.aiFaultCause.value = firstText(data.aiFaultCause, data.aiJudgement);
     form.elements.manualFaultCause.value = firstText(data.manualFaultCause);
+    form.elements.rootCauseNarrative.value = firstText(data.rootCauseNarrative, data.manualFaultCause);
+    form.elements.repairActionNarrative.value = firstText(data.repairActionNarrative, data.record);
+    form.elements.repairResult.value = firstText(data.repairResult, data.finalResult);
+    form.elements.verificationResult.value = firstText(data.verificationResult);
+    form.elements.confirmedBy.value = firstText(data.confirmedBy);
     form.elements.diagnosisSource.value = firstText(data.diagnosisSource, data.source === 'AI 生成' ? '大模型知识库查询' : '人工诊断');
     form.elements.replaceMaterials.value = firstText(data.replaceMaterials);
     form.elements.record.value = firstText(data.record);
@@ -2084,6 +2161,11 @@ document.addEventListener('DOMContentLoaded', function() {
       source: firstText(data.source, base.source, '人工创建'),
       aiFaultCause: firstText(data.aiFaultCause, data.aiJudgement, base.aiFaultCause),
       manualFaultCause: firstText(data.manualFaultCause, base.manualFaultCause),
+      rootCauseNarrative: firstText(data.rootCauseNarrative, base.rootCauseNarrative),
+      repairActionNarrative: firstText(data.repairActionNarrative, base.repairActionNarrative),
+      repairResult: firstText(data.repairResult, data.finalResult, base.repairResult),
+      verificationResult: firstText(data.verificationResult, base.verificationResult),
+      confirmedBy: firstText(data.confirmedBy, base.confirmedBy),
       diagnosisSource: firstText(data.diagnosisSource, base.diagnosisSource),
       replaceMaterials: firstText(data.replaceMaterials, base.replaceMaterials),
       record: firstText(data.record, base.record)
@@ -2284,6 +2366,7 @@ document.addEventListener('DOMContentLoaded', function() {
         : await window.MaintenanceApi.updateWorkOrder(activeId, payload);
       const saved = unwrap(response) || payload;
       syncVisibleDetail(Object.assign({}, payload, saved));
+      window.dispatchEvent(new CustomEvent('aifix:work-order-updated', { detail: { id: activeId } }));
       showMessage(mode === 'create' ? '工单已新增，正在刷新列表。' : '工单已保存，正在刷新列表。', 'success');
       showPageFeedback(mode === 'create' ? '工单已新增' : '工单已更新', 'success');
       refreshLists();
@@ -2301,6 +2384,258 @@ document.addEventListener('DOMContentLoaded', function() {
   if (tableBody) {
     new MutationObserver(ensureOrderEditButtons).observe(tableBody, { childList: true, subtree: true });
   }
+});
+`;
+
+const adminOrderDetailSyncScript = `
+document.addEventListener('DOMContentLoaded', function() {
+  if (!window.MaintenanceApi) return;
+  let currentDetailId = '';
+  let loading = false;
+
+  function unwrap(response) {
+    return response && Object.prototype.hasOwnProperty.call(response, 'data') ? response.data : response;
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function(char) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char];
+    });
+  }
+
+  function parseJson(value, fallback) {
+    if (value == null || value === '') return fallback;
+    if (typeof value === 'object') return value;
+    try { return JSON.parse(value); } catch (_) { return fallback; }
+  }
+
+  function firstText() {
+    for (let index = 0; index < arguments.length; index += 1) {
+      const value = arguments[index];
+      if (value !== undefined && value !== null && String(value).trim()) return String(value).trim();
+    }
+    return '';
+  }
+
+  function setText(id, value, fallback) {
+    const node = document.getElementById(id);
+    if (node) node.textContent = firstText(value, fallback, '-');
+  }
+
+  function progressOf(detail) {
+    const normalized = window.AifixWorkOrderStatus?.normalize(detail.status, detail.acceptedAt) || detail.status;
+    return window.AifixWorkOrderStatus?.progress(normalized, detail.progress, detail.acceptedAt) ?? Number(detail.progress || 0);
+  }
+
+  function renderSop(detail) {
+    const root = document.getElementById('orderDetailSop');
+    if (!root) return;
+    const steps = Array.isArray(detail.aiSteps) ? detail.aiSteps : [];
+    const completed = steps.filter(function(step) { return step && typeof step === 'object' ? Boolean(step.completed || step.checked || step.done) : false; }).length;
+    setText('orderDetailSopSummary', steps.length ? completed + ' / ' + steps.length + ' 已完成' : '暂无步骤');
+    if (!steps.length) {
+      root.innerHTML = '<p class="rounded-lg border border-dashed border-gray-200 px-4 py-5 text-center text-xs text-slate-400">员工端尚未保存 SOP 作业步骤</p>';
+      return;
+    }
+    root.innerHTML = steps.map(function(raw, index) {
+      const step = raw && typeof raw === 'object' ? raw : { title: String(raw || '') };
+      const done = Boolean(step.completed || step.checked || step.done);
+      const title = firstText(step.title, step.name, step.content, '步骤 ' + (index + 1));
+      const content = firstText(step.content, step.description);
+      const measurement = firstText(step.measurement, step.measurementValue, step.result, step.value);
+      const risk = firstText(step.risk, step.riskLevel);
+      return '<div class="flex gap-3 rounded-lg border border-gray-100 bg-slate-50/70 p-3">' +
+        '<span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full ' + (done ? 'bg-green-100 text-green-700' : 'bg-white text-slate-500') + ' text-xs font-black">' + (done ? '<i class="fa-solid fa-check"></i>' : (index + 1)) + '</span>' +
+        '<div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-2"><b class="text-sm text-slate-800">' + escapeHtml(title) + '</b>' +
+        (step.required ? '<span class="chip chip-orange">必做</span>' : '') + (risk ? '<span class="chip chip-gray">风险 ' + escapeHtml(risk) + '</span>' : '') + '</div>' +
+        (content && content !== title ? '<p class="mt-1 text-xs leading-5 text-slate-500">' + escapeHtml(content) + '</p>' : '') +
+        (measurement ? '<p class="mt-1 text-xs font-semibold text-blue-700">实测：' + escapeHtml(measurement) + '</p>' : '') + '</div></div>';
+    }).join('');
+  }
+
+  function renderEvidence(detail) {
+    setText('orderDetailFaultPhenomenon', firstText(detail.faultPhenomenon, detail.problemDesc), '员工端尚未补充故障现象');
+    const root = document.getElementById('orderDetailEvidence');
+    if (!root) return;
+    const images = Array.isArray(detail.resultImages) ? detail.resultImages : [];
+    if (!images.length) {
+      root.innerHTML = '<p class="col-span-full rounded-lg border border-dashed border-gray-200 px-4 py-5 text-center text-xs text-slate-400">暂无现场影像凭证</p>';
+      return;
+    }
+    root.innerHTML = images.map(function(item, index) {
+      const url = typeof item === 'string' ? item : firstText(item.url, item.fileUrl, item.src);
+      const note = typeof item === 'object' ? firstText(item.note, item.description, item.name) : '';
+      if (!url) return '';
+      return '<a href="' + escapeHtml(url) + '" target="_blank" rel="noopener" class="group overflow-hidden rounded-lg border border-gray-100 bg-slate-50">' +
+        '<img src="' + escapeHtml(url) + '" alt="现场凭证 ' + (index + 1) + '" class="h-28 w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]" />' +
+        '<span class="block truncate px-2 py-2 text-[11px] text-slate-500">' + escapeHtml(note || ('现场凭证 ' + (index + 1))) + '</span></a>';
+    }).join('');
+  }
+
+  function renderDisposal(detail) {
+    const root = document.getElementById('orderDetailDisposal');
+    if (!root) return;
+    const event = detail.maintenanceEvent || {};
+    const rows = [
+      ['根因说明', firstText(detail.rootCauseNarrative, detail.manualFaultCause, event.rootCause)],
+      ['实际处置', firstText(detail.repairActionNarrative, event.repairAction, detail.record)],
+      ['维修结果', firstText(detail.repairResult, detail.finalResult)],
+      ['验证结果', firstText(detail.verificationResult)],
+      ['标准分类', [firstText(detail.rootCauseCode, event.rootCauseCode), firstText(detail.repairActionCode, event.repairActionCode)].filter(Boolean).join(' / ')],
+      ['人工确认', [firstText(detail.confirmedBy), firstText(event.updatedAt, event.createdAt)].filter(Boolean).join(' · ')]
+    ];
+    root.innerHTML = rows.map(function(row, index) {
+      return '<div class="' + (index < 4 ? 'sm:col-span-2 ' : '') + 'rounded-lg border border-gray-100 bg-slate-50 p-3">' +
+        '<span class="text-[11px] font-bold text-slate-500">' + escapeHtml(row[0]) + '</span>' +
+        '<p class="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-700">' + escapeHtml(row[1] || '尚未填写') + '</p></div>';
+    }).join('');
+  }
+
+  function renderParts(detail) {
+    const root = document.getElementById('orderDetailParts');
+    if (!root) return;
+    const rows = Array.isArray(detail.sparePartTransactions) ? detail.sparePartTransactions : [];
+    setText('orderDetailPartsSummary', rows.length ? rows.length + ' 条流水' : '暂无流水');
+    if (!rows.length) {
+      const fallback = firstText(detail.maintenanceEvent && detail.maintenanceEvent.spareParts, detail.replaceMaterials);
+      root.innerHTML = '<p class="px-4 py-5 text-center text-xs text-slate-400">' + escapeHtml(fallback ? '处置记录：' + fallback : '员工端尚未登记备件领退流水') + '</p>';
+      return;
+    }
+    const typeLabels = { OUT: '领用', RETURN: '退库', IN: '入库', ADJUST: '盘点调整' };
+    root.innerHTML = '<div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead class="bg-slate-50 text-slate-500"><tr><th class="px-3 py-2">备件</th><th class="px-3 py-2">动作</th><th class="px-3 py-2">数量</th><th class="px-3 py-2">操作人</th><th class="px-3 py-2">时间</th></tr></thead><tbody>' +
+      rows.map(function(row) { return '<tr class="border-t border-gray-100"><td class="px-3 py-2"><b class="text-slate-800">' + escapeHtml(firstText(row.partName, row.partCode)) + '</b><div class="text-[10px] text-slate-400">' + escapeHtml(firstText(row.partCode, row.specification)) + '</div></td><td class="px-3 py-2">' + escapeHtml(typeLabels[row.transactionType] || row.transactionType) + '</td><td class="px-3 py-2 font-bold">' + escapeHtml(row.quantity) + ' ' + escapeHtml(row.unit || '') + '</td><td class="px-3 py-2">' + escapeHtml(firstText(row.operatorName, '-')) + '</td><td class="px-3 py-2 text-slate-500">' + escapeHtml(firstText(row.createdAt, '-')) + '</td></tr>'; }).join('') +
+      '</tbody></table></div>';
+  }
+
+  function renderRevisions(detail) {
+    const root = document.getElementById('orderDetailRevisions');
+    if (!root) return;
+    const rows = Array.isArray(detail.revisions) ? detail.revisions : [];
+    if (!rows.length) {
+      root.innerHTML = '<p class="rounded-lg border border-dashed border-gray-200 px-4 py-5 text-center text-xs text-slate-400">暂无修订记录，后续 AI 生成与人工修正会在此留痕</p>';
+      return;
+    }
+    const actionLabels = { AI_GENERATED: 'AI 生成', MANUAL_CORRECTION: '人工修正', CONFIRM: '人工复检', REOPEN: '重新待复检', UPDATE: '工单更新' };
+    const fieldLabels = { status: '状态', faultPhenomenon: '故障现象', aiFaultCause: 'AI 判断', manualFaultCause: '人工判断', rootCauseNarrative: '根因说明', repairActionNarrative: '实际处置', repairResult: '维修结果', verificationResult: '验证结果', replaceMaterials: '更换材料', record: '补充说明', resultImages: '影像凭证', aiSteps: 'SOP 步骤' };
+    root.innerHTML = rows.map(function(row) {
+      const changed = parseJson(row.changedFields, {});
+      const fields = Object.keys(changed || {});
+      const action = firstText(actionLabels[row.action], row.action, '工单更新');
+      const diff = fields.length ? fields.map(function(key) {
+        const item = changed[key] || {};
+        const before = typeof item.before === 'object' ? JSON.stringify(item.before) : firstText(item.before, '空');
+        const after = typeof item.after === 'object' ? JSON.stringify(item.after) : firstText(item.after, '空');
+        return '<div class="grid gap-1 border-t border-gray-100 py-2 sm:grid-cols-[90px_1fr] sm:gap-3"><b class="text-slate-600">' + escapeHtml(fieldLabels[key] || key) + '</b><div><p class="line-clamp-2 text-slate-400">修改前：' + escapeHtml(before) + '</p><p class="line-clamp-2 text-slate-700">修改后：' + escapeHtml(after) + '</p></div></div>';
+      }).join('') : '<p class="py-2 text-slate-500">复检状态已更新</p>';
+      return '<details class="rounded-lg border border-gray-100 bg-slate-50/70 px-3 py-2"><summary class="cursor-pointer list-none"><div class="flex flex-wrap items-center justify-between gap-2"><div><span class="chip ' + (row.action === 'AI_GENERATED' ? 'chip-blue' : row.action === 'CONFIRM' ? 'chip-green' : 'chip-orange') + '">' + escapeHtml(action) + '</span><b class="ml-2 text-xs text-slate-700">' + escapeHtml(firstText(row.actorName, '系统')) + '</b></div><time class="text-[11px] text-slate-400">' + escapeHtml(firstText(row.createdAt, '-')) + '</time></div>' + (row.comment ? '<p class="mt-2 text-xs text-slate-500">' + escapeHtml(row.comment) + '</p>' : '') + '</summary><div class="mt-2 text-xs">' + diff + '</div></details>';
+    }).join('');
+  }
+
+  function renderCore(detail) {
+    const status = window.AifixWorkOrderStatus?.normalize(detail.status, detail.acceptedAt) || firstText(detail.status, '待处理');
+    const progress = progressOf(detail);
+    setText('orderDetailCode', firstText(detail.code, detail.id));
+    setText('orderDetailTitle', detail.title, '工单详情');
+    setText('orderDetailSubtitle', [firstText(detail.deviceName), firstText(detail.priority, '中') + '优先级', firstText(detail.assignedTeam, detail.contact, '未分配')].filter(Boolean).join(' · '));
+    setText('orderDetailDevice', detail.deviceName);
+    setText('orderDetailPriority', detail.priority);
+    setText('orderDetailTeam', firstText(detail.assignedTeam, detail.contact));
+    setText('orderDetailSubmitTime', detail.submitTime);
+    setText('orderDetailContact', detail.contact);
+    setText('orderDetailPhone', detail.contactPhone);
+    setText('orderDetailSource', detail.source);
+    setText('orderDetailDiagnosisSource', detail.diagnosisSource);
+    setText('orderDetailProblem', firstText(detail.problemDesc, detail.faultPhenomenon));
+    setText('orderDetailAiCause', detail.aiFaultCause, '暂无智能判断');
+    setText('orderDetailManualCause', detail.manualFaultCause, '暂无人工复核');
+    setText('orderDetailMaterials', firstText(detail.replaceMaterials, detail.maintenanceEvent && detail.maintenanceEvent.spareParts), '暂无更换材料');
+    setText('orderDetailRecord', detail.record, '暂无处理补充说明');
+    setText('orderDetailProgressText', progress + '%');
+    const bar = document.getElementById('orderDetailProgressBar');
+    if (bar) bar.style.width = progress + '%';
+    const chip = document.getElementById('orderDetailStatusChip');
+    if (chip) { chip.textContent = status; chip.className = 'chip ' + (['已完成', '已关闭'].includes(status) ? 'chip-green' : ['处理中', '待确认'].includes(status) ? 'chip-blue' : 'chip-orange'); }
+    const reviewStatus = firstText(detail.reviewStatus, '待复检');
+    ['orderDetailReviewChip', 'orderReviewStatusText'].forEach(function(id) {
+      const node = document.getElementById(id);
+      if (node) { node.textContent = reviewStatus; node.className = 'chip ' + (reviewStatus === '已复检' ? 'chip-green' : 'chip-orange'); }
+    });
+    const comment = document.getElementById('orderReviewComment');
+    if (comment && document.activeElement !== comment) comment.value = firstText(detail.reviewComment);
+    setText('orderDetailSyncedAt', new Date().toLocaleString('zh-CN', { hour12: false }));
+    const assignStatus = document.getElementById('orderAssignStatus');
+    if (assignStatus) {
+      if (!Array.from(assignStatus.options).some(function(option) { return option.value === status; })) assignStatus.add(new Option(status, status));
+      assignStatus.value = status;
+    }
+  }
+
+  function renderDetail(detail) {
+    renderCore(detail);
+    renderSop(detail);
+    renderEvidence(detail);
+    renderDisposal(detail);
+    renderParts(detail);
+    renderRevisions(detail);
+  }
+
+  async function syncDetail(force) {
+    const modal = document.getElementById('orderDetailModal');
+    if (!currentDetailId || !modal || modal.classList.contains('hidden') || (loading && !force)) return;
+    loading = true;
+    try {
+      const detail = unwrap(await window.MaintenanceApi.getWorkOrderDetail(currentDetailId));
+      if (detail && typeof detail === 'object') renderDetail(detail);
+    } catch (error) {
+      setText('orderDetailSyncedAt', '同步失败');
+      console.warn('[admin-order-detail] 同步失败:', error);
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function saveReview(action) {
+    if (!currentDetailId) return;
+    const comment = document.getElementById('orderReviewComment');
+    const confirm = document.getElementById('orderReviewConfirm');
+    const reopen = document.getElementById('orderReviewReopen');
+    if (confirm) confirm.disabled = true;
+    if (reopen) reopen.disabled = true;
+    try {
+      await window.MaintenanceApi.updateWorkOrder(currentDetailId, {
+        reviewAction: action,
+        reviewStatus: action === 'CONFIRM' ? '已复检' : '待复检',
+        reviewComment: comment ? comment.value.trim() : ''
+      });
+      await syncDetail(true);
+      const feedback = document.getElementById('feedback');
+      if (feedback) { feedback.className = 'rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm font-semibold text-green-700'; feedback.textContent = action === 'CONFIRM' ? '人工复检已确认，并已写入修订留痕。' : '工单已重新标记为待复检。'; feedback.classList.remove('hidden'); }
+    } catch (error) {
+      window.alert(error && error.message ? error.message : '人工复检保存失败');
+    } finally {
+      if (confirm) confirm.disabled = false;
+      if (reopen) reopen.disabled = false;
+    }
+  }
+
+  document.addEventListener('click', function(event) {
+    const trigger = event.target.closest('[data-order-detail]');
+    if (trigger) {
+      currentDetailId = trigger.dataset.orderDetail || '';
+      window.setTimeout(function() { syncDetail(true); }, 50);
+    }
+  }, true);
+
+  const reviewForm = document.getElementById('orderReviewForm');
+  if (reviewForm) reviewForm.addEventListener('submit', function(event) { event.preventDefault(); saveReview('CONFIRM'); });
+  const reopen = document.getElementById('orderReviewReopen');
+  if (reopen) reopen.addEventListener('click', function() { saveReview('REOPEN'); });
+  window.addEventListener('aifix:work-order-updated', function(event) {
+    const id = event && event.detail ? String(event.detail.id || '') : '';
+    if (!id || !currentDetailId || id === String(currentDetailId) || !document.getElementById('orderDetailModal')?.classList.contains('hidden')) syncDetail(true);
+  });
+
+  window.setInterval(function() { syncDetail(false); }, 8000);
 });
 `;
 
@@ -5342,6 +5677,7 @@ const legacyScripts = [
   { name: "admin-knowledge-file-actions.js", source: legacy_admin_knowledge_file_actions_js },
   { name: "admin-knowledge-local-upload.js", source: legacy_admin_knowledge_local_upload_js },
   { name: "admin-order-edit.js", source: adminOrderEditScript },
+  { name: "admin-order-detail-sync.js", source: adminOrderDetailSyncScript },
   { name: "admin-device-detail.js", source: adminDeviceDetailScript }
 ]
 
