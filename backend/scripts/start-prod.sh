@@ -88,6 +88,24 @@ check_required_env() {
     [ -z "${MILVUS_URI:-}" ]   && missing+=("MILVUS_URI")
     [ -z "${MILVUS_TOKEN:-}" ] && missing+=("MILVUS_TOKEN")
 
+    # AI provider contract: every capability must be explicit. This prevents
+    # an incomplete deployment environment from silently selecting Qwen.
+    local provider_vars=(
+        AIFIX_AI_DEFAULT_PROVIDER
+        AIFIX_AI_CHAT_PROVIDER
+        AIFIX_AI_EMBEDDING_PROVIDER
+        AIFIX_AI_VISION_PROVIDER
+        AIFIX_AI_OCR_PROVIDER
+        AIFIX_AI_OCR_FALLBACK_PROVIDER
+        AIFIX_AI_IMAGE_DESCRIPTION_PROVIDER
+        AIFIX_AI_IMAGE_EDIT_PROVIDER
+        AIFIX_AI_RERANK_PROVIDER
+        AIFIX_AI_VISUAL_EMBEDDING_PROVIDER
+    )
+    for var in "${provider_vars[@]}"; do
+        [ -z "${!var:-}" ] && missing+=("$var")
+    done
+
     if [ ${#missing[@]} -gt 0 ]; then
         error "以下必要环境变量未设置:"
         for var in "${missing[@]}"; do
@@ -102,7 +120,7 @@ check_required_env() {
         exit 1
     fi
 
-    info "必要环境变量校验通过 (共 7 项)"
+    info "必要环境变量校验通过（数据库/JWT/Milvus + 显式 AI provider）"
 }
 
 # ---------------------------------------------------------------------------

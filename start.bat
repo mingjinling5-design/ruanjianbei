@@ -15,6 +15,6 @@ if not "%EXIT_CODE%"=="0" (
 
 echo Startup finished.
 echo Frontend: http://localhost:5173
-echo Backend:  http://localhost:8080
+echo Backend:  configured by backend\.env (see startup log)
 echo.
 pause

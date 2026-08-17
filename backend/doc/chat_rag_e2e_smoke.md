@@ -18,13 +18,15 @@
 ..\start.ps1 -Minimal
 ```
 
-真实模型联调前必须通过 `backend/.env.local` 或当前进程环境变量提供：
+真实模型联调前必须在 canonical `backend/.env` 中提供（或显式传入 `-EnvFile`）：
 
 ```dotenv
+# Configure the credential required by the explicitly selected provider.
+OPENAI_API_KEY=sk-...
 DASHSCOPE_API_KEY=sk-...
 ```
 
-常用端口来自 `.env.local` 或环境变量，默认：
+常用端口来自 `backend/.env` 或环境变量，默认：
 
 - 后端：`http://localhost:8080`
 - 前端：`http://localhost:5173`

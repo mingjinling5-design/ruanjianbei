@@ -14,6 +14,7 @@ import com.it.g.aifix.service.PromptTemplateService;
 import com.it.g.aifix.service.QueryPhraseUtil;
 import com.it.g.aifix.service.SseEventStoreService;
 import com.it.g.aifix.service.ai.AdoptabilityJudge;
+import org.springframework.beans.factory.annotation.Value;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -61,6 +62,9 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
     private final PromptTemplateService promptTemplateService;
     private final Executor streamExecutor;
     private final AtomicLong localSseSequence = new AtomicLong(System.currentTimeMillis() * 1000L);
+    /** 需要走 Responses 的模型名单由环境变量维护，避免模型切换时改 Java。 */
+    @Value("${AIFIX_AI_RESPONSES_MODELS:}")
+    private String responsesModels = "";
 
     public OpenAiCompatibleModelService(
             AiProperties aiProperties,
@@ -230,11 +234,29 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
 
     @Override
     public String extractTextFromImage(String imageUrl, String prompt) {
+        return extractTextFromImage(imageUrl, prompt, null);
+    }
+
+    /**
+     * 图片描述允许显式指定模型；默认跟随视觉配置，模型切换无需改代码。
+     */
+    public String extractTextFromImage(String imageUrl, String prompt, String modelOverride) {
         String finalPrompt = (prompt == null || prompt.isBlank())
                 ? (promptTemplateService != null
                     ? promptTemplateService.renderOrDefault("vision_inspect", null, FALLBACK_VISION_PROMPT)
                     : FALLBACK_VISION_PROMPT)
                 : prompt.strip();
+
+        String model = firstNonBlank(modelOverride, resolveVisionModel());
+        if (useResponsesApi(model)) {
+            ObjectNode body = objectMapper.createObjectNode();
+            body.put("model", model);
+            body.set("input", buildResponsesInput(
+                    List.of(Map.of("role", "user", "content", finalPrompt)),
+                    List.of(imageUrl)
+            ));
+            return callResponsesApi(body, resolveVisionBaseUrl());
+        }
 
         ArrayNode content = objectMapper.createArrayNode();
         ObjectNode imagePart = objectMapper.createObjectNode();
@@ -257,7 +279,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         messages.add(userMessage);
 
         ObjectNode body = objectMapper.createObjectNode();
-        body.put("model", resolveVisionModel());
+        body.put("model", model);
         body.set("messages", messages);
 
         return callChatApi(body, resolveVisionBaseUrl());
@@ -266,9 +288,15 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
     // ---- Internal ----
 
     private String executeChat(String prompt, List<Map<String, String>> sourceMessages, List<String> imageUrls) {
+        String model = hasMultimodalChatTurn(imageUrls) ? resolveMultimodalChatModel() : resolveChatModel();
+        if (useResponsesApi(model)) {
+            ObjectNode body = buildResponsesBody(model, sourceMessages,
+                    hasMultimodalChatTurn(imageUrls) ? imageUrls : List.of());
+            return callResponsesApi(body, resolveChatBaseUrl());
+        }
         ArrayNode messages = buildMessages(sourceMessages, imageUrls);
         ObjectNode body = objectMapper.createObjectNode();
-        body.put("model", hasMultimodalChatTurn(imageUrls) ? resolveMultimodalChatModel() : resolveChatModel());
+        body.put("model", model);
         body.set("messages", messages);
         return callChatApi(body, resolveChatBaseUrl());
     }
@@ -295,12 +323,17 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
             boolean modelFailed = false;
             int[] lastPersistedLength = {0};
             try {
-                ArrayNode messages = buildMessages(currentContext.messages(), options.safeImageUrls());
-                ObjectNode body = objectMapper.createObjectNode();
-                body.put("model", model);
+                ObjectNode body;
+                if (useResponsesApi(model)) {
+                    body = buildResponsesBody(model, currentContext.messages(), options.safeImageUrls());
+                } else {
+                    ArrayNode messages = buildMessages(currentContext.messages(), options.safeImageUrls());
+                    body = objectMapper.createObjectNode();
+                    body.put("model", model);
+                    body.set("messages", messages);
+                }
                 body.put("stream", true);
-                body.set("messages", messages);
-                streamChatApi(baseUrl, body.toString(), chunk -> {
+                Consumer<String> chunkConsumer = chunk -> {
                     answer.append(chunk);
                     if (answer.length() - lastPersistedLength[0] >= 1000) {
                         conversationContextService.persistPartialTurn(currentContext, answer.toString(), model, true, options.retrievalResponse());
@@ -308,7 +341,12 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
                     }
                     sendEvent(emitter, currentContext.conversationId(), "message",
                             new DeltaEvent(currentContext.conversationId(), currentContext.assistantMessageId(), chunk));
-                });
+                };
+                if (useResponsesApi(model)) {
+                    streamResponsesApi(baseUrl, body.toString(), chunkConsumer);
+                } else {
+                    streamChatApi(baseUrl, body.toString(), chunkConsumer);
+                }
             } catch (BusinessException failure) {
                 modelFailed = true;
                 log.warn("OpenAI compatible stream chat failed: conversationId={}, error={}", conversationId,
@@ -643,6 +681,23 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         }
     }
 
+    private String callResponsesApi(ObjectNode body, String baseUrl) {
+        String apiKey = resolveApiKey();
+        String response = httpPost(baseUrl + "/responses", apiKey, body.toString(), false);
+        try {
+            JsonNode root = objectMapper.readTree(response);
+            String content = extractResponsesText(root);
+            if (content == null || content.isBlank()) {
+                throw new BusinessException(500, "模型未返回有效内容");
+            }
+            return content;
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BusinessException(500, "模型服务暂时不可用");
+        }
+    }
+
     void streamChatApi(String baseUrl, String bodyJson, Consumer<String> chunkConsumer) {
         String apiKey = resolveApiKey();
         AtomicBoolean emitted = new AtomicBoolean(false);
@@ -650,6 +705,28 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         for (int attempt = 0; attempt <= resolveMaxRetries(); attempt++) {
             try {
                 streamChatApiOnce(baseUrl, bodyJson, apiKey, chunk -> {
+                    emitted.set(true);
+                    chunkConsumer.accept(chunk);
+                });
+                return;
+            } catch (BusinessException exception) {
+                lastFailure = exception;
+                if (emitted.get() || attempt >= resolveMaxRetries()) {
+                    throw exception;
+                }
+                backoff(attempt);
+            }
+        }
+        throw lastFailure == null ? new BusinessException(500, "模型流式连接中断") : lastFailure;
+    }
+
+    private void streamResponsesApi(String baseUrl, String bodyJson, Consumer<String> chunkConsumer) {
+        String apiKey = resolveApiKey();
+        AtomicBoolean emitted = new AtomicBoolean(false);
+        BusinessException lastFailure = null;
+        for (int attempt = 0; attempt <= resolveMaxRetries(); attempt++) {
+            try {
+                streamResponsesApiOnce(baseUrl, bodyJson, apiKey, chunk -> {
                     emitted.set(true);
                     chunkConsumer.accept(chunk);
                 });
@@ -694,6 +771,51 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
                     if (delta == null) return;
                     String content = extractTextFromNode(delta);
                     if (content != null && !content.isEmpty()) chunkConsumer.accept(content);
+                } catch (Exception ignored) {
+                    // Ignore malformed provider chunks; the stream remains usable.
+                }
+            });
+        } catch (BusinessException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new BusinessException(500, "模型流式连接中断");
+        }
+    }
+
+    private void streamResponsesApiOnce(String baseUrl, String bodyJson, String apiKey, Consumer<String> chunkConsumer) {
+        HttpClient httpClient = newTrustAllHttpClient(30);
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + "/responses"))
+                .header("Authorization", "Bearer " + apiKey)
+                .header("Content-Type", "application/json")
+                .header("Accept", "text/event-stream")
+                .timeout(Duration.ofSeconds(resolveTimeout()))
+                .POST(HttpRequest.BodyPublishers.ofString(bodyJson, StandardCharsets.UTF_8))
+                .build();
+        try {
+            HttpResponse<java.util.stream.Stream<String>> response = httpClient.send(request,
+                    HttpResponse.BodyHandlers.ofLines());
+            if (response.statusCode() != 200) {
+                response.body().close();
+                throw new BusinessException(500, "模型 API 返回错误: " + response.statusCode());
+            }
+            response.body().forEach(line -> {
+                if (line == null || !line.startsWith("data:")) return;
+                String data = line.substring("data:".length()).trim();
+                if (data.isBlank() || "[DONE]".equals(data)) return;
+                try {
+                    JsonNode root = objectMapper.readTree(data);
+                    String type = root.path("type").asText("");
+                    if (type.contains("failed")) {
+                        String message = root.path("response").path("error").path("message").asText("");
+                        throw new BusinessException(500, message.isBlank() ? "模型流式请求失败" : message);
+                    }
+                    if ("response.output_text.delta".equals(type)) {
+                        String delta = root.path("delta").asText("");
+                        if (!delta.isEmpty()) chunkConsumer.accept(delta);
+                    }
+                } catch (BusinessException exception) {
+                    throw exception;
                 } catch (Exception ignored) {
                     // Ignore malformed provider chunks; the stream remains usable.
                 }
@@ -766,6 +888,65 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         AiProperties.Capability vision = aiProperties == null ? null : aiProperties.vision();
         String visionModel = vision == null ? null : vision.model();
         return visionModel != null && !visionModel.isBlank() ? visionModel : resolveChatModel();
+    }
+
+    private ObjectNode buildResponsesBody(
+            String model,
+            List<Map<String, String>> sourceMessages,
+            List<String> imageUrls
+    ) {
+        ObjectNode body = objectMapper.createObjectNode();
+        body.put("model", model);
+        body.set("input", buildResponsesInput(sourceMessages, imageUrls));
+        return body;
+    }
+
+    /** 将内部消息转换成 Responses API 的 input message；图片统一内联为 data URL。 */
+    private ArrayNode buildResponsesInput(
+            List<Map<String, String>> sourceMessages,
+            List<String> imageUrls
+    ) {
+        ArrayNode input = objectMapper.createArrayNode();
+        List<Map<String, String>> messages = sourceMessages == null ? List.of() : sourceMessages;
+        boolean hasImages = imageUrls != null && imageUrls.stream().anyMatch(url -> url != null && !url.isBlank());
+        int lastUserIndex = -1;
+        if (hasImages) {
+            for (int i = messages.size() - 1; i >= 0; i--) {
+                if ("user".equalsIgnoreCase(messages.get(i).getOrDefault("role", "user"))) {
+                    lastUserIndex = i;
+                    break;
+                }
+            }
+        }
+
+        for (int i = 0; i < messages.size(); i++) {
+            Map<String, String> source = messages.get(i);
+            String role = source.getOrDefault("role", "user");
+            String content = source.getOrDefault("content", "");
+            ObjectNode message = objectMapper.createObjectNode();
+            message.put("role", role);
+            if (i != lastUserIndex) {
+                message.put("content", content);
+                input.add(message);
+                continue;
+            }
+
+            ArrayNode contentParts = objectMapper.createArrayNode();
+            ObjectNode textPart = objectMapper.createObjectNode();
+            textPart.put("type", "input_text");
+            textPart.put("text", content);
+            contentParts.add(textPart);
+            for (String imageUrl : imageUrls) {
+                if (imageUrl == null || imageUrl.isBlank()) continue;
+                ObjectNode imagePart = objectMapper.createObjectNode();
+                imagePart.put("type", "input_image");
+                imagePart.put("image_url", toDataUrl(imageUrl));
+                contentParts.add(imagePart);
+            }
+            message.set("content", contentParts);
+            input.add(message);
+        }
+        return input;
     }
 
     private ArrayNode buildMessages(List<Map<String, String>> sourceMessages, List<String> imageUrls) {
@@ -860,6 +1041,47 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         if (lower.endsWith(".gif")) return "image/gif";
         if (lower.endsWith(".bmp")) return "image/bmp";
         return "image/png";
+    }
+
+    private String extractResponsesText(JsonNode root) {
+        if (root == null) return null;
+        String outputText = root.path("output_text").asText("");
+        if (!outputText.isBlank()) return outputText;
+
+        List<String> parts = new ArrayList<>();
+        JsonNode output = root.path("output");
+        if (output.isArray()) {
+            for (JsonNode item : output) {
+                String directText = item.path("text").asText("");
+                if (!directText.isBlank()) parts.add(directText);
+                JsonNode content = item.path("content");
+                if (content.isArray()) {
+                    for (JsonNode part : content) {
+                        String text = part.path("text").asText("");
+                        if (text.isBlank()) text = part.path("output_text").asText("");
+                        if (!text.isBlank()) parts.add(text);
+                    }
+                }
+            }
+        }
+        return parts.isEmpty() ? null : String.join("", parts);
+    }
+
+    private boolean useResponsesApi(String model) {
+        if (model == null || model.isBlank()) return false;
+        String configured = responsesModels == null ? "" : responsesModels;
+        for (String candidate : configured.split(",")) {
+            if (model.equalsIgnoreCase(candidate.strip())) return true;
+        }
+        return false;
+    }
+
+    private String firstNonBlank(String... values) {
+        if (values == null) return "";
+        for (String value : values) {
+            if (value != null && !value.isBlank()) return value;
+        }
+        return "";
     }
 
     private HttpClient newTrustAllHttpClient(int connectTimeoutSeconds) {

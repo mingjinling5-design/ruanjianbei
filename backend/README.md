@@ -35,7 +35,7 @@ backend/
 只维护后端容器时：
 
 ```powershell
-docker compose --env-file .\.env.local up -d --build
+docker compose --env-file .\.env up -d --build
 ```
 
 停止：
@@ -46,11 +46,13 @@ docker compose down
 
 ## 必要配置
 
-本地配置优先读取 `backend/.env.local`，不存在时回退到 `backend/.env`。
+本地 Docker 配置统一读取 `backend/.env`。如需临时覆盖，必须显式传入 `--env-file`，不会自动读取 `.env.local`。
 
 至少配置：
 
 ```env
+OPENAI_API_KEY=sk-your-openai-compatible-key
+# 若任一 provider 明确选择 qwen，再配置 DASHSCOPE_API_KEY
 DASHSCOPE_API_KEY=sk-your-dashscope-key
 AIFIX_JWT_SECRET=replace-with-a-strong-random-secret
 ```

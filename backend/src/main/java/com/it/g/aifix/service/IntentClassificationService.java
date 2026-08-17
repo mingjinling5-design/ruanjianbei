@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.it.g.aifix.config.AiProperties;
 import com.it.g.aifix.config.QwenProperties;
+import com.it.g.aifix.dto.ChatGenerationOptions;
+import com.it.g.aifix.service.model.LanguageModelService;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
@@ -86,6 +88,7 @@ public class IntentClassificationService {
 
     private final AiProperties aiProperties;
     private final QwenProperties qwenProperties;
+    private final LanguageModelService languageModelService;
     private final PromptTemplateService promptTemplateService;
     private final ObjectMapper objectMapper;
     private final boolean enabled;
@@ -99,6 +102,7 @@ public class IntentClassificationService {
     public IntentClassificationService(
             AiProperties aiProperties,
             QwenProperties qwenProperties,
+            LanguageModelService languageModelService,
             PromptTemplateService promptTemplateService,
             ObjectMapper objectMapper,
             RedisCacheService redisCacheService,
@@ -110,6 +114,7 @@ public class IntentClassificationService {
     ) {
         this.aiProperties = aiProperties;
         this.qwenProperties = qwenProperties;
+        this.languageModelService = languageModelService;
         this.promptTemplateService = promptTemplateService;
         this.objectMapper = objectMapper;
         this.enabled = enabled;
@@ -129,7 +134,7 @@ public class IntentClassificationService {
             String model,
             boolean fallbackToDeviceOnError
     ) {
-        this(aiProperties, qwenProperties, promptTemplateService, objectMapper, null,
+        this(aiProperties, qwenProperties, null, promptTemplateService, objectMapper, null,
                 enabled, model, fallbackToDeviceOnError, false, 3600L);
     }
 
@@ -201,6 +206,12 @@ public class IntentClassificationService {
                 FALLBACK_CLASSIFICATION_PROMPT.replace("{{query}}", query)
         );
 
+        // 意图分类跟随主 LanguageModelService，因而主模型切换时不会遗留一条隐蔽的 Qwen 链路。
+        // 保留旧的 Qwen 直连分支，兼容没有主模型 Bean 的单元测试及旧部署。
+        if (languageModelService != null) {
+            return parseIntent(languageModelService.chatWithoutTrace(prompt, ChatGenerationOptions.none()));
+        }
+
         ObjectNode userMessage = objectMapper.createObjectNode();
         userMessage.put("role", "user");
         userMessage.put("content", prompt);
@@ -260,6 +271,14 @@ public class IntentClassificationService {
     }
 
     private boolean hasClassifierCredentials() {
+        if (languageModelService != null) {
+            String openAiKey = aiProperties == null || aiProperties.providers() == null
+                    || aiProperties.providers().openAiCompatible() == null
+                    ? null
+                    : aiProperties.providers().openAiCompatible().apiKey();
+            String qwenKey = resolveQwenProvider() == null ? null : resolveQwenProvider().apiKey();
+            return firstNonBlank(openAiKey, qwenKey, qwenProperties == null ? null : qwenProperties.apiKey()) != null;
+        }
         return firstNonBlank(resolveQwenProvider() == null ? null : resolveQwenProvider().apiKey(),
                 qwenProperties == null ? null : qwenProperties.apiKey()) != null;
     }

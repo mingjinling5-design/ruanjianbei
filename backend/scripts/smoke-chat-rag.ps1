@@ -4,49 +4,12 @@
     [string]$Password = "123456",
     [string]$Query = "DX-2025 E03 temperature rise fan torque mark",
     [string]$DeviceModel = "DX-2025",
-    [switch]$RequireModelSuccess
+    [switch]$RequireModelSuccess,
+    [string]$EnvFile
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
-
-function Get-EnvMap {
-    param([string]$EnvFile)
-
-    $values = @{}
-    if (-not (Test-Path -LiteralPath $EnvFile)) {
-        return $values
-    }
-
-    foreach ($line in Get-Content -LiteralPath $EnvFile -Encoding UTF8) {
-        if ([string]::IsNullOrWhiteSpace($line) -or $line.TrimStart().StartsWith("#")) {
-            continue
-        }
-
-        $pair = $line.Split("=", 2)
-        if ($pair.Count -eq 2) {
-            $values[$pair[0].Trim()] = $pair[1].Trim()
-        }
-    }
-    return $values
-}
-
-function Get-ConfigValue {
-    param(
-        [hashtable]$EnvMap,
-        [string]$Name,
-        [string]$DefaultValue
-    )
-
-    $processValue = [Environment]::GetEnvironmentVariable($Name)
-    if (-not [string]::IsNullOrWhiteSpace($processValue)) {
-        return $processValue
-    }
-    if ($EnvMap.ContainsKey($Name) -and -not [string]::IsNullOrWhiteSpace($EnvMap[$Name])) {
-        return $EnvMap[$Name]
-    }
-    return $DefaultValue
-}
 
 function Assert-ApiOk {
     param(
@@ -150,18 +113,22 @@ function Invoke-Sse {
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRoot = Split-Path -Parent $scriptDir
-$envFile = Join-Path $backendRoot ".env"
-$envLocalFile = Join-Path $backendRoot ".env.local"
-$effectiveEnvFile = if (Test-Path -LiteralPath $envLocalFile) { $envLocalFile } else { $envFile }
-$envMap = Get-EnvMap -EnvFile $effectiveEnvFile
+$envConfigScript = Join-Path $scriptDir "env-config.ps1"
+if (-not (Test-Path -LiteralPath $envConfigScript)) {
+    throw "Shared environment resolver was not found: $envConfigScript"
+}
+. $envConfigScript
+$effectiveEnvFile = Resolve-AifixEnvFile -BackendRoot $backendRoot -RequestedPath $EnvFile
+$envMap = Get-AifixEnvMap -EnvFile $effectiveEnvFile
 
 if ([string]::IsNullOrWhiteSpace($BaseUrl)) {
-    $backendPort = Get-ConfigValue -EnvMap $envMap -Name "BACKEND_PORT" -DefaultValue "8080"
+    $backendPort = Get-AifixConfigValue -EnvMap $envMap -Name "BACKEND_PORT" -DefaultValue "8080"
     $BaseUrl = "http://localhost:$backendPort"
 }
 $BaseUrl = $BaseUrl.TrimEnd("/")
 
 Write-Host "Smoke target: $BaseUrl"
+Write-Host "Env file: $effectiveEnvFile"
 
 try {
     $health = Invoke-RestMethod -Uri "$BaseUrl/api/health" -Method Get -TimeoutSec 15

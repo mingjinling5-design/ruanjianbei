@@ -4,6 +4,7 @@
     [switch]$Minimal,
     [switch]$SkipVector,
     [switch]$SkipModelEndpointCheck,
+    [string]$EnvFile,
     [int]$DockerTimeoutSeconds = 240,
     [int]$ServiceTimeoutSeconds = 300
 )
@@ -18,6 +19,11 @@ $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRoot = Join-Path $repoRoot "backend"
 $frontendRoot = Join-Path $repoRoot "frontend"
 $logFile = Join-Path $repoRoot "start.last.log"
+$envConfigScript = Join-Path $backendRoot "scripts\env-config.ps1"
+if (-not (Test-Path -LiteralPath $envConfigScript)) {
+    throw "Shared environment resolver was not found: $envConfigScript"
+}
+. $envConfigScript
 
 trap {
     Write-Host ""
@@ -29,55 +35,6 @@ trap {
 }
 
 Start-Transcript -Path $logFile -Force | Out-Null
-
-function Get-EnvMap {
-    param([string]$EnvFile)
-
-    $values = @{}
-    if (-not (Test-Path -LiteralPath $EnvFile)) {
-        return $values
-    }
-
-    foreach ($line in Get-Content -LiteralPath $EnvFile -Encoding UTF8) {
-        if ([string]::IsNullOrWhiteSpace($line) -or $line.TrimStart().StartsWith("#")) {
-            continue
-        }
-
-        $pair = $line.Split("=", 2)
-        if ($pair.Count -eq 2) {
-            $values[$pair[0].Trim()] = $pair[1].Trim()
-        }
-    }
-
-    return $values
-}
-
-function Get-ConfigValue {
-    param(
-        [hashtable]$EnvMap,
-        [string]$Name,
-        [string]$DefaultValue = ""
-    )
-
-    $processValue = [Environment]::GetEnvironmentVariable($Name)
-    if (-not [string]::IsNullOrWhiteSpace($processValue)) {
-        return $processValue
-    }
-
-    if ($EnvMap.ContainsKey($Name) -and -not [string]::IsNullOrWhiteSpace($EnvMap[$Name])) {
-        return $EnvMap[$Name]
-    }
-
-    return $DefaultValue
-}
-
-function Set-ProcessEnvFromMap {
-    param([hashtable]$EnvMap)
-
-    foreach ($key in $EnvMap.Keys) {
-        [Environment]::SetEnvironmentVariable($key, [string]$EnvMap[$key], "Process")
-    }
-}
 
 function Get-MaskedValue {
     param([string]$Value)
@@ -187,8 +144,8 @@ function Ensure-ModelEndpoints {
     }
 
     # 本地后端经 frp HTTPS 模型网关访问 embedding/rerank，chat/vision 走 OpenAI 兼容云端
-    $embedUrl = Get-ConfigValue -EnvMap $EnvMap -Name "OPENAI_EMBEDDING_BASE_URL" -DefaultValue ""
-    $rerankUrl = Get-ConfigValue -EnvMap $EnvMap -Name "AIFIX_AI_RERANK_BASE_URL" -DefaultValue ""
+    $embedUrl = Get-AifixConfigValue -EnvMap $EnvMap -Name "OPENAI_EMBEDDING_BASE_URL" -DefaultValue ""
+    $rerankUrl = Get-AifixConfigValue -EnvMap $EnvMap -Name "AIFIX_AI_RERANK_BASE_URL" -DefaultValue ""
     $endpoints = @(@($embedUrl, $rerankUrl) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
 
     if ($endpoints.Count -eq 0) {
@@ -352,26 +309,26 @@ function Show-ContainerStatus {
     }
 }
 
-$envFile = Join-Path $backendRoot ".env"
-$envLocalFile = Join-Path $backendRoot ".env.local"
-$effectiveEnvFile = if (Test-Path -LiteralPath $envLocalFile) { $envLocalFile } else { $envFile }
-$envMap = Get-EnvMap -EnvFile $effectiveEnvFile
-Set-ProcessEnvFromMap -EnvMap $envMap
+$effectiveEnvFile = Resolve-AifixEnvFile -BackendRoot $backendRoot -RequestedPath $EnvFile
+$envMap = Get-AifixEnvMap -EnvFile $effectiveEnvFile
+Assert-AifixProviderConfig -EnvMap $envMap
+Set-AifixProcessEnvFromMap -EnvMap $envMap
 
-$dashscopeApiKey = Get-ConfigValue -EnvMap $envMap -Name "DASHSCOPE_API_KEY"
-$jwtSecret = Get-ConfigValue -EnvMap $envMap -Name "AIFIX_JWT_SECRET"
-$backendPort = Get-ConfigValue -EnvMap $envMap -Name "BACKEND_PORT" -DefaultValue "8080"
-$frontendPort = Get-ConfigValue -EnvMap $envMap -Name "FRONTEND_PORT" -DefaultValue "5173"
-$mysqlPort = Get-ConfigValue -EnvMap $envMap -Name "MYSQL_PORT" -DefaultValue "3306"
-$redisPort = Get-ConfigValue -EnvMap $envMap -Name "REDIS_PORT" -DefaultValue "6379"
-$mysqlDatabase = Get-ConfigValue -EnvMap $envMap -Name "MYSQL_DATABASE" -DefaultValue "aifix"
-$mysqlUser = Get-ConfigValue -EnvMap $envMap -Name "MYSQL_USER" -DefaultValue "aifix"
+$dashscopeApiKey = Get-AifixConfigValue -EnvMap $envMap -Name "DASHSCOPE_API_KEY"
+$jwtSecret = Get-AifixConfigValue -EnvMap $envMap -Name "AIFIX_JWT_SECRET"
+$backendPort = Get-AifixConfigValue -EnvMap $envMap -Name "BACKEND_PORT" -DefaultValue "8080"
+$frontendPort = Get-AifixConfigValue -EnvMap $envMap -Name "FRONTEND_PORT" -DefaultValue "5173"
+$mysqlPort = Get-AifixConfigValue -EnvMap $envMap -Name "MYSQL_PORT" -DefaultValue "3306"
+$redisPort = Get-AifixConfigValue -EnvMap $envMap -Name "REDIS_PORT" -DefaultValue "6379"
+$mysqlDatabase = Get-AifixConfigValue -EnvMap $envMap -Name "MYSQL_DATABASE" -DefaultValue "aifix"
+$mysqlUser = Get-AifixConfigValue -EnvMap $envMap -Name "MYSQL_USER" -DefaultValue "aifix"
 
 Write-Host ""
 Write-Host "Aifix project startup" -ForegroundColor Cyan
 Write-Host ("Repo root: {0}" -f $repoRoot)
 Write-Host ("Backend env file: {0}" -f $effectiveEnvFile)
 Write-Host ("Mode: {0}" -f $(if ($Minimal) { "minimal" } else { "full" }))
+Write-Host ("AI providers: {0}" -f (Get-AifixProviderSummary -EnvMap $envMap))
 Write-Host ""
 Write-Host "Config summary"
 Write-Host ("- DASHSCOPE_API_KEY: {0}" -f (Get-MaskedValue -Value $dashscopeApiKey))
@@ -391,10 +348,7 @@ if (-not (Test-Path -LiteralPath $frontendRoot)) {
     throw "Frontend directory was not found: $frontendRoot"
 }
 if (-not (Test-Path -LiteralPath $effectiveEnvFile)) {
-    throw "Missing backend env file. Create backend/.env.local first."
-}
-if ([string]::IsNullOrWhiteSpace($dashscopeApiKey)) {
-    throw "Missing DASHSCOPE_API_KEY in backend/.env.local or process environment."
+    throw "Missing canonical backend env file. Create backend/.env from backend/.env.example first."
 }
 if ([string]::IsNullOrWhiteSpace($jwtSecret) -or $jwtSecret -eq "please-change-this-jwt-secret") {
     Write-Warning "AIFIX_JWT_SECRET is blank or still using the default placeholder. Local startup can continue, but change it before real deployment."

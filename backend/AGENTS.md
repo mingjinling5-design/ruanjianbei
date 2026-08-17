@@ -2,6 +2,12 @@
 
 > **AI 须知**：这是你在这个项目中的动态记忆库。每次你犯了错被人类开发者纠正，或者人类开发者确立了新的微观契约（如某个特殊的字段命名规则），你**必须自动**更新这个文档。在编写新代码前，请务必先查阅此文档。
 
+## 当前配置契约（2026-08-17）
+
+- 本地 Windows/Docker 统一使用 `backend/.env`；启动、停止、smoke/回归脚本和 Compose 都不会自动读取 `.env.local`。
+- 如需临时测试另一套配置，必须显式传入 `-EnvFile` 或 `docker compose --env-file`；`.env.local`、`.env.bak-*` 仅作为迁移/历史备份，不是运行时配置。
+- Compose 的 AI provider 选择项必须显式写入环境文件，缺少时直接失败，不再静默回退到 Qwen。
+
 ## 🔴 核心避坑指南 (Lessons Learned)
 - [2026-08-16] **Agent 生命周期与可视化契约**：`POST /api/agent/runs/{runId}/cancel` 幂等置 CANCELLED 终态；`GET /api/agent/runs/active?workOrderId=` 查询当前用户该工单进行中的 run（重进详情页恢复订阅用）。前端离开详情页**不取消后端 run**（只断订阅），runId 持久化到 `localStorage['aifix.active-run.<workOrderId>']`，重进时 `resumeAgentRun(runId)` 按 output.draftMode 复用 `handleSopRunDone/handleDisposalRunDone/handleMaintenanceRunDone` 恢复动画与结果；显式「取消」才调 cancel 端点。Chat 采纳改为 SSE 流式（DRAFT_DISPOSAL），对话框内展示阶段点（准备上下文→检索知识→生成草案→风险检查→等待人工确认）；**Chat 镜像卡展示所有工单的 Agent 状态，不按当前绑定工单过滤**（Agent 运行不一定属于当前对话上下文/设备），卡面通过 workOrderId 标注归属。LOTO/知识/流水从右侧抽屉改为**居中悬浮卡片**（`.wo-drawer-panel`：`min(620px,92vw)` 居中 modal，嵌入工作台时不挤压 iframe 内容）。
 - [2026-08-16] **处置草案与维修历史归档契约（V53 迁移）**：处置草案统一为真实 AgentRun（DRAFT_DISPOSAL），响应与事件带 `draftId`（`draft-<runId>`），Chat 与详情页用同一 draftId 追踪同一份草案。`ai-adopt` 返回 `{draft, raw, runId, draftId, workOrderId, conversationId, status, outputSummary, errorMessage}`。详情页「AI 生成处置草案」应用后**只回填处置表单**（rootCauseNarrative/repairActionNarrative/repairResult/verificationResult/confirmedBy 写入 `work_order` 新列，空值回退旧字段 manualFaultCause/record/finalResult），用户需再点「保存处置记录」；Chat 只能生成/发送草案，不能覆盖详情页或提交工单。维修历史 `saveMaintenanceEvent` 的 `submitForConfirmation` **默认 0**（不再自动把工单置为待确认），只有显式「确认归档并提交验收」才流转；`maintenance_events` 新增 `root_cause_code/repair_action_code/spare_parts/cost/requires_followup`，同一工单 UPSERT 不重复创建。MTTR=repair_started_at→repair_completed_at、停机=downtime_started_at→restored_at、MTBF=事件恢复时间间隔、重复故障率=标准字段统计，全部系统计算并标记，不允许 AI 文本覆盖；detail 的 maintenanceEvent 携带 `sourceWorkOrderNo/sourceDeviceName/sourceRecord/sourceFinalResult`（来源工单与原始处置记录）。
@@ -57,7 +63,7 @@
 ## 🟡 当前上下文与微观契约 (Current Context)
 - **前后端联调状态**：当前真实可联调 API 文档已输出，联调以 `doc/ai_core_api_contract.md` 和 `doc/multimodal_rag_api.md` 为准，不再使用旧 API First 草案路径。
 - **前端改动纪律**：联调阶段修改前端时，只允许调整请求库（axios/fetch）、环境变量和 API 挂载逻辑，严禁修改任何 Vue/React 组件的 UI、样式（CSS/Tailwind/布局）和 DOM 结构。
-- **最小系统启动约定**：最小联调系统统一从仓库根目录执行 `.\start-minimal.ps1`；后端必须通过 Docker Compose 启动，真实模型联调前必须通过 `backend/.env.local` 或进程环境变量提供 `DASHSCOPE_API_KEY`。
+- **最小系统启动约定**：最小联调系统统一从仓库根目录执行 `.\start-minimal.ps1`；后端必须通过 Docker Compose 启动，真实模型联调前必须通过 `canonical backend/.env` 或显式进程环境变量提供 `DASHSCOPE_API_KEY`。
 - **AI 反馈分类契约**：`/api/ai/feedback` 新增 `feedbackType`、`severity`、`tags`、`expectedSources` 可选字段；旧请求不传时必须默认 `OTHER`、`MEDIUM`、空数组，数据库字段为 `feedback_type`、`severity`、`tags_json`、`expected_sources_json`。
 - **质量回归阈值契约**：评测 run 级别统计统一输出 `total`、`passed`、`failed`、`pass_rate`、`status`；阈值通过脚本参数 `-MinPassRate` 或环境变量 `MIN_PASS_RATE` 配置，低于阈值时脚本必须非 0 退出。
 - **索引任务告警契约**：`vector_index_tasks` 失败达到 `max_retry` 时只落库 `task_alerts`，暂不接邮件/Webhook；同一任务同一 `alert_type` 必须去重，错误信息写入任务和告警前必须脱敏截断，告警失败不能影响任务主流程。
@@ -102,7 +108,7 @@
 2. **备用：SSH 隧道（***REMOVED***）**：`milvus-loongarch/scripts/start-tunnel-windows.ps1`
    - `ssh -N -L 28080:127.0.0.1:18080 -L 18081:127.0.0.1:18081 -p ***REMOVED*** root@***REMOVED***`（可加 `-L 19530:127.0.0.1:19530` 连 Milvus）
    - 仅当网关不可达时作 fallback；`start.ps1` 的 `Ensure-ModelEndpoints` 自动检测（`-SkipTunnel` 跳过）。
-3. 本地 `.env.local` 以仓库实际为准：chat/vision 走 openai-compatible `https://opencode.ai/zen/go/v1`（deepseek-v4-flash / mimo-v2.5）；embedding/视觉走网关；OCR 本地 baidu。**不要写死 `127.0.0.1:28080` / `127.0.0.1:18081` 等旧端点。**
+3. 本地 `backend/.env` 以仓库实际为准：chat/vision 走 openai-compatible `https://opencode.ai/zen/go/v1`；embedding/视觉走网关；OCR 按 env 中明确的 provider 配置。**不要写死 `127.0.0.1:28080` / `127.0.0.1:18081` 等旧端点。**
 4. 生产（龙芯 `/opt/aifix/shared/aifix.env`）仍本机直连 `18080/18081/18082`，与本地网关不同，不要混用、不要改动生产配置。
 
 ### Milvus 是必需环境，不是可降级项

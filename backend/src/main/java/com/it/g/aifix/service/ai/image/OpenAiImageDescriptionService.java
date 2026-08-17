@@ -26,13 +26,16 @@ public class OpenAiImageDescriptionService implements ImageDescriptionService {
 
     private final OpenAiCompatibleModelService openAiCompatibleModelService;
     private final PromptTemplateService promptTemplateService;
+    private final String model;
 
     public OpenAiImageDescriptionService(
             OpenAiCompatibleModelService openAiCompatibleModelService,
-            PromptTemplateService promptTemplateService
+            PromptTemplateService promptTemplateService,
+            String model
     ) {
         this.openAiCompatibleModelService = openAiCompatibleModelService;
         this.promptTemplateService = promptTemplateService;
+        this.model = model;
     }
 
     @Override
@@ -40,7 +43,7 @@ public class OpenAiImageDescriptionService implements ImageDescriptionService {
         String finalPrompt = prompt == null || prompt.isBlank()
                 ? resolveImageDescriptionPrompt()
                 : prompt.strip();
-        return openAiCompatibleModelService.extractTextFromImage(imageUrl, finalPrompt);
+        return openAiCompatibleModelService.extractTextFromImage(imageUrl, finalPrompt, model);
     }
 
     private String resolveImageDescriptionPrompt() {

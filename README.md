@@ -21,11 +21,19 @@ ruanjianbei/
 
 - Docker Desktop
 - Docker Compose V2
-- `backend/.env.local`
+- `backend/.env`
+
+首次启动：
+
+```powershell
+Copy-Item backend/.env.example backend/.env
+```
 
 至少配置：
 
 ```env
+OPENAI_API_KEY=sk-your-openai-compatible-key
+# 若任一 provider 明确选择 qwen，再配置 DASHSCOPE_API_KEY
 DASHSCOPE_API_KEY=sk-your-dashscope-key
 AIFIX_JWT_SECRET=replace-with-a-strong-random-secret
 ```
@@ -85,7 +93,13 @@ npm run dev
 
 ### 缺少 DashScope Key
 
-在 `backend/.env.local` 中配置：
+先复制模板并在 `backend/.env` 中配置：
+
+```powershell
+Copy-Item backend/.env.example backend/.env
+```
+
+至少配置：
 
 ```env
 DASHSCOPE_API_KEY=sk-your-dashscope-key
@@ -93,7 +107,7 @@ DASHSCOPE_API_KEY=sk-your-dashscope-key
 
 ### 端口占用
 
-在 `backend/.env.local` 中修改：
+在 `backend/.env` 中修改：
 
 ```env
 BACKEND_PORT=8080

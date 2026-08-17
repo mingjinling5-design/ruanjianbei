@@ -16,7 +16,7 @@
 
 | 参数 | 说明 |
 | --- | --- |
-| `-BaseUrl` | 后端地址，默认从 `.env.local` / `.env` 的 `BACKEND_PORT` 推导 |
+| `-BaseUrl` | 后端地址，默认从 canonical `backend/.env` 的 `BACKEND_PORT` 推导 |
 | `-OutputDir` | 报告目录，默认 `backend/quality-reports` |
 | `-CasesFile` | 本地评测用例文件，默认 `scripts/eval_cases.sample.json` |
 | `-Username` / `-Password` | 登录账号，默认 `admin / 123456` |
@@ -44,11 +44,11 @@ MILVUS_IMAGE_COLLECTION=aifix_knowledge_images_local_hash_v1_1024
 - `local` rerank 使用确定性词法重排，不调用 DashScope `text-rerank`。
 - 本地哈希向量不得与云 embedding 向量混入同一个 Milvus collection，因此 collection 名包含 `local_hash_v1` 版本标识。
 
-若 `.env.local` 配置了远程 `MILVUS_URI`，它会覆盖 Docker 内的本地 Milvus。竞赛离线回归可在当前 PowerShell 进程临时指定：
+本地回归统一读取 `backend/.env`。如需临时覆盖 Milvus，必须显式传入环境文件：
 
 ```powershell
 $env:MILVUS_URI = "http://milvus:19530"
-docker compose --env-file .env.local --profile vector up -d --build backend
+docker compose --env-file .env --profile vector up -d --build backend
 ```
 
 该方式不修改密钥文件，关闭当前终端后即可恢复。不要把真实 Milvus token 写入文档或提交到仓库。

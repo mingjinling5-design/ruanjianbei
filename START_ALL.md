@@ -18,6 +18,7 @@
 .\start.ps1 -NoDockerAutoStart    # 不自动拉起 Docker Desktop
 .\start.ps1 -SkipVector           # 跳过 etcd/minio/milvus（已运行时用）
 .\start.ps1 -SkipModelEndpointCheck           # 跳过模型端点连通性检查（旧开关，保留兼容）
+.\start.ps1 -EnvFile backend\.env.temp        # 仅在明确需要临时覆盖时使用
 .\start.ps1 -DockerTimeoutSeconds 300 -ServiceTimeoutSeconds 300
 ```
 
@@ -53,7 +54,7 @@ Windows 本地后端通过 `https://***REMOVED***:31780` 访问网关（`OPENAI_
 
 ## 配置
 
-- 本地环境变量：`backend/.env.local`（存在时优先）或 `backend/.env`，模板见 `backend/.env.example`
+- 本地环境变量：统一使用 `backend/.env`，模板见 `backend/.env.example`；`.env.local` 不会被自动读取
 - 模型调用约定：Windows 本地不跑模型，embedding/rerank/视觉经 `https://***REMOVED***:31780` 访问，chat/vision 经 `https://opencode.ai/zen/go/v1` 访问；生产龙芯仍按 `/opt/aifix/shared/aifix.env` 直连本机模型端口
 - 端口：BACKEND_PORT（默认 8080）、FRONTEND_PORT（默认 5173）、MYSQL_PORT（默认 3306）、REDIS_PORT（默认 6379）
 

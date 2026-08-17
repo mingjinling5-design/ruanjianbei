@@ -146,7 +146,15 @@ public class AiCapabilityConfig {
                 "qwen"
         );
         if (isOpenAiCompatible(provider)) {
-            return new OpenAiImageDescriptionService(openAiCompatibleModelService, promptTemplateService);
+            return new OpenAiImageDescriptionService(
+                    openAiCompatibleModelService,
+                    promptTemplateService,
+                    firstNonBlank(
+                            model(aiProperties.imageDescription()),
+                            model(aiProperties.vision()),
+                            model(aiProperties.chat())
+                    )
+            );
         }
         if (isQwenEnabled(aiProperties, aiProperties.imageDescription(), qwenProperties)) {
             return new QwenImageDescriptionService(qwenModelService, firstNonBlank(model(aiProperties.imageDescription()), qwenProperties.visionModel()), promptTemplateService);

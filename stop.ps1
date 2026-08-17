@@ -1,36 +1,24 @@
-﻿Set-StrictMode -Version Latest
+﻿param(
+    [string]$EnvFile
+)
+
+Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-# 复用原脚本的路径/环境文件逻辑（保证定位准确）
-function Get-EnvMap {
-    param([string]$EnvFile)
-    $values = @{}
-    if (-not (Test-Path -LiteralPath $EnvFile)) {
-        return $values
-    }
-    foreach ($line in Get-Content -LiteralPath $EnvFile -Encoding UTF8) {
-        if ([string]::IsNullOrWhiteSpace($line) -or $line.TrimStart().StartsWith("#")) {
-            continue
-        }
-        $pair = $line.Split("=", 2)
-        if ($pair.Count -eq 2) {
-            $values[$pair[0].Trim()] = $pair[1].Trim()
-        }
-    }
-    return $values
-}
-
-# 1. 定位项目路径和环境配置（和启动/重启脚本完全一致）
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRoot = Join-Path $repoRoot "backend"
-$envFile = Join-Path $backendRoot ".env"
-$envLocalFile = Join-Path $backendRoot ".env.local"
-$effectiveEnvFile = if (Test-Path -LiteralPath $envLocalFile) { $envLocalFile } else { $envFile }
-$envMap = Get-EnvMap -EnvFile $effectiveEnvFile
+$envConfigScript = Join-Path $backendRoot "scripts\env-config.ps1"
+if (-not (Test-Path -LiteralPath $envConfigScript)) {
+    throw "Shared environment resolver was not found: $envConfigScript"
+}
+. $envConfigScript
 
-# 2. 关闭确认（防止误操作）
+# 本地/Docker 统一使用 backend/.env
+$effectiveEnvFile = Resolve-AifixEnvFile -BackendRoot $backendRoot -RequestedPath $EnvFile
+
 Write-Host "=== 一键关闭前后端服务 ===" -ForegroundColor Cyan
 Write-Host "项目根目录: $repoRoot"
+Write-Host "Backend env file: $effectiveEnvFile"
 Write-Host "此操作会停止并关闭所有前端、后端Docker容器" -ForegroundColor Yellow
 Write-Host ""
 $confirmation = Read-Host "请输入 YES 确认关闭服务"
@@ -40,7 +28,6 @@ if ($confirmation -ne "YES") {
     exit 0
 }
 
-# 3. 核心：停止所有服务
 Write-Host ""
 Write-Host "🔴 正在停止所有服务..." -ForegroundColor Red
 Push-Location $backendRoot

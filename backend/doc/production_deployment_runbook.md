@@ -19,7 +19,7 @@
 | Java | 17（生产 jar） | 麒麟 JDK17 |
 | Nginx | 前端静态资源与反向代理 | 目标机 |
 
-- 本地 Docker 开发版：`docker compose --env-file .env.local --profile vector up -d` 会拉起 Milvus/etcd/minio + MySQL/Redis/后端/前端，缺少任一组件都会导致功能不可用。
+- 本地 Docker 开发版：`docker compose --env-file .env --profile vector up -d` 会拉起 Milvus/etcd/minio + MySQL/Redis/后端/前端，缺少任一组件都会导致功能不可用；`.env.local` 不会被自动读取。
 - 模型网关/自签证书：本地经 `https://***REMOVED***:31780`（frp 网关）访问模型，该地址为**自签 HTTPS 证书**；**Java HttpClient 必须 trust-all**（`OpenAiCompatibleModelService`/`LocalHttpRerankService` 已支持），**任何新增的 HTTP 客户端（rerank/OCR/视觉/embedding 等）也要同样处理**，否则会报证书校验失败。生产龙芯本机直连（127.0.0.1:18080/18081/18082）不受影响。
 - 生产环境启动前必须确认：`uname -m` 为 loongarch64、Milvus/MySQL/Redis 可达、模型端点可达、`MILVUS_URI`/`MILVUS_TOKEN` 已配置（prod 强校验）。
 - 若 Milvus 未部署：**先补齐再启动**（龙芯 `start-all-loongarch.sh`；本地 vector profile），不要修改代码去“绕过”或“降级”。
@@ -180,10 +180,10 @@ server {
 | `MILVUS_AUTO_CREATE_COLLECTION` | `true` | 启动时自动确保集合存在 |
 | `AIFIX_DEMO_DATA_ENABLED` | `false` | 生产必须为 `false` |
 | `AIFIX_DEV_AUTH_ENABLED` | `false` | 生产必须为 `false` |
-| `AIFIX_AI_DEFAULT_PROVIDER` | `qwen` | 默认 AI provider，可按能力单独覆盖 |
-| `AIFIX_AI_CHAT_PROVIDER` | `${AIFIX_AI_DEFAULT_PROVIDER}` | 聊天模型 provider，当前有效值为 `qwen` 或 `openai-compatible`（兼容旧值 `mimo`） |
-| `AIFIX_AI_EMBEDDING_PROVIDER` | `${AIFIX_AI_DEFAULT_PROVIDER}` | 向量模型 provider，当前有效值为 `qwen` 或 `openai-compatible`（兼容旧值 `mimo`），生产检索通常为 `qwen` |
-| `AIFIX_AI_RERANK_PROVIDER` | `${AIFIX_AI_DEFAULT_PROVIDER}` | rerank provider，支持 `qwen` 或 `none` |
+| `AIFIX_AI_DEFAULT_PROVIDER` | 必须显式设置 | 默认 AI provider；禁止依赖隐式 Qwen 回退 |
+| `AIFIX_AI_CHAT_PROVIDER` | 必须显式设置 | 聊天模型 provider，当前有效值为 `qwen` 或 `openai-compatible`（兼容旧值 `mimo`） |
+| `AIFIX_AI_EMBEDDING_PROVIDER` | 必须显式设置 | 向量模型 provider，当前有效值为 `qwen`、`openai-compatible`、`local` 或 `local-hash` |
+| `AIFIX_AI_RERANK_PROVIDER` | 必须显式设置 | rerank provider，支持 `qwen`、`local`、`local-http` 或 `none` |
 | `QWEN_EMBEDDING_MODEL` | `text-embedding-v4` | 文本向量模型 |
 | `QWEN_EMBEDDING_DIMENSIONS` | `1024` | 向量维度 |
 | `QWEN_RERANK_MODEL` | `qwen3-rerank` | rerank 模型 |
@@ -191,14 +191,18 @@ server {
 | `OPENAI_MODEL` | `deepseek-v4-flash` | OpenAI-compatible 聊天模型名 |
 | `OPENAI_API_KEY` | 空 | OpenAI-compatible 服务 API Key |
 | `OPENAI_TIMEOUT_SECONDS` | `120` | OpenAI-compatible 服务超时（秒） |
-| `AIFIX_AI_OCR_PROVIDER` | `baidu` | OCR 服务商 |
+| `AIFIX_AI_VISION_PROVIDER` | 必须显式设置 | 视觉模型 provider |
+| `AIFIX_AI_IMAGE_DESCRIPTION_PROVIDER` | 必须显式设置 | 图片描述 provider |
+| `AIFIX_AI_IMAGE_EDIT_PROVIDER` | 必须显式设置 | 图片编辑 provider |
+| `AIFIX_AI_VISUAL_EMBEDDING_PROVIDER` | 必须显式设置 | 视觉向量 provider；不启用时显式设置为 `none` |
+| `AIFIX_AI_OCR_PROVIDER` | 必须显式设置 | OCR 服务商 |
 | `BAIDU_OCR_API_KEY` | 空 | 百度 OCR API Key |
 | `BAIDU_OCR_SECRET_KEY` | 空 | 百度 OCR Secret Key |
 | `OCR_SPACE_API_KEY` | 空 | OCR.space 备用 Key |
 | `REDIS_HOST` | `localhost` | Redis 地址 |
 | `REDIS_PORT` | `6379` | Redis 端口 |
 
-当前 `AiCapabilityConfig` 对 chat、embedding、vision 仅特判 `mimo`，其他 provider 值会回落到 Qwen 实现；生产环境不要把这些能力配置为 `none`。`none` 当前主要用于 rerank no-op、OCR no-op 或图片描述跳过外部调用。
+生产配置必须为每项 AI 能力显式设置 provider；Compose 和启动校验会在 provider 缺失时直接失败，不再依赖 Qwen 回退。`none` 仅在对应能力明确允许禁用时使用。
 
 ### 4.3 配置方式示例
 
@@ -218,6 +222,16 @@ AIFIX_DEMO_DATA_ENABLED=false
 AIFIX_DEV_AUTH_ENABLED=false
 AIFIX_API_DOCS_ENABLED=false
 AIFIX_CORS_ALLOWED_ORIGINS=https://your-frontend.example.com
+AIFIX_AI_DEFAULT_PROVIDER=qwen
+AIFIX_AI_CHAT_PROVIDER=qwen
+AIFIX_AI_EMBEDDING_PROVIDER=qwen
+AIFIX_AI_VISION_PROVIDER=qwen
+AIFIX_AI_OCR_PROVIDER=baidu
+AIFIX_AI_OCR_FALLBACK_PROVIDER=ocrspace
+AIFIX_AI_IMAGE_DESCRIPTION_PROVIDER=qwen
+AIFIX_AI_IMAGE_EDIT_PROVIDER=qwen
+AIFIX_AI_RERANK_PROVIDER=none
+AIFIX_AI_VISUAL_EMBEDDING_PROVIDER=none
 ```
 
 Docker Compose production deployments must include the hardened override so

@@ -196,13 +196,13 @@ Agent 主要用于智能开单草稿：
 
 ```powershell
 cd backend
-docker compose --env-file .\.env.local up -d --build
+docker compose --env-file .\.env up -d --build
 ```
 
 如需本地 Milvus/etcd/minio：
 
 ```powershell
-docker compose --env-file .\.env.local --profile vector up -d
+docker compose --env-file .\.env --profile vector up -d
 ```
 
 ### 生产

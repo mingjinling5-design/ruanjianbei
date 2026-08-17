@@ -52,7 +52,8 @@ param(
     [string]$Password = "123456",
     [double]$MinPassRate = 0.8,
     [switch]$RequireModelSuccess,
-    [int]$MaxIndexWaitSec = 120
+    [int]$MaxIndexWaitSec = 120,
+    [string]$EnvFile
 )
 
 Set-StrictMode -Version Latest
@@ -124,27 +125,7 @@ function Get-ArrayCount {
     return @($Value).Count
 }
 
-# ── env resolution (matches smoke-chat-rag.ps1 / verify-prod.ps1) ───────────
-
-function Get-EnvMap {
-    param([string]$EnvFile)
-    $values = @{}
-    if (-not (Test-Path -LiteralPath $EnvFile)) { return $values }
-    foreach ($line in Get-Content -LiteralPath $EnvFile -Encoding UTF8) {
-        if ([string]::IsNullOrWhiteSpace($line) -or $line.TrimStart().StartsWith("#")) { continue }
-        $pair = $line.Split("=", 2)
-        if ($pair.Count -eq 2) { $values[$pair[0].Trim()] = $pair[1].Trim() }
-    }
-    return $values
-}
-
-function Get-ConfigValue {
-    param([hashtable]$EnvMap, [string]$Name, [string]$DefaultValue)
-    $processValue = [Environment]::GetEnvironmentVariable($Name)
-    if (-not [string]::IsNullOrWhiteSpace($processValue)) { return $processValue }
-    if ($EnvMap.ContainsKey($Name) -and -not [string]::IsNullOrWhiteSpace($EnvMap[$Name])) { return $EnvMap[$Name] }
-    return $DefaultValue
-}
+# ── env resolution (shared with smoke and quality scripts) ───────────────────
 
 # ── summary ──────────────────────────────────────────────────────────────────
 
@@ -202,13 +183,16 @@ function Write-Summary {
 
 $scriptDir     = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRoot   = Split-Path -Parent $scriptDir
-$envFile       = Join-Path $backendRoot ".env"
-$envLocalFile  = Join-Path $backendRoot ".env.local"
-$effectiveEnvFile = if (Test-Path -LiteralPath $envLocalFile) { $envLocalFile } else { $envFile }
-$envMap        = Get-EnvMap -EnvFile $effectiveEnvFile
+$envConfigScript = Join-Path $scriptDir "env-config.ps1"
+if (-not (Test-Path -LiteralPath $envConfigScript)) {
+    throw "Shared environment resolver was not found: $envConfigScript"
+}
+. $envConfigScript
+$effectiveEnvFile = Resolve-AifixEnvFile -BackendRoot $backendRoot -RequestedPath $EnvFile
+$envMap        = Get-AifixEnvMap -EnvFile $effectiveEnvFile
 
 if ([string]::IsNullOrWhiteSpace($BaseUrl)) {
-    $backendPort = Get-ConfigValue -EnvMap $envMap -Name "BACKEND_PORT" -DefaultValue "8080"
+    $backendPort = Get-AifixConfigValue -EnvMap $envMap -Name "BACKEND_PORT" -DefaultValue "8080"
     $BaseUrl = "http://localhost:$backendPort"
 }
 $BaseUrl = $BaseUrl.TrimEnd("/")
@@ -216,6 +200,7 @@ $BaseUrl = $BaseUrl.TrimEnd("/")
 Write-Host "========================================"
 Write-Host " E2E Smoke Test (P0-7)"
 Write-Host " Target:            $BaseUrl"
+Write-Host " EnvFile:           $effectiveEnvFile"
 Write-Host " MinPassRate:       $MinPassRate"
 Write-Host " RequireModel:      $RequireModelSuccess"
 Write-Host " MaxIndexWait:      ${MaxIndexWaitSec}s"
@@ -595,6 +580,7 @@ DX-2025 控制柜维护手册
             Username = $Username
             Password = $Password
             FailOnRegression = $true
+            EnvFile = $effectiveEnvFile
         }
         if ($RequireModelSuccess) {
             $regressionArgs.AllowExternalProviders = $true

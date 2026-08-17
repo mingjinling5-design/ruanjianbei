@@ -222,6 +222,9 @@ public class RagOrchestratorService {
         long startedNanos = System.nanoTime();
         List<String> safeImageUrls = sanitizeImageUrls(imageUrls);
         String imageInsight = extractImageInsights(safeImageUrls);
+        List<String> modelImageUrls = safeImageUrls.stream()
+                .map(this::resolveAccessibleImageUrl)
+                .toList();
         DeviceContext deviceContext = resolveDeviceContext(deviceId);
         WorkOrderContext workOrderContext = resolveWorkOrderContext(workOrderId);
 
@@ -240,7 +243,7 @@ public class RagOrchestratorService {
             return withHeartbeat(languageModelService.streamChat(
                     conversationId,
                     query,
-                    new ChatGenerationOptions(simplePrompt, List.of(), null, safeImageUrls, intent.name())
+                    new ChatGenerationOptions(simplePrompt, List.of(), null, modelImageUrls, intent.name())
             ));
         }
         if (intent == IntentClassificationService.Intent.IRRELEVANT) {
@@ -250,7 +253,7 @@ public class RagOrchestratorService {
             return withHeartbeat(languageModelService.streamChat(
                     conversationId,
                     query,
-                    new ChatGenerationOptions(irrelevantPrompt, List.of(), null, safeImageUrls, intent.name())
+                    new ChatGenerationOptions(irrelevantPrompt, List.of(), null, modelImageUrls, intent.name())
             ));
         }
         if (Boolean.FALSE.equals(useKnowledge)) {
@@ -260,7 +263,7 @@ public class RagOrchestratorService {
             return withHeartbeat(languageModelService.streamChat(
                     conversationId,
                     query,
-                    new ChatGenerationOptions(directPrompt, List.of(), null, safeImageUrls, intent.name())
+                    new ChatGenerationOptions(directPrompt, List.of(), null, modelImageUrls, intent.name())
             ));
         }
 
@@ -281,7 +284,7 @@ public class RagOrchestratorService {
         return withHeartbeat(languageModelService.streamChat(
                 conversationId,
                 query,
-                new ChatGenerationOptions(modelPrompt, retrieval.imageEvidences(), retrieval, safeImageUrls, intent.name())
+                new ChatGenerationOptions(modelPrompt, retrieval.imageEvidences(), retrieval, modelImageUrls, intent.name())
         ));
     }
 
@@ -302,6 +305,9 @@ public class RagOrchestratorService {
         long startedNanos = System.nanoTime();
         List<String> safeImageUrls = sanitizeImageUrls(imageUrls);
         String imageInsight = extractImageInsights(safeImageUrls);
+        List<String> modelImageUrls = safeImageUrls.stream()
+                .map(this::resolveAccessibleImageUrl)
+                .toList();
         DeviceContext deviceContext = resolveDeviceContext(deviceId);
         WorkOrderContext workOrderContext = resolveWorkOrderContext(workOrderId);
 
@@ -318,7 +324,7 @@ public class RagOrchestratorService {
             String answer = languageModelService.chat(
                     conversationId,
                     query,
-                    new ChatGenerationOptions(simplePrompt, List.of(), null, safeImageUrls, intent.name())
+                    new ChatGenerationOptions(simplePrompt, List.of(), null, modelImageUrls, intent.name())
             );
             logTurn("sync-complete", conversationId, intent, false, startedNanos);
             return new RagChatResult(answer, List.of(), null);
@@ -329,7 +335,7 @@ public class RagOrchestratorService {
             String answer = languageModelService.chat(
                     conversationId,
                     query,
-                    new ChatGenerationOptions(irrelevantPrompt, List.of(), null, safeImageUrls, intent.name())
+                    new ChatGenerationOptions(irrelevantPrompt, List.of(), null, modelImageUrls, intent.name())
             );
             logTurn("sync-complete", conversationId, intent, false, startedNanos);
             return new RagChatResult(answer, List.of(), null);
@@ -340,7 +346,7 @@ public class RagOrchestratorService {
             String answer = languageModelService.chat(
                     conversationId,
                     query,
-                    new ChatGenerationOptions(directPrompt, List.of(), null, safeImageUrls, intent.name())
+                    new ChatGenerationOptions(directPrompt, List.of(), null, modelImageUrls, intent.name())
             );
             logTurn("sync-complete", conversationId, intent, false, startedNanos);
             return new RagChatResult(answer, List.of(), null);
@@ -362,7 +368,7 @@ public class RagOrchestratorService {
         String answer = languageModelService.chat(
                 conversationId,
                 query,
-                new ChatGenerationOptions(modelPrompt, retrieval.imageEvidences(), retrieval, safeImageUrls, intent.name())
+                new ChatGenerationOptions(modelPrompt, retrieval.imageEvidences(), retrieval, modelImageUrls, intent.name())
         );
         logTurn("sync-complete", conversationId, intent, true, startedNanos);
         return new RagChatResult(answer, retrieval.imageEvidences(), retrieval);
@@ -427,7 +433,11 @@ public class RagOrchestratorService {
         try {
             URI uri = new URI(imageUrl);
             if (uri.isAbsolute()) {
-                path = uri.getPath();
+                String uriPath = uri.getPath();
+                // data: URL 没有传统 path；保留原始内容，交给模型适配器继续处理。
+                if (uriPath != null && !uriPath.isBlank()) {
+                    path = uriPath;
+                }
             }
         } catch (Exception ignored) {
             // 非 URL 形式（data:/相对路径）按原样处理。

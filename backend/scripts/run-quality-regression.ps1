@@ -7,41 +7,12 @@ param(
     [string]$CasesFile,
     [double]$MinPassRate = -1,
     [switch]$AllowExternalProviders,
-    [switch]$SkipPersist
+    [switch]$SkipPersist,
+    [string]$EnvFile
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
-
-function Get-EnvMap {
-    param([string]$EnvFile)
-    $values = @{}
-    if (-not (Test-Path -LiteralPath $EnvFile)) {
-        return $values
-    }
-    foreach ($line in Get-Content -LiteralPath $EnvFile -Encoding UTF8) {
-        if ([string]::IsNullOrWhiteSpace($line) -or $line.TrimStart().StartsWith("#")) {
-            continue
-        }
-        $pair = $line.Split("=", 2)
-        if ($pair.Count -eq 2) {
-            $values[$pair[0].Trim()] = $pair[1].Trim().Trim('"').Trim("'")
-        }
-    }
-    return $values
-}
-
-function Get-ConfigValue {
-    param([hashtable]$EnvMap, [string]$Name, [string]$DefaultValue)
-    $processValue = [Environment]::GetEnvironmentVariable($Name)
-    if (-not [string]::IsNullOrWhiteSpace($processValue)) {
-        return $processValue
-    }
-    if ($EnvMap.ContainsKey($Name) -and -not [string]::IsNullOrWhiteSpace($EnvMap[$Name])) {
-        return $EnvMap[$Name]
-    }
-    return $DefaultValue
-}
 
 function Get-PropertyValue {
     param([object]$Value, [string]$Name, [object]$DefaultValue = $null)
@@ -337,11 +308,14 @@ function Get-EvalCases {
 
 function Assert-OfflineProviders {
     param([hashtable]$EnvMap, [switch]$AllowExternalProviders)
-    $defaultProvider = Get-ConfigValue -EnvMap $EnvMap -Name "AIFIX_AI_DEFAULT_PROVIDER" -DefaultValue "qwen"
-    $embeddingProvider = Get-ConfigValue -EnvMap $EnvMap -Name "AIFIX_AI_EMBEDDING_PROVIDER" -DefaultValue $defaultProvider
-    $rerankProvider = Get-ConfigValue -EnvMap $EnvMap -Name "AIFIX_AI_RERANK_PROVIDER" -DefaultValue $defaultProvider
-    $chatProvider = Get-ConfigValue -EnvMap $EnvMap -Name "AIFIX_AI_CHAT_PROVIDER" -DefaultValue $defaultProvider
-    $rerankModel = Get-ConfigValue -EnvMap $EnvMap -Name "QWEN_RERANK_MODEL" -DefaultValue "qwen3-rerank"
+    $defaultProvider = Get-AifixConfigValue -EnvMap $EnvMap -Name "AIFIX_AI_DEFAULT_PROVIDER" -DefaultValue ""
+    if ([string]::IsNullOrWhiteSpace($defaultProvider)) {
+        throw "AIFIX_AI_DEFAULT_PROVIDER is missing from the selected environment file."
+    }
+    $embeddingProvider = Get-AifixConfigValue -EnvMap $EnvMap -Name "AIFIX_AI_EMBEDDING_PROVIDER" -DefaultValue $defaultProvider
+    $rerankProvider = Get-AifixConfigValue -EnvMap $EnvMap -Name "AIFIX_AI_RERANK_PROVIDER" -DefaultValue $defaultProvider
+    $chatProvider = Get-AifixConfigValue -EnvMap $EnvMap -Name "AIFIX_AI_CHAT_PROVIDER" -DefaultValue $defaultProvider
+    $rerankModel = Get-AifixConfigValue -EnvMap $EnvMap -Name "QWEN_RERANK_MODEL" -DefaultValue "qwen3-rerank"
     $summary = @{
         defaultProvider = $defaultProvider
         chatProvider = $chatProvider
@@ -613,19 +587,22 @@ function New-MarkdownReport {
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRoot = Split-Path -Parent $scriptDir
-$envFile = Join-Path $backendRoot ".env"
-$envLocalFile = Join-Path $backendRoot ".env.local"
-$effectiveEnvFile = if (Test-Path -LiteralPath $envLocalFile) { $envLocalFile } else { $envFile }
-$envMap = Get-EnvMap -EnvFile $effectiveEnvFile
+$envConfigScript = Join-Path $scriptDir "env-config.ps1"
+if (-not (Test-Path -LiteralPath $envConfigScript)) {
+    throw "Shared environment resolver was not found: $envConfigScript"
+}
+. $envConfigScript
+$effectiveEnvFile = Resolve-AifixEnvFile -BackendRoot $backendRoot -RequestedPath $EnvFile
+$envMap = Get-AifixEnvMap -EnvFile $effectiveEnvFile
 if ($MinPassRate -lt 0) {
-    $MinPassRate = [double](Get-ConfigValue -EnvMap $envMap -Name "MIN_PASS_RATE" -DefaultValue "0.8")
+    $MinPassRate = [double](Get-AifixConfigValue -EnvMap $envMap -Name "MIN_PASS_RATE" -DefaultValue "0.8")
 }
 if ($MinPassRate -lt 0 -or $MinPassRate -gt 1) {
     throw "MIN_PASS_RATE must be between 0 and 1. Actual value: $MinPassRate"
 }
 
 if ([string]::IsNullOrWhiteSpace($BaseUrl)) {
-    $backendPort = Get-ConfigValue -EnvMap $envMap -Name "BACKEND_PORT" -DefaultValue "8080"
+    $backendPort = Get-AifixConfigValue -EnvMap $envMap -Name "BACKEND_PORT" -DefaultValue "8080"
     $BaseUrl = "http://localhost:$backendPort"
 }
 $BaseUrl = $BaseUrl.TrimEnd("/")
@@ -641,6 +618,7 @@ $providerSafety = Assert-OfflineProviders -EnvMap $envMap -AllowExternalProvider
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 
 Write-Host "Quality regression target: $BaseUrl"
+Write-Host "Env file: $effectiveEnvFile"
 Write-Host "Report output: $OutputDir"
 Write-Host "Min pass rate: $MinPassRate"
 Write-Host "Provider mode: embedding=$($providerSafety.embeddingProvider), rerank=$($providerSafety.rerankProvider), rerankModel=$($providerSafety.rerankModel)"

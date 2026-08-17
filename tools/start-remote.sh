@@ -29,8 +29,13 @@ is_frontend_running() {
 
 cd "$ROOT/backend"
 set -a
-[ -f ./.env.local ] && . ./.env.local
-[ -f ./.env.remote ] && . ./.env.remote
+ENV_FILE="${AIFIX_ENV_FILE:-./.env}"
+if [ ! -f "$ENV_FILE" ]; then
+  echo "Missing canonical backend environment file: $ENV_FILE" >&2
+  echo "Set AIFIX_ENV_FILE only when an explicit temporary override is required." >&2
+  exit 1
+fi
+. "$ENV_FILE"
 set +a
 if ! is_backend_running; then
   rm -f aifix-remote.pid
