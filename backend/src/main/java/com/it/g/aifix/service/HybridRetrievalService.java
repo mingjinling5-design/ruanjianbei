@@ -1027,6 +1027,22 @@ public class HybridRetrievalService {
         if ((double) headingLines / lines.size() > 0.6D) {
             return -0.5D;
         }
+        long sectionHeadingLines = lines.stream()
+                .filter(QueryPhraseUtil::isSectionHeadingLine)
+                .count();
+        long substantiveLines = lines.stream()
+                .filter(line -> !QueryPhraseUtil.isTocLine(line)
+                        && !QueryPhraseUtil.isHeadingOnlyLine(line)
+                        && !QueryPhraseUtil.isSectionHeadingLine(line))
+                .count();
+        // PDF 目录常被抽成“1.1 标题 / 1.2 标题”列表，原有“第X章”规则识别不到。
+        // 只有编号标题占主导且几乎没有正文时才降权，避免误伤真实章节内容。
+        if (sectionHeadingLines > 0 && substantiveLines == 0) {
+            return -0.75D;
+        }
+        if (sectionHeadingLines > 1 && (double) sectionHeadingLines / lines.size() > 0.6D) {
+            return -0.6D;
+        }
         return 0.0D;
     }
 

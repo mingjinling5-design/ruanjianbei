@@ -58,6 +58,9 @@ public final class QueryPhraseUtil {
     private static final Pattern HEADING_ONLY_LINE_PATTERN = Pattern.compile(
             "^\\s*第[一二三四五六七八九十百千0-9]+[章节篇]\\s+\\S+\\s*$"
     );
+    private static final Pattern SECTION_HEADING_LINE_PATTERN = Pattern.compile(
+            "^\\s*(?:(?:\\d+\\.){1,3}\\d+|[一二三四五六七八九十百千]+[、.])\\s+\\S(?:.*\\S)?\\s*$"
+    );
     private static final Pattern NUMERIC_UNIT_PATTERN = Pattern.compile(
             "(?i)\\d+(?:\\.\\d+)?\\s*(?:n\\s*[·.×x]?\\s*m|mm|cm|mpa|bar|psi|v|a|kw|w|rpm|r/min|%|℃|°c|牛·米|牛米|毫米|伏|安|千瓦)"
     );
@@ -221,6 +224,11 @@ public final class QueryPhraseUtil {
     /** 判断一行是否为“第X章/节 标题”式的纯章节标题。 */
     public static boolean isHeadingOnlyLine(String line) {
         return line != null && HEADING_ONLY_LINE_PATTERN.matcher(line).matches();
+    }
+
+    /** 判断一行是否为数字/中文编号的小节标题（如“1.2 检查火花塞”）。 */
+    public static boolean isSectionHeadingLine(String line) {
+        return line != null && SECTION_HEADING_LINE_PATTERN.matcher(line).matches();
     }
 
     /** 判断一行是否包含数值+单位（扭矩、间隙等通用参数行）。 */

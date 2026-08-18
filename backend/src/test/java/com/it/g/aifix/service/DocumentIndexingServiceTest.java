@@ -203,6 +203,47 @@ class DocumentIndexingServiceTest {
     }
 
     @Test
+    void parseDocumentSplitsPdfSectionsWithinOnePageForPreciseCitations() throws Exception {
+        Path uploadDir = tempDir.resolve("sectioned-pdf");
+        Files.createDirectories(uploadDir);
+        Path source = uploadDir.resolve("sectioned.pdf");
+        Files.writeString(source, "placeholder", StandardCharsets.UTF_8);
+
+        KnowledgeDocument document = approvedDocument("PDF", "sectioned.pdf");
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+        when(documentMapper.selectById(10L)).thenReturn(document);
+
+        DocumentIndexingService service = new DocumentIndexingService(
+                documentMapper,
+                chunkMapper,
+                imageMapper,
+                mock(VectorStoreService.class),
+                null,
+                null,
+                new StorageProperties(uploadDir.toString(), "/files"),
+                List.of(sectionedPdfExtractor()),
+                List.of(),
+                new ObjectMapper()
+        );
+
+        service.parseDocument(10L);
+
+        ArgumentCaptor<KnowledgeDocumentChunk> chunkCaptor = ArgumentCaptor.forClass(KnowledgeDocumentChunk.class);
+        verify(chunkMapper, org.mockito.Mockito.times(3)).insert(chunkCaptor.capture());
+        List<KnowledgeDocumentChunk> chunks = chunkCaptor.getAllValues();
+        assertThat(chunks).extracting(KnowledgeDocumentChunk::getPageNumber).containsExactly(1, 1, 1);
+        assertThat(chunks).extracting(KnowledgeDocumentChunk::getSectionTitle)
+                .containsExactly("1.2 检查火花塞", "1.3 安装火花塞", "1.4 测量压缩压力");
+        assertThat(chunks.get(0).getChunkText()).contains("1.2 检查火花塞");
+        assertThat(chunks.get(1).getChunkText()).contains("1.3 安装火花塞");
+        assertThat(chunks.get(2).getChunkText()).contains("1.4 测量压缩压力");
+        assertThat(chunks.get(0).getMetadataJson()).contains("\"sectionTitle\":\"1.2 检查火花塞\"");
+        assertThat(chunks.get(0).getPageTextEndOffset()).isLessThanOrEqualTo(chunks.get(1).getPageTextStartOffset());
+    }
+
+    @Test
     void parseDocumentAggregatesWordParagraphsAndKeepsParagraphAnchors() throws Exception {
         Path uploadDir = tempDir.resolve("structured-word");
         Files.createDirectories(uploadDir);
@@ -386,6 +427,45 @@ class DocumentIndexingServiceTest {
                                 Map.of("pageIndex", 1)
                         )
                 ));
+            }
+        };
+    }
+
+    private DocumentTextExtractor sectionedPdfExtractor() {
+        return new DocumentTextExtractor() {
+            @Override
+            public boolean supports(KnowledgeDocument document, Path sourcePath) {
+                return "PDF".equalsIgnoreCase(document.getFileType());
+            }
+
+            @Override
+            public String extractText(KnowledgeDocument document, Path sourcePath) {
+                return "manual";
+            }
+
+            @Override
+            public ExtractedDocumentText extractDocumentText(KnowledgeDocument document, Path sourcePath) {
+                String text = "摩托车发动机维修手册\n"
+                        + "1.2 检查火花塞\n检查电极和间隙。\n"
+                        + "1.3 安装火花塞\n按规定扭矩安装。\n"
+                        + "1.4 测量压缩压力\n拆下火花塞后测量。";
+                return new ExtractedDocumentText(List.of(new ParsedDocumentSegment(
+                        text,
+                        1,
+                        null,
+                        "Page One",
+                        "PDF_NATIVE_TEXT",
+                        "test-section-parser",
+                        0L,
+                        (long) text.length(),
+                        0L,
+                        (long) text.length(),
+                        "[0,0,100,100]",
+                        "page-1:text-0-" + text.length(),
+                        null,
+                        null,
+                        Map.of("pageIndex", 0)
+                )));
             }
         };
     }

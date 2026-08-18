@@ -33,6 +33,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class DocumentIndexingService {
@@ -41,6 +43,13 @@ public class DocumentIndexingService {
     /** 分块大小需适配 bge-m3 等 embedding 服务的单条 token 上限（512），中文约 0.71 token/字。 */
     private static final int CHUNK_SIZE = 620;
     private static final int CHUNK_OVERLAP = 100;
+    /**
+     * PDF 页面内的章节标题。页面级抽取容易把“检查/安装/测量”多个小节合并成一个大证据，
+     * 让模型只能反复引用同一个编号；优先按小节边界切分，未识别到标题时仍使用原来的滑窗。
+     */
+    private static final Pattern PDF_SECTION_HEADING_PATTERN = Pattern.compile(
+            "(?m)^[ \\t]*(?:(?:\\d+\\.){1,3}\\d+|[一二三四五六七八九十百千]+[、.])[ \\t]+[^\\r\\n]{2,100}$"
+    );
     private static final String IMAGE_PARSE_STATUS_EXTRACTED = "EXTRACTED";
 
     private final KnowledgeDocumentMapper documentMapper;
@@ -338,8 +347,54 @@ public class DocumentIndexingService {
                 end = segments.get(index).endOffset();
                 index++;
             }
-            addSlidingChunks(chunks, parsedText, document, start, end);
+            addPageChunks(chunks, parsedText, document, start, end);
         }
+    }
+
+    /**
+     * 页面内优先按章节/小节切分。这样同一页的“检查火花塞”和“安装火花塞”会成为不同的可引用证据，
+     * 同时保留原始页码和文本偏移，页面预览定位契约不变。
+     */
+    private void addPageChunks(
+            List<ChunkDraft> chunks,
+            ParsedDocumentText parsedText,
+            KnowledgeDocument document,
+            long rangeStart,
+            long rangeEnd
+    ) {
+        List<SectionBoundary> boundaries = sectionBoundaries(parsedText.text(), rangeStart, rangeEnd);
+        if (boundaries.isEmpty()) {
+            addSlidingChunks(chunks, parsedText, document, rangeStart, rangeEnd);
+            return;
+        }
+        for (int index = 0; index < boundaries.size(); index++) {
+            SectionBoundary boundary = boundaries.get(index);
+            long sectionStart = index == 0 ? rangeStart : boundary.start();
+            long sectionEnd = index + 1 < boundaries.size() ? boundaries.get(index + 1).start() : rangeEnd;
+            if (sectionStart < sectionEnd) {
+                addSlidingChunks(chunks, parsedText, document, sectionStart, sectionEnd, boundary.title());
+            }
+        }
+    }
+
+    private List<SectionBoundary> sectionBoundaries(String text, long rangeStart, long rangeEnd) {
+        if (text == null || text.isBlank() || rangeStart >= rangeEnd) {
+            return List.of();
+        }
+        int start = (int) Math.max(0L, rangeStart);
+        int end = (int) Math.min((long) text.length(), rangeEnd);
+        if (start >= end) {
+            return List.of();
+        }
+        Matcher matcher = PDF_SECTION_HEADING_PATTERN.matcher(text.substring(start, end));
+        List<SectionBoundary> boundaries = new ArrayList<>();
+        while (matcher.find()) {
+            String title = matcher.group().strip();
+            if (!title.isBlank()) {
+                boundaries.add(new SectionBoundary(start + matcher.start(), title));
+            }
+        }
+        return boundaries;
     }
 
     private void splitByParagraph(List<ChunkDraft> chunks, ParsedDocumentText parsedText, KnowledgeDocument document) {
@@ -393,6 +448,17 @@ public class DocumentIndexingService {
             long rangeStart,
             long rangeEnd
     ) {
+        addSlidingChunks(chunks, parsedText, document, rangeStart, rangeEnd, null);
+    }
+
+    private void addSlidingChunks(
+            List<ChunkDraft> chunks,
+            ParsedDocumentText parsedText,
+            KnowledgeDocument document,
+            long rangeStart,
+            long rangeEnd,
+            String sectionTitleOverride
+    ) {
         int normalizedStart = (int) Math.max(0L, rangeStart);
         int normalizedEnd = (int) Math.min(parsedText.text().length(), rangeEnd);
         if (normalizedStart >= normalizedEnd) {
@@ -401,14 +467,15 @@ public class DocumentIndexingService {
                     .anyMatch(segment -> segment.startOffset() == normalizedStart
                             && segment.endOffset() == normalizedEnd);
             if (hasPageAnchor) {
-                chunks.add(toChunkDraft("", normalizedStart, normalizedEnd, parsedText, document));
+                chunks.add(toChunkDraft("", normalizedStart, normalizedEnd, parsedText, document, sectionTitleOverride));
             }
             return;
         }
         int start = normalizedStart;
         while (start < normalizedEnd) {
             int end = Math.min(normalizedEnd, start + CHUNK_SIZE);
-            chunks.add(toChunkDraft(parsedText.text().substring(start, end), start, end, parsedText, document));
+            chunks.add(toChunkDraft(
+                    parsedText.text().substring(start, end), start, end, parsedText, document, sectionTitleOverride));
             if (end >= normalizedEnd) {
                 break;
             }
@@ -506,6 +573,17 @@ public class DocumentIndexingService {
             ParsedDocumentText parsedText,
             KnowledgeDocument document
     ) {
+        return toChunkDraft(chunkText, start, end, parsedText, document, null);
+    }
+
+    private ChunkDraft toChunkDraft(
+            String chunkText,
+            int start,
+            int end,
+            ParsedDocumentText parsedText,
+            KnowledgeDocument document,
+            String sectionTitleOverride
+    ) {
         ParsedTextSegment segment = findPrimarySegment(parsedText.segments(), start, end);
         List<ParsedTextSegment> overlappingSegments = overlappingSegments(parsedText.segments(), start, end);
         if (segment == null && !overlappingSegments.isEmpty()) {
@@ -516,7 +594,7 @@ public class DocumentIndexingService {
         Integer pageNumber = null;
         String sourceType = "DOCUMENT_TEXT";
         String parserName = null;
-        String sectionTitle = null;
+        String sectionTitle = sectionTitleOverride;
         String ocrProvider = null;
         String bboxJson = null;
         java.math.BigDecimal ocrConfidence = null;
@@ -527,7 +605,7 @@ public class DocumentIndexingService {
             pageNumber = commonPageNumber(overlappingSegments, source.pageNumber());
             sourceType = firstNonBlank(source.sourceType(), sourceType);
             parserName = source.parserName();
-            sectionTitle = source.sectionTitle();
+            sectionTitle = firstNonBlank(sectionTitle, source.sectionTitle());
             ocrProvider = source.ocrProvider();
             ocrConfidence = source.ocrConfidence();
             bboxJson = source.bboxJson();
@@ -553,7 +631,7 @@ public class DocumentIndexingService {
                 parserName,
                 ocrProvider,
                 ocrConfidence,
-                metadataJson(document, start, end, segment, overlappingSegments, segmentMetadata, sourceLocation)
+                metadataJson(document, start, end, segment, overlappingSegments, segmentMetadata, sourceLocation, sectionTitle)
         );
     }
 
@@ -590,7 +668,8 @@ public class DocumentIndexingService {
             ParsedTextSegment segment,
             List<ParsedTextSegment> overlappingSegments,
             Map<String, Object> segmentMetadata,
-            String sourceLocation
+            String sourceLocation,
+            String sectionTitle
     ) {
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("source", "document_text");
@@ -602,6 +681,9 @@ public class DocumentIndexingService {
         metadata.put("textRange", Map.of("start", start, "end", end));
         metadata.put("sourceLocation", sourceLocation);
         metadata.put("chunkUnit", chunkUnit(document));
+        if (sectionTitle != null && !sectionTitle.isBlank()) {
+            metadata.put("sectionTitle", sectionTitle);
+        }
         if (segment != null && segment.segment().pageNumber() != null) {
             metadata.put("pageNumber", segment.segment().pageNumber());
             metadata.put("pageRange", Map.of(
@@ -796,6 +878,9 @@ public class DocumentIndexingService {
     }
 
     private record ParsedTextSegment(ParsedDocumentSegment segment, long startOffset, long endOffset) {
+    }
+
+    private record SectionBoundary(int start, String title) {
     }
 
     private record ChunkDraft(

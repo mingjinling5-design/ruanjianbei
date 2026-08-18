@@ -832,6 +832,55 @@ class HybridRetrievalServiceTest {
     }
 
     @Test
+    void retrieveNumericSectionIndexIsRankedBelowSubstantiveSection() {
+        EmbeddingModelService embeddingModelService = mock(EmbeddingModelService.class);
+        VectorStoreService vectorStoreService = mock(VectorStoreService.class);
+        ImageVectorStoreService imageVectorStoreService = mock(ImageVectorStoreService.class);
+        KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
+        KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
+        KnowledgeDocumentImageMapper imageMapper = mock(KnowledgeDocumentImageMapper.class);
+
+        KnowledgeDocument manual = new KnowledgeDocument();
+        manual.setId(3L);
+        manual.setTitle("摩托车发动机维修手册");
+        manual.setSourceType("PDF_NATIVE_TEXT");
+
+        KnowledgeDocumentChunk indexChunk = chunk(3L, 30L, 1,
+                "1.1 发动机概述\n1.2 检查火花塞\n1.3 安装火花塞\n1.4 测量压缩压力");
+        KnowledgeDocumentChunk answerChunk = chunk(3L, 31L, 3,
+                "1.2 检查火花塞\n检查火花塞电极并测量间隙，标准值为 0.7～0.9 mm。");
+
+        when(embeddingModelService.embedText(any())).thenReturn(List.of(0.1D, 0.2D, 0.3D));
+        when(vectorStoreService.search(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of(
+                new VectorSearchResult(3L, 30L, 0.99D, indexChunk.getChunkText()),
+                new VectorSearchResult(3L, 31L, 0.80D, answerChunk.getChunkText())
+        ));
+        when(vectorStoreService.searchByText(any(), any(VectorSearchFilter.class), eq(20))).thenReturn(List.of());
+        when(imageVectorStoreService.searchByTextEmbedding(any(), any(VectorSearchFilter.class), eq(20)))
+                .thenReturn(List.of());
+        when(documentMapper.selectById(3L)).thenReturn(manual);
+        when(chunkMapper.selectById(30L)).thenReturn(indexChunk);
+        when(chunkMapper.selectById(31L)).thenReturn(answerChunk);
+        when(imageMapper.selectList(any())).thenReturn(List.of());
+
+        HybridRetrievalService service = service(
+                embeddingModelService,
+                vectorStoreService,
+                imageVectorStoreService,
+                emptyKeywordSearchService(documentMapper, chunkMapper, imageMapper),
+                documentMapper,
+                chunkMapper,
+                imageMapper
+        );
+
+        var response = service.retrieve("如何检查火花塞？", (Long) null, 5, 3);
+
+        assertThat(response.mergedEvidences()).isNotEmpty();
+        assertThat(response.mergedEvidences().get(0).chunkId()).isEqualTo(31L);
+        assertThat(response.mergedEvidences().get(0).content()).contains("0.7～0.9 mm");
+    }
+
+    @Test
     void retrieveHowToInstallEngineKeepsManualPage8InTopTwo() {
         EmbeddingModelService embeddingModelService = mock(EmbeddingModelService.class);
         VectorStoreService vectorStoreService = mock(VectorStoreService.class);
