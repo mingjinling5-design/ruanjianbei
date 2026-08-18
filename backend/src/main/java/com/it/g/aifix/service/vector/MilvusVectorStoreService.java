@@ -74,6 +74,8 @@ public class MilvusVectorStoreService implements VectorStoreService {
     private static final int SECTION_TITLE_MAX_LENGTH = 255;
     private static final int BBOX_MAX_LENGTH = 1024;
     private static final int URL_MAX_LENGTH = 768;
+    /** 龙芯 bge-m3 llama.cpp 的物理单条输入上限为 512 tokens，留出安全余量。 */
+    private static final int EMBEDDING_TEXT_MAX_CHARS = 420;
 
     private final MilvusProperties milvusProperties;
     private final KnowledgeDocumentMapper documentMapper;
@@ -164,7 +166,7 @@ public class MilvusVectorStoreService implements VectorStoreService {
         }
 
         List<String> texts = candidates.stream()
-                .map(KnowledgeDocumentChunk::getChunkText)
+                .map(chunk -> embeddingText(chunk.getChunkText(), chunk.getId()))
                 .toList();
         List<List<Double>> embeddings = null;
         try {
@@ -182,7 +184,7 @@ public class MilvusVectorStoreService implements VectorStoreService {
                     : null;
             if (embedding == null || embedding.isEmpty()) {
                 try {
-                    embedding = embeddingModelService.embedText(chunk.getChunkText());
+                    embedding = embeddingModelService.embedText(embeddingText(chunk.getChunkText(), chunk.getId()));
                 } catch (Exception embeddingException) {
                     log.error("Failed to embed chunk id={} index={} for document {}: {}",
                             chunk.getId(), chunk.getChunkIndex(), chunk.getDocumentId(), messageOf(embeddingException));
@@ -197,6 +199,21 @@ public class MilvusVectorStoreService implements VectorStoreService {
             rows.add(new VectorRow(chunk, buildVectorId(chunk.getDocumentId(), chunk.getChunkIndex()), embedding));
         }
         return rows;
+    }
+
+    /**
+     * 只裁剪送入 embedding 模型的文本，不修改数据库里的原始 chunk 内容。
+     * 头尾同时保留，避免把章节标题/故障现象或结尾的参数、注意事项全部截掉。
+     */
+    private String embeddingText(String text, Long chunkId) {
+        if (text == null || text.length() <= EMBEDDING_TEXT_MAX_CHARS) {
+            return text == null ? "" : text;
+        }
+        int headLength = 320;
+        int tailLength = EMBEDDING_TEXT_MAX_CHARS - headLength - 1;
+        log.debug("Truncating chunk text for embedding: chunkId={}, originalChars={}, embeddingChars={}",
+                chunkId, text.length(), headLength + tailLength + 1);
+        return text.substring(0, headLength) + "\n" + text.substring(text.length() - tailLength);
     }
 
     /**

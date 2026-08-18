@@ -88,6 +88,23 @@ class MilvusVectorStoreServiceTest {
     }
 
     @Test
+    void embedChunksTruncatesOnlyEmbeddingInputForLongChunks() {
+        EmbeddingModelService embedding = mock(EmbeddingModelService.class);
+        when(embedding.embedTexts(anyList())).thenReturn(List.of(List.of(1.0D)));
+
+        String longText = "甲".repeat(600);
+        MilvusVectorStoreService service = service(embedding);
+        List<MilvusVectorStoreService.VectorRow> rows = service.embedChunks(List.of(chunk(1L, 0, longText)));
+
+        assertThat(rows).hasSize(1);
+        ArgumentCaptor<List<String>> captor = ArgumentCaptor.forClass(List.class);
+        verify(embedding).embedTexts(captor.capture());
+        assertThat(captor.getValue().get(0)).hasSize(420).startsWith("甲").endsWith("甲");
+        // 向量行仍绑定完整原始 chunk，展示/命中原文不会被截断。
+        assertThat(rows.get(0).chunk().getChunkText()).isEqualTo(longText);
+    }
+
+    @Test
     void upsertChunksFallsBackToPerRowUpsertWhenBulkFails() {
         KnowledgeDocumentChunkMapper chunkMapper = mock(KnowledgeDocumentChunkMapper.class);
         KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);

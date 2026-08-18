@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 public class DocumentIndexingService {
 
     private static final Logger log = LoggerFactory.getLogger(DocumentIndexingService.class);
-    /** 分块大小需适配 bge-m3 等 embedding 服务的单条 token 上限（512），中文约 0.71 token/字。 */
+    /** 分块大小保持原有文档定位契约；向量写入层会单独裁剪 embedding 输入。 */
     private static final int CHUNK_SIZE = 620;
     private static final int CHUNK_OVERLAP = 100;
     /**
