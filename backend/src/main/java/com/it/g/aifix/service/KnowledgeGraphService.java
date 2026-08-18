@@ -137,13 +137,15 @@ public class KnowledgeGraphService {
         Map<Long, String> entityGroupById = new HashMap<>();
         for (KnowledgeGraphEntity entity : rawEntities) {
             if (entity == null || entity.getId() == null || !documents.containsKey(entity.getDocumentId())) continue;
-            String normalizedCandidate = normalize(entity.getNormalizedName());
+            KnowledgeDocument document = documents.get(entity.getDocumentId());
+            String resolvedName = graphDisplayName(entity, document);
+            String normalizedCandidate = normalize(resolvedName);
             if (normalizedCandidate.isBlank()) normalizedCandidate = normalize(entity.getEntityName());
             String normalizedName = normalizedCandidate;
             String groupKey = graphKey(entity.getEntityType(), normalizedName);
             GraphNodeAggregate aggregate = aggregates.computeIfAbsent(groupKey,
                     ignored -> new GraphNodeAggregate(groupKey, entity.getEntityType(), normalizedName));
-            aggregate.add(entity, documents.get(entity.getDocumentId()));
+            aggregate.add(entity, document, resolvedName);
             entityGroupById.put(entity.getId(), groupKey);
         }
 
@@ -170,6 +172,24 @@ public class KnowledgeGraphService {
                 "availableNodes", aggregates.size(),
                 "availableEdges", edgeAggregates.size()
         );
+    }
+
+    /**
+     * 文档根节点的展示名必须来自审核文档本身。
+     *
+     * 历史图谱重建任务曾在字符集不一致时把中文标题写成字面量问号，
+     * 但 knowledge_documents.title 仍然是可靠的原始标题。图谱查询时
+     * 以文档标题为准，避免旧数据继续把根节点显示成“??????????”。
+     */
+    private String graphDisplayName(KnowledgeGraphEntity entity, KnowledgeDocument document) {
+        if (entity != null
+                && "DOCUMENT".equalsIgnoreCase(entity.getEntityType())
+                && document != null
+                && document.getTitle() != null
+                && !document.getTitle().isBlank()) {
+            return document.getTitle().strip();
+        }
+        return entity == null || entity.getEntityName() == null ? "" : entity.getEntityName().strip();
     }
 
     public List<RagEvidence> searchEvidence(String query, Long deviceId, int limit) {
@@ -292,15 +312,16 @@ public class KnowledgeGraphService {
             this.normalizedName = normalizedName;
         }
 
-        private void add(KnowledgeGraphEntity entity, KnowledgeDocument document) {
+        private void add(KnowledgeGraphEntity entity, KnowledgeDocument document, String resolvedName) {
             entityIds.add(entity.getId());
             if (document != null) {
                 documentIds.add(document.getId());
                 if (document.getTitle() != null && !document.getTitle().isBlank()) documentTitles.add(document.getTitle());
             }
             double candidateConfidence = entity.getConfidence() == null ? 0.0D : entity.getConfidence();
-            if (displayName == null || candidateConfidence > confidence || (candidateConfidence == confidence && preferName(entity.getEntityName(), displayName))) {
-                displayName = entity.getEntityName();
+            String candidateName = resolvedName == null || resolvedName.isBlank() ? entity.getEntityName() : resolvedName;
+            if (displayName == null || candidateConfidence > confidence || (candidateConfidence == confidence && preferName(candidateName, displayName))) {
+                displayName = candidateName;
                 confidence = candidateConfidence;
                 primaryDocumentId = entity.getDocumentId();
                 primaryDocumentTitle = document == null ? null : document.getTitle();

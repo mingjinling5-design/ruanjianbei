@@ -80,7 +80,7 @@ class KnowledgeGraphServiceTest {
         assertThat(entities).extracting(KnowledgeGraphEntity::getEntityType)
                 .contains("DOCUMENT", "DEVICE", "FAULT", "COMPONENT", "ACTION");
         assertThat(entities).extracting(KnowledgeGraphEntity::getEntityName)
-                .contains("DX-2025", "温升", "振动", "轴承", "检查", "更换", "复测");
+                .contains("DX-2025 电机检修手册", "DX-2025", "温升", "振动", "轴承", "检查", "更换", "复测");
         assertThat(relations).extracting(KnowledgeGraphRelation::getPredicate)
                 .contains("APPLIES_TO", "DESCRIBES", "RELATED_COMPONENT", "RECOMMENDS_ACTION");
         assertThat(result.get("entityCount")).isEqualTo(entities.size());
@@ -109,7 +109,7 @@ class KnowledgeGraphServiceTest {
         });
 
         List<KnowledgeGraphEntity> entities = List.of(
-                entity(11L, 1L, "DOCUMENT", "Approved one", 1.0D),
+                entity(11L, 1L, "DOCUMENT", "??????????", 1.0D),
                 entity(12L, 1L, "FAULT", "overheat", 0.78D),
                 entity(13L, 1L, "COMPONENT", "bearing", 0.78D),
                 entity(21L, 2L, "DOCUMENT", "Approved two", 1.0D),

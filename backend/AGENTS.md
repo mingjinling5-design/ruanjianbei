@@ -73,6 +73,7 @@
 ## 🟢 待办与进度记忆 (Task State)
 - [2026-07-16] **SOP 完成记录安全契约**：`POST /api/sop/record` 在 `recordStatus=COMPLETED` 时必须传 `result.steps`，模板中的必填步骤必须 `completed=true`；包含 `safetyChecks` 的步骤必须 `safetyConfirmed=true`。异常记录必须填写 `abnormalDesc`。
 - [2026-07-16] **轻量知识图谱契约**：审核通过且文本解析完成的知识文档通过 `KnowledgeGraphService` 写入 `knowledge_graph_entities` / `knowledge_graph_relations`；图谱生成失败只能降级记录日志，不能阻断原有文本/图片向量索引。数据库结构必须同步 `V32__create_knowledge_graph_tables.sql` 和 `schema.sql`。
+- [2026-08-18] **知识图谱文档根节点标题契约**：`DOCUMENT` 根节点的展示名以 `knowledge_documents.title` 为准，不信任历史 `knowledge_graph_entities.entity_name`；旧任务可能因字符集不一致写入字面量 `?`，需由 `V56__repair_knowledge_graph_document_names.sql` 修复，并在查询层保留文档标题兜底。
 - [2026-07-16] **设备型号检索契约**：前端页面的设备型号筛选统一作为 `deviceModel` 传给 `/api/knowledge/search`；旧版 `KnowledgeSearchService` 也必须保留该字段，不能只在页面 UI 做本地过滤。
 - [x] 任务 1：已输出 Markdown 格式的后端 4 大核心 API 接口文档，并按当前 Controller 真实路由替换旧 API First 草案口径。
 - [x] 任务 2：已根据 API 文档，使用 MyBatis-Plus 补齐 `work_order` 表的 Entity、Mapper、Service、Flyway 迁移和门面真实持久化接入。
