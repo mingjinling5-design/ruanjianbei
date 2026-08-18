@@ -12,6 +12,8 @@ import io.milvus.v2.common.DataType;
 import io.milvus.v2.common.IndexParam;
 import io.milvus.v2.service.collection.request.AddFieldReq;
 import io.milvus.v2.service.collection.request.CreateCollectionReq;
+import io.milvus.v2.service.collection.request.DescribeCollectionReq;
+import io.milvus.v2.service.collection.request.GetCollectionStatsReq;
 import io.milvus.v2.service.collection.request.HasCollectionReq;
 import io.milvus.v2.service.collection.request.LoadCollectionReq;
 import io.milvus.v2.service.vector.request.DeleteReq;
@@ -179,6 +181,14 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
     public CollectionStatus checkCollection() {
         try {
             boolean exists = hasCollection();
+            if (exists) {
+                validateCollectionSchema(null);
+                Long entityCount = collectionEntityCount();
+                if (entityCount != null && entityCount == 0L) {
+                    log.warn("Milvus image-description collection {} is structurally valid but empty; approved knowledge images need reindexing",
+                            milvusProperties.resolvedImageCollection());
+                }
+            }
             return CollectionStatus.up(
                     milvusProperties.endpointDescription(),
                     milvusProperties.resolvedDatabase(),
@@ -221,6 +231,8 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
                 }
                 createCollection(vectorDimension);
             }
+            // 不能只依据 hasCollection 判断可用，历史上出现过只有 id/embedding 的错误集合。
+            validateCollectionSchema(vectorDimension);
             loadCollection();
             collectionDimension = vectorDimension;
             collectionReady = true;
@@ -334,6 +346,76 @@ public class MilvusImageVectorStoreService implements ImageVectorStoreService {
             builder.databaseName(milvusProperties.resolvedDatabase());
         }
         return client().hasCollection(builder.build());
+    }
+
+    private void validateCollectionSchema(Integer expectedDimension) {
+        var builder = DescribeCollectionReq.builder()
+                .collectionName(milvusProperties.resolvedImageCollection());
+        if (milvusProperties.shouldUseDatabase()) {
+            builder.databaseName(milvusProperties.resolvedDatabase());
+        }
+        var description = client().describeCollection(builder.build());
+        var schema = description == null ? null : description.getCollectionSchema();
+        if (schema == null) {
+            throw new BusinessException("Milvus image-description collection schema is unavailable: "
+                    + milvusProperties.resolvedImageCollection());
+        }
+
+        var idField = requireField(schema, FIELD_ID, DataType.VarChar);
+        if (!Boolean.TRUE.equals(idField.getIsPrimaryKey())) {
+            throw new BusinessException("Milvus image-description collection field id is not the primary key: "
+                    + milvusProperties.resolvedImageCollection());
+        }
+        var embeddingField = requireField(schema, FIELD_EMBEDDING, DataType.FloatVector);
+        if (expectedDimension != null && !Objects.equals(expectedDimension, embeddingField.getDimension())) {
+            throw new BusinessException("Milvus image-description collection dimension mismatch: expected "
+                    + expectedDimension + ", actual " + embeddingField.getDimension());
+        }
+
+        requireField(schema, FIELD_DOCUMENT_ID, DataType.Int64);
+        requireField(schema, FIELD_IMAGE_ID, DataType.Int64);
+        requireField(schema, FIELD_CHUNK_ID, DataType.Int64);
+        requireField(schema, FIELD_DEVICE_ID, DataType.Int64);
+        requireField(schema, FIELD_PAGE_NO, DataType.Int64);
+        requireField(schema, FIELD_IMAGE_URL, DataType.VarChar);
+        requireField(schema, FIELD_FILE_NAME, DataType.VarChar);
+        requireField(schema, FIELD_FILE_TYPE, DataType.VarChar);
+        requireField(schema, FIELD_SOURCE_TYPE, DataType.VarChar);
+        requireField(schema, FIELD_IMAGE_TYPE, DataType.VarChar);
+        requireField(schema, FIELD_SECTION_TITLE, DataType.VarChar);
+        requireField(schema, FIELD_DESCRIPTION, DataType.VarChar);
+        requireField(schema, FIELD_SEARCHABLE_TEXT, DataType.VarChar);
+    }
+
+    private CreateCollectionReq.FieldSchema requireField(
+            CreateCollectionReq.CollectionSchema schema,
+            String fieldName,
+            DataType expectedType
+    ) {
+        var field = schema.getField(fieldName);
+        if (field == null || !Objects.equals(expectedType, field.getDataType())) {
+            String actualType = field == null || field.getDataType() == null
+                    ? "missing"
+                    : field.getDataType().name();
+            throw new BusinessException("Milvus image-description collection field mismatch: "
+                    + fieldName + " expected " + expectedType.name() + ", actual " + actualType);
+        }
+        return field;
+    }
+
+    private Long collectionEntityCount() {
+        try {
+            var builder = GetCollectionStatsReq.builder()
+                    .collectionName(milvusProperties.resolvedImageCollection());
+            if (milvusProperties.shouldUseDatabase()) {
+                builder.databaseName(milvusProperties.resolvedDatabase());
+            }
+            var stats = client().getCollectionStats(builder.build());
+            return stats == null ? null : stats.getNumOfEntities();
+        } catch (RuntimeException exception) {
+            log.debug("Milvus image-description collection stats skipped: {}", exception.getMessage());
+            return null;
+        }
     }
 
     private void loadCollection() {

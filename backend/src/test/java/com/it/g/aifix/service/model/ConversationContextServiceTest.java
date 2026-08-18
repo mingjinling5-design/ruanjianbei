@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -89,6 +90,26 @@ class ConversationContextServiceTest {
         ConversationContextService.ChatTurnContext context = service.startTurn("chat-20260810-new", "气门间隙标准值是多少？", "deepseek-v4-flash");
 
         assertThat(context.conversationId()).isEqualTo("chat-20260810-new");
+    }
+
+    @Test
+    void recentMessagesForRetrievalUsesOwnedConversationHistory() {
+        ChatSession session = session("chat-20260810-history", "维修会话");
+        when(chatSessionMapper.selectOne(any(Wrapper.class))).thenReturn(session);
+
+        ChatMessage assistant = new ChatMessage();
+        assistant.setRole("assistant");
+        assistant.setContent("先停机并检查密封部位。");
+        ChatMessage user = new ChatMessage();
+        user.setRole("user");
+        user.setContent("摩托车发动机漏油怎么排查？");
+        when(chatMessageMapper.selectList(any(Wrapper.class))).thenReturn(List.of(assistant, user));
+
+        assertThat(service.recentMessagesForRetrieval("chat-20260810-history"))
+                .containsExactly(
+                        Map.of("role", "user", "content", "摩托车发动机漏油怎么排查？"),
+                        Map.of("role", "assistant", "content", "先停机并检查密封部位。")
+                );
     }
 
     private ChatSession session(String conversationId, String title) {

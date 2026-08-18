@@ -174,6 +174,28 @@ public class ConversationContextService {
         getSessionOrThrow(requireConversationId(conversationId), userId);
     }
 
+    /**
+     * 返回当前用户会话中可用于检索改写的历史消息。
+     *
+     * 模型上下文和 RAG 检索上下文是两条独立链路：模型可以拿到历史消息，
+     * 但仅凭“然后呢？”这类短追问无法召回上一轮主题。因此这里复用同一份
+     * 已裁剪、已按用户隔离的会话历史，交给 RAG 做主题锚定。
+     */
+    public List<Map<String, String>> recentMessagesForRetrieval(String conversationId) {
+        Long userId = UserContextHolder.get().userId();
+        String resolvedConversationId = requireConversationId(conversationId);
+        getSessionOrThrow(resolvedConversationId, userId);
+        return loadRecentMessages(resolvedConversationId).stream()
+                .filter(message -> message.getRole() != null
+                        && message.getContent() != null
+                        && !message.getContent().isBlank())
+                .map(message -> Map.of(
+                        "role", message.getRole(),
+                        "content", message.getContent()
+                ))
+                .toList();
+    }
+
     private ChatSession ensureSession(String conversationId, Long userId, String prompt) {
         ChatSession session = getSession(conversationId);
         if (session != null) {
@@ -236,14 +258,17 @@ public class ConversationContextService {
     }
 
     private List<ChatMessage> loadRecentMessages(String conversationId) {
-        List<ChatMessage> recentMessages = chatMessageMapper.selectList(new LambdaQueryWrapper<ChatMessage>()
+        List<ChatMessage> selectedMessages = chatMessageMapper.selectList(new LambdaQueryWrapper<ChatMessage>()
                 .eq(ChatMessage::getConversationId, conversationId)
                 .eq(ChatMessage::getDeleted, 0)
                 .orderByDesc(ChatMessage::getId)
                 .last("LIMIT " + historyFetchLimit));
-        if (recentMessages == null || recentMessages.isEmpty()) {
+        if (selectedMessages == null || selectedMessages.isEmpty()) {
             return List.of();
         }
+        // Mapper implementations normally return ArrayList, but tests/cache adapters may
+        // return an immutable list. Copy before reversing so context loading is stable.
+        List<ChatMessage> recentMessages = new ArrayList<>(selectedMessages);
         Collections.reverse(recentMessages);
         List<ChatMessage> selected = new ArrayList<>();
         int tokens = 0;

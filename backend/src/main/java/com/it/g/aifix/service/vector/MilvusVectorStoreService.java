@@ -18,6 +18,8 @@ import io.milvus.v2.common.DataType;
 import io.milvus.v2.common.IndexParam;
 import io.milvus.v2.service.collection.request.AddFieldReq;
 import io.milvus.v2.service.collection.request.CreateCollectionReq;
+import io.milvus.v2.service.collection.request.DescribeCollectionReq;
+import io.milvus.v2.service.collection.request.GetCollectionStatsReq;
 import io.milvus.v2.service.collection.request.HasCollectionReq;
 import io.milvus.v2.service.collection.request.LoadCollectionReq;
 import io.milvus.v2.service.vector.request.DeleteReq;
@@ -374,6 +376,14 @@ public class MilvusVectorStoreService implements VectorStoreService {
     public CollectionStatus checkCollection() {
         try {
             boolean exists = hasCollection();
+            if (exists) {
+                validateCollectionSchema(null);
+                Long entityCount = collectionEntityCount();
+                if (entityCount != null && entityCount == 0L) {
+                    log.warn("Milvus text collection {} is structurally valid but empty; approved knowledge documents need reindexing",
+                            milvusProperties.resolvedCollection());
+                }
+            }
             return CollectionStatus.up(
                     milvusProperties.endpointDescription(),
                     milvusProperties.resolvedDatabase(),
@@ -428,6 +438,9 @@ public class MilvusVectorStoreService implements VectorStoreService {
                 }
                 createCollection(vectorDimension);
             }
+            // 仅检查“集合存在”会把错误的历史集合误认为可用，直到检索阶段才静默降级。
+            // 在第一次读写前校验完整业务 schema，保留旧集合数据并给出可执行的修复错误。
+            validateCollectionSchema(vectorDimension);
             loadCollection();
             collectionDimension = vectorDimension;
             collectionReady = true;
@@ -544,6 +557,78 @@ public class MilvusVectorStoreService implements VectorStoreService {
             builder.databaseName(milvusProperties.resolvedDatabase());
         }
         return client().hasCollection(builder.build());
+    }
+
+    private void validateCollectionSchema(Integer expectedDimension) {
+        var builder = DescribeCollectionReq.builder()
+                .collectionName(milvusProperties.resolvedCollection());
+        if (milvusProperties.shouldUseDatabase()) {
+            builder.databaseName(milvusProperties.resolvedDatabase());
+        }
+        var description = client().describeCollection(builder.build());
+        var schema = description == null ? null : description.getCollectionSchema();
+        if (schema == null) {
+            throw new BusinessException("Milvus text collection schema is unavailable: "
+                    + milvusProperties.resolvedCollection());
+        }
+
+        var idField = requireField(schema, FIELD_ID, DataType.VarChar);
+        if (!Boolean.TRUE.equals(idField.getIsPrimaryKey())) {
+            throw new BusinessException("Milvus text collection field id is not the primary key: "
+                    + milvusProperties.resolvedCollection());
+        }
+        var embeddingField = requireField(schema, FIELD_EMBEDDING, DataType.FloatVector);
+        if (expectedDimension != null && !Objects.equals(expectedDimension, embeddingField.getDimension())) {
+            throw new BusinessException("Milvus text collection dimension mismatch: expected "
+                    + expectedDimension + ", actual " + embeddingField.getDimension());
+        }
+
+        requireField(schema, FIELD_DOCUMENT_ID, DataType.Int64);
+        requireField(schema, FIELD_CHUNK_ID, DataType.Int64);
+        requireField(schema, FIELD_DEVICE_ID, DataType.Int64);
+        requireField(schema, FIELD_CHUNK_TEXT, DataType.VarChar);
+        requireField(schema, FIELD_CHUNK_INDEX, DataType.Int64);
+        requireField(schema, FIELD_FILE_NAME, DataType.VarChar);
+        requireField(schema, FIELD_FILE_TYPE, DataType.VarChar);
+        requireField(schema, FIELD_SOURCE_TYPE, DataType.VarChar);
+        requireField(schema, FIELD_PAGE_NUMBER, DataType.Int64);
+        requireField(schema, FIELD_SECTION_TITLE, DataType.VarChar);
+        requireField(schema, FIELD_TEXT_START_OFFSET, DataType.Int64);
+        requireField(schema, FIELD_TEXT_END_OFFSET, DataType.Int64);
+        requireField(schema, FIELD_BBOX, DataType.VarChar);
+        requireField(schema, FIELD_SOURCE_URL, DataType.VarChar);
+        requireField(schema, FIELD_VIEWER_URL, DataType.VarChar);
+    }
+
+    private CreateCollectionReq.FieldSchema requireField(
+            CreateCollectionReq.CollectionSchema schema,
+            String fieldName,
+            DataType expectedType
+    ) {
+        var field = schema.getField(fieldName);
+        if (field == null || !Objects.equals(expectedType, field.getDataType())) {
+            String actualType = field == null || field.getDataType() == null
+                    ? "missing"
+                    : field.getDataType().name();
+            throw new BusinessException("Milvus text collection field mismatch: "
+                    + fieldName + " expected " + expectedType.name() + ", actual " + actualType);
+        }
+        return field;
+    }
+
+    private Long collectionEntityCount() {
+        try {
+            var builder = GetCollectionStatsReq.builder()
+                    .collectionName(milvusProperties.resolvedCollection());
+            if (milvusProperties.shouldUseDatabase()) {
+                builder.databaseName(milvusProperties.resolvedDatabase());
+            }
+            var stats = client().getCollectionStats(builder.build());
+            return stats == null ? null : stats.getNumOfEntities();
+        } catch (RuntimeException exception) {
+            log.debug("Milvus text collection stats skipped: {}", messageOf(exception));
+            return null;
+        }
     }
 
     private void loadCollection() {

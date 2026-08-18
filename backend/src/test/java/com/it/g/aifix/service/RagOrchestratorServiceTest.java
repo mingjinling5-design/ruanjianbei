@@ -6,6 +6,7 @@ import com.it.g.aifix.entity.WorkOrder;
 import com.it.g.aifix.mapper.DeviceMapper;
 import com.it.g.aifix.mapper.WorkOrderMapper;
 import com.it.g.aifix.service.ai.image.ImageDescriptionService;
+import com.it.g.aifix.service.model.ConversationContextService;
 import com.it.g.aifix.service.model.LanguageModelService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -421,6 +422,44 @@ class RagOrchestratorServiceTest {
         // 已有会话 + 短问句 → 仍走 DEVICE（RAG），不咨询意图模型。
         verify(intents, never()).classify(anyString());
         verify(retrieval).retrieve(anyString(), anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt());
+    }
+
+    @Test
+    @DisplayName("短追问应带上上一轮主题进行 RAG 召回，避免无证据保守降级")
+    void shortFollowUp_shouldRewriteRetrievalQueryWithConversationAnchor() {
+        PromptTemplateService templates = mock(PromptTemplateService.class);
+        when(templates.render(eq("rag_system"), ArgumentMatchers.<Map<String, String>>any()))
+                .thenReturn("rendered");
+
+        RagEvidence text = new RagEvidence(
+                RagEvidenceType.TEXT, 1L, 10L, null, "manual", "漏油排查依据", null, 3, 0.92D, Map.of());
+        HybridRetrievalResponse retrievalResponse = new HybridRetrievalResponse(
+                "query", List.of(text), List.of(), List.of(text));
+        HybridRetrievalService retrieval = mock(HybridRetrievalService.class);
+        when(retrieval.retrieve(anyString(), anyString(), ArgumentMatchers.<Long>any(), anyInt(), anyInt()))
+                .thenReturn(retrievalResponse);
+        LanguageModelService model = mock(LanguageModelService.class);
+        when(model.chat(any(), any(), any())).thenReturn("answer");
+        ImageDescriptionService images = mock(ImageDescriptionService.class);
+        IntentClassificationService intents = mock(IntentClassificationService.class);
+        ConversationContextService context = mock(ConversationContextService.class);
+        when(context.recentMessagesForRetrieval("conv-follow-up")).thenReturn(List.of(
+                Map.of("role", "user", "content", "摩托车发动机漏油怎么排查？"),
+                Map.of("role", "assistant", "content", "先停机并检查密封部位。")));
+
+        RagOrchestratorService service = new RagOrchestratorService(
+                retrieval, model, images, templates, intents, mock(DeviceMapper.class), null, context);
+        service.chat("conv-follow-up", "然后呢？", null, true, 5, 3);
+
+        verify(retrieval).retrieve(
+                argThat(query -> query.contains("上一轮用户问题：摩托车发动机漏油怎么排查？")
+                        && query.contains("当前用户追问：然后呢？")),
+                eq("然后呢？"),
+                ArgumentMatchers.<Long>isNull(),
+                eq(5),
+                eq(3)
+        );
+        verify(context).recentMessagesForRetrieval("conv-follow-up");
     }
 
     @Test

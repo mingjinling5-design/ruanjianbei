@@ -11,6 +11,7 @@ import com.it.g.aifix.entity.WorkOrder;
 import com.it.g.aifix.mapper.DeviceMapper;
 import com.it.g.aifix.mapper.WorkOrderMapper;
 import com.it.g.aifix.service.ai.image.ImageDescriptionService;
+import com.it.g.aifix.service.model.ConversationContextService;
 import com.it.g.aifix.service.model.LanguageModelService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -102,6 +103,7 @@ public class RagOrchestratorService {
     private final IntentClassificationService intentClassificationService;
     private final DeviceMapper deviceMapper;
     private final WorkOrderMapper workOrderMapper;
+    private final ConversationContextService conversationContextService;
     private final Executor imageInsightExecutor;
     private final Executor chatStreamExecutor;
     private final ScheduledExecutorService heartbeatScheduler;
@@ -109,6 +111,7 @@ public class RagOrchestratorService {
     private final boolean imageInsightCacheEnabled;
     private final long imageInsightCacheTtlSeconds;
     private final boolean pureRagMode;
+    private final boolean queryRewriteEnabled;
     private final long chatStreamTimeoutMillis;
     private final long heartbeatIntervalSeconds;
     private final StorageProperties storageProperties;
@@ -123,7 +126,7 @@ public class RagOrchestratorService {
     ) {
         this(hybridRetrievalService, languageModelService, imageDescriptionService,
                 promptTemplateService, intentClassificationService, deviceMapper, null,
-                Runnable::run, Runnable::run, null, null, false, 3600L, false, 300L, 15L, null, null);
+                null, Runnable::run, Runnable::run, null, null, false, 3600L, true, false, 300L, 15L, null, null);
     }
 
     public RagOrchestratorService(
@@ -137,7 +140,23 @@ public class RagOrchestratorService {
     ) {
         this(hybridRetrievalService, languageModelService, imageDescriptionService,
                 promptTemplateService, intentClassificationService, deviceMapper, workOrderMapper,
-                Runnable::run, Runnable::run, null, null, false, 3600L, false, 300L, 15L, null, null);
+                null, Runnable::run, Runnable::run, null, null, false, 3600L, true, false, 300L, 15L, null, null);
+    }
+
+    public RagOrchestratorService(
+            HybridRetrievalService hybridRetrievalService,
+            LanguageModelService languageModelService,
+            ImageDescriptionService imageDescriptionService,
+            PromptTemplateService promptTemplateService,
+            IntentClassificationService intentClassificationService,
+            DeviceMapper deviceMapper,
+            WorkOrderMapper workOrderMapper,
+            ConversationContextService conversationContextService
+    ) {
+        this(hybridRetrievalService, languageModelService, imageDescriptionService,
+                promptTemplateService, intentClassificationService, deviceMapper, workOrderMapper,
+                conversationContextService, Runnable::run, Runnable::run, null, null,
+                false, 3600L, true, false, 300L, 15L, null, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -149,21 +168,23 @@ public class RagOrchestratorService {
             IntentClassificationService intentClassificationService,
             DeviceMapper deviceMapper,
             WorkOrderMapper workOrderMapper,
+            ConversationContextService conversationContextService,
             @Qualifier("imageInsightExecutor") Executor imageInsightExecutor,
             @Qualifier("chatStreamExecutor") Executor chatStreamExecutor,
             @Qualifier("sseHeartbeatScheduler") ScheduledExecutorService heartbeatScheduler,
             RedisCacheService redisCacheService,
             @Value("${aifix.image-insight.cache-enabled:true}") boolean imageInsightCacheEnabled,
             @Value("${aifix.image-insight.cache-ttl-seconds:3600}") long imageInsightCacheTtlSeconds,
+            @Value("${aifix.rag.query-rewrite.enabled:true}") boolean queryRewriteEnabled,
             @Value("${aifix.rag.pure-mode:false}") boolean pureRagMode,
             @Value("${aifix.chat-stream.timeout-seconds:300}") long chatStreamTimeoutSeconds,
             @Value("${aifix.agent.stream.heartbeat-seconds:15}") long heartbeatIntervalSeconds,
             StorageProperties storageProperties
     ) {
         this(hybridRetrievalService, languageModelService, imageDescriptionService, promptTemplateService,
-                intentClassificationService, deviceMapper, workOrderMapper, imageInsightExecutor,
-                chatStreamExecutor, heartbeatScheduler, redisCacheService, imageInsightCacheEnabled,
-                imageInsightCacheTtlSeconds, pureRagMode, chatStreamTimeoutSeconds, heartbeatIntervalSeconds, null,
+                intentClassificationService, deviceMapper, workOrderMapper, conversationContextService,
+                imageInsightExecutor, chatStreamExecutor, heartbeatScheduler, redisCacheService, imageInsightCacheEnabled,
+                imageInsightCacheTtlSeconds, queryRewriteEnabled, pureRagMode, chatStreamTimeoutSeconds, heartbeatIntervalSeconds, null,
                 storageProperties);
     }
 
@@ -175,12 +196,14 @@ public class RagOrchestratorService {
             IntentClassificationService intentClassificationService,
             DeviceMapper deviceMapper,
             WorkOrderMapper workOrderMapper,
+            ConversationContextService conversationContextService,
             Executor imageInsightExecutor,
             Executor chatStreamExecutor,
             ScheduledExecutorService heartbeatScheduler,
             RedisCacheService redisCacheService,
             boolean imageInsightCacheEnabled,
             long imageInsightCacheTtlSeconds,
+            boolean queryRewriteEnabled,
             boolean pureRagMode,
             long chatStreamTimeoutSeconds,
             long heartbeatIntervalSeconds,
@@ -194,12 +217,14 @@ public class RagOrchestratorService {
         this.intentClassificationService = intentClassificationService;
         this.deviceMapper = deviceMapper;
         this.workOrderMapper = workOrderMapper;
+        this.conversationContextService = conversationContextService;
         this.imageInsightExecutor = imageInsightExecutor == null ? Runnable::run : imageInsightExecutor;
         this.chatStreamExecutor = chatStreamExecutor == null ? Runnable::run : chatStreamExecutor;
         this.heartbeatScheduler = heartbeatScheduler;
         this.redisCacheService = redisCacheService;
         this.imageInsightCacheEnabled = imageInsightCacheEnabled;
         this.imageInsightCacheTtlSeconds = Math.max(60L, imageInsightCacheTtlSeconds);
+        this.queryRewriteEnabled = queryRewriteEnabled;
         this.pureRagMode = pureRagMode;
         this.chatStreamTimeoutMillis = Math.max(1L, chatStreamTimeoutSeconds) * 1000L;
         this.heartbeatIntervalSeconds = Math.max(1L, heartbeatIntervalSeconds);
@@ -269,7 +294,8 @@ public class RagOrchestratorService {
         }
 
         String constraintQuery = buildRetrievalQuery(query, imageInsight);
-        String retrievalQuery = buildRetrievalQuery(query, imageInsight, deviceContext, workOrderContext);
+        String retrievalQuery = buildConversationAwareRetrievalQuery(
+                conversationId, query, imageInsight, deviceContext, workOrderContext);
         HybridRetrievalResponse retrieval = retrieve(
                 retrievalQuery, constraintQuery, deviceId, useKnowledge, topK, imageTopK);
         if (!hasEvidence(retrieval)) {
@@ -354,7 +380,8 @@ public class RagOrchestratorService {
         }
 
         String constraintQuery = buildRetrievalQuery(query, imageInsight);
-        String retrievalQuery = buildRetrievalQuery(query, imageInsight, deviceContext, workOrderContext);
+        String retrievalQuery = buildConversationAwareRetrievalQuery(
+                conversationId, query, imageInsight, deviceContext, workOrderContext);
         HybridRetrievalResponse retrieval = retrieve(
                 retrievalQuery, constraintQuery, deviceId, useKnowledge, topK, imageTopK);
         if (!hasEvidence(retrieval)) {
@@ -518,6 +545,85 @@ public class RagOrchestratorService {
                     : retrievalQuery + "\n现场工单：" + workOrderContext.text();
         }
         return retrievalQuery;
+    }
+
+    /**
+     * 将承接式短追问绑定到上一轮有实际主题的用户问题，再交给混合检索。
+     *
+     * 模型对话上下文由 LanguageModelService 负责，但 RAG 召回在模型调用之前执行；
+     * 原实现只把“然后呢？”送入向量检索，置信度自然为 0，随后直接触发保守降级。
+     * 这里不改写用户原话（原话仍进入最终模型提示词），只扩展召回 query。
+     */
+    private String buildConversationAwareRetrievalQuery(
+            String conversationId,
+            String query,
+            String imageInsight,
+            DeviceContext deviceContext,
+            WorkOrderContext workOrderContext
+    ) {
+        String fallbackQuery = buildRetrievalQuery(query, imageInsight, deviceContext, workOrderContext);
+        if (!queryRewriteEnabled
+                || conversationContextService == null
+                || conversationId == null
+                || conversationId.isBlank()
+                || !isShortFollowUp(query)) {
+            return fallbackQuery;
+        }
+
+        try {
+            List<Map<String, String>> history = conversationContextService
+                    .recentMessagesForRetrieval(conversationId);
+            String anchor = findRetrievalAnchor(history);
+            if (anchor.isBlank()) {
+                return fallbackQuery;
+            }
+
+            String currentQuestion = normalizeRetrievalQuestion(query);
+            String rewrittenQuery = "上一轮用户问题：" + truncateRetrievalContext(anchor)
+                    + "\n当前用户追问：" + truncateRetrievalContext(currentQuestion);
+            String retrievalQuery = buildRetrievalQuery(
+                    rewrittenQuery, imageInsight, deviceContext, workOrderContext);
+            log.debug("RAG follow-up query rewritten: conversationId={}, historySize={}, anchorChars={}, queryChars={}",
+                    conversationId, history == null ? 0 : history.size(), anchor.length(), retrievalQuery.length());
+            return retrievalQuery;
+        } catch (Exception exception) {
+            // 会话历史读取失败不应阻断本轮对话；退回原始 query，保留现有降级路径。
+            log.debug("RAG follow-up query rewrite skipped: conversationId={}, error={}",
+                    conversationId, safeError(exception));
+            return fallbackQuery;
+        }
+    }
+
+    private String findRetrievalAnchor(List<Map<String, String>> history) {
+        if (history == null || history.isEmpty()) {
+            return "";
+        }
+        String latestUserMessage = "";
+        for (int index = history.size() - 1; index >= 0; index--) {
+            Map<String, String> message = history.get(index);
+            if (message == null || !"user".equalsIgnoreCase(message.get("role"))) {
+                continue;
+            }
+            String content = normalizeRetrievalQuestion(message.get("content"));
+            if (content.isBlank()) {
+                continue;
+            }
+            if (latestUserMessage.isBlank()) {
+                latestUserMessage = content;
+            }
+            if (!isShortFollowUp(content)) {
+                return content;
+            }
+        }
+        return latestUserMessage;
+    }
+
+    private String truncateRetrievalContext(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        String normalized = text.strip();
+        return normalized.length() <= 1600 ? normalized : normalized.substring(0, 1600);
     }
 
     /**
