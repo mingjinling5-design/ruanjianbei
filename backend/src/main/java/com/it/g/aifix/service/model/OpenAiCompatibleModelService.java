@@ -66,6 +66,13 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
     @Value("${AIFIX_AI_RESPONSES_MODELS:}")
     private String responsesModels = "";
 
+    /**
+     * MiMo 等思考模型在兼容 Chat Completions 时默认可能把输出预算全部用于 reasoning，
+     * 最终出现 HTTP 200 但 message.content=null。对这类模型显式关闭思考，保证业务拿到可展示答案。
+     */
+    @Value("${AIFIX_AI_REASONING_EFFORT_NONE_MODELS:}")
+    private String reasoningEffortNoneModels = "";
+
     public OpenAiCompatibleModelService(
             AiProperties aiProperties,
             ConversationContextService conversationContextService,
@@ -326,11 +333,13 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
                 ObjectNode body;
                 if (useResponsesApi(model)) {
                     body = buildResponsesBody(model, currentContext.messages(), options.safeImageUrls());
+                    applyResponsesModelOptions(body);
                 } else {
                     ArrayNode messages = buildMessages(currentContext.messages(), options.safeImageUrls());
                     body = objectMapper.createObjectNode();
                     body.put("model", model);
                     body.set("messages", messages);
+                    applyChatModelOptions(body);
                 }
                 body.put("stream", true);
                 Consumer<String> chunkConsumer = chunk -> {
@@ -656,6 +665,8 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
     private String callChatApi(ObjectNode body, String baseUrl) {
         String apiKey = resolveApiKey();
 
+        applyChatModelOptions(body);
+
         String response = httpPost(baseUrl + "/chat/completions", apiKey, body.toString(), false);
 
         try {
@@ -683,6 +694,7 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
 
     private String callResponsesApi(ObjectNode body, String baseUrl) {
         String apiKey = resolveApiKey();
+        applyResponsesModelOptions(body);
         String response = httpPost(baseUrl + "/responses", apiKey, body.toString(), false);
         try {
             JsonNode root = objectMapper.readTree(response);
@@ -865,6 +877,15 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         JsonNode contentNode = node.get("content");
         if (contentNode != null && !contentNode.isNull() && !contentNode.asText().isEmpty()) {
             return contentNode.asText();
+        }
+        if (contentNode != null && contentNode.isArray()) {
+            List<String> parts = new ArrayList<>();
+            for (JsonNode part : contentNode) {
+                String text = part.path("text").asText("");
+                if (text.isBlank()) text = part.path("output_text").asText("");
+                if (!text.isBlank()) parts.add(text);
+            }
+            if (!parts.isEmpty()) return String.join("", parts);
         }
         return null;
     }
@@ -1071,6 +1092,33 @@ public class OpenAiCompatibleModelService implements LanguageModelService, Embed
         if (model == null || model.isBlank()) return false;
         String configured = responsesModels == null ? "" : responsesModels;
         for (String candidate : configured.split(",")) {
+            if (model.equalsIgnoreCase(candidate.strip())) return true;
+        }
+        return false;
+    }
+
+    private void applyChatModelOptions(ObjectNode body) {
+        if (body == null) return;
+        String model = body.path("model").asText("");
+        if (matchesConfiguredModel(model, reasoningEffortNoneModels)) {
+            // OpenAI-compatible Chat Completions dialect used by the MiMo gateway.
+            body.put("reasoning_effort", "none");
+        }
+    }
+
+    private void applyResponsesModelOptions(ObjectNode body) {
+        if (body == null) return;
+        String model = body.path("model").asText("");
+        if (matchesConfiguredModel(model, reasoningEffortNoneModels)) {
+            body.putObject("reasoning").put("effort", "none");
+        }
+    }
+
+    private boolean matchesConfiguredModel(String model, String configuredModels) {
+        if (model == null || model.isBlank() || configuredModels == null || configuredModels.isBlank()) {
+            return false;
+        }
+        for (String candidate : configuredModels.split(",")) {
             if (model.equalsIgnoreCase(candidate.strip())) return true;
         }
         return false;
