@@ -349,7 +349,7 @@
           <textarea v-model="chatDraft" rows="3" placeholder="请输入设备问题、故障现象或检修需求..." @keydown.enter.exact.prevent="sendQuestion"></textarea>
           <div class="input-actions">
             <div>
-              <input ref="fileInputRef" type="file" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" @change="handleFiles" />
+              <input ref="fileInputRef" type="file" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.md" @change="handleFiles" />
               <button class="square-button" title="选择附件" @click="fileInputRef?.click()"><el-icon><Paperclip /></el-icon></button>
               <button class="soft-button primary" @click="quoteCurrentOrder"><el-icon><Document /></el-icon>引用当前工单</button>
             </div>
@@ -969,9 +969,9 @@ function openKnowledge(ref: ChatReferenceEvidence | ChatImageEvidence) {
   if (chunkId) params.set('chunkId', String(chunkId))
   if (imageId) params.set('imageId', String(imageId))
   if (anchor) params.set('anchor', anchor)
-  params.set('from', 'user')
-  scrollWorkbenchSection('chat-assistant')
-  ElMessage.info(`知识引用 ${params.get('id')} 已定位，静态详情页已归档到 del。`)
+  const highlight = ref.content || ref.title || ''
+  if (highlight.trim()) params.set('highlight', highlight.trim().slice(0, 180))
+  router.push({ name: 'KnowledgeDetail', query: Object.fromEntries(params.entries()) })
 }
 
 function ensureFeedbackState(messageId: string): MessageFeedbackState {

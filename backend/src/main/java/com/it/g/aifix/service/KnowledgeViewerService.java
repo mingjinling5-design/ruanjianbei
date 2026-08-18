@@ -122,6 +122,29 @@ public class KnowledgeViewerService {
         );
     }
 
+    public String documentText(Long documentId) {
+        KnowledgeDocument document = requireDocument(documentId);
+        List<KnowledgeDocumentChunk> chunks = chunkMapper.selectList(
+                new LambdaQueryWrapper<KnowledgeDocumentChunk>()
+                        .eq(KnowledgeDocumentChunk::getDocumentId, documentId)
+                        .orderByAsc(KnowledgeDocumentChunk::getChunkIndex)
+                        .orderByAsc(KnowledgeDocumentChunk::getId)
+        );
+        return chunks.stream()
+                .filter(chunk -> !"IMAGE_DESCRIPTION".equalsIgnoreCase(chunk.getSourceType()))
+                .map(chunk -> {
+                    String text = chunk.getChunkText();
+                    if (!hasText(text)) return "";
+                    String section = firstNonBlank(chunk.getSectionTitle(), "");
+                    String page = chunk.getPageNumber() == null ? "" : "第" + chunk.getPageNumber() + "页";
+                    String prefix = List.of(section, page).stream().filter(this::hasText).reduce((left, right) -> left + " · " + right).orElse("");
+                    return prefix.isBlank() ? text : "[" + prefix + "] " + text;
+                })
+                .filter(this::hasText)
+                .reduce((left, right) -> left + System.lineSeparator() + System.lineSeparator() + right)
+                .orElse("");
+    }
+
     public KnowledgeChunkContextResponse chunkContext(Long documentId, Long chunkId, Integer before, Integer after) {
         KnowledgeDocument document = requireDocument(documentId);
         KnowledgeDocumentChunk target = requireChunk(documentId, chunkId);
@@ -289,7 +312,10 @@ public class KnowledgeViewerService {
                 .ge(KnowledgeDocumentChunk::getChunkIndex, Math.max(0, chunkIndex - before))
                 .le(KnowledgeDocumentChunk::getChunkIndex, chunkIndex + after)
                 .orderByAsc(KnowledgeDocumentChunk::getChunkIndex)
-                .orderByAsc(KnowledgeDocumentChunk::getId));
+                .orderByAsc(KnowledgeDocumentChunk::getId))
+                .stream()
+                .filter(chunk -> !"IMAGE_DESCRIPTION".equalsIgnoreCase(chunk.getSourceType()))
+                .toList();
     }
 
     private List<KnowledgeDocumentImage> relatedImages(KnowledgeDocumentChunk chunk) {
@@ -312,13 +338,14 @@ public class KnowledgeViewerService {
             KnowledgeDocumentChunk chunk
     ) {
         RagSourceLocation sourceLocation = sourceLocationFactory.fromChunk(document, chunk);
+        String text = "IMAGE_DESCRIPTION".equalsIgnoreCase(chunk.getSourceType()) ? null : chunk.getChunkText();
         return new KnowledgeChunkContextResponse.ChunkContextItem(
                 chunk.getId(),
                 chunk.getChunkIndex(),
                 chunk.getSourceType(),
                 chunk.getPageNumber(),
                 chunk.getSectionTitle(),
-                chunk.getChunkText(),
+                text,
                 chunk.getTextStartOffset(),
                 chunk.getTextEndOffset(),
                 chunk.getPageTextStartOffset(),
@@ -361,10 +388,10 @@ public class KnowledgeViewerService {
                 image.getChapterTitle(),
                 image.getSectionTitle(),
                 image.getImageType(),
-                image.getDescription(),
-                image.getDescriptionQuality(),
-                image.getSearchableText(),
-                image.getRelatedChunkIdsJson(),
+                null,
+                null,
+                null,
+                null,
                 image.getMetadataJson(),
                 image.getVectorId(),
                 image.getVectorStatus(),
@@ -421,7 +448,7 @@ public class KnowledgeViewerService {
         String fileType = document.getFileType() == null ? "" : document.getFileType().toUpperCase(Locale.ROOT);
         result.put("rawFile", hasText(document.getFileUrl()));
         result.put("pdfPreview", "PDF".equals(fileType));
-        result.put("textPreview", List.of("TXT", "PDF", "WORD", "IMAGE").contains(fileType));
+        result.put("textPreview", List.of("TXT", "PDF", "WORD", "SPREADSHEET", "PRESENTATION", "IMAGE").contains(fileType));
         result.put("imagePreview", "IMAGE".equals(fileType));
         result.put("bboxHighlight", hasBbox(document.getId()));
         return result;
@@ -517,7 +544,19 @@ public class KnowledgeViewerService {
         if ("WORD".equals(fileType) || fileName.endsWith(".doc")) {
             return "application/msword";
         }
-        if ("TXT".equals(fileType) || fileName.endsWith(".txt")) {
+        if ("SPREADSHEET".equals(fileType) && fileName.endsWith(".xlsx")) {
+            return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        }
+        if ("SPREADSHEET".equals(fileType) || fileName.endsWith(".xls")) {
+            return "application/vnd.ms-excel";
+        }
+        if ("PRESENTATION".equals(fileType) && fileName.endsWith(".pptx")) {
+            return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+        }
+        if ("PRESENTATION".equals(fileType) || fileName.endsWith(".ppt")) {
+            return "application/vnd.ms-powerpoint";
+        }
+        if ("TXT".equals(fileType) || fileName.endsWith(".txt") || fileName.endsWith(".md") || fileName.endsWith(".csv")) {
             return "text/plain; charset=UTF-8";
         }
         if ("IMAGE".equals(fileType)) {

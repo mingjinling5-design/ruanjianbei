@@ -271,7 +271,7 @@ public class VisualImageSearchService {
                 asStringOrNull(metadata.get("sourceType")),
                 result.imageType(),
                 asStringOrNull(metadata.get("sectionTitle")),
-                result.description(),
+                null,
                 normalizedScore(result.score()),
                 metadata
         );
@@ -321,9 +321,13 @@ public class VisualImageSearchService {
                 visualEmbeddingModelService.isAvailable(),
                 false,
                 true,
-                queryText,
+                displayQueryText(text),
                 items
         );
+    }
+
+    private String displayQueryText(String text) {
+        return text == null || text.isBlank() ? "图片检索" : text.strip();
     }
 
     private String buildQueryText(String text, String imageInsight) {
@@ -376,7 +380,11 @@ public class VisualImageSearchService {
                         .eq(Device::getStatus, 1)
                         .and(wrapper -> wrapper.eq(Device::getDeviceModel, deviceModel.strip())
                                 .or()
-                                .like(Device::getDeviceModel, deviceModel.strip()))
+                                .like(Device::getDeviceModel, deviceModel.strip())
+                                .or()
+                                .eq(Device::getDeviceCode, deviceModel.strip())
+                                .or()
+                                .like(Device::getDeviceName, deviceModel.strip()))
                         .orderByAsc(Device::getId)
                         .last("LIMIT 1"))
                 .stream()

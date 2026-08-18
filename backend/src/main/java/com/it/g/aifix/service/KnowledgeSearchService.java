@@ -90,7 +90,27 @@ public class KnowledgeSearchService {
         if (vectorResults.isEmpty()) {
             vectorResults = vectorStoreService.searchByText(queryText, filter, limit);
         }
-        return new KnowledgeSearchResponse(queryText, imageInsight, deviceModel, toItems(vectorResults));
+        String displayQuery = buildDisplayQuery(text, deviceModel, image != null);
+        return new KnowledgeSearchResponse(
+                displayQuery,
+                image == null ? null : "已使用图片查找相关知识，可查看文档位置。",
+                deviceModel,
+                toItems(vectorResults)
+        );
+    }
+
+    private String buildDisplayQuery(String text, String deviceModel, boolean hasImage) {
+        List<String> parts = new ArrayList<>();
+        if (text != null && !text.isBlank()) {
+            parts.add(text.strip());
+        }
+        if (deviceModel != null && !deviceModel.isBlank()) {
+            parts.add("设备型号：" + deviceModel.strip());
+        }
+        if (parts.isEmpty() && hasImage) {
+            return "图片检索";
+        }
+        return String.join("\n", parts).strip();
     }
 
     private Device resolveDevice(String deviceModel) {
@@ -102,7 +122,11 @@ public class KnowledgeSearchService {
                         .eq(Device::getStatus, 1)
                         .and(wrapper -> wrapper.eq(Device::getDeviceModel, deviceModel)
                                 .or()
-                                .like(Device::getDeviceModel, deviceModel)))
+                                .like(Device::getDeviceModel, deviceModel)
+                                .or()
+                                .eq(Device::getDeviceCode, deviceModel)
+                                .or()
+                                .like(Device::getDeviceName, deviceModel)))
                 .stream()
                 .findFirst()
                 .orElse(null);

@@ -26,7 +26,7 @@ public class WorkOrderSubmitAgentTool implements AgentTool {
 
     @Override
     public String description() {
-        return "提交正式维修工单，存在落库副作用，必须人工确认后执行";
+        return "智能新建并提交正式维修工单，存在落库副作用，必须人工确认后执行";
     }
 
     @Override

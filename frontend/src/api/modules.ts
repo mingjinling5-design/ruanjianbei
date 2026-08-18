@@ -83,8 +83,10 @@ export const apiRoutes = {
     uploadKnowledgeDocument: { method: 'POST', path: '/knowledge/documents' },
     getKnowledgeDocumentViewer: { method: 'GET', path: '/knowledge/documents/{id}/viewer' },
     getKnowledgeDocumentFile: { method: 'GET', path: '/knowledge/documents/{id}/file' },
+    getKnowledgeDocumentText: { method: 'GET', path: '/knowledge/documents/{id}/text' },
     getKnowledgeChunkContext: { method: 'GET', path: '/knowledge/documents/{documentId}/chunks/{chunkId}/context' },
     getKnowledgeImage: { method: 'GET', path: '/knowledge/images/{imageId}' },
+    getKnowledgeImageFile: { method: 'GET', path: '/knowledge/images/{imageId}/file' },
     getKnowledgeGraph: { method: 'GET', path: '/knowledge/graph' },
     rebuildKnowledgeGraph: { method: 'POST', path: '/knowledge/graph/{documentId}/rebuild' }
   },
@@ -925,11 +927,17 @@ export const api = {
   getKnowledgeDocumentFileUrl: (id: string) =>
     apiUrl(fillPath(apiRoutes.knowledge.getKnowledgeDocumentFile.path, { id })),
 
+  getKnowledgeDocumentTextUrl: (id: string) =>
+    apiUrl(fillPath(apiRoutes.knowledge.getKnowledgeDocumentText.path, { id })),
+
   getKnowledgeChunkContext: (documentId: string, chunkId: string, params?: Record<string, unknown>) =>
     routeRequest(apiRoutes.knowledge.getKnowledgeChunkContext, { pathParams: { documentId, chunkId }, params }),
 
   getKnowledgeImage: (imageId: string) =>
     routeRequest(apiRoutes.knowledge.getKnowledgeImage, { pathParams: { imageId } }),
+
+  getKnowledgeImageFile: (imageId: string) =>
+    http.get(`/knowledge/images/${encodeURIComponent(imageId)}/file`, { responseType: 'blob' }).then((response) => response),
 
   submitExperience: (data: SubmitExperienceRequest) =>
     request<ExperienceSubmission>(() => mockApi.submitExperience(data), () => http.post('/experiences', data)),

@@ -74,6 +74,18 @@ public class KnowledgeViewerController {
                 .body(payload.resource());
     }
 
+    @GetMapping("/{documentId}/text")
+    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
+    @Operation(summary = "获取文档解析正文", description = "返回 Word/TXT 等文件的完整解析正文，供前端按格式排版。")
+    public ResponseEntity<String> text(
+            @Parameter(description = "Knowledge document id", example = "1")
+            @PathVariable Long documentId
+    ) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("text/plain;charset=UTF-8"))
+                .body(knowledgeViewerService.documentText(documentId));
+    }
+
     /**
      * Returns target chunk and neighbor chunks for source highlighting.
      *

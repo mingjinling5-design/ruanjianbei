@@ -45,7 +45,9 @@ public class KnowledgeDocumentService {
     private static final String SOURCE_LOCAL_FILE = "local_file";
     private static final long LOCAL_FILE_MAX_BYTES = 20L * 1024L * 1024L;
     private static final int MAX_BATCH_SIZE = 500;
-    private static final List<String> LOCAL_FILE_EXTENSIONS = List.of(".txt", ".md", ".pdf", ".docx");
+    private static final List<String> LOCAL_FILE_EXTENSIONS = List.of(
+            ".txt", ".md", ".csv", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx"
+    );
 
     private final KnowledgeDocumentMapper documentMapper;
     private final AuditRecordMapper auditRecordMapper;
@@ -612,12 +614,12 @@ public class KnowledgeDocumentService {
         String originalName = normalizeOriginalName(file.getOriginalFilename());
         String extension = resolveExtension(originalName);
         if (!LOCAL_FILE_EXTENSIONS.contains(extension)) {
-            throw new BusinessException("仅支持上传 .txt、.md、.pdf、.docx 文件");
+            throw new BusinessException("仅支持上传 TXT、CSV、PDF、Word、Excel、PowerPoint 文件");
         }
     }
 
     private String extractLocalFileText(MultipartFile file, String originalName, String extension) {
-        if (".txt".equals(extension) || ".md".equals(extension)) {
+        if (".txt".equals(extension) || ".md".equals(extension) || ".csv".equals(extension)) {
             try {
                 return new String(file.getBytes(), StandardCharsets.UTF_8).strip();
             } catch (Exception exception) {
@@ -696,7 +698,9 @@ public class KnowledgeDocumentService {
         return switch (extension) {
             case ".pdf" -> "PDF";
             case ".doc", ".docx" -> "WORD";
-            case ".txt", ".md" -> "TXT";
+            case ".xls", ".xlsx" -> "SPREADSHEET";
+            case ".ppt", ".pptx" -> "PRESENTATION";
+            case ".txt", ".md", ".csv" -> "TXT";
             case ".jpg", ".jpeg", ".png", ".bmp", ".webp" -> "IMAGE";
             default -> "UNKNOWN";
         };

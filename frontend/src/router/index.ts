@@ -14,16 +14,15 @@ const AdminMaintenancePlansView = () => import('@/views/admin/AdminMaintenancePl
 const UserHomeCompleteView = () => import('@/views/user/UserHomeCompleteView.vue')
 const UserWorkbenchCompleteView = () => import('@/views/user/UserWorkbenchCompleteView.vue')
 const UserTasksCompleteView = () => import('@/views/user/UserTasksCompleteView.vue')
-const UserKnowledgeCompleteView = () => import('@/views/user/UserKnowledgeCompleteView.vue')
 const UserKnowledgeOverviewView = () => import('@/views/knowledge-new/KnowledgeOverviewView.vue')
 const KnowledgeSearchResultView = () => import('@/views/knowledge-new/KnowledgeSearchResultView.vue')
+const KnowledgeDetailView = () => import('@/views/knowledge-new/KnowledgeDetailView.vue')
+const KnowledgeCategoryView = () => import('@/views/knowledge-new/KnowledgeCategoryView.vue')
+const KnowledgeItemCreateView = () => import('@/views/knowledge-new/KnowledgeItemCreateView.vue')
+const KnowledgeLibraryCreateView = () => import('@/views/knowledge-new/KnowledgeLibraryCreateView.vue')
 const UserDevicesCompleteView = () => import('@/views/user/UserDevicesCompleteView.vue')
 const WorkOrderDetailCompleteView = () => import('@/views/user/WorkOrderDetailCompleteView.vue')
 const DeviceDetailCompleteView = () => import('@/views/user/DeviceDetailCompleteView.vue')
-const KnowledgeDetailCompleteView = () => import('@/views/user/KnowledgeDetailCompleteView.vue')
-const KnowledgeCategoryCompleteView = () => import('@/views/user/KnowledgeCategoryCompleteView.vue')
-const KnowledgeItemCreateCompleteView = () => import('@/views/user/KnowledgeItemCreateCompleteView.vue')
-const KnowledgeLibraryCreateCompleteView = () => import('@/views/user/KnowledgeLibraryCreateCompleteView.vue')
 const AttachmentDetailCompleteView = () => import('@/views/user/AttachmentDetailCompleteView.vue')
 const UserAccountCenterView = () => import('@/views/user/UserAccountCenterView.vue')
 
@@ -81,10 +80,10 @@ const router = createRouter({
     { path: '/user/devices', name: 'UserDevices', component: UserDevicesCompleteView, meta: { role: 'user' } },
     { path: '/user/workorder-detail', name: 'WorkOrderDetail', component: WorkOrderDetailCompleteView, meta: { role: 'user' } },
     { path: '/user/device-detail', name: 'DeviceDetail', component: DeviceDetailCompleteView, meta: { role: 'user' } },
-    { path: '/user/knowledge-detail', name: 'KnowledgeDetail', component: KnowledgeDetailCompleteView, meta: { role: 'user' } },
-    { path: '/user/knowledge-category', name: 'KnowledgeCategory', component: KnowledgeCategoryCompleteView, meta: { role: 'user' } },
-    { path: '/user/knowledge-item-create', name: 'KnowledgeItemCreate', component: KnowledgeItemCreateCompleteView, meta: { role: 'user' } },
-    { path: '/user/knowledge-library-create', name: 'KnowledgeLibraryCreate', component: KnowledgeLibraryCreateCompleteView, meta: { role: 'user' } },
+    { path: '/user/knowledge-detail', name: 'KnowledgeDetail', component: KnowledgeDetailView, meta: { role: 'user' } },
+    { path: '/user/knowledge-category', name: 'KnowledgeCategory', component: KnowledgeCategoryView, meta: { role: 'user' } },
+    { path: '/user/knowledge-item-create', name: 'KnowledgeItemCreate', component: KnowledgeItemCreateView, meta: { role: 'user' } },
+    { path: '/user/knowledge-library-create', name: 'KnowledgeLibraryCreate', component: KnowledgeLibraryCreateView, meta: { role: 'user' } },
     { path: '/user/attachment-detail', name: 'AttachmentDetail', component: AttachmentDetailCompleteView, meta: { role: 'user' } },
     { path: '/user/announcements', name: 'UserAnnouncements', component: UserAccountCenterView, meta: { role: 'user', userAccountView: 'announcements' } },
     { path: '/user/profile', name: 'UserProfile', component: UserAccountCenterView, meta: { role: 'user', userAccountView: 'profile' } },

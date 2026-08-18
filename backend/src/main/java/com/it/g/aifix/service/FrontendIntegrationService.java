@@ -123,7 +123,8 @@ public class FrontendIntegrationService {
         KnowledgeLibrary library = new KnowledgeLibrary();
         library.setName(name);
         library.setDescription(text(body, "description", text(body, "desc", "")));
-        library.setCategory(text(body, "category", "通用"));
+        library.setDeviceType(text(body, "deviceType", "通用设备"));
+        library.setCategory(text(body, "category", "文本"));
         library.setStatus("ACTIVE");
         library.setCategory(knowledgeTypeLabel(text(body, "knowledgeType", text(body, "category", "文本"))));
         library.setCreatedBy(UserContextHolder.get().userId());
@@ -140,6 +141,7 @@ public class FrontendIntegrationService {
         if (body.containsKey("description") || body.containsKey("desc")) {
             library.setDescription(text(body, "description", text(body, "desc", "")));
         }
+        if (body.containsKey("deviceType")) library.setDeviceType(text(body, "deviceType", "通用设备"));
         if (body.containsKey("category")) library.setCategory(text(body, "category", "通用"));
         if (body.containsKey("status")) library.setStatus(text(body, "status", "ACTIVE"));
         if (body.containsKey("category") || body.containsKey("knowledgeType")) {
@@ -467,6 +469,7 @@ public class FrontendIntegrationService {
         row.put("name", item.getName());
         row.put("desc", item.getDescription());
         row.put("description", item.getDescription());
+        row.put("deviceType", item.getDeviceType());
         row.put("category", item.getCategory());
         row.put("knowledgeType", knowledgeTypeLabel(item.getCategory()));
         row.put("codePrefix", codePrefix(item.getCategory()));

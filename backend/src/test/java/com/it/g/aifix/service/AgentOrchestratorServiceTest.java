@@ -14,6 +14,7 @@ import com.it.g.aifix.common.BusinessException;
 import com.it.g.aifix.dto.AgentRunCreateRequest;
 import com.it.g.aifix.dto.AgentRunDetailResponse;
 import com.it.g.aifix.dto.AgentRunStartResponse;
+import com.it.g.aifix.dto.ChatGenerationOptions;
 import com.it.g.aifix.entity.AgentRun;
 import com.it.g.aifix.entity.AgentRunStep;
 import com.it.g.aifix.entity.AgentToolConfirmation;
@@ -24,6 +25,7 @@ import com.it.g.aifix.security.AuthPrincipal;
 import com.it.g.aifix.security.UserContextHolder;
 import com.it.g.aifix.service.model.LanguageModelService;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -413,6 +415,55 @@ class AgentOrchestratorServiceTest {
                         null,
                         WorkOrderSubmitAgentTool.TOOL_NAME
                 );
+    }
+
+    @Test
+    void smartCreateModeEnforcesHumanConfirmedSubmitWhenPlannerOmitsWriteTool() throws Exception {
+        MapperFixture fixture = new MapperFixture();
+        LanguageModelService planner = mock(LanguageModelService.class);
+        when(planner.chatWithoutTrace(any(), any())).thenReturn(
+                "{\"title\":\"控制柜 E03 温升异常\",\"faultPhenomenon\":\"设备出现 E03 温升告警并持续升温\",\"aiJudgement\":\"疑似散热风道异常，需现场确认风量与温度\",\"priority\":\"高\"}");
+        AgentOrchestratorService service = newServiceWithLlm(
+                fixture,
+                planner,
+                successTool(KnowledgeSearchAgentTool.TOOL_NAME, Map.of("evidences", List.of("manual-1")))
+        );
+        AgentRunCreateRequest smartCreateRequest = new AgentRunCreateRequest(
+                "conv-smart-create",
+                "请根据当前设备问题智能新建一张维修工单。用户问题：E03 温升异常。检修建议：检查散热风道。",
+                1001L,
+                "DX-2025",
+                "A",
+                List.of(),
+                Map.of(
+                        "mode", "SMART_CREATE_WORK_ORDER",
+                        "deviceName", "控制柜",
+                        "userQuestion", "E03 温升异常",
+                        "assistantAnswer", "检查散热风道并确认温度变化",
+                        "sources", List.of(Map.of("title", "设备维修手册", "page", "4"))
+                ),
+                null
+        );
+
+        AgentRunStartResponse response = service.createRun(smartCreateRequest, 7L, "user");
+
+        assertThat(response.status()).isEqualTo("WAITING_CONFIRMATION");
+        assertThat(fixture.insertedSteps).extracting(AgentRunStep::getToolName)
+                .containsExactly(KnowledgeSearchAgentTool.TOOL_NAME, "smart_create_work_order_draft", null, WorkOrderSubmitAgentTool.TOOL_NAME);
+        AgentRunStep submittedStep = latestSteps(fixture.stepUpdates).get(4);
+        Map<String, Object> submitRequest = readMap(submittedStep.getRequestJson());
+        assertThat(submitRequest).containsEntry("title", "控制柜 E03 温升异常")
+                .containsEntry("faultPhenomenon", "设备出现 E03 温升告警并持续升温")
+                .containsEntry("aiJudgement", "疑似散热风道异常，需现场确认风量与温度")
+                .containsEntry("priority", "高");
+        Map<String, Object> output = readMap(response.outputJson());
+        assertThat(output).containsEntry("planType", "smart_create_work_order")
+                .containsKey("smartCreateDraft");
+
+        ArgumentCaptor<ChatGenerationOptions> optionsCaptor = ArgumentCaptor.forClass(ChatGenerationOptions.class);
+        org.mockito.Mockito.verify(planner).chatWithoutTrace(any(), optionsCaptor.capture());
+        assertThat(optionsCaptor.getValue().modelPrompt())
+                .contains("E03 温升异常", "检查散热风道并确认温度变化", "设备维修手册", "知识库检索证据");
     }
 
     @Test

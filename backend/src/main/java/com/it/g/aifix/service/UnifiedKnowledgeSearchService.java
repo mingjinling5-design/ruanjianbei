@@ -97,7 +97,11 @@ public class UnifiedKnowledgeSearchService {
                         .eq(Device::getStatus, 1)
                         .and(wrapper -> wrapper.eq(Device::getDeviceModel, deviceModel.strip())
                                 .or()
-                                .like(Device::getDeviceModel, deviceModel.strip()))
+                                .like(Device::getDeviceModel, deviceModel.strip())
+                                .or()
+                                .eq(Device::getDeviceCode, deviceModel.strip())
+                                .or()
+                                .like(Device::getDeviceName, deviceModel.strip()))
                         .orderByAsc(Device::getId)
                         .last("LIMIT 1"));
         if (devices == null || devices.isEmpty()) {
@@ -116,7 +120,9 @@ public class UnifiedKnowledgeSearchService {
         RagSourceLocation location = evidence.sourceLocation();
         Map<String, Object> metadata = evidence.metadata() == null ? Map.of() : evidence.metadata();
         Map<String, Object> locator = asMap(metadata.get("locator"));
-        String snippet = buildSnippet(evidence.content(), highlightTerms);
+        String snippet = evidence.evidenceType() == RagEvidenceType.IMAGE
+                ? "找到相似现场图片，可查看原图并定位相关文档。"
+                : buildSnippet(evidence.content(), highlightTerms);
         List<KnowledgeSearchHighlight> highlights = withHighlights
                 ? buildHighlights(snippet, highlightTerms)
                 : List.of();

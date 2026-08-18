@@ -96,8 +96,14 @@
             <div v-else class="copilot-answer" v-html="renderMarkdownWithCitations(message.content, message.references)" @click="handleAnswerClick($event, message)"></div>
             <div v-if="!message.loading && message.content" class="copilot-answer-actions">
               <button type="button" @click="copyAnswer(message.content)"><i class="fa-regular fa-copy" aria-hidden="true"></i>复制</button>
-              <button v-if="message.canAdopt && !message.adopted && !message.draftSent" class="copilot-adopt-button" type="button" title="将回答内容生成为工单处置草案（AgentRun），应用需在详情页确认" @click="openAdoptDialog(message)">
+              <button v-if="message.canAdopt && !message.adopted && !message.draftSent && !message.smartOrderCreated && referencedOrder" class="copilot-adopt-button" type="button" title="将回答内容生成为当前引用工单的处置草案" @click="openAdoptDialog(message)">
                 <i class="fa-solid fa-file-import" aria-hidden="true"></i>采纳到工单
+              </button>
+              <button v-if="message.canAdopt && !message.adopted && !message.draftSent && !message.smartOrderCreated && !referencedOrder" class="copilot-adopt-button copilot-create-order-button" type="button" title="根据当前设备、问题和检修建议智能新建工单，提交前需要人工确认" @click="openSmartCreateOrder(message)">
+                <i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i>智能新建工单
+              </button>
+              <button v-if="message.smartOrderCreated" class="copilot-adopt-button is-adopted" type="button" title="打开已创建的工单" @click="openCreatedOrder(message)">
+                <i class="fa-solid fa-circle-check" aria-hidden="true"></i>工单已创建
               </button>
               <button v-if="message.draftSent && !message.adopted" class="copilot-adopt-button is-adopted" type="button" disabled title="草案已发送到工单详情页，应用后自动确认">
                 <i class="fa-solid fa-clock" aria-hidden="true"></i>草案已发送，等待详情页应用
@@ -114,7 +120,7 @@
               <button type="button" :disabled="Boolean(message.feedback)" :class="{ 'is-submitted': message.feedback === 'dislike' }" @click="openDislikeDialog(message)">
                 <i class="fa-regular fa-thumbs-down" aria-hidden="true"></i>{{ message.feedback === 'dislike' ? '已反馈' : '需改进' }}
               </button>
-              <button v-if="focusOrder" type="button" @click="openWorkOrder(focusOrder)"><i class="fa-regular fa-file-lines" aria-hidden="true"></i>查看工单</button>
+              <button v-if="referencedOrder" type="button" @click="openWorkOrder(referencedOrder)"><i class="fa-regular fa-file-lines" aria-hidden="true"></i>查看工单</button>
             </div>
           </div>
         </section>
@@ -272,13 +278,7 @@
           </div>
         </div>
 
-        <div v-if="!referencedOrder" class="copilot-adopt-order-pick">
-          <label for="copilot-adopt-order">目标工单</label>
-          <el-select id="copilot-adopt-order" v-model="adoptTargetOrderId" placeholder="选择当前设备的未结工单" filterable style="width: 100%">
-            <el-option v-for="order in openRelatedOrders" :key="adoptOrderKey(order)" :label="orderCode(order)" :value="adoptOrderKey(order)" />
-          </el-select>
-        </div>
-        <div v-else class="copilot-adopt-order-pick">
+        <div class="copilot-adopt-order-pick">
           <label>目标工单</label>
           <span class="copilot-adopt-order-chip"><i class="fa-solid fa-file-invoice" aria-hidden="true"></i>{{ orderCode(referencedOrder) }}</span>
         </div>
@@ -327,6 +327,61 @@
         <el-button type="primary" :loading="adoptSubmitting" :disabled="!adoptTargetOrder || adoptGenerating || !adoptRunId" @click="submitAdopt">发送草案到详情页待应用</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="smartCreateOpen" title="智能新建工单" width="560px" append-to-body :close-on-click-modal="false" @close="handleSmartCreateDialogClose">
+      <div class="copilot-smart-create-body">
+        <div v-if="smartCreateGenerating" class="copilot-adopt-agent">
+          <div class="copilot-adopt-agent-head">
+            <span class="copilot-adopt-agent-spinner"></span>
+            <b>Agent 正在整理新工单</b>
+            <em>{{ smartCreatePhase }}</em>
+            <button type="button" title="停止整理" aria-label="停止整理" @click="cancelSmartCreateGeneration"><i class="fa-solid fa-stop"></i></button>
+          </div>
+          <div class="copilot-adopt-agent-stages">
+            <span
+              v-for="(phase, index) in SMART_CREATE_AGENT_PHASES"
+              :key="phase"
+              class="copilot-adopt-agent-stage"
+              :class="{ 'is-done': smartCreatePhaseIndex > index, 'is-current': smartCreatePhaseIndex === index }"
+            >
+              <i :class="smartCreatePhaseIndex > index ? 'fa-solid fa-check' : smartCreatePhaseIndex === index ? 'fa-solid fa-spinner fa-spin' : 'fa-regular fa-circle'"></i>
+              {{ phase }}
+            </span>
+          </div>
+        </div>
+
+        <div v-if="smartCreateMessage" class="copilot-smart-create-summary">
+          <div><span>设备</span><strong>{{ deviceName }}</strong></div>
+          <div><span>工单标题</span><strong>{{ smartCreateTitle }}</strong></div>
+          <div><span>故障描述</span><p>{{ smartCreateIssue }}</p></div>
+        </div>
+
+        <div v-if="smartCreateConfirmationId && !smartCreateOrder" class="copilot-smart-create-confirm">
+          <div class="copilot-smart-create-confirm-icon"><i class="fa-solid fa-file-circle-check" aria-hidden="true"></i></div>
+          <div>
+            <strong>工单草案已整理完成</strong>
+            <p>确认后才会创建正式工单，当前不会写入任何工单数据。</p>
+          </div>
+        </div>
+
+        <div v-if="smartCreateOrder" class="copilot-smart-create-success">
+          <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+          <div>
+            <strong>工单已创建</strong>
+            <p>{{ orderCode(smartCreateOrder) }} · 状态：{{ rowText(smartCreateOrder, ['status'], '待确认') }}</p>
+          </div>
+        </div>
+
+        <p v-if="smartCreateError" class="copilot-smart-create-error" role="alert"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>{{ smartCreateError }}</p>
+        <p v-if="smartCreateRunId" class="copilot-adopt-run-tip"><i class="fa-solid fa-route" aria-hidden="true"></i>Agent 运行：{{ smartCreateRunId }}</p>
+      </div>
+      <template #footer>
+        <el-button v-if="smartCreateConfirmationId && !smartCreateOrder" :loading="smartCreateConfirming" @click="cancelSmartCreate">取消创建</el-button>
+        <el-button v-else @click="closeSmartCreateDialog">关闭</el-button>
+        <el-button v-if="smartCreateConfirmationId && !smartCreateOrder" type="primary" :loading="smartCreateConfirming" :disabled="smartCreateGenerating" @click="confirmSmartCreate">确认创建工单</el-button>
+        <el-button v-if="smartCreateOrder" type="primary" @click="openCreatedOrderFromDialog">打开工单</el-button>
+      </template>
+    </el-dialog>
   </aside>
 </template>
 
@@ -373,6 +428,9 @@ type CopilotMessage = {
   draftSent?: boolean
   /** 采纳草案对应的 AgentRun id */
   draftRunId?: string
+  /** 无引用工单时，智能新建工单 Agent 已完成创建 */
+  smartOrderCreated?: boolean
+  smartOrderId?: string
   question?: string
   backendMessageId?: string
   feedback?: 'like' | 'dislike'
@@ -472,7 +530,6 @@ function stopLoadingStages() {
 }
 
 const devices = ref<DataRow[]>([])
-const workOrders = ref<DataRow[]>([])
 const knowledgeDocuments = ref<DataRow[]>([])
 // 开局设备为空：每次打开工作台都从欢迎页开始，不恢复上次设备/会话，
 // 设备由用户显式选择，或引用工单时自动带出。
@@ -504,7 +561,6 @@ const dislikeSubmitting = ref(false)
 // 预览编辑 + 确认回填
 const adoptOpen = ref(false)
 const adoptMessage = ref<CopilotMessage | null>(null)
-const adoptTargetOrderId = ref('')
 const adoptTargetOrder = ref<DataRow | null>(null)
 const adoptDraft = ref<WorkOrderAdoptDraft>({ cause: '', steps: '', materials: '', riskReminder: '' })
 /** 步骤文本编辑视图：结构化步骤序列化为标题文本，便于人工整理。 */
@@ -537,6 +593,49 @@ function cancelAdoptGeneration() {
   adoptPhase.value = ''
 }
 const adoptIncludeSources = ref(true)
+
+// 无引用工单时：复用 work_order_submit Agent，先生成待确认操作，确认后才创建正式工单。
+const smartCreateOpen = ref(false)
+const smartCreateMessage = ref<CopilotMessage | null>(null)
+const smartCreateGenerating = ref(false)
+const smartCreateConfirming = ref(false)
+const smartCreatePhase = ref('准备上下文')
+const smartCreateRunId = ref('')
+const smartCreateConfirmationId = ref('')
+const smartCreateConfirmation = ref<DataRow | null>(null)
+const smartCreateOrder = ref<DataRow | null>(null)
+const smartCreateError = ref('')
+let smartCreateAbortController: AbortController | null = null
+
+const SMART_CREATE_AGENT_PHASES = ['准备上下文', '检索知识', '整理工单', '等待确认'] as const
+const smartCreatePhaseIndex = computed(() => {
+  const index = SMART_CREATE_AGENT_PHASES.findIndex((phase) => smartCreatePhase.value.includes(phase))
+  return index < 0 ? 0 : index
+})
+const smartCreateRequest = computed(() => parseObject(smartCreateConfirmation.value?.requestJson))
+const smartCreateTitle = computed(() => rowText(
+  smartCreateRequest.value,
+  ['title', 'workOrderTitle'],
+  `${deviceName.value} 智能检修工单`
+))
+const smartCreateIssue = computed(() => rowText(
+  smartCreateRequest.value,
+  ['faultPhenomenon', 'problemDesc'],
+  smartCreateMessage.value?.question || smartCreateMessage.value?.content || '当前对话中的设备问题'
+))
+
+function cancelSmartCreateGeneration() {
+  if (smartCreateConfirmationId.value) {
+    void cancelSmartCreate()
+    return
+  }
+  const runId = smartCreateRunId.value
+  smartCreateAbortController?.abort()
+  if (runId) void api.cancelAgentRun(runId).catch(() => undefined)
+  smartCreateGenerating.value = false
+  smartCreatePhase.value = '已停止'
+}
+
 /** 当前工单 Agent 运行状态镜像（详情页/工作台派发，Chat 只展示不重复启动）。 */
 const agentMirror = ref<AgentEventPayload | null>(null)
 const agentMirrorLabel = computed(() => {
@@ -556,16 +655,6 @@ const deviceDisplayText = computed(() => {
   const selected = devices.value.find((device) => deviceKey(device) === selectedDeviceId.value)
   return selected ? deviceDisplayName(selected) : '未选择设备'
 })
-const relatedOrders = computed(() => {
-  const device = currentDevice.value
-  if (!device) return workOrders.value
-  const id = rowText(device, ['id', 'deviceId'], '')
-  const name = deviceName.value
-  return workOrders.value.filter((order) => {
-    return (id && rowText(order, ['deviceId'], '') === id) || rowText(order, ['deviceName', 'device'], '') === name
-  })
-})
-const focusOrder = computed(() => relatedOrders.value.find((order) => !isClosedOrder(order)) || relatedOrders.value[0] || null)
 const serviceStatus = computed(() => contextError.value
   ? '业务数据连接异常'
   : creatingConversation.value
@@ -611,6 +700,17 @@ function asRow(value: unknown): DataRow | null {
   return unwrapped && typeof unwrapped === 'object' && !Array.isArray(unwrapped) ? unwrapped as DataRow : null
 }
 
+function parseObject(value: unknown): DataRow | null {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value as DataRow
+  if (typeof value !== 'string' || !value.trim()) return null
+  try {
+    const parsed = JSON.parse(value)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as DataRow : null
+  } catch {
+    return null
+  }
+}
+
 function rowText(row: DataRow | null | undefined, keys: string[], fallback = ''): string {
   if (!row) return fallback
   for (const key of keys) {
@@ -643,10 +743,6 @@ function shortOrderCode(order: DataRow | null | undefined) {
   const code = orderCode(order)
   if (code.length <= 12) return code
   return `${code.slice(0, 6)}…${code.slice(-6)}`
-}
-
-function isClosedOrder(order: DataRow) {
-  return /已关闭|已完成|CLOSED|COMPLETED/i.test(rowText(order, ['status'], ''))
 }
 
 function documentReference(document: DataRow): CopilotReference {
@@ -1260,39 +1356,226 @@ function removeAttachment(localId: string) {
 }
 
 /** 当前设备未结工单（采纳目标候选）。*/
-const openRelatedOrders = computed(() => relatedOrders.value.filter((order) => !isClosedOrder(order)))
-
 function adoptOrderKey(order: DataRow) {
   return rowText(order, ['id', 'workOrderId', 'code'], '')
 }
 
-/** 打开"采纳到工单"：引用工单优先作为目标，否则要求从未结工单中选择。*/
+/** 打开"采纳到工单"：只处理当前对话明确引用的工单。无引用时走智能新建工单 Agent。 */
 function openAdoptDialog(message: CopilotMessage) {
+  if (!referencedOrder.value) {
+    openSmartCreateOrder(message)
+    return
+  }
   adoptMessage.value = message
   adoptRaw.value = false
   adoptIncludeSources.value = true
   adoptDraft.value = { cause: '', steps: '', materials: '', riskReminder: '' }
-  if (referencedOrder.value) {
-    adoptTargetOrderId.value = ''
-    adoptTargetOrder.value = referencedOrder.value
-    void loadAdoptDraft()
-  } else {
-    if (!openRelatedOrders.value.length) {
-      ElMessage.warning('当前设备没有进行中的工单，请先引用工单或到任务中心创建。')
-      adoptOpen.value = false
-      return
-    }
-    adoptTargetOrderId.value = ''
-    adoptTargetOrder.value = null
-  }
+  adoptTargetOrder.value = referencedOrder.value
+  void loadAdoptDraft()
   adoptOpen.value = true
 }
 
-watch(adoptTargetOrderId, (value) => {
-  if (!value) return
-  const matched = openRelatedOrders.value.find((order) => adoptOrderKey(order) === value)
-  if (matched) adoptTargetOrder.value = matched
-})
+function smartCreateQuery(message: CopilotMessage) {
+  const question = (message.question || '').trim() || '请分析当前设备问题'
+  const answer = message.content.trim()
+  const boundedAnswer = answer.length > 6000 ? `${answer.slice(0, 6000)}\n（回答内容已截断）` : answer
+  return `请根据当前设备问题智能新建一张维修工单。\n用户问题：${question}\n检修建议：${boundedAnswer}`
+}
+
+function smartCreateSourcePayload(message: CopilotMessage) {
+  return message.references?.map((reference) => ({
+    title: reference.title,
+    page: reference.page,
+    sectionTitle: reference.subtitle
+  })) || []
+}
+
+function openSmartCreateOrder(message: CopilotMessage) {
+  if (!currentDevice.value) {
+    ElMessage.warning('请先选择设备，再智能新建工单。')
+    return
+  }
+  if (smartCreateGenerating.value || smartCreateConfirming.value) {
+    ElMessage.info('智能新建工单正在处理中，请先完成当前操作。')
+    return
+  }
+  smartCreateMessage.value = message
+  smartCreateGenerating.value = false
+  smartCreateConfirming.value = false
+  smartCreatePhase.value = '准备上下文'
+  smartCreateRunId.value = ''
+  smartCreateConfirmationId.value = ''
+  smartCreateConfirmation.value = null
+  smartCreateOrder.value = null
+  smartCreateError.value = ''
+  smartCreateOpen.value = true
+  void runSmartCreateOrderAgent(message)
+}
+
+async function loadSmartCreateConfirmation(runId: string, confirmationId: string) {
+  try {
+    const pending = rows(await api.listPendingConfirmations(runId))
+    const matched = pending.find((item) => rowText(item, ['confirmationId', 'id'], '') === confirmationId)
+    if (matched && smartCreateRunId.value === runId && smartCreateConfirmationId.value === confirmationId) {
+      smartCreateConfirmation.value = matched
+    }
+  } catch {
+    // SSE 已经带回确认 ID，详情读取失败时仍可继续确认；页面使用当前对话内容作预览。
+  }
+}
+
+function captureSmartCreateConfirmation(event: DataRow) {
+  const confirmation = asRow(event.confirmation) || {}
+  const confirmationId = rowText(confirmation, ['confirmationId', 'id'], rowText(event, ['confirmationId', 'id'], ''))
+  if (!confirmationId) return
+  smartCreateConfirmationId.value = confirmationId
+  smartCreateConfirmation.value = { ...confirmation, confirmationId }
+  smartCreatePhase.value = '等待确认'
+  const runId = rowText(event, ['runId'], smartCreateRunId.value)
+  if (runId) void loadSmartCreateConfirmation(runId, confirmationId)
+}
+
+async function runSmartCreateOrderAgent(message: CopilotMessage) {
+  smartCreateGenerating.value = true
+  smartCreatePhase.value = '准备上下文'
+  smartCreateAbortController = new AbortController()
+  try {
+    await api.startAgentRun(
+      {
+        query: smartCreateQuery(message),
+        deviceId: Number(rowText(currentDevice.value, ['id', 'deviceId'], '')) || undefined,
+        deviceModel: deviceModel.value || undefined,
+        conversationId: conversationId.value || undefined,
+        metadata: {
+          mode: 'SMART_CREATE_WORK_ORDER',
+          source: 'chat-smart-create-work-order',
+          deviceName: deviceName.value,
+          userQuestion: (message.question || latestQuestionBefore(message) || '请分析当前设备问题').trim(),
+          assistantAnswer: message.content.trim(),
+          constraintQuery: (message.question || latestQuestionBefore(message) || message.content).trim(),
+          sources: smartCreateSourcePayload(message)
+        }
+      },
+      {
+        signal: smartCreateAbortController.signal,
+        onRun: (event) => {
+          smartCreateRunId.value = rowText(event, ['runId'], smartCreateRunId.value)
+          smartCreatePhase.value = '准备上下文'
+        },
+        onStepStarted: (event) => {
+          const toolName = rowText(event, ['toolName'], '')
+          smartCreatePhase.value = toolName === 'knowledge_search'
+            ? '检索知识'
+            : toolName === 'work_order_submit'
+              ? '等待确认'
+              : '整理工单'
+        },
+        onStepFinished: (event) => {
+          smartCreateRunId.value = rowText(event, ['runId'], smartCreateRunId.value)
+          if (rowText(event, ['toolName'], '') === 'work_order_submit') smartCreatePhase.value = '等待确认'
+          else smartCreatePhase.value = '整理工单'
+        },
+        onConfirmationRequired: (event) => {
+          smartCreateRunId.value = rowText(event, ['runId'], smartCreateRunId.value)
+          captureSmartCreateConfirmation(event)
+        },
+        onDone: (event) => {
+          smartCreateRunId.value = rowText(event, ['runId'], smartCreateRunId.value)
+          const output = asRow(event.output)
+          if (!smartCreateConfirmationId.value && Array.isArray(output?.pendingConfirmations)) {
+            const pending = output.pendingConfirmations.find((item): item is DataRow => Boolean(item) && typeof item === 'object')
+            if (pending) captureSmartCreateConfirmation({ ...pending, runId: smartCreateRunId.value })
+          }
+          const status = rowText(event, ['status'], '')
+          if (status === 'WAITING_CONFIRMATION' || smartCreateConfirmationId.value) {
+            smartCreatePhase.value = '等待确认'
+          } else if (status === 'SUCCEEDED') {
+            smartCreatePhase.value = '已完成'
+          } else if (status) {
+            smartCreatePhase.value = '处理失败'
+          }
+          const errorMessage = rowText(event, ['errorMessage', 'error'], '')
+          if (errorMessage && !smartCreateConfirmationId.value) smartCreateError.value = errorMessage
+        },
+        onError: (error) => {
+          if ((error as Error)?.name !== 'AbortError') smartCreateError.value = error instanceof Error ? error.message : '智能新建工单失败，请稍后重试。'
+        }
+      }
+    )
+  } catch (error) {
+    if ((error as Error)?.name !== 'AbortError') {
+      smartCreateError.value = error instanceof Error ? error.message : '智能新建工单失败，请稍后重试。'
+    }
+  } finally {
+    smartCreateGenerating.value = false
+    smartCreateAbortController = null
+  }
+}
+
+async function confirmSmartCreate() {
+  const confirmationId = smartCreateConfirmationId.value
+  const message = smartCreateMessage.value
+  if (!confirmationId || !message || smartCreateConfirming.value) return
+  smartCreateConfirming.value = true
+  smartCreateError.value = ''
+  try {
+    const response = asRow(await api.confirmTool(confirmationId)) || {}
+    const status = rowText(response, ['status'], '')
+    const result = parseObject(response.responseJson)
+    if (status !== 'CONFIRMED' || result?.success === false) {
+      throw new Error(rowText(response, ['errorMessage'], '工单创建未完成，请稍后重试。'))
+    }
+    const order = asRow(result?.data)
+    if (!order) throw new Error('工单创建成功，但未返回工单详情。')
+    smartCreateOrder.value = order
+    smartCreateConfirmationId.value = ''
+    smartCreateConfirmation.value = response
+    smartCreatePhase.value = '已完成'
+    message.smartOrderCreated = true
+    message.smartOrderId = orderReference(order)
+    ElMessage.success(`已创建工单 ${orderCode(order)}`)
+  } catch (error) {
+    smartCreateError.value = error instanceof Error ? error.message : '工单创建失败，请稍后重试。'
+  } finally {
+    smartCreateConfirming.value = false
+  }
+}
+
+async function cancelSmartCreate() {
+  const confirmationId = smartCreateConfirmationId.value
+  if (!confirmationId || smartCreateConfirming.value) return
+  smartCreateConfirming.value = true
+  try {
+    await api.rejectTool(confirmationId, '用户取消智能新建工单')
+    smartCreateConfirmationId.value = ''
+    smartCreatePhase.value = '已取消'
+    smartCreateOpen.value = false
+    ElMessage.info('已取消智能新建工单')
+  } catch (error) {
+    smartCreateError.value = error instanceof Error ? error.message : '取消创建失败，请稍后重试。'
+  } finally {
+    smartCreateConfirming.value = false
+  }
+}
+
+function closeSmartCreateDialog() {
+  if (smartCreateGenerating.value) cancelSmartCreateGeneration()
+  smartCreateOpen.value = false
+}
+
+function handleSmartCreateDialogClose() {
+  if (smartCreateGenerating.value) cancelSmartCreateGeneration()
+}
+
+function openCreatedOrder(message: CopilotMessage) {
+  const orderId = message.smartOrderId
+  if (orderId) openWorkOrder({ id: orderId })
+}
+
+function openCreatedOrderFromDialog() {
+  if (smartCreateOrder.value) openWorkOrder(smartCreateOrder.value)
+  smartCreateOpen.value = false
+}
 
 watch(adoptTargetOrder, (order, previous) => {
   if (order && previous !== order && adoptOpen.value && !adoptGenerating.value) void loadAdoptDraft()
@@ -1432,12 +1715,10 @@ async function loadContext() {
   contextError.value = ''
   const results = await Promise.allSettled([
     api.listDevices() as Promise<unknown>,
-    api.listMyWorkOrders() as Promise<unknown>,
     api.listKnowledge({ reviewStatus: 'APPROVED' }) as Promise<unknown>
   ])
-  const [deviceResult, orderResult, knowledgeResult] = results
+  const [deviceResult, knowledgeResult] = results
   if (deviceResult.status === 'fulfilled') devices.value = rows(deviceResult.value)
-  if (orderResult.status === 'fulfilled') workOrders.value = rows(orderResult.value)
   if (knowledgeResult.status === 'fulfilled') knowledgeDocuments.value = rows(knowledgeResult.value)
   // 开局设备为空：不自动代选设备，由用户在欢迎页选择或引用工单时带出。
   if (results.some((result) => result.status === 'rejected')) contextError.value = '部分业务数据暂时不可用，可刷新页面重试。'
@@ -1982,11 +2263,27 @@ onBeforeUnmount(() => {
 .copilot-answer-actions .copilot-adopt-button { color: oklch(0.5 0.16 262); font-weight: 700; }
 .copilot-answer-actions .copilot-adopt-button:hover { color: oklch(0.4 0.17 263); }
 .copilot-answer-actions .copilot-adopt-button.is-adopted { color: oklch(0.52 0.15 155); }
+.copilot-answer-actions .copilot-create-order-button { color: oklch(0.52 0.14 190); }
+.copilot-answer-actions .copilot-create-order-button:hover { color: oklch(0.43 0.16 190); }
 .copilot-adopt-body :global(.copilot-adopt-order-pick) { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .copilot-adopt-body :global(.copilot-adopt-order-pick > label) { flex: 0 0 auto; color: oklch(0.45 0.03 255); font-size: 12px; font-weight: 700; }
 .copilot-adopt-order-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid oklch(0.82 0.04 260); border-radius: 999px; background: oklch(0.955 0.02 260); padding: 5px 12px; color: oklch(0.46 0.15 262); font-size: 12px; font-weight: 800; }
 .copilot-adopt-body :global(.copilot-adopt-section) { margin-bottom: 12px; }
 .copilot-adopt-body :global(.copilot-adopt-head) { margin-bottom: 6px; color: oklch(0.4 0.035 255); font-size: 12px; font-weight: 800; }
+.copilot-smart-create-body { color: oklch(0.35 0.03 255); }
+.copilot-smart-create-summary { display: grid; gap: 10px; margin-bottom: 16px; border: 1px solid oklch(0.89 0.025 255); border-radius: 12px; background: oklch(0.985 0.008 255); padding: 14px 16px; }
+.copilot-smart-create-summary > div { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 12px; align-items: start; font-size: 12px; line-height: 1.6; }
+.copilot-smart-create-summary span { color: oklch(0.58 0.025 250); }
+.copilot-smart-create-summary strong { color: oklch(0.32 0.035 255); font-weight: 800; }
+.copilot-smart-create-summary p { min-width: 0; max-height: 86px; overflow: auto; margin: 0; color: oklch(0.42 0.03 255); white-space: pre-wrap; }
+.copilot-smart-create-confirm, .copilot-smart-create-success { display: flex; align-items: flex-start; gap: 12px; margin: 12px 0; border-radius: 12px; padding: 13px 14px; }
+.copilot-smart-create-confirm { border: 1px solid oklch(0.84 0.08 205); background: oklch(0.96 0.035 205); color: oklch(0.4 0.1 210); }
+.copilot-smart-create-success { border: 1px solid oklch(0.82 0.1 155); background: oklch(0.96 0.035 155); color: oklch(0.38 0.1 155); }
+.copilot-smart-create-confirm-icon { display: inline-flex; width: 30px; height: 30px; flex: 0 0 auto; align-items: center; justify-content: center; border-radius: 9px; background: oklch(0.88 0.08 205); color: oklch(0.48 0.16 210); }
+.copilot-smart-create-confirm strong, .copilot-smart-create-success strong { display: block; font-size: 13px; font-weight: 800; }
+.copilot-smart-create-confirm p, .copilot-smart-create-success p { margin: 4px 0 0; color: oklch(0.5 0.04 255); font-size: 11px; line-height: 1.6; }
+.copilot-smart-create-success > i { margin-top: 2px; color: oklch(0.5 0.16 155); font-size: 21px; }
+.copilot-smart-create-error { display: flex; align-items: flex-start; gap: 7px; margin: 12px 0 0; color: oklch(0.52 0.17 25); font-size: 12px; line-height: 1.6; }
 .copilot-adopt-raw-tip { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; color: oklch(0.55 0.1 60); font-size: 11px; }
 .copilot-adopt-raw-tip i { color: oklch(0.58 0.14 70); }
 .copilot-adopt-run-tip { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; color: oklch(0.48 0.11 260); font-family: ui-monospace, monospace; font-size: 10px; }

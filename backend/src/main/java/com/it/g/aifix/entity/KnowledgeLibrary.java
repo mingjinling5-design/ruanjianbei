@@ -12,6 +12,7 @@ public class KnowledgeLibrary {
     private Long id;
     private String name;
     private String description;
+    private String deviceType;
     private String category;
     private String status;
     private Long createdBy;
@@ -25,6 +26,8 @@ public class KnowledgeLibrary {
     public void setName(String name) { this.name = name; }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
+    public String getDeviceType() { return deviceType; }
+    public void setDeviceType(String deviceType) { this.deviceType = deviceType; }
     public String getCategory() { return category; }
     public void setCategory(String category) { this.category = category; }
     public String getStatus() { return status; }

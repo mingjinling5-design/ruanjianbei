@@ -57,10 +57,15 @@ public class AgentOrchestratorService {
     private static final String DRAFT_MODE_SOP = "DRAFT_SOP";
     private static final String DRAFT_MODE_DISPOSAL = "DRAFT_DISPOSAL";
     private static final String DRAFT_MODE_MAINTENANCE_EVENT = "DRAFT_MAINTENANCE_EVENT";
+    /** Chat 无工单引用时的智能新建工单模式：必须走 work_order_submit 的人工确认链路。 */
+    private static final String SMART_CREATE_WORK_ORDER_MODE = "SMART_CREATE_WORK_ORDER";
     /** 草案生成步骤：非注册工具，由编排器内联 LLM 生成并作为步骤输出持久化。 */
     private static final String STEP_TYPE_DRAFT_GENERATE = "DRAFT_GENERATE";
+    /** 智能新建工单的结构化字段生成步骤：根据完整上下文由模型判断标题、故障描述和优先级。 */
+    private static final String STEP_TYPE_SMART_CREATE_DRAFT = "SMART_CREATE_DRAFT";
     private static final String ACTIVITY_DISPOSAL_DRAFT = "disposal_draft_generate";
     private static final String ACTIVITY_MAINTENANCE_EVENT_DRAFT = "maintenance_event_draft_generate";
+    private static final String ACTIVITY_SMART_CREATE_DRAFT = "smart_create_work_order_draft";
     private static final String STATUS_CREATED = "CREATED";
     private static final String STATUS_RUNNING = "RUNNING";
     private static final String STATUS_SUCCESS = "SUCCESS";
@@ -392,6 +397,9 @@ public class AgentOrchestratorService {
             steps.add(new PlannedStep(index, "RESULT_SUMMARY", null, Map.of("source", "fixed_backend_plan_draft")));
             return steps;
         }
+        if (isSmartCreateWorkOrderMode(request)) {
+            return smartCreatePlan(request);
+        }
         return List.of(
                 new PlannedStep(1, "TOOL_CALL", KnowledgeSearchAgentTool.TOOL_NAME, knowledgeInput(request)),
                 new PlannedStep(2, "TOOL_CALL", DeviceLookupAgentTool.TOOL_NAME, deviceInput(request)),
@@ -403,12 +411,19 @@ public class AgentOrchestratorService {
 
     private List<PlannedStep> dynamicPlan(AgentRunCreateRequest request) {
         try {
+            // 智能新建工单需要稳定地把检索结果交给字段判断步骤，不能让规划模型漏掉
+            // knowledge/device/SOP 上下文，也不能把 work_order_submit 提前到模型判断之前。
+            if (isSmartCreateWorkOrderMode(request)) {
+                return smartCreatePlan(request);
+            }
             String query = normalizedQuery(request);
             String deviceModel = firstNotBlank(request.deviceModel(), "");
             String planPrompt = renderPlanningPrompt(query, deviceModel);
             String draftMode = resolveDraftMode(request);
             if (draftMode != null) {
                 planPrompt += "\n重要：本次为工单草案模式（仅为现有工单生成检修草案），禁止选择 work_order_submit。";
+            } else if (isSmartCreateWorkOrderMode(request)) {
+                planPrompt += "\n重要：本次是用户点击智能新建工单，必须包含 work_order_submit；该工具只创建待人工确认的操作，不能绕过确认直接落库。";
             }
             String llmResponse = languageModelService.chatWithoutTrace(planPrompt, ChatGenerationOptions.none());
             if (llmResponse == null || llmResponse.isBlank()) {
@@ -435,6 +450,13 @@ public class AgentOrchestratorService {
                 if (toolSteps.isEmpty()) {
                     return fixedPlan(request);
                 }
+            } else if (isSmartCreateWorkOrderMode(request)
+                    && toolSteps.stream().noneMatch(step -> WorkOrderSubmitAgentTool.TOOL_NAME.equals(step.toolName()))) {
+                // 智能新建不能依赖规划模型是否准确复述按钮意图，缺少写工具时由后端补入，仍然必须人工确认。
+                List<PlannedStep> enforcedSteps = new ArrayList<>(toolSteps);
+                enforcedSteps.add(new PlannedStep(enforcedSteps.size() + 1,
+                        "TOOL_CALL", WorkOrderSubmitAgentTool.TOOL_NAME, workOrderSubmitInput(request, null)));
+                toolSteps = enforcedSteps;
             }
             List<PlannedStep> fullPlan = new ArrayList<>();
             int stepIndex = 1;
@@ -470,6 +492,30 @@ public class AgentOrchestratorService {
             log.warn("动态规划失败，降级为固定计划: {}", sanitizeError(e.getMessage()));
             return fixedPlan(request);
         }
+    }
+
+    /**
+     * 智能新建工单的固定编排：只读上下文 → AI 结构化判断 → 摘要 → 人工确认提交。
+     * 测试场景中如果某个只读工具未注册则跳过，生产环境会完整执行三类上下文检索。
+     */
+    private List<PlannedStep> smartCreatePlan(AgentRunCreateRequest request) {
+        List<PlannedStep> steps = new ArrayList<>();
+        int index = 1;
+        if (validToolNames.contains(KnowledgeSearchAgentTool.TOOL_NAME)) {
+            steps.add(new PlannedStep(index++, "TOOL_CALL", KnowledgeSearchAgentTool.TOOL_NAME, knowledgeInput(request)));
+        }
+        if (validToolNames.contains(DeviceLookupAgentTool.TOOL_NAME)) {
+            steps.add(new PlannedStep(index++, "TOOL_CALL", DeviceLookupAgentTool.TOOL_NAME, deviceInput(request)));
+        }
+        if (validToolNames.contains(SopLookupAgentTool.TOOL_NAME)) {
+            steps.add(new PlannedStep(index++, "TOOL_CALL", SopLookupAgentTool.TOOL_NAME, sopInput(request, null)));
+        }
+        steps.add(new PlannedStep(index++, STEP_TYPE_SMART_CREATE_DRAFT, ACTIVITY_SMART_CREATE_DRAFT,
+                Map.of("source", "smart_create_work_order")));
+        steps.add(new PlannedStep(index++, "RESULT_SUMMARY", null, Map.of("source", "smart_create_work_order")));
+        steps.add(new PlannedStep(index, "TOOL_CALL", WorkOrderSubmitAgentTool.TOOL_NAME,
+                workOrderSubmitInput(request, null)));
+        return steps;
     }
 
     private String renderPlanningPrompt(String query, String deviceModel) {
@@ -545,6 +591,25 @@ public class AgentOrchestratorService {
         return trimmed.substring(start, end + 1);
     }
 
+    private Map<String, Object> parseJsonObject(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return Map.of();
+        }
+        String trimmed = raw.strip();
+        int start = trimmed.indexOf('{');
+        int end = trimmed.lastIndexOf('}');
+        if (start < 0 || end <= start) {
+            return Map.of();
+        }
+        try {
+            return objectMapper.readValue(trimmed.substring(start, end + 1), new TypeReference<>() {
+            });
+        } catch (Exception exception) {
+            log.warn("解析智能新建工单字段 JSON 失败: {}", exception.getClass().getSimpleName());
+            return Map.of();
+        }
+    }
+
     private Map<String, Object> buildInputForTool(String toolName, AgentRunCreateRequest request) {
         return switch (toolName) {
             case KnowledgeSearchAgentTool.TOOL_NAME -> knowledgeInput(request);
@@ -561,6 +626,9 @@ public class AgentOrchestratorService {
                 Object source = step.request().get("source");
                 if ("dynamic_llm_plan".equals(source)) {
                     return "dynamic_llm_plan";
+                }
+                if ("smart_create_work_order".equals(source)) {
+                    return "smart_create_work_order";
                 }
             }
         }
@@ -604,6 +672,13 @@ public class AgentOrchestratorService {
             emitStep(sink, "step_finished", step);
             return new StepExecution(plannedStep, true, draftOutput, null, false);
         }
+        if (STEP_TYPE_SMART_CREATE_DRAFT.equals(plannedStep.stepType())) {
+            // 智能新建工单先由模型基于完整上下文生成字段，之后才创建待确认写操作。
+            Map<String, Object> draftOutput = generateSmartCreateDraft(request, previousExecutions);
+            markStepSuccess(step, draftOutput);
+            emitStep(sink, "step_finished", step);
+            return new StepExecution(plannedStep, true, draftOutput, null, false);
+        }
         if (plannedStep.toolName() == null) {
             Map<String, Object> summary = buildSummaryStepOutput(request, previousExecutions);
             markStepSuccess(step, summary);
@@ -615,7 +690,11 @@ public class AgentOrchestratorService {
         if (plannedStep.toolName().equals(SopLookupAgentTool.TOOL_NAME)) {
             input = sopInput(request, findDeviceModel(previousExecutions));
         } else if (plannedStep.toolName().equals(WorkOrderSubmitAgentTool.TOOL_NAME)) {
-            input = workOrderSubmitInput(request, findDeviceModel(previousExecutions));
+            input = workOrderSubmitInput(
+                    request,
+                    findDeviceModel(previousExecutions),
+                    findSmartCreateDraft(previousExecutions)
+            );
         } else {
             input = plannedStep.request();
         }
@@ -913,6 +992,196 @@ public class AgentOrchestratorService {
             );
         }
         return Map.of("toolName", nullToEmpty(activity), "success", true, "data", Map.of());
+    }
+
+    /**
+     * 生成智能新建工单的字段草稿。这里传给模型的是“上下文”，而不是前端拼好的标题/故障字段；
+     * work_order_submit 只消费本步骤的结构化输出，避免把用户的“请开单”指令误当成故障现象。
+     */
+    private Map<String, Object> generateSmartCreateDraft(
+            AgentRunCreateRequest request,
+            List<StepExecution> previousExecutions
+    ) {
+        String userQuestion = smartCreateUserQuestion(request);
+        String assistantAnswer = smartCreateAssistantAnswer(request);
+        String deviceModel = firstNotBlank(request.deviceModel(), findDeviceModel(previousExecutions), "");
+        String deviceName = metadataText(request, "deviceName", "未知设备");
+        String evidenceBlock = buildRagEvidenceBlock(previousExecutions);
+        String deviceLookupBlock = buildExecutionContextBlock(previousExecutions, DeviceLookupAgentTool.TOOL_NAME);
+        String sopLookupBlock = buildExecutionContextBlock(previousExecutions, SopLookupAgentTool.TOOL_NAME);
+        String sourceBlock = buildSmartCreateSourceBlock(request);
+        String prompt = """
+                你是设备维修工单字段判断 Agent。用户刚刚在维修助手中请求新建工单。
+                请根据“用户问题、助手分析、设备信息、知识库证据和 SOP 上下文”判断工单字段。
+
+                硬性规则：
+                1. 只输出一个合法 JSON 对象，不要 Markdown、不要解释文字。
+                2. title 是给维修人员看的简短工单标题，优先包含设备/部件和核心故障，不要写“智能新建工单”“请创建工单”等操作指令。
+                3. faultPhenomenon 只写用户实际描述或回答中明确提到的现象、故障码、告警和可观察症状；不能把检修建议冒充已经发生的现象。
+                4. aiJudgement 写基于证据的初步判断和判断边界；没有证据的地方明确写“待现场确认”，不得编造参数或结论。
+                5. priority 只能是“低”“中”或“高”。涉及人身/设备安全、冒烟、过热、高压、无法运行等明确风险时可判为“高”，否则默认“中”。
+                6. 设备型号、知识证据和 SOP 只能作为判断依据，不能凭空扩展故障事实。
+
+                输出字段：
+                {"title":"...","faultPhenomenon":"...","aiJudgement":"...","priority":"低|中|高"}
+
+                用户问题：
+                %s
+
+                助手分析回答：
+                %s
+
+                当前设备：名称=%s，型号=%s
+
+                设备检索上下文：
+                %s
+
+                知识库检索证据：
+                %s
+
+                SOP 上下文：
+                %s
+
+                本轮引用来源：
+                %s
+
+                JSON：
+                """.formatted(
+                truncateForPrompt(userQuestion, 4000),
+                truncateForPrompt(assistantAnswer, 6000),
+                truncateForPrompt(deviceName, 200),
+                truncateForPrompt(deviceModel, 200),
+                truncateForPrompt(deviceLookupBlock, 3000),
+                truncateForPrompt(evidenceBlock.isBlank() ? "无" : evidenceBlock, 5000),
+                truncateForPrompt(sopLookupBlock, 3000),
+                truncateForPrompt(sourceBlock, 2500)
+        );
+
+        Map<String, Object> draft;
+        String generationMode;
+        try {
+            String raw = languageModelService.chatWithoutTrace(userQuestion,
+                    new ChatGenerationOptions(prompt, List.of()));
+            Map<String, Object> parsed = parseJsonObject(raw);
+            draft = normalizeSmartCreateDraft(parsed, request, previousExecutions);
+            generationMode = isCompleteSmartCreateDraft(parsed) ? "LLM" : "FALLBACK";
+        } catch (Exception exception) {
+            log.warn("智能新建工单字段判断失败，使用上下文降级草稿: {}", sanitizeError(exception.getMessage()));
+            draft = fallbackSmartCreateDraft(request, previousExecutions);
+            generationMode = "FALLBACK";
+        }
+        draft.put("generationMode", generationMode);
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("draft", draft);
+        data.put("source", generationMode);
+        Map<String, Object> output = new LinkedHashMap<>();
+        output.put("toolName", ACTIVITY_SMART_CREATE_DRAFT);
+        output.put("success", true);
+        output.put("data", data);
+        return output;
+    }
+
+    private boolean isCompleteSmartCreateDraft(Map<String, Object> parsed) {
+        return parsed != null
+                && !text(parsed, "title", "").isBlank()
+                && !text(parsed, "faultPhenomenon", "").isBlank()
+                && !text(parsed, "aiJudgement", "").isBlank();
+    }
+
+    private Map<String, Object> normalizeSmartCreateDraft(
+            Map<String, Object> parsed,
+            AgentRunCreateRequest request,
+            List<StepExecution> previousExecutions
+    ) {
+        Map<String, Object> fallback = fallbackSmartCreateDraft(request, previousExecutions);
+        Map<String, Object> draft = new LinkedHashMap<>();
+        draft.put("title", firstNotBlank(text(parsed, "title", ""), text(fallback, "title", "")));
+        draft.put("faultPhenomenon", firstNotBlank(
+                text(parsed, "faultPhenomenon", ""),
+                text(parsed, "problemDesc", ""),
+                text(fallback, "faultPhenomenon", "")
+        ));
+        draft.put("aiJudgement", firstNotBlank(
+                text(parsed, "aiJudgement", ""),
+                text(parsed, "judgement", ""),
+                text(fallback, "aiJudgement", "")
+        ));
+        draft.put("priority", normalizePriority(firstNotBlank(text(parsed, "priority", ""), text(fallback, "priority", "中"))));
+        return draft;
+    }
+
+    private Map<String, Object> fallbackSmartCreateDraft(
+            AgentRunCreateRequest request,
+            List<StepExecution> previousExecutions
+    ) {
+        String deviceName = metadataText(request, "deviceName", "");
+        String deviceModel = firstNotBlank(request.deviceModel(), findDeviceModel(previousExecutions), "");
+        String deviceLabel = firstNotBlank(deviceName, deviceModel, "设备");
+        String question = smartCreateUserQuestion(request);
+        String answer = smartCreateAssistantAnswer(request);
+        Map<String, Object> draft = new LinkedHashMap<>();
+        draft.put("title", deviceLabel + " 故障检修");
+        draft.put("faultPhenomenon", firstNotBlank(question, "当前设备存在待确认故障"));
+        draft.put("aiJudgement", firstNotBlank(answer, "已完成上下文整理，具体故障原因待现场确认。"));
+        draft.put("priority", "中");
+        return draft;
+    }
+
+    private String smartCreateUserQuestion(AgentRunCreateRequest request) {
+        return firstNotBlank(metadataText(request, "userQuestion", ""), normalizedQuery(request));
+    }
+
+    private String smartCreateAssistantAnswer(AgentRunCreateRequest request) {
+        return metadataText(request, "assistantAnswer", "");
+    }
+
+    private String metadataText(AgentRunCreateRequest request, String key, String defaultValue) {
+        if (request == null || request.metadata() == null) {
+            return defaultValue;
+        }
+        Object value = request.metadata().get(key);
+        if (value == null || String.valueOf(value).isBlank()) {
+            return defaultValue;
+        }
+        return String.valueOf(value).strip();
+    }
+
+    private String normalizePriority(String value) {
+        if ("高".equals(value) || "HIGH".equalsIgnoreCase(value)) return "高";
+        if ("低".equals(value) || "LOW".equalsIgnoreCase(value)) return "低";
+        return "中";
+    }
+
+    private String buildExecutionContextBlock(List<StepExecution> executions, String toolName) {
+        for (StepExecution execution : executions) {
+            if (!toolName.equals(execution.plannedStep().toolName()) || !execution.success()) {
+                continue;
+            }
+            Object data = extractData(execution.response());
+            String json = writeJson(data);
+            return json.isBlank() ? "无" : json;
+        }
+        return "无";
+    }
+
+    private String buildSmartCreateSourceBlock(AgentRunCreateRequest request) {
+        if (request == null || request.metadata() == null) {
+            return "无";
+        }
+        Object sources = request.metadata().get("sources");
+        if (!(sources instanceof List<?> list) || list.isEmpty()) {
+            sources = request.metadata().get("sourceReferences");
+        }
+        if (!(sources instanceof List<?> list) || list.isEmpty()) {
+            return "无";
+        }
+        return writeJson(list);
+    }
+
+    private String truncateForPrompt(String value, int maxLength) {
+        if (value == null || value.isBlank()) return "无";
+        return value.length() <= maxLength ? value : value.substring(0, maxLength) + "\n（上下文已截断）";
     }
 
     /** 生成"采纳到工单"结构化回填草案（DRAFT_DISPOSAL）：cause/steps/materials/riskReminder。 */
@@ -1387,6 +1656,14 @@ public class AgentOrchestratorService {
         return null;
     }
 
+    private boolean isSmartCreateWorkOrderMode(AgentRunCreateRequest request) {
+        if (request == null || request.metadata() == null) {
+            return false;
+        }
+        Object mode = request.metadata().get("mode");
+        return mode != null && SMART_CREATE_WORK_ORDER_MODE.equalsIgnoreCase(String.valueOf(mode).strip());
+    }
+
     /** 草案模式下需要内联 LLM 生成的步骤活动名；DRAFT_SOP 由 sop_lookup 工具内回退生成，无需额外步骤。 */
     private String draftActivityName(String draftMode) {
         if (DRAFT_MODE_DISPOSAL.equals(draftMode)) {
@@ -1418,17 +1695,61 @@ public class AgentOrchestratorService {
     }
 
     private Map<String, Object> workOrderSubmitInput(AgentRunCreateRequest request, String discoveredDeviceModel) {
+        return workOrderSubmitInput(request, discoveredDeviceModel, null);
+    }
+
+    private Map<String, Object> workOrderSubmitInput(
+            AgentRunCreateRequest request,
+            String discoveredDeviceModel,
+            Map<String, Object> smartCreateDraft
+    ) {
         Map<String, Object> input = new LinkedHashMap<>();
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        if (request.metadata() != null) {
+            metadata.putAll(request.metadata());
+        }
         input.put("deviceId", request.deviceId());
         input.put("deviceModel", firstNotBlank(request.deviceModel(), discoveredDeviceModel, ""));
-        input.put("faultPhenomenon", normalizedQuery(request));
-        input.put("aiJudgement", promptTemplateService.renderOrDefault("agent_judgement", null, "Agent 已完成知识、设备和 SOP 查询，请人工确认后提交正式工单。"));
-        input.put("priority", "中");
+        input.put("deviceName", text(metadata, "deviceName", ""));
+        if (isSmartCreateWorkOrderMode(request)) {
+            Map<String, Object> draft = smartCreateDraft == null
+                    ? fallbackSmartCreateDraft(request, List.of())
+                    : smartCreateDraft;
+            input.put("title", firstNotBlank(text(draft, "title", ""), "设备故障检修"));
+            input.put("faultPhenomenon", firstNotBlank(
+                    text(draft, "faultPhenomenon", ""),
+                    smartCreateUserQuestion(request),
+                    "当前设备存在待确认故障"
+            ));
+            input.put("aiJudgement", firstNotBlank(
+                    text(draft, "aiJudgement", ""),
+                    "已完成上下文整理，具体故障原因待现场确认。"
+            ));
+            input.put("priority", normalizePriority(text(draft, "priority", "中")));
+            metadata.put("smartCreateDraft", draft);
+        } else {
+            String faultPhenomenon = firstNotBlank(
+                    text(metadata, "faultPhenomenon", ""),
+                    normalizedQuery(request));
+            String aiJudgement = firstNotBlank(
+                    text(metadata, "aiJudgement", ""),
+                    promptTemplateService.renderOrDefault("agent_judgement", null, "Agent 已完成知识、设备和 SOP 查询，请人工确认后提交正式工单。"));
+            input.put("faultPhenomenon", faultPhenomenon);
+            input.put("aiJudgement", aiJudgement);
+            input.put("priority", firstNotBlank(text(metadata, "priority", ""), "中"));
+            String title = text(metadata, "workOrderTitle", "");
+            if (!title.isBlank()) {
+                input.put("title", title);
+            }
+        }
+        Object sources = metadata.get("sources");
+        if (sources != null) {
+            input.put("knowledgeSources", sources);
+        }
         input.put("source", "AI Agent 待确认提交");
-        input.put("metadata", Map.of(
-                "conversationId", nullToEmpty(request.conversationId()),
-                "selectedMessageIds", request.selectedMessageIds() == null ? List.of() : request.selectedMessageIds()
-        ));
+        metadata.put("conversationId", nullToEmpty(request.conversationId()));
+        metadata.put("selectedMessageIds", request.selectedMessageIds() == null ? List.of() : request.selectedMessageIds());
+        input.put("metadata", metadata);
         return input;
     }
 
@@ -1481,11 +1802,36 @@ public class AgentOrchestratorService {
         if (draft != null) {
             output.put("draft", draft);
         }
+        Map<String, Object> smartCreateDraft = findSmartCreateDraft(executions);
+        if (smartCreateDraft != null) {
+            output.put("smartCreateDraft", smartCreateDraft);
+        }
         if (DRAFT_MODE_DISPOSAL.equals(resolveDraftMode(request))) {
             // 处置草案统一标识：Chat 与详情页用同一 draftId 追踪同一份草案
             output.put("draftId", "draft-" + runId);
         }
         return output;
+    }
+
+    /** 从智能开单字段判断步骤中提取模型生成的标题/故障描述，供提交步骤和最终输出复用。 */
+    private Map<String, Object> findSmartCreateDraft(List<StepExecution> executions) {
+        for (StepExecution execution : executions) {
+            if (!STEP_TYPE_SMART_CREATE_DRAFT.equals(execution.plannedStep().stepType()) || !execution.success()) {
+                continue;
+            }
+            Object response = extractData(execution.response());
+            if (!(response instanceof Map<?, ?> responseMap)) {
+                continue;
+            }
+            Object data = responseMap.get("data");
+            if (data instanceof Map<?, ?> dataMap && dataMap.get("draft") instanceof Map<?, ?> draftMap) {
+                return mapValue(draftMap);
+            }
+            if (responseMap.get("draft") instanceof Map<?, ?> draftMap) {
+                return mapValue(draftMap);
+            }
+        }
+        return null;
     }
 
     /** 从 DRAFT_GENERATE 步骤输出中提取草案对象（处置草案/维修历史草案）。 */

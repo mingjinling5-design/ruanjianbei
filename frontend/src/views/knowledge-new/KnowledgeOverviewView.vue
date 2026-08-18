@@ -56,9 +56,11 @@
                   <i class="fa-regular fa-image text-lg"></i>
                 </button>
                 <button
+                  type="button"
                   @click="openAdvancedFilter"
                   class="p-2 rounded-xl text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition tooltip"
                   title="高级筛选"
+                  :aria-expanded="advancedFilterOpen"
                 >
                   <i class="fa-solid fa-sliders text-lg"></i>
                 </button>
@@ -74,16 +76,40 @@
             <!-- 检索错误提示 -->
             <div v-if="searchError" class="mt-2 text-center text-xs text-red-500">{{ searchError }}</div>
 
-            <!-- 语义建议 -->
-            <div class="flex flex-wrap items-center justify-center gap-2 mt-5">
-              <button
-                v-for="suggestion in suggestions"
-                :key="suggestion"
-                @click="searchQuery = suggestion"
-                class="px-3 py-1 rounded border border-gray-200 bg-white text-xs text-gray-500 hover:text-blue-600 hover:border-blue-300 hover:bg-blue-50 transition shadow-sm"
-              >
-                {{ suggestion }}
-              </button>
+            <!-- 高级筛选：保持在检索框下方，避免跳转后丢失输入上下文 -->
+            <div v-if="advancedFilterOpen" class="advanced-filter-panel mt-4">
+              <div class="advanced-filter-heading">
+                <span><i class="fa-solid fa-sliders mr-2 text-blue-500"></i>高级筛选</span>
+                <button type="button" class="clear-advanced-filter" @click="clearAdvancedFilters">清除筛选</button>
+              </div>
+              <div class="advanced-filter-grid">
+                <label class="filter-field">
+                  <span>设备型号</span>
+                  <select v-model="advancedFilters.deviceModel" class="filter-select">
+                    <option value="">全部型号</option>
+                    <option v-for="model in equipmentModels" :key="model.value" :value="model.value">{{ model.value }} · {{ model.label }}</option>
+                  </select>
+                </label>
+                <label class="filter-field">
+                  <span>知识空间</span>
+                  <select v-model="advancedFilters.libraryId" class="filter-select">
+                    <option value="">全部空间</option>
+                    <option v-for="library in libraries" :key="rowText(library, ['id'])" :value="rowText(library, ['id'])">{{ rowText(library, ['name'], '未命名空间') }}</option>
+                  </select>
+                </label>
+                <label class="filter-field">
+                  <span>文件类型</span>
+                  <select v-model="advancedFilters.fileType" class="filter-select">
+                    <option value="">全部类型</option>
+                    <option value="PDF">PDF</option>
+                    <option value="WORD">Word</option>
+                    <option value="SPREADSHEET">Excel 表格</option>
+                    <option value="PRESENTATION">PowerPoint</option>
+                    <option value="TXT">TXT</option>
+                    <option value="IMAGE">图片</option>
+                  </select>
+                </label>
+              </div>
             </div>
           </div>
         </section>
@@ -110,7 +136,7 @@
           <aside class="col-span-3 glass-panel p-4 flex flex-col h-[500px]">
             <div class="flex items-center justify-between mb-4">
               <h2 class="font-bold text-gray-800 text-sm">知识空间导航</h2>
-              <button @click="$router.push('/user/knowledge-item-create')" class="text-xs text-blue-600 hover:bg-blue-50 px-2 py-1 rounded transition">
+              <button @click="$router.push({ name: 'KnowledgeLibraryCreate' })" class="text-xs text-blue-600 hover:bg-blue-50 px-2 py-1 rounded transition">
                 <i class="fa-solid fa-plus mr-1"></i>新建
               </button>
             </div>
@@ -130,7 +156,7 @@
                 :key="cat.id"
                 class="w-full text-left p-2 rounded transition flex items-center justify-between group"
                 :class="activeCategoryId === cat.id ? 'bg-blue-50 text-blue-600 font-medium' : 'text-gray-600 hover:bg-blue-50 hover:text-blue-600'"
-                @click="activeCategoryId = cat.id"
+                @click="selectCategory(cat)"
               >
                 <div class="flex items-center gap-2">
                   <i class="fa-solid w-4 text-center transition group-hover:text-blue-500" :class="activeCategoryId === cat.id ? 'fa-folder-open text-blue-500' : 'fa-folder text-gray-400'"></i>
@@ -170,7 +196,7 @@
                     <h4 class="font-bold text-gray-800 text-sm truncate group-hover:text-blue-600 transition">{{ rec.title }}</h4>
                     <span class="bg-blue-50 text-blue-600 text-[10px] px-1 rounded border border-blue-100">高频</span>
                   </div>
-                  <p class="text-xs text-gray-500 truncate mb-2">{{ rec.summary }}</p>
+                  <p v-if="rec.summary" class="text-xs text-gray-500 truncate mb-2">{{ rec.summary }}</p>
                 </div>
               </div>
               <div v-if="loadingDocs" class="py-10 text-center text-xs text-gray-400">
@@ -184,32 +210,13 @@
 
           <!-- 右侧：关联知识图谱 -->
           <aside class="col-span-3 glass-panel p-4 flex flex-col h-[500px]">
-            <div class="flex items-center justify-between mb-4">
-              <h2 class="font-bold text-gray-800 text-sm">关联知识图谱</h2>
-              <button class="text-gray-400 hover:text-blue-600 transition"><i class="fa-solid fa-expand text-sm"></i></button>
-            </div>
-
-            <div class="flex-1 bg-gray-50/80 rounded-xl border border-gray-200 relative overflow-hidden flex items-center justify-center">
-              <div class="absolute inset-0 opacity-50" style="background-image: radial-gradient(#d1d5db 1px, transparent 1px); background-size: 20px 20px;"></div>
-
-              <!-- 真实知识图谱 (echarts 渲染 getKnowledgeGraph 数据) -->
-              <div ref="graphRef" class="absolute inset-0 z-10"></div>
-
-              <div v-if="graphState !== 'ready'" class="absolute inset-0 z-20 flex items-center justify-center bg-white/85 px-6 text-center text-xs text-gray-500" aria-live="polite">
-                <span v-if="graphState === 'loading'"><i class="fa-solid fa-spinner fa-spin mr-1"></i>正在加载知识关系图谱…</span>
-                <span v-else>{{ graphMessage }}</span>
-              </div>
-
-              <div class="absolute bottom-4 left-4 text-xs font-medium text-gray-500 bg-white/90 px-2 py-1 rounded shadow-sm border border-gray-200 z-20">
-                <span class="inline-block w-2 h-2 rounded-full bg-blue-600 mr-1"></span>核心设备
-                <span class="inline-block w-2 h-2 rounded-full bg-blue-400 ml-2 mr-1"></span>故障现象
-              </div>
-            </div>
+            <KnowledgeGraphPanel @preview="openGraphPreview" />
           </aside>
 
         </div>
       </div>
     </main>
+    <KnowledgePreviewModal v-model="previewOpen" :result="previewResult" @open-detail="openFullDetail" />
   </div>
 </template>
 
@@ -217,10 +224,10 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { echarts, type ECharts } from '@/charts/echarts'
-import type { ECElementEvent } from 'echarts/core'
 import { api } from '@/api/modules'
 import UserTopbar from '@/components/user/UserTopbar.vue'
+import KnowledgeGraphPanel from '@/components/user/KnowledgeGraphPanel.vue'
+import KnowledgePreviewModal from '@/components/user/KnowledgePreviewModal.vue'
 
 const router = useRouter()
 
@@ -261,22 +268,6 @@ const clearImage = () => {
   if (fileInputRef.value) fileInputRef.value.value = ''
 }
 
-// === 语义建议 (依据当前输入关键词给出) ===
-const SUGGESTION_POOL = [
-  '主变压器漏油处理', '水泵异响排查', '断路器拒动原因', '高压电缆绝缘测试规范',
-  '变压器油温升高', '散热片温差', '轴承磨损', '联轴器不对中', '地脚螺栓松动', '汽蚀检查'
-]
-
-const suggestions = computed(() => {
-  const query = searchQuery.value.trim()
-  if (!query) return ['主变压器漏油处理', '水泵异响排查', '断路器拒动原因', '高压电缆绝缘测试规范']
-  const matched = SUGGESTION_POOL.filter((item) => {
-    const tokens = query.split(/[\s,，、;；/|]+/).filter(Boolean)
-    return tokens.some((token) => item.includes(token) || token.includes(item.slice(0, 2)))
-  })
-  return (matched.length ? matched : SUGGESTION_POOL).slice(0, 4)
-})
-
 // === 图片校验 (10MB / JPG-PNG-WEBP) ===
 function validateImageFile(file: File) {
   if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) {
@@ -293,11 +284,17 @@ type DataRow = Record<string, unknown>
 
 const documents = ref<DataRow[]>([])
 const libraries = ref<DataRow[]>([])
+const equipmentModels = ref<Array<{ value: string; label: string }>>([])
 const loadingDocs = ref(true)
 const loadError = ref('')
 const activeCategoryId = ref('all')
 const spaceFilter = ref('')
 const activeTab = ref<'latest' | 'hot'>('latest')
+const advancedFilterOpen = ref(false)
+const advancedFilters = ref({ deviceModel: '', libraryId: '', fileType: '' })
+type PreviewResult = { id?: string; documentId?: string; chunkId?: string; imageId?: string; title: string; snippet?: string; query?: string; score?: number; pageNo?: string; visual?: boolean; imageUrl?: string }
+const previewOpen = ref(false)
+const previewResult = ref<PreviewResult | null>(null)
 
 const SESSION_KEY = 'aifix:knowledge-search-session'
 const STATS_KEY = 'aifix:knowledge-search-stats'
@@ -345,7 +342,7 @@ function docType(doc: DataRow) {
 
 function docSummary(doc: DataRow) {
   const metadata = docMetadata(doc)
-  return rowText(metadata, ['summary', 'snippet', 'content'], rowText(doc, ['summary', 'content', 'snippet'], `${docType(doc)} · 已纳入知识库，可检索引用`))
+  return rowText(metadata, ['summary', 'snippet', 'content'], rowText(doc, ['summary', 'content', 'snippet'], ''))
 }
 
 function docDate(doc: DataRow) {
@@ -486,10 +483,7 @@ const categories = computed(() => {
   for (const library of libraries.value) {
     const id = rowText(library, ['id'], '')
     const name = rowText(library, ['name'], '未命名知识空间')
-    const itemCount = Number(library.itemCount ?? 0)
-    const matched = Number.isFinite(itemCount) && itemCount > 0
-      ? itemCount
-      : documents.value.filter((doc) => docLibraryName(doc) === name || docCategory(doc) === name).length
+    const matched = documents.value.filter((doc) => docLibraryName(doc) === name || docCategory(doc) === name || String(doc.sourceType || '') === `LIBRARY:${id}`).length
     list.push({ id, name, countStr: formatCount(matched) })
     usedNames.add(name)
   }
@@ -541,9 +535,24 @@ const recommendations = computed(() => {
   }).filter((item) => Boolean(item.id))
 })
 
+function selectCategory(category: { id: string }) {
+  activeCategoryId.value = category.id
+}
+
 function openDetail(id: string) {
   if (!id) return
   router.push({ name: 'KnowledgeDetail', query: { id } })
+}
+
+function openGraphPreview(result: { documentId: string; chunkId?: string; pageNo?: string; title: string }) {
+  previewResult.value = { documentId: result.documentId, chunkId: result.chunkId, pageNo: result.pageNo, title: result.title, query: searchQuery.value }
+  previewOpen.value = true
+}
+
+function openFullDetail(result: PreviewResult) {
+  previewOpen.value = false
+  if (!result.documentId) return
+  router.push({ name: 'KnowledgeDetail', query: { id: result.documentId, chunkId: result.chunkId || undefined, page: result.pageNo || undefined, mode: result.visual ? 'image' : undefined, highlight: result.visual ? undefined : result.query || searchQuery.value || result.snippet?.slice(0, 180) || undefined } })
 }
 
 // === 检索 ===
@@ -560,11 +569,7 @@ function displayScore(row: DataRow) {
 
 function imageUrlFor(row: DataRow) {
   const direct = rowText(row, ['imageUrl', 'url', 'src'], '')
-  if (direct) return direct
-  const sourceType = rowText(row, ['sourceType', 'type', 'fileType'], '')
-  const candidate = rowText(row, ['sourceUrl'], '')
-  const isImageEvidence = /^IMAGE/i.test(sourceType) || /\.(png|jpe?g|webp)$/i.test(candidate)
-  return isImageEvidence ? candidate : ''
+  return /^(https?:|data:image\/|blob:)/i.test(direct) ? direct : ''
 }
 
 function normalizeSearchResults(payload: unknown, mode: 'text' | 'image'): DataRow[] {
@@ -580,7 +585,7 @@ function normalizeSearchResults(payload: unknown, mode: 'text' | 'image'): DataR
         chunkId: rowText(row, ['chunkId', 'chunk_id'], ''),
         pageNo: rowText(row, ['pageNo', 'pageNumber', 'page'], ''),
         title: rowText(row, ['fileName', 'sectionTitle', 'title'], `相似图片 ${index + 1}`),
-        snippet: truncateText(rowText(row, ['description', 'desc', 'content'], '与上传图片视觉特征相似的图片')),
+        snippet: '找到与问题相似的现场图片。',
         score: displayScore(row),
         sourceType: rowText(row, ['fileType', 'sourceType'], 'IMAGE'),
         imageUrl: imageUrlFor(row),
@@ -599,7 +604,7 @@ function normalizeSearchResults(payload: unknown, mode: 'text' | 'image'): DataR
       chunkId: rowText(row, ['chunkId', 'chunk_id'], ''),
       imageId: rowText(row, ['imageId', 'image_id'], ''),
       title: rowText(row, ['title', 'documentTitle', 'fileName', 'source'], '知识检索结果'),
-      snippet: truncateText(rowText(row, ['snippet', 'desc', 'summary', 'content', 'text'], '后端返回了该知识片段，可打开原文继续查看。')),
+      snippet: truncateText(rowText(row, ['snippet', 'desc', 'summary', 'content', 'text'], '暂无可展示的正文片段，可打开原文继续查看。')),
       score: displayScore(row),
       pageNumber: rowText(row, ['pageNumber', 'pageNo', 'page'], ''),
       sourceType,
@@ -640,22 +645,31 @@ const handleSearch = async () => {
       if (query) form.append('text', query)
       form.append('image', imageFile.value)
       form.append('topK', '12')
+      if (advancedFilters.value.deviceModel) form.append('deviceModel', advancedFilters.value.deviceModel)
       mode = 'image'
       payload = await api.searchKnowledgeImage(form)
     } else {
       mode = 'text'
-      payload = await api.searchKnowledge({
+      const searchPayload: DataRow = {
         query,
         mode: 'hybrid',
         searchTypes: ['vector', 'keyword', 'exact'],
         topK: 10,
         withHighlights: true
-      })
+      }
+      if (advancedFilters.value.deviceModel) searchPayload.deviceModel = advancedFilters.value.deviceModel
+      if (advancedFilters.value.libraryId) searchPayload.sourceType = `LIBRARY:${advancedFilters.value.libraryId}`
+      if (advancedFilters.value.fileType) searchPayload.fileType = advancedFilters.value.fileType
+      payload = await api.searchKnowledge(searchPayload)
     }
     const results = normalizeSearchResults(payload, mode)
     recordSearchStat(results.length > 0)
     saveSession(query || '图片检索', mode, results)
-    router.push({ name: 'KnowledgeSearchResult', query: { q: query || '图片检索' } })
+    const routeQuery: Record<string, string> = { q: query || '图片检索' }
+    if (advancedFilters.value.deviceModel) routeQuery.deviceModel = advancedFilters.value.deviceModel
+    if (advancedFilters.value.libraryId) routeQuery.libraryId = advancedFilters.value.libraryId
+    if (advancedFilters.value.fileType) routeQuery.fileType = advancedFilters.value.fileType
+    router.push({ name: 'KnowledgeSearchResult', query: routeQuery })
   } catch (error) {
     searchError.value = error instanceof Error ? error.message : '检索失败，请稍后重试。'
     ElMessage.error(searchError.value)
@@ -665,133 +679,26 @@ const handleSearch = async () => {
 }
 
 const openAdvancedFilter = () => {
-  if (!searchQuery.value.trim() && !imageFile.value) {
-    searchError.value = '请先输入检索关键词或上传图片，再到结果页使用高级筛选（设备类型/知识分类）。'
-    return
-  }
-  router.push({ name: 'KnowledgeSearchResult', query: { q: searchQuery.value.trim() || '图片检索' } })
+  advancedFilterOpen.value = !advancedFilterOpen.value
 }
 
-// === 知识图谱 ===
-const graphRef = ref<HTMLElement | null>(null)
-const graphState = ref<'loading' | 'ready' | 'empty' | 'error'>('loading')
-const graphMessage = ref('')
-let graphChart: ECharts | null = null
-
-const GRAPH_TYPE_COLORS: Record<string, string> = {
-  DEVICE: '#2563eb',
-  FAULT: '#3b82f6',
-  COMPONENT: '#f59e0b',
-  ACTION: '#ef4444',
-  DOCUMENT: '#9ca3af'
-}
-
-function typeLabel(type: string) {
-  return { DOCUMENT: '文档', DEVICE: '设备', FAULT: '故障', COMPONENT: '部件', ACTION: '动作' }[String(type || '').toUpperCase()] || '实体'
-}
-
-function renderGraph(nodes: DataRow[], edges: DataRow[]) {
-  if (!graphRef.value) return
-  graphChart = graphChart || echarts.init(graphRef.value)
-  const degree = new Map<string, number>()
-  for (const edge of edges) {
-    const source = String(edge.source ?? '')
-    const target = String(edge.target ?? '')
-    degree.set(source, (degree.get(source) || 0) + 1)
-    degree.set(target, (degree.get(target) || 0) + 1)
-  }
-  const nodeData = nodes.map((node) => {
-    const id = String(node.id ?? '')
-    const name = rowText(node, ['name', 'normalizedName'], '未命名实体')
-    const type = String(node.type || '')
-    const size = Math.min(27, 16 + Math.min(9, (degree.get(id) || 0) * 1.5))
-    return {
-      id,
-      name,
-      type,
-      typeLabel: typeLabel(type),
-      documentId: rowText(node, ['documentId'], ''),
-      symbol: 'circle',
-      symbolSize: size,
-      itemStyle: {
-        color: GRAPH_TYPE_COLORS[String(type).toUpperCase()] || '#64748b',
-        borderColor: '#ffffff',
-        borderWidth: 1.5
-      }
-    }
-  })
-  const linkData = edges.map((edge) => ({
-    source: String(edge.source ?? ''),
-    target: String(edge.target ?? ''),
-    predicate: rowText(edge, ['predicate'], '')
-  }))
-  graphChart.setOption({
-    animationDuration: 350,
-    animationDurationUpdate: 450,
-    tooltip: {
-      trigger: 'item',
-      confine: true,
-      backgroundColor: 'rgba(255,255,255,.97)',
-      borderColor: '#d1d5db',
-      borderWidth: 1,
-      textStyle: { color: '#374151', fontSize: 11 },
-      formatter: (params: { dataType?: string; data?: { name?: string; typeLabel?: string } }) => {
-        if (!params || params.dataType !== 'node' || !params.data) return ''
-        return `<div style="line-height:1.8"><strong>${params.data.name || ''}</strong><br/>类型：${params.data.typeLabel || '实体'}</div>`
-      }
-    },
-    series: [{
-      type: 'graph',
-      layout: 'force',
-      roam: true,
-      draggable: true,
-      force: { repulsion: 160, edgeLength: [70, 140], gravity: 0.08, friction: 0.2 },
-      data: nodeData,
-      links: linkData,
-      label: { show: true, position: 'right', distance: 6, color: '#4b5563', fontSize: 10 },
-      lineStyle: { color: '#d1d5db', width: 1.2, opacity: 0.7, curveness: 0.06 },
-      emphasis: {
-        focus: 'adjacency',
-        itemStyle: { borderColor: '#1d4ed8', borderWidth: 2 },
-        lineStyle: { color: '#93c5fd', opacity: 0.9, width: 1.5 },
-        label: { color: '#111827', fontWeight: 'bold' }
-      }
-    }]
-  }, true)
-  graphChart.off('click')
-  graphChart.on('click', (params: ECElementEvent) => {
-    const data = params.data as { documentId?: string } | undefined
-    if (params.dataType === 'node' && data?.documentId) {
-      openDetail(data.documentId)
-    }
-  })
-}
-
-function onWindowResize() {
-  graphChart?.resize()
-}
-
-async function loadGraph() {
-  graphState.value = 'loading'
-  graphMessage.value = ''
-  try {
-    const payload = unwrap(await api.getKnowledgeGraph({ limit: 200 })) as DataRow | null
-    const nodes = Array.isArray(payload?.nodes) ? payload.nodes as DataRow[] : []
-    const edges = Array.isArray(payload?.edges) ? payload.edges as DataRow[] : []
-    if (!nodes.length) {
-      graphState.value = 'empty'
-      graphMessage.value = '暂无可展示的知识关系，请先审核并解析知识文档。'
-      return
-    }
-    renderGraph(nodes, edges)
-    graphState.value = 'ready'
-  } catch {
-    graphState.value = 'error'
-    graphMessage.value = '知识图谱加载失败，请稍后重试。'
-  }
+const clearAdvancedFilters = () => {
+  advancedFilters.value = { deviceModel: '', libraryId: '', fileType: '' }
 }
 
 // === 数据加载 ===
+async function loadFilterOptions() {
+  try {
+    const result = await api.getEquipmentModels()
+    equipmentModels.value = asRows(result).map((row) => ({
+      value: rowText(row, ['value', 'model', 'deviceModel', 'code']),
+      label: rowText(row, ['label', 'name', 'deviceName'], rowText(row, ['value', 'model', 'deviceModel', 'code']))
+    })).filter((item) => item.value)
+  } catch {
+    // 筛选项不可用时不影响基础检索
+  }
+}
+
 async function loadData() {
   loadingDocs.value = true
   loadError.value = ''
@@ -812,15 +719,12 @@ async function loadData() {
 
 onMounted(() => {
   void loadData()
+  void loadFilterOptions()
   void loadSearchStats()
-  void loadGraph()
-  window.addEventListener('resize', onWindowResize)
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', onWindowResize)
-  graphChart?.dispose()
-  graphChart = null
+  if (imagePreviewUrl.value) URL.revokeObjectURL(imagePreviewUrl.value)
 })
 </script>
 
@@ -835,6 +739,56 @@ onBeforeUnmount(() => {
 .search-glow:focus-within {
   box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
   border-color: #3b82f6;
+}
+
+.advanced-filter-panel {
+  border: 1px solid #dbeafe;
+  border-radius: 14px;
+  background: #f8fbff;
+  padding: 14px;
+  box-shadow: 0 8px 22px rgba(37, 99, 235, .07);
+}
+.advanced-filter-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+}
+.advanced-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.filter-field {
+  display: block;
+  color: #64748b;
+  font-size: 11px;
+}
+.filter-select {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  border: 1px solid #dbe3ee;
+  border-radius: 8px;
+  background: #fff;
+  padding: 8px 9px;
+  color: #334155;
+  font-size: 12px;
+  outline: none;
+}
+.filter-select:focus { border-color: #60a5fa; box-shadow: 0 0 0 2px rgba(96, 165, 250, .13); }
+.clear-advanced-filter {
+  color: #64748b;
+  font-size: 11px;
+}
+.clear-advanced-filter:hover { color: #2563eb; }
+
+@media (max-width: 640px) {
+  .advanced-filter-grid { grid-template-columns: 1fr; }
 }
 
 @keyframes fadeIn {

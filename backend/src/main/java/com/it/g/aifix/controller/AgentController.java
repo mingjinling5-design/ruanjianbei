@@ -173,7 +173,12 @@ public class AgentController {
             this.cleanup = cleanup == null ? () -> { } : cleanup;
         }
 
-        private void send(Object event) throws IOException {
+        /**
+         * 保持 SseEmitter 的事件构造器类型，避免调用到 send(Object) 重载。
+         * 如果把 SseEventBuilder 当成 Object 传入，Spring 会把整个构造器当作
+         * JSON 数据寻找转换器，最终抛出 No suitable converter for SseEventBuilderImpl。
+         */
+        private void send(SseEmitter.SseEventBuilder event) throws IOException {
             if (!closed.get()) {
                 emitter.send(event);
             }

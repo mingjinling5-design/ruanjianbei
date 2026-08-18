@@ -1,128 +1,110 @@
 <template>
   <div class="knowledge-create-page h-screen flex flex-col overflow-hidden bg-[#f0f2f5] text-gray-800">
     <UserTopbar />
-
     <main class="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8">
-      <div class="max-w-[800px] mx-auto w-full">
-
-        <div class="text-sm text-gray-500 flex items-center gap-2 mb-6">
-          <a @click="$router.push('/user/knowledge')" class="hover:text-blue-600 cursor-pointer">AI知识库</a>
+      <div class="max-w-[840px] mx-auto w-full">
+        <nav class="text-sm text-gray-500 flex items-center gap-2 mb-6" aria-label="面包屑">
+          <button type="button" class="hover:text-blue-600" @click="router.push({ name: 'UserKnowledge' })">AI知识库</button>
           <i class="fa-solid fa-angle-right text-[10px]"></i>
-          <span class="font-bold text-gray-800">新建知识入库</span>
-        </div>
+          <span class="font-bold text-gray-800">新建知识条目</span>
+        </nav>
 
-        <div class="glass-panel p-8 bg-white shadow-sm border border-gray-200 rounded-xl">
-          <h2 class="text-xl font-bold text-gray-800 mb-6 border-b border-gray-100 pb-4">添加知识文档</h2>
+        <section class="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm md:p-8">
+          <div class="border-b border-gray-100 pb-4">
+            <div class="text-xs font-bold tracking-[.16em] text-blue-500">KNOWLEDGE ITEM</div>
+            <h1 class="mt-2 text-xl font-extrabold text-gray-900">添加知识条目</h1>
+            <p class="mt-1 text-sm text-gray-500">上传原文或直接录入正文，提交后先进入审核，再参与智能检索。</p>
+          </div>
 
-          <form class="space-y-5" @submit.prevent="handleSubmit">
-            <div>
-              <label class="block text-sm font-bold text-gray-700 mb-1">知识标题 <span class="text-red-500">*</span></label>
-              <input
-                v-model="formData.title"
-                type="text"
-                class="w-full border border-gray-300 rounded-lg px-4 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition"
-                placeholder="例如：某型号水泵轴承发热处理规范"
-                required
-              >
-            </div>
+          <form class="mt-6 space-y-5" @submit.prevent="handleSubmit">
+            <label class="block">
+              <span class="mb-1 block text-sm font-bold text-gray-700">知识标题 <span class="text-red-500">*</span></span>
+              <input v-model.trim="formData.title" required maxlength="180" type="text" class="field" placeholder="例如：某型号水泵轴承发热处理规范">
+            </label>
 
-            <div class="grid grid-cols-2 gap-4">
-              <div>
-                <label class="block text-sm font-bold text-gray-700 mb-1">关联设备类型</label>
-                <select v-model="formData.device" class="w-full border border-gray-300 rounded-lg px-4 py-2 text-sm outline-none focus:border-blue-500 transition">
-                  <option value="变压器">变压器</option>
-                  <option value="水泵">水泵</option>
-                  <option value="断路器">断路器</option>
-                  <option value="通用">通用</option>
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <label class="block">
+                <span class="mb-1 block text-sm font-bold text-gray-700">关联设备类型</span>
+                <select v-model="formData.device" class="field">
+                  <option v-for="item in deviceTypes" :key="item" :value="item">{{ item }}</option>
                 </select>
-              </div>
-              <div>
-                <label class="block text-sm font-bold text-gray-700 mb-1">所属知识空间 <span class="text-red-500">*</span></label>
-                <select v-model="formData.space" class="w-full border border-gray-300 rounded-lg px-4 py-2 text-sm outline-none focus:border-blue-500 transition" required>
+              </label>
+              <label class="block">
+                <span class="mb-1 block text-sm font-bold text-gray-700">所属知识空间 <span class="text-red-500">*</span></span>
+                <select v-model="formData.space" required class="field">
                   <option v-for="space in spaceOptions" :key="space.value" :value="space.value">{{ space.label }}</option>
                 </select>
-              </div>
+              </label>
             </div>
 
             <div>
-              <label class="block text-sm font-bold text-gray-700 mb-1">上传文档 (支持 PDF, Word, 图片)</label>
-              <div
-                class="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-gray-300 border-dashed rounded-lg hover:border-blue-500 hover:bg-blue-50 transition cursor-pointer"
-                @click="triggerUpload"
-              >
-                <div class="space-y-1 text-center">
-                  <i class="fa-solid fa-cloud-arrow-up text-4xl text-gray-400 mb-2"></i>
-                  <div class="flex text-sm text-gray-600 justify-center">
-                    <span class="relative font-medium text-blue-600 hover:text-blue-500">点击上传文件</span>
-                    <p class="pl-1">或将文件拖拽至此</p>
-                  </div>
-                  <p class="text-xs text-gray-500">PDF, DOCX, PNG up to 50MB</p>
-                  <!-- 隐藏文件输入框 -->
-                  <input type="file" ref="fileInput" class="hidden" @change="handleFileChange">
-                </div>
+              <div class="mb-1 flex items-center justify-between gap-3">
+                <label class="text-sm font-bold text-gray-700">上传文档</label>
+                <span class="text-xs text-gray-400">PDF / Word / TXT / 图片，最大 50MB</span>
               </div>
-              <div v-if="selectedFile" class="mt-2 text-sm text-blue-600 font-medium flex items-center gap-2">
-                <i class="fa-solid fa-file-check"></i> 已选择文件：{{ selectedFile.name }}
+              <button type="button" class="upload-box" @click="triggerUpload">
+                <i class="fa-solid fa-cloud-arrow-up text-3xl text-gray-400"></i>
+                <span class="mt-2 text-sm font-semibold text-blue-600">点击上传文件</span>
+                <span class="text-xs text-gray-400">也可以直接填写下面的知识正文</span>
+              </button>
+              <input ref="fileInput" type="file" class="hidden" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.md,.png,.jpg,.jpeg,.webp" @change="handleFileChange">
+              <div v-if="selectedFile" class="mt-2 flex items-center gap-2 text-sm font-medium text-blue-600">
+                <i class="fa-solid fa-file-check"></i>已选择：{{ selectedFile.name }}
+                <button type="button" class="text-xs text-gray-400 hover:text-red-500" @click="clearFile">移除</button>
               </div>
             </div>
 
-            <div class="pt-4 flex gap-3 justify-end border-t border-gray-100 mt-6">
-              <button
-                type="button"
-                @click="$router.back()"
-                class="px-5 py-2 border border-gray-300 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50 transition"
-              >
-                取消
-              </button>
-              <button
-                type="submit"
-                :disabled="submitting"
-                class="px-5 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
-              >
-                <i class="fa-solid fa-spinner fa-spin mr-1" v-if="submitting"></i>{{ submitting ? '提交中...' : '提交入库解析' }}
+            <label v-if="!selectedFile" class="block">
+              <span class="mb-1 block text-sm font-bold text-gray-700">知识正文 <span class="text-red-500">*</span></span>
+              <textarea v-model.trim="formData.content" rows="8" class="field resize-y" placeholder="填写故障现象、判断依据、处理步骤和安全注意事项，内容越完整，检索定位越准确。"></textarea>
+              <span class="mt-1 block text-xs text-gray-400">正文会以待审核文本文档保存，不会因为刷新页面丢失。</span>
+            </label>
+
+            <div v-if="error" class="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-600" role="alert">{{ error }}</div>
+            <div v-if="success" class="rounded-xl border border-green-100 bg-green-50 px-4 py-3 text-sm text-green-700" role="status">{{ success }}</div>
+
+            <div class="flex flex-wrap justify-end gap-3 border-t border-gray-100 pt-5">
+              <button type="button" class="secondary-button" @click="router.back()">取消</button>
+              <button type="submit" class="primary-button" :disabled="submitting || !formData.title || !formData.space || (!selectedFile && !formData.content)">
+                <i v-if="submitting" class="fa-solid fa-spinner fa-spin mr-1"></i>{{ submitting ? '提交中…' : '提交入库审核' }}
               </button>
             </div>
           </form>
-
-        </div>
+        </section>
       </div>
     </main>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/modules'
 import UserTopbar from '@/components/user/UserTopbar.vue'
 
 type DataRow = Record<string, unknown>
-
 const router = useRouter()
-
-const formData = ref({
-  title: '',
-  device: '通用',
-  space: ''
-})
-
+const route = useRoute()
+const formData = reactive({ title: '', device: '通用', space: '', content: '' })
+const deviceTypes = ['变压器', '水泵', '断路器', '电缆', '通用']
 const fileInput = ref<HTMLInputElement | null>(null)
 const selectedFile = ref<File | null>(null)
 const submitting = ref(false)
+const loading = ref(true)
 const libraries = ref<DataRow[]>([])
-
-const FALLBACK_SPACES = [
-  { value: '设备维修手册', label: '设备维修手册' },
-  { value: '故障案例库', label: '故障案例库' },
-  { value: '标准作业指引', label: '标准作业指引' }
+const error = ref('')
+const success = ref('')
+const fallbackSpaces = [
+  { value: '手册', label: '设备维修手册' },
+  { value: '案例', label: '故障案例库' },
+  { value: 'SOP', label: '标准作业指引' }
 ]
 
 function unwrap(value: unknown): unknown {
   if (value && typeof value === 'object' && 'data' in value) return (value as { data?: unknown }).data
   return value
 }
-
 function rowText(row: DataRow | null | undefined, keys: string[], fallback = ''): string {
   if (!row) return fallback
   for (const key of keys) {
@@ -131,102 +113,100 @@ function rowText(row: DataRow | null | undefined, keys: string[], fallback = '')
   }
   return fallback
 }
+const spaceOptions = computed(() => libraries.value.length
+  ? libraries.value.map((library) => ({ value: rowText(library, ['id']), label: rowText(library, ['name'], '未命名空间') })).filter((item) => item.value)
+  : fallbackSpaces)
 
-const spaceOptions = computed(() => {
-  if (libraries.value.length === 0) return FALLBACK_SPACES
-  return libraries.value.map((library) => ({
-    value: rowText(library, ['id'], ''),
-    label: rowText(library, ['name'], '未命名知识空间')
-  })).filter((item) => Boolean(item.value))
-})
-
-const triggerUpload = () => {
-  fileInput.value?.click()
+function triggerUpload() { fileInput.value?.click() }
+function clearFile() {
+  selectedFile.value = null
+  if (fileInput.value) fileInput.value.value = ''
 }
-
-function validateDocumentFile(file: File) {
-  const name = file.name.toLowerCase()
-  const allowed = /\.(pdf|doc|docx|txt|png|jpe?g|webp)$/i.test(name)
-  if (!allowed) return '仅支持 PDF / Word / TXT / 图片 (JPG, PNG, WEBP) 格式'
-  if (file.size > 50 * 1024 * 1024) return '文件大小不能超过 50MB'
+function validateFile(file: File) {
+  if (!/\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|md|png|jpe?g|webp)$/i.test(file.name)) return '仅支持 PDF、Word、Excel、PowerPoint、TXT/CSV/MD 和图片格式。'
+  if (file.size > 50 * 1024 * 1024) return '文件大小不能超过 50MB。'
   return ''
 }
-
-const handleFileChange = (e: Event) => {
-  const target = e.target as HTMLInputElement
-  if (target.files && target.files.length > 0) {
-    const file = target.files[0]
-    const message = validateDocumentFile(file)
-    if (message) {
-      ElMessage.error(message)
-      target.value = ''
-      selectedFile.value = null
-      return
-    }
-    selectedFile.value = file
-  }
-}
-
-const handleSubmit = async () => {
-  const title = formData.value.title.trim()
-  if (!title) {
-    ElMessage.error('请填写知识标题')
+function handleFileChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  const reason = validateFile(file)
+  if (reason) {
+    ElMessage.error(reason)
+    clearFile()
     return
   }
+  selectedFile.value = file
+  formData.content = ''
+}
+async function handleSubmit() {
   if (submitting.value) return
+  const title = formData.title.trim()
+  const content = formData.content.trim()
+  if (!title || !formData.space || (!selectedFile.value && !content)) {
+    error.value = '请填写标题、知识空间，并上传文件或填写正文。'
+    return
+  }
   submitting.value = true
+  error.value = ''
+  success.value = ''
   try {
-    const spaceValue = formData.value.space
-    const libraryId = spaceOptions.value.find((item) => item.value === spaceValue) && !/手册|案例|指引/.test(spaceValue)
-      ? spaceValue
-      : ''
+    const libraryId = /^\d+$/.test(formData.space) ? formData.space : ''
     if (selectedFile.value) {
-      const form = new FormData()
-      form.append('file', selectedFile.value)
-      form.append('title', title)
-      if (libraryId) form.append('sourceType', `LIBRARY:${libraryId}`)
-      await api.uploadKnowledgeDocument(form)
+      const payload = new FormData()
+      payload.append('file', selectedFile.value)
+      payload.append('title', title)
+      if (libraryId) payload.append('sourceType', `LIBRARY:${libraryId}`)
+      await api.uploadKnowledgeDocument(payload)
     } else {
       await api.createKnowledgeItem({
         title,
-        device: formData.value.device,
-        type: spaceOptions.value.find((item) => item.value === spaceValue)?.label || spaceValue,
+        content,
+        deviceType: formData.device,
         libraryId: libraryId || undefined,
-        content: ''
+        knowledgeType: spaceOptions.value.find((item) => item.value === formData.space)?.label || formData.space
       })
     }
-    ElMessage.success('知识已提交，正在解析入库，稍后可在知识库检索到。')
-    router.push('/user/knowledge')
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '提交失败，请稍后重试。')
+    success.value = '知识条目已提交，审核通过并完成解析后即可检索。'
+    ElMessage.success('知识条目提交成功')
+    formData.title = ''
+    formData.content = ''
+    clearFile()
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : '提交失败，请稍后重试。'
   } finally {
     submitting.value = false
   }
 }
-
 async function loadLibraries() {
+  loading.value = true
   try {
-    const data = unwrap(await api.getKnowledgeLibraries() as unknown)
+    const data = unwrap(await api.getKnowledgeLibraries())
     libraries.value = Array.isArray(data) ? data.filter((item): item is DataRow => Boolean(item) && typeof item === 'object') : []
-    if (libraries.value.length > 0) {
-      formData.value.space = rowText(libraries.value[0], ['id'], '')
-    }
-  } catch {
-    // 知识空间加载失败时使用内置分类兜底
-    formData.value.space = '设备维修手册'
+    const requested = String(route.query.libraryId || '')
+    formData.space = libraries.value.some((item) => rowText(item, ['id']) === requested)
+      ? requested
+      : spaceOptions.value[0]?.value || ''
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : '知识空间加载失败。'
+    formData.space = fallbackSpaces[0].value
+  } finally {
+    loading.value = false
   }
 }
-
-onMounted(() => {
-  void loadLibraries()
-})
+onMounted(() => { void loadLibraries() })
 </script>
 
 <style scoped>
-.glass-panel {
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-radius: 12px;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.04);
-}
+.field { width: 100%; border: 1px solid #dbe2ea; border-radius: 10px; background: #fff; padding: 10px 13px; color: #1f2937; font-size: 13px; outline: none; transition: border-color .15s, box-shadow .15s; }
+.field:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59,130,246,.12); }
+.upload-box { display: flex; width: 100%; flex-direction: column; align-items: center; justify-content: center; border: 2px dashed #dbe2ea; border-radius: 12px; padding: 24px; transition: border-color .15s, background .15s; }
+.upload-box:hover { border-color: #60a5fa; background: #eff6ff; }
+.primary-button, .secondary-button { border-radius: 9px; padding: 9px 15px; font-size: 13px; font-weight: 600; transition: all .15s; }
+.primary-button { background: #2563eb; color: #fff; box-shadow: 0 4px 10px rgba(37,99,235,.18); }
+.primary-button:hover:not(:disabled) { background: #1d4ed8; }
+.primary-button:disabled { cursor: not-allowed; opacity: .55; }
+.secondary-button { border: 1px solid #dbe2ea; color: #475569; background: #fff; }
+.secondary-button:hover { border-color: #93c5fd; color: #2563eb; }
 </style>
