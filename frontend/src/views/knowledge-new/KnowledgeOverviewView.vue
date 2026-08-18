@@ -210,13 +210,32 @@
 
           <!-- 右侧：关联知识图谱 -->
           <aside class="col-span-3 glass-panel p-4 flex flex-col h-[500px]">
-            <KnowledgeGraphPanel @preview="openGraphPreview" />
+            <div class="flex items-center justify-between mb-4">
+              <h2 class="font-bold text-gray-800 text-sm">关联知识图谱</h2>
+              <button class="text-gray-400 hover:text-blue-600 transition"><i class="fa-solid fa-expand text-sm"></i></button>
+            </div>
+
+            <div class="flex-1 bg-gray-50/80 rounded-xl border border-gray-200 relative overflow-hidden flex items-center justify-center">
+              <div class="absolute inset-0 opacity-50" style="background-image: radial-gradient(#d1d5db 1px, transparent 1px); background-size: 20px 20px;"></div>
+
+              <!-- 真实知识图谱 (echarts 渲染 getKnowledgeGraph 数据) -->
+              <div ref="graphRef" class="absolute inset-0 z-10"></div>
+
+              <div v-if="graphState !== 'ready'" class="absolute inset-0 z-20 flex items-center justify-center bg-white/85 px-6 text-center text-xs text-gray-500" aria-live="polite">
+                <span v-if="graphState === 'loading'"><i class="fa-solid fa-spinner fa-spin mr-1"></i>正在加载知识关系图谱…</span>
+                <span v-else>{{ graphMessage }}</span>
+              </div>
+
+              <div class="absolute bottom-4 left-4 text-xs font-medium text-gray-500 bg-white/90 px-2 py-1 rounded shadow-sm border border-gray-200 z-20">
+                <span class="inline-block w-2 h-2 rounded-full bg-blue-600 mr-1"></span>核心设备
+                <span class="inline-block w-2 h-2 rounded-full bg-blue-400 ml-2 mr-1"></span>故障现象
+              </div>
+            </div>
           </aside>
 
         </div>
       </div>
     </main>
-    <KnowledgePreviewModal v-model="previewOpen" :result="previewResult" @open-detail="openFullDetail" />
   </div>
 </template>
 
@@ -224,10 +243,10 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { echarts, type ECharts } from '@/charts/echarts'
+import type { ECElementEvent } from 'echarts/core'
 import { api } from '@/api/modules'
 import UserTopbar from '@/components/user/UserTopbar.vue'
-import KnowledgeGraphPanel from '@/components/user/KnowledgeGraphPanel.vue'
-import KnowledgePreviewModal from '@/components/user/KnowledgePreviewModal.vue'
 
 const router = useRouter()
 
@@ -292,9 +311,6 @@ const spaceFilter = ref('')
 const activeTab = ref<'latest' | 'hot'>('latest')
 const advancedFilterOpen = ref(false)
 const advancedFilters = ref({ deviceModel: '', libraryId: '', fileType: '' })
-type PreviewResult = { id?: string; documentId?: string; chunkId?: string; imageId?: string; title: string; snippet?: string; query?: string; score?: number; pageNo?: string; visual?: boolean; imageUrl?: string }
-const previewOpen = ref(false)
-const previewResult = ref<PreviewResult | null>(null)
 
 const SESSION_KEY = 'aifix:knowledge-search-session'
 const STATS_KEY = 'aifix:knowledge-search-stats'
@@ -544,17 +560,6 @@ function openDetail(id: string) {
   router.push({ name: 'KnowledgeDetail', query: { id } })
 }
 
-function openGraphPreview(result: { documentId: string; chunkId?: string; pageNo?: string; title: string }) {
-  previewResult.value = { documentId: result.documentId, chunkId: result.chunkId, pageNo: result.pageNo, title: result.title, query: searchQuery.value }
-  previewOpen.value = true
-}
-
-function openFullDetail(result: PreviewResult) {
-  previewOpen.value = false
-  if (!result.documentId) return
-  router.push({ name: 'KnowledgeDetail', query: { id: result.documentId, chunkId: result.chunkId || undefined, page: result.pageNo || undefined, mode: result.visual ? 'image' : undefined, highlight: result.visual ? undefined : result.query || searchQuery.value || result.snippet?.slice(0, 180) || undefined } })
-}
-
 // === 检索 ===
 function truncateText(text: string, max = 220) {
   const value = String(text || '')
@@ -686,6 +691,125 @@ const clearAdvancedFilters = () => {
   advancedFilters.value = { deviceModel: '', libraryId: '', fileType: '' }
 }
 
+// === 知识图谱 ===
+const graphRef = ref<HTMLElement | null>(null)
+const graphState = ref<'loading' | 'ready' | 'empty' | 'error'>('loading')
+const graphMessage = ref('')
+let graphChart: ECharts | null = null
+
+const GRAPH_TYPE_COLORS: Record<string, string> = {
+  DEVICE: '#2563eb',
+  FAULT: '#3b82f6',
+  COMPONENT: '#f59e0b',
+  ACTION: '#ef4444',
+  DOCUMENT: '#9ca3af'
+}
+
+function typeLabel(type: string) {
+  return { DOCUMENT: '文档', DEVICE: '设备', FAULT: '故障', COMPONENT: '部件', ACTION: '动作' }[String(type || '').toUpperCase()] || '实体'
+}
+
+function renderGraph(nodes: DataRow[], edges: DataRow[]) {
+  if (!graphRef.value) return
+  graphChart = graphChart || echarts.init(graphRef.value)
+  const degree = new Map<string, number>()
+  for (const edge of edges) {
+    const source = String(edge.source ?? '')
+    const target = String(edge.target ?? '')
+    degree.set(source, (degree.get(source) || 0) + 1)
+    degree.set(target, (degree.get(target) || 0) + 1)
+  }
+  const nodeData = nodes.map((node) => {
+    const id = String(node.id ?? '')
+    const name = rowText(node, ['name', 'normalizedName'], '未命名实体')
+    const type = String(node.type || '')
+    const size = Math.min(27, 16 + Math.min(9, (degree.get(id) || 0) * 1.5))
+    return {
+      id,
+      name,
+      type,
+      typeLabel: typeLabel(type),
+      documentId: rowText(node, ['documentId'], ''),
+      symbol: 'circle',
+      symbolSize: size,
+      itemStyle: {
+        color: GRAPH_TYPE_COLORS[String(type).toUpperCase()] || '#64748b',
+        borderColor: '#ffffff',
+        borderWidth: 1.5
+      }
+    }
+  })
+  const linkData = edges.map((edge) => ({
+    source: String(edge.source ?? ''),
+    target: String(edge.target ?? ''),
+    predicate: rowText(edge, ['predicate'], '')
+  }))
+  graphChart.setOption({
+    animationDuration: 350,
+    animationDurationUpdate: 450,
+    tooltip: {
+      trigger: 'item',
+      confine: true,
+      backgroundColor: 'rgba(255,255,255,.97)',
+      borderColor: '#d1d5db',
+      borderWidth: 1,
+      textStyle: { color: '#374151', fontSize: 11 },
+      formatter: (params: { dataType?: string; data?: { name?: string; typeLabel?: string } }) => {
+        if (!params || params.dataType !== 'node' || !params.data) return ''
+        return `<div style="line-height:1.8"><strong>${params.data.name || ''}</strong><br/>类型：${params.data.typeLabel || '实体'}</div>`
+      }
+    },
+    series: [{
+      type: 'graph',
+      layout: 'force',
+      roam: true,
+      draggable: true,
+      force: { repulsion: 160, edgeLength: [70, 140], gravity: 0.08, friction: 0.2 },
+      data: nodeData,
+      links: linkData,
+      label: { show: true, position: 'right', distance: 6, color: '#4b5563', fontSize: 10 },
+      lineStyle: { color: '#d1d5db', width: 1.2, opacity: 0.7, curveness: 0.06 },
+      emphasis: {
+        focus: 'adjacency',
+        itemStyle: { borderColor: '#1d4ed8', borderWidth: 2 },
+        lineStyle: { color: '#93c5fd', opacity: 0.9, width: 1.5 },
+        label: { color: '#111827', fontWeight: 'bold' }
+      }
+    }]
+  }, true)
+  graphChart.off('click')
+  graphChart.on('click', (params: ECElementEvent) => {
+    const data = params.data as { documentId?: string } | undefined
+    if (params.dataType === 'node' && data?.documentId) {
+      openDetail(data.documentId)
+    }
+  })
+}
+
+function onWindowResize() {
+  graphChart?.resize()
+}
+
+async function loadGraph() {
+  graphState.value = 'loading'
+  graphMessage.value = ''
+  try {
+    const payload = unwrap(await api.getKnowledgeGraph({ limit: 200 })) as DataRow | null
+    const nodes = Array.isArray(payload?.nodes) ? payload.nodes as DataRow[] : []
+    const edges = Array.isArray(payload?.edges) ? payload.edges as DataRow[] : []
+    if (!nodes.length) {
+      graphState.value = 'empty'
+      graphMessage.value = '暂无可展示的知识关系，请先审核并解析知识文档。'
+      return
+    }
+    renderGraph(nodes, edges)
+    graphState.value = 'ready'
+  } catch {
+    graphState.value = 'error'
+    graphMessage.value = '知识图谱加载失败，请稍后重试。'
+  }
+}
+
 // === 数据加载 ===
 async function loadFilterOptions() {
   try {
@@ -721,10 +845,15 @@ onMounted(() => {
   void loadData()
   void loadFilterOptions()
   void loadSearchStats()
+  void loadGraph()
+  window.addEventListener('resize', onWindowResize)
 })
 
 onBeforeUnmount(() => {
   if (imagePreviewUrl.value) URL.revokeObjectURL(imagePreviewUrl.value)
+  window.removeEventListener('resize', onWindowResize)
+  graphChart?.dispose()
+  graphChart = null
 })
 </script>
 
