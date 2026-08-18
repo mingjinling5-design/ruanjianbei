@@ -47,12 +47,6 @@
             <span id="quickOpenOrders"></span>
             <span id="quickOverdue"></span>
             <span id="quickAbnormal"></span>
-            <span id="metricPending"></span>
-            <span id="metricOpenOrders"></span>
-            <span id="metricOverdueOrders"></span>
-            <span id="metricKnowledge"></span>
-            <span id="metricAbnormal"></span>
-            <span id="metricClosureRate"></span>
           </div>
           <div id="feedback" class="hidden rounded-lg border px-4 py-3 text-sm font-semibold"></div>
           <div class="flex flex-col gap-3 rounded-xl border border-gray-100 bg-white px-4 py-3 shadow-sm lg:flex-row lg:items-center lg:justify-between">
