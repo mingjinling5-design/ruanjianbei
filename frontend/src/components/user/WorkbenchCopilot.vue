@@ -442,6 +442,8 @@ type HistoryRecord = {
   deviceId: string
   savedAt: number
   messages: CopilotMessage[]
+  /** 会话各自的工单引用：恢复会话时还原，取消引用只影响当前会话，互不污染。 */
+  workOrder?: DataRow | null
 }
 
 type UploadedAttachment = {
@@ -1768,6 +1770,10 @@ async function loadServerHistory() {
         if (local && local.messages.length && !record.messages.length) {
           return { ...record, messages: local.messages }
         }
+        // 服务端会话不存工单绑定，本地快照的工单引用优先保留，避免刷新后丢失。
+        if (local && local.workOrder) {
+          return { ...record, workOrder: local.workOrder }
+        }
         return record
       })
     const localOnly = localRecords.filter((item) => !merged.some((record) => record.id === item.id))
@@ -1787,7 +1793,9 @@ function archiveCurrentConversation() {
     title: firstUser.content.slice(0, 26) || `${deviceModel.value} 检修对话`,
     deviceId: selectedDeviceId.value,
     savedAt: Date.now(),
-    messages: messages.value.map((message) => ({ ...message, loading: false }))
+    messages: messages.value.map((message) => ({ ...message, loading: false })),
+    // 深拷贝快照当前工单引用：切换会话后各会话恢复各自的工单，取消引用不影响其他会话。
+    workOrder: referencedOrder.value ? JSON.parse(JSON.stringify(referencedOrder.value)) : null
   }
   const existingIndex = historyRecords.value.findIndex((item) => item.id === id)
   if (existingIndex >= 0) historyRecords.value.splice(existingIndex, 1)
@@ -1878,6 +1886,8 @@ async function restoreConversation(record: HistoryRecord) {
   if (switchEpoch !== conversationEpoch) return
   messages.value = restoredMessages.map((message) => ({ ...message, loading: false }))
   selectedDeviceId.value = record.deviceId || selectedDeviceId.value
+  // 恢复该会话自己的工单引用（快照中的深拷贝），与设备/消息一样按会话隔离。
+  referencedOrder.value = record.workOrder || null
   conversationId.value = record.id.startsWith('local:') ? '' : record.id
   if (conversationId.value) localStorage.setItem(CONVERSATION_STORAGE_KEY, conversationId.value)
   else localStorage.removeItem(CONVERSATION_STORAGE_KEY)
