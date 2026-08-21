@@ -151,7 +151,7 @@ public class WorkOrderService {
         workOrder.setTitle(text(request, "title", workOrder.getDeviceName() + " \u6545\u969c\u5de5\u5355"));
         workOrder.setStatus(workOrder.getAssignedUserId() == null ? "待分派" : "待接单");
         workOrder.setSource(text(request, "source", "\u4eba\u5de5\u521b\u5efa"));
-        workOrder.setRecord(text(request, "record", "\u65b0\u5efa\u5de5\u5355\uff0c\u7b49\u5f85\u5904\u7406\u3002"));
+        workOrder.setRecord(text(request, "record", ""));
         workOrder.setDeleted(0);
         workOrder.setStatus(normalizeStatus(workOrder.getStatus(), "待处理"));
         workOrderMapper.insert(workOrder);
@@ -459,7 +459,7 @@ public class WorkOrderService {
         workOrder.setStatus(text(request, "status", "\u5f85\u5206\u6d3e"));
         workOrder.setPriority(text(request, "priority", "\u4e2d"));
         workOrder.setSource(text(request, "source", "AI \u751f\u6210"));
-        workOrder.setRecord(text(request, "record", text(request, "finalResult", "\u5df2\u751f\u6210\u667a\u80fd\u5de5\u5355")));
+        workOrder.setRecord(text(request, "record", ""));
         workOrder.setDiagnosisSource(text(request, "diagnosisSource", "\u5927\u6a21\u578b\u77e5\u8bc6\u5e93\u67e5\u8be2"));
         workOrder.setDeleted(0);
         workOrder.setStatus(WorkOrderStatus.normalize(workOrder.getStatus(), workOrder.getAcceptedAt(), "待分派"));

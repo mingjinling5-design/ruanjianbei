@@ -195,6 +195,10 @@
                 <div><h2 class="text-xs font-black text-blue-700">AI 原始判断</h2><p class="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-700">{{ order.aiFaultCause || '暂无 AI 判断' }}</p></div>
                 <div><h2 class="text-xs font-black text-amber-700">人工判断 / 现场补充说明</h2><p class="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-700">{{ order.manualFaultCause || '尚未人工复核' }}</p></div>
               </div>
+              <div class="mt-6 border-t border-slate-200 pt-5">
+                <h2 class="text-xs font-black text-slate-500">处理补充说明</h2>
+                <p class="mt-2 max-w-[75ch] whitespace-pre-wrap text-sm leading-7 text-slate-700">{{ order.record || '尚未填写' }}</p>
+              </div>
             </section>
 
             <section v-else-if="activeTab === 'sop'" class="py-5">
