@@ -44,6 +44,9 @@ public class VisualImageSearchService {
 
     private static final String MODE_VISUAL = "visual";
     private static final String MODE_VISUAL_TEXT = "visual_text";
+    /** 文搜图通道权重：中文描述向量（bge-m3，与关键词直接匹配）高于 CLIP 文本塔（对专业词/线图匹配弱）。 */
+    private static final double TEXT_TO_IMAGE_VISUAL_WEIGHT = 0.6D;
+    private static final double TEXT_TO_IMAGE_DESCRIPTION_WEIGHT = 1.0D;
     private static final String MODE_DESCRIPTION_FALLBACK = "description_fallback";
     private static final String FALLBACK_DESCRIPTION_PROMPT = """
             Generate a detailed, structured, searchable maintenance-manual image description in Chinese.
@@ -132,8 +135,10 @@ public class VisualImageSearchService {
     }
 
     /**
-     * 纯文字搜图（CLIP 文本塔 → 视觉集合），供 chat/RAG 等链路复用。
-     * 视觉塔不可用、不支持文本或调用失败时静默返回空列表，不阻断调用方。
+     * 纯文字搜图（CLIP 文本塔 → 视觉集合 + 中文描述向量 → 描述集合），供 chat/RAG 等链路复用。
+     * 只走 CLIP 文本塔时，专业零件名（如"张紧器"）与手册线图的语义匹配分极低（0.03 级）；
+     * 融合 bge-m3 中文描述向量通道后，中文关键词可直达图片 AI 描述，召回质量显著提升。
+     * 任一通道失败时静默降级为剩余通道，不阻断调用方。
      */
     public List<ImageVectorSearchResult> searchByText(String text, Long deviceId, Integer topK) {
         if (text == null || text.isBlank()) {
@@ -145,9 +150,28 @@ public class VisualImageSearchService {
         int limit = topK == null || topK <= 0 ? 3 : Math.min(topK, 10);
         VectorSearchFilter filter = VectorSearchFilter.device(deviceId);
         try {
-            List<Double> textVector = visualEmbeddingModelService.embedText(text.strip());
-            List<ImageVectorSearchResult> results = visualVectorStoreService.searchVisual(textVector, filter, limit);
-            return results == null ? List.of() : results;
+            Map<Long, FusedImage> fused = new LinkedHashMap<>();
+            try {
+                List<Double> textVector = visualEmbeddingModelService.embedText(text.strip());
+                List<ImageVectorSearchResult> visualResults = visualVectorStoreService.searchVisual(
+                        textVector, filter, limit * 2);
+                addVisualResults(fused, visualResults, TEXT_TO_IMAGE_VISUAL_WEIGHT);
+            } catch (Exception exception) {
+                log.warn("Visual text-tower search failed: {}", messageOf(exception));
+            }
+            try {
+                List<Double> descriptionVector = embeddingModelService.embedText(text.strip());
+                List<ImageVectorSearchResult> descriptionResults = imageVectorStoreService.searchByTextEmbedding(
+                        descriptionVector, filter, limit * 2);
+                addDescriptionResults(fused, descriptionResults, TEXT_TO_IMAGE_DESCRIPTION_WEIGHT);
+            } catch (Exception exception) {
+                log.warn("Description-vector search failed: {}", messageOf(exception));
+            }
+            return fused.values().stream()
+                    .sorted(Comparator.comparingDouble(FusedImage::score).reversed())
+                    .limit(limit)
+                    .map(FusedImage::result)
+                    .toList();
         } catch (Exception exception) {
             log.warn("Visual text-tower search failed: {}", messageOf(exception));
             return List.of();
