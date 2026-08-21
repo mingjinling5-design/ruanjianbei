@@ -84,8 +84,9 @@ public class RagOrchestratorService {
             %s
             """;
     private static final String NO_EVIDENCE_DEGRADED_ANSWER = """
-            当前知识库未检索到可核验的维修依据，系统已进入保守降级模式，未生成维修结论。
-            请补充设备型号、故障现象、铭牌或现场图片；涉及带电、运转或高温设备时，先停机、断电并完成安全许可，再以现场手册和具备资质人员复核为准。
+            知识库中暂未找到与该问题匹配的维修依据，本次未能基于知识库生成维修结论。
+            建议补充设备型号、故障现象或现场图片后重新提问，或联系知识库管理员补充相关资料。
+            涉及带电、运转或高温设备时，请先停机、断电并完成安全许可，再以现场手册和具备资质人员复核为准。
             """;
     private static final String FALLBACK_IRRELEVANT_CHAT = """
             你是 Aifix 设备检修智能助手，专注于工业设备维修问答。

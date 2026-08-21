@@ -132,13 +132,12 @@ public class ChatController {
 
     private String buildDegradedAnswer(String prompt, List<RagEvidence> evidences) {
         if (evidences.isEmpty()) {
-            return "当前外部模型服务暂时不可用，且知识库未检索到可核验依据。"
-                    + "系统已进入保守降级模式，未生成维修结论。"
-                    + "请补充设备型号、故障现象、铭牌或现场图片；涉及危险操作时，先完成停机、断电和安全许可，再以现场手册及具备资质人员复核为准。";
+            return "知识库中暂未找到与该问题匹配的维修依据，本次未能生成维修结论。"
+                    + "建议补充设备型号、故障现象或现场图片后重新提问；涉及危险操作时，先完成停机、断电和安全许可，再以现场手册及具备资质人员复核为准。";
         }
         StringBuilder answer = new StringBuilder();
-        answer.append("当前外部模型服务暂时不可用，系统已保守降级为知识库证据模式。");
-        answer.append("请优先依据下方引用原文复核，现场操作前先停机、断电并防误启动。");
+        answer.append("智能回答服务暂时不可用，以下为知识库检索到的相关依据，请优先参考原文复核。");
+        answer.append("现场操作前先停机、断电并防误启动。");
         if (!evidences.isEmpty()) {
             RagEvidence first = evidences.get(0);
             answer.append("检索到的首要资料为：");
