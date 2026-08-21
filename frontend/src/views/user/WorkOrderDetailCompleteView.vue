@@ -362,7 +362,7 @@
                 <div v-if="sopLotoBlocked" class="flex items-start gap-2.5 rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800">
                   <i class="fa-solid fa-shield-halved mt-0.5 text-rose-600"></i>
                   <div>
-                    <b>LOTO 许可未闭环：</b>本工单含高风险 SOP 步骤，须先完成 LOTO 许可复核、现场作业并关闭许可，才能提交 SOP 完成记录。
+                    <b>安全作业许可未闭环：</b>本工单有标记为高风险的步骤，需要先完成安全作业许可（LOTO）的复核、现场作业并关闭，才能提交 SOP 完成记录。
                     <button type="button" class="ml-1 font-bold text-rose-700 underline hover:text-rose-900" @click="openLotoDrawer">打开安全许可</button>
                   </div>
                 </div>
@@ -448,6 +448,15 @@
                         >
                           {{ step.risk === '高' ? '强制前置' : step.required ? '必填步骤' : '人工补充' }}
                         </span>
+                        <select
+                          v-model="step.risk"
+                          class="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-600 outline-none focus:border-blue-500"
+                          :disabled="formLocked"
+                          title="标记步骤风险：高风险需完成 LOTO 许可后才能提交"
+                        >
+                          <option value="">常规步骤</option>
+                          <option value="高">高风险（需 LOTO）</option>
+                        </select>
                       </span>
                     </div>
                     <p class="pl-6 text-xs text-slate-600">{{ step.content || '（无说明）' }}</p>
@@ -554,6 +563,21 @@
                 <div v-if="faultTags.length" class="mt-2 flex flex-wrap gap-2">
                   <span v-for="(tag, index) in faultTags" :key="index" class="rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs text-blue-600">{{ tag }}</span>
                 </div>
+              </div>
+
+              <div class="rounded-lg border border-slate-100 bg-white p-3.5">
+                <div class="flex items-center justify-between">
+                  <b class="block text-slate-900">现场补充说明</b>
+                  <span v-if="onsiteNoteSaved" class="text-[10px] font-bold text-emerald-600">已保存</span>
+                </div>
+                <textarea
+                  v-model="onsiteNote"
+                  rows="3"
+                  class="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs leading-relaxed text-slate-700 outline-none focus:border-blue-500"
+                  :disabled="formLocked"
+                  placeholder="补充现场观察、实测数据或故障现象说明…"
+                ></textarea>
+                <p class="mt-1 text-[10px] text-slate-400">原始报修描述保持不变，这里补充现场情况。</p>
               </div>
 
               <div class="space-y-2">
@@ -1409,7 +1433,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import UserTopbar from '@/components/user/UserTopbar.vue'
 import { api } from '@/api/modules'
-import { normalizeWorkOrderDisplayRow, type WorkOrderDisplayRow, isHighRiskSopStep } from '@/services/workOrderStatus'
+import { normalizeWorkOrderDisplayRow, type WorkOrderDisplayRow, isHighRiskSopStep, sopStepRiskHint } from '@/services/workOrderStatus'
 import {
   AGENT_EVENT_APPLIED,
   AGENT_EVENT_DRAFT_READY,
@@ -1604,18 +1628,16 @@ async function loadAll() {
 }
 
 /**
- * LOTO 面板自动展开条件（需求二.2）：
- * - SOP 存在高风险步骤 → 必须展示 LOTO；
- * - 已建立 SOP 但步骤均缺风险字段（风险未知）→ 不能默认判定为无需 LOTO；
- * 未建立 SOP 的纯空态只显示紧凑状态与 SOP 页签内的风险未知横幅，不强行弹抽屉。
+ * LOTO 面板自动展开条件（非强制场景优化）：
+ * - 仅 SOP 存在"显式标记高风险"步骤时才自动展开；
+ * - 风险未知（步骤缺 risk 字段）只显示 SOP 页签内横幅，不再弹抽屉；
+ * - 用户手动关闭过（lotoUserDismissed 持久化到 localStorage）则本次及后续进入不再自动弹。
  */
 function maybeAutoOpenLoto() {
+  const orderKey = orderId.value
+  lotoUserDismissed.value = orderKey ? localStorage.getItem(`aifix.wo-loto-dismissed.${orderKey}`) === '1' : false
   if (lotoUserDismissed.value) return
   if (sopSteps.value.some((step) => isHighRiskSopStep(step))) {
-    lotoDrawerOpen.value = true
-    return
-  }
-  if (sopSteps.value.length && sopSteps.value.every((step) => !String(step.risk || '').trim())) {
     lotoDrawerOpen.value = true
   }
 }
@@ -2068,6 +2090,12 @@ function updateDisposalForm() {
   disposal.repairResult = text(current.repairResult, '')
   disposal.verificationResult = text(current.verificationResult, '')
   disposal.confirmedBy = text(current.confirmedBy, '')
+  // 现场补充说明（manualFaultCause）：恢复时跳过自动保存，避免无效写回。
+  const savedOnsite = text(current.manualFaultCause, '')
+  if (onsiteNote.value !== savedOnsite) {
+    onsiteNote.value = savedOnsite
+  }
+  onsiteNoteSaved.value = true
   const event = (current.maintenanceEvent as DataRow) || (current.maintenance_event as DataRow)
   if (event) {
     if (!disposal.failurePart) disposal.failurePart = text(event.failureComponent || event.failure_component, '')
@@ -2326,6 +2354,25 @@ const uploading = ref(false)
 const photoError = ref('')
 const previewUrl = ref('')
 const previewRotate = ref(0)
+
+// ---------- 现场补充说明（保存到 manualFaultCause，原始报修描述不变） ----------
+const onsiteNote = ref('')
+const onsiteNoteSaved = ref(false)
+let onsiteNoteTimer: number | undefined
+watch(onsiteNote, (value) => {
+  if (!orderId.value || formLocked.value) return
+  onsiteNoteSaved.value = false
+  if (onsiteNoteTimer) window.clearTimeout(onsiteNoteTimer)
+  onsiteNoteTimer = window.setTimeout(async () => {
+    onsiteNoteTimer = undefined
+    try {
+      await api.updateWorkOrder(orderId.value, { manualFaultCause: value } as never)
+      onsiteNoteSaved.value = true
+    } catch {
+      // 保存失败静默：下次输入或提交时再保存，不打断用户。
+    }
+  }, 800)
+})
 
 function normalizeImageUrl(url: string) {
   if (/^(https?:|data:)/i.test(url)) return url
@@ -2719,8 +2766,8 @@ async function submitSopRecord() {
   const current = order.value
   if (!current || sopSaving.value || !sopSteps.value.length) return
   if (sopLotoBlocked.value) {
-    sopHint.value = '本工单含高风险 SOP 步骤，须先完成 LOTO 许可复核并关闭后才能提交 SOP 完成记录。'
-    ElMessage.warning('LOTO 许可未闭环，暂不能提交 SOP 完成记录。')
+    sopHint.value = '本工单存在标记为高风险的步骤，需要先完成安全作业许可（LOTO）的复核并关闭，才能提交 SOP 完成记录。'
+    ElMessage.warning('安全作业许可（LOTO）尚未闭环，暂不能提交 SOP 完成记录。')
     return
   }
   const issues = sopCompletionIssues()
@@ -3073,15 +3120,17 @@ watch(sopSteps, () => {
   }, 600)
 }, { deep: true })
 
-/** 打开 LOTO 抽屉：用户主动点击 或 高风险步骤标记。 */
+/** 打开 LOTO 抽屉：用户主动点击 或 显式高风险步骤标记。主动打开视为已了解，清除持久化关闭标记。 */
 function openLotoDrawer() {
   lotoUserDismissed.value = false
+  if (orderId.value) localStorage.removeItem(`aifix.wo-loto-dismissed.${orderId.value}`)
   lotoDrawerOpen.value = true
 }
 
-/** 关闭 LOTO 抽屉：记录用户已主动关闭，避免每次刷新数据都重新弹出。 */
+/** 关闭 LOTO 抽屉：持久化"用户已关闭"标记（按工单），刷新/重进页面不再自动弹出。 */
 function closeLotoDrawer() {
   lotoUserDismissed.value = true
+  if (orderId.value) localStorage.setItem(`aifix.wo-loto-dismissed.${orderId.value}`, '1')
   lotoDrawerOpen.value = false
 }
 

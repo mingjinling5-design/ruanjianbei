@@ -92,15 +92,16 @@ export interface WorkOrderDisplayRow extends Record<string, any> {
   hours?: number | null
 }
 
-/**
- * 高风险 SOP 关键词（与后端 WorkOrderService.HIGH_RISK_KEYWORDS 保持一致）：
- * 命中任一即视为高风险步骤，触发 LOTO 许可门禁，禁止跳过安全前置。
- */
+/** 高风险 SOP 关键词：仅用于风险提示横幅，不再参与 LOTO 许可门禁（AI 生成步骤普遍含安全词，全判高风险会让单用户演示死锁）。 */
 export const HIGH_RISK_SOP_KEYWORDS: Readonly<string[]> = Object.freeze([
   '停机', '断电', '挂牌', '上锁', 'LOTO', '锁闭', '高压', '登高', '受限空间', '动火', '吊装', '带电'
 ])
 
-/** 与后端 containsHighRiskStep 同一套结构化风险判断：risk=高/HIGH 或标题/内容命中高风险关键词。 */
+/**
+ * LOTO 门禁判定（与后端 containsHighRiskStep 同步）：只认显式 risk=高/HIGH。
+ * AI 生成步骤普遍含"停机/断电"安全提示，若按关键词判定会全部进入 LOTO 门禁，
+ * 而单用户无法完成"复核人≠操作人"的审批闭环，导致 SOP 永远无法提交。
+ */
 export function isHighRiskSopStep(step: unknown): boolean {
   if (typeof step === 'string') {
     return HIGH_RISK_SOP_KEYWORDS.some((keyword) => step.toUpperCase().includes(keyword))
@@ -108,9 +109,23 @@ export function isHighRiskSopStep(step: unknown): boolean {
   if (!step || typeof step !== 'object') return false
   const record = step as Record<string, unknown>
   const risk = String(record.risk ?? record.riskLevel ?? '').trim().toUpperCase()
-  if (risk === '高' || risk === 'HIGH') return true
+  return risk === '高' || risk === 'HIGH' || risk === '高风险'
+}
+
+/** 风险提示（不门禁）：关键词命中但未显式标记高风险时，返回提示语。 */
+export function sopStepRiskHint(step: unknown): string {
+  if (typeof step === 'string') {
+    return HIGH_RISK_SOP_KEYWORDS.some((keyword) => step.toUpperCase().includes(keyword))
+      ? '步骤涉及停机、断电或隔离操作，现场操作前请按规程完成安全前置。'
+      : ''
+  }
+  if (!step || typeof step !== 'object') return ''
+  const record = step as Record<string, unknown>
+  if (isHighRiskSopStep(record)) return '本步骤已标记为高风险，操作前必须完成 LOTO 许可复核并关闭。'
   const text = `${String(record.title ?? '')} ${String(record.content ?? '')}`.toUpperCase()
   return HIGH_RISK_SOP_KEYWORDS.some((keyword) => text.includes(keyword))
+    ? '步骤涉及停机、断电或隔离操作，现场操作前请按规程完成安全前置。'
+    : ''
 }
 
 

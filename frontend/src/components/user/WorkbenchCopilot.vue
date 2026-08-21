@@ -96,11 +96,11 @@
             <div v-else class="copilot-answer" v-html="renderMarkdownWithCitations(message.content, message.references)" @click="handleAnswerClick($event, message)"></div>
             <div v-if="!message.loading && message.content" class="copilot-answer-actions">
               <button type="button" @click="copyAnswer(message.content)"><i class="fa-regular fa-copy" aria-hidden="true"></i>复制</button>
-              <button v-if="message.canAdopt && !message.adopted && !message.draftSent && !message.smartOrderCreated && referencedOrder" class="copilot-adopt-button" type="button" title="将回答内容生成为当前引用工单的处置草案" @click="openAdoptDialog(message)">
-                <i class="fa-solid fa-file-import" aria-hidden="true"></i>采纳到工单
+<button v-if="message.canAdopt && !message.adopted && !message.draftSent && !message.smartOrderCreated && referencedOrder" class="copilot-adopt-button" type="button" :disabled="message.adoptRunning" :title="message.adoptRunning ? '处置草案正在生成' : message.adoptReady ? '查看并发送处置草案' : '将回答内容生成为当前引用工单的处置草案'" @click="openAdoptDialog(message)">
+                <i :class="message.adoptRunning ? 'fa-solid fa-spinner fa-spin' : message.adoptReady ? 'fa-solid fa-file-circle-check' : 'fa-solid fa-file-import'" aria-hidden="true"></i>{{ message.adoptRunning ? '处置草案生成中…' : message.adoptReady ? '查看处置草案' : '采纳到工单' }}
               </button>
-              <button v-if="message.canAdopt && !message.adopted && !message.draftSent && !message.smartOrderCreated && !referencedOrder" class="copilot-adopt-button copilot-create-order-button" type="button" title="根据当前设备、问题和检修建议智能新建工单，提交前需要人工确认" @click="openSmartCreateOrder(message)">
-                <i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i>智能新建工单
+              <button v-if="message.canAdopt && !message.adopted && !message.draftSent && !message.smartOrderCreated && !referencedOrder" class="copilot-adopt-button copilot-create-order-button" type="button" :disabled="message.smartCreating" :title="message.smartCreating ? '工单正在整理，请稍候' : '根据当前设备、问题和检修建议智能新建工单'" @click="openSmartCreateOrder(message)">
+                <i :class="message.smartCreating ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-file-circle-plus'" aria-hidden="true"></i>{{ message.smartCreating ? '工单整理中…' : '智能新建工单' }}
               </button>
               <button v-if="message.smartOrderCreated" class="copilot-adopt-button is-adopted" type="button" title="打开已创建的工单" @click="openCreatedOrder(message)">
                 <i class="fa-solid fa-circle-check" aria-hidden="true"></i>工单已创建
@@ -428,9 +428,15 @@ type CopilotMessage = {
   draftSent?: boolean
   /** 采纳草案对应的 AgentRun id */
   draftRunId?: string
+  /** 处置草案后台生成中（消息内联状态，不阻塞页面） */
+  adoptRunning?: boolean
+  /** 处置草案已生成，可查看/发送 */
+  adoptReady?: boolean
   /** 无引用工单时，智能新建工单 Agent 已完成创建 */
   smartOrderCreated?: boolean
   smartOrderId?: string
+  /** 智能新建工单后台整理中 */
+  smartCreating?: boolean
   question?: string
   backendMessageId?: string
   feedback?: 'like' | 'dislike'
@@ -593,6 +599,9 @@ function cancelAdoptGeneration() {
   adoptAbortController?.abort()
   adoptGenerating.value = false
   adoptPhase.value = ''
+  if (adoptMessage.value) {
+    setMessage(adoptMessage.value.id, { adoptRunning: false })
+  }
 }
 const adoptIncludeSources = ref(true)
 
@@ -1372,19 +1381,40 @@ function adoptOrderKey(order: DataRow) {
   return normalizeWorkOrderId(order)
 }
 
-/** 打开"采纳到工单"：只处理当前对话明确引用的工单。无引用时走智能新建工单 Agent。 */
+/** 打开"采纳到工单"：后台启动处置草案 Agent（不弹模态、无常驻卡，消息内联状态）。
+ * 生成中按钮显示进度；生成完成后按钮变"查看处置草案"，点开对话框查看/发送。 */
 function openAdoptDialog(message: CopilotMessage) {
   if (!referencedOrder.value) {
     openSmartCreateOrder(message)
     return
   }
+  if (message.adoptRunning) {
+    ElMessage.info('处置草案正在生成中。')
+    return
+  }
   adoptMessage.value = message
+  adoptTargetOrder.value = referencedOrder.value
+  if (message.adoptReady && adoptRunId.value) {
+    // 已生成：直接打开查看/发送对话框，不重复启动。
+    adoptOpen.value = true
+    return
+  }
   adoptRaw.value = false
   adoptIncludeSources.value = true
   adoptDraft.value = { cause: '', steps: '', materials: '', riskReminder: '' }
-  adoptTargetOrder.value = referencedOrder.value
+  setMessage(message.id, { adoptRunning: true, adoptReady: false })
   void loadAdoptDraft()
+}
+
+/** 从 Agent 状态卡或消息按钮打开草案查看/发送对话框（仅查看，不重新启动 Agent）。 */
+function openAdoptResultDialog() {
+  if (!adoptMessage.value || !adoptTargetOrder.value) return
   adoptOpen.value = true
+}
+
+/** 关闭 Agent 状态卡：仅隐藏镜像提示（采纳/新建工单已改消息内联，不依赖此卡）。 */
+function closeAgentMirror() {
+  agentMirror.value = null
 }
 
 function smartCreateQuery(message: CopilotMessage) {
@@ -1403,12 +1433,12 @@ function smartCreateSourcePayload(message: CopilotMessage) {
 }
 
 function openSmartCreateOrder(message: CopilotMessage) {
-  if (!currentDevice.value) {
+if (!currentDevice.value) {
     ElMessage.warning('请先选择设备，再智能新建工单。')
     return
   }
-  if (smartCreateGenerating.value || smartCreateConfirming.value) {
-    ElMessage.info('智能新建工单正在处理中，请先完成当前操作。')
+  if (message.smartCreating) {
+    ElMessage.info('工单正在整理中，请稍候。')
     return
   }
   smartCreateMessage.value = message
@@ -1420,7 +1450,9 @@ function openSmartCreateOrder(message: CopilotMessage) {
   smartCreateConfirmation.value = null
   smartCreateOrder.value = null
   smartCreateError.value = ''
-  smartCreateOpen.value = true
+  // 后台运行：不弹模态，消息按钮显示"工单整理中…"，需要人工确认时才弹确认框。
+  smartCreateOpen.value = false
+  setMessage(message.id, { smartCreating: true })
   void runSmartCreateOrderAgent(message)
 }
 
@@ -1445,6 +1477,12 @@ function captureSmartCreateConfirmation(event: DataRow) {
   smartCreatePhase.value = '等待确认'
   const runId = rowText(event, ['runId'], smartCreateRunId.value)
   if (runId) void loadSmartCreateConfirmation(runId, confirmationId)
+  // 后台整理完成后需要人工确认：弹确认框（仅确认阶段，不阻塞其他页面操作）。
+  if (smartCreateMessage.value) {
+    setMessage(smartCreateMessage.value.id, { smartCreating: false })
+  }
+  smartCreateOpen.value = true
+  ElMessage.info('工单已整理好，请确认创建。')
 }
 
 async function runSmartCreateOrderAgent(message: CopilotMessage) {
@@ -1509,13 +1547,17 @@ async function runSmartCreateOrderAgent(message: CopilotMessage) {
           const errorMessage = rowText(event, ['errorMessage', 'error'], '')
           if (errorMessage && !smartCreateConfirmationId.value) smartCreateError.value = errorMessage
         },
-        onError: (error) => {
-          if ((error as Error)?.name !== 'AbortError') smartCreateError.value = error instanceof Error ? error.message : '智能新建工单失败，请稍后重试。'
+onError: (error) => {
+          if ((error as Error)?.name !== 'AbortError') {
+            setMessage(message.id, { smartCreating: false })
+            smartCreateError.value = error instanceof Error ? error.message : '智能新建工单失败，请稍后重试。'
+          }
         }
       }
     )
   } catch (error) {
     if ((error as Error)?.name !== 'AbortError') {
+      setMessage(message.id, { smartCreating: false })
       smartCreateError.value = error instanceof Error ? error.message : '智能新建工单失败，请稍后重试。'
     }
   } finally {
@@ -1653,19 +1695,19 @@ async function loadAdoptDraft() {
           adoptDraftId.value = String(output.draftId || `draft-${adoptRunId.value}`)
           adoptRunStatus.value = String(event.status || '')
           adoptPhase.value = '等待人工确认'
-          if (event.outputSummary) {
-            agentMirror.value = normalizeAgentPayload({
-              runId: adoptRunId.value,
-              workOrderId: adoptOrderKey(target),
-              conversationId: conversationId.value || '',
-              status: event.status,
-              message: String(event.outputSummary),
-              outputSummary: String(event.outputSummary)
-            })
-          }
+          // 消息内联状态：生成完成，按钮变"查看处置草案"。
+          setMessage(message.id, {
+            adoptRunning: false,
+            adoptReady: true,
+            draftRunId: adoptRunId.value
+          })
+          ElMessage.success(adoptRaw.value
+            ? '处置草案已生成（内容受限），请点击「查看处置草案」人工核对。'
+            : '处置草案已生成，点击「查看处置草案」查看并发送。')
         },
         onError: (error) => {
           if ((error as Error)?.name !== 'AbortError') {
+            setMessage(message.id, { adoptRunning: false })
             ElMessage.error(error instanceof Error ? error.message : '草稿生成失败，请稍后重试')
           }
         }
@@ -1673,6 +1715,7 @@ async function loadAdoptDraft() {
     )
   } catch (error) {
     if ((error as Error)?.name !== 'AbortError') {
+      setMessage(message.id, { adoptRunning: false })
       ElMessage.error(error instanceof Error ? error.message : '草稿生成失败，请稍后重试')
     }
   } finally {

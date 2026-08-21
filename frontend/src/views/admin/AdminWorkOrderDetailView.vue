@@ -120,8 +120,8 @@
                 <label class="text-xs font-black text-slate-600">AI 原始判断
                   <textarea v-model.trim="editForm.aiFaultCause" rows="5" class="mt-2 w-full rounded-lg border border-blue-100 bg-blue-50/60 p-3 text-sm leading-6 outline-none focus:border-blue-500"></textarea>
                 </label>
-                <label class="text-xs font-black text-slate-600">人工复核判断
-                  <textarea v-model.trim="editForm.manualFaultCause" rows="5" class="mt-2 w-full rounded-lg border border-amber-200 bg-amber-50/50 p-3 text-sm leading-6 outline-none focus:border-amber-500"></textarea>
+                <label class="text-xs font-black text-slate-600">人工复核判断 / 现场补充说明
+                  <textarea v-model.trim="editForm.manualFaultCause" rows="5" class="mt-2 w-full rounded-lg border border-amber-200 bg-amber-50/50 p-3 text-sm leading-6 outline-none focus:border-amber-500" placeholder="维修人员补充的现场说明与人工复核结论"></textarea>
                 </label>
               </div>
             </section>
@@ -179,7 +179,7 @@
               </div>
               <div class="mt-6 grid gap-5 border-t border-slate-200 pt-5 lg:grid-cols-2">
                 <div><h2 class="text-xs font-black text-blue-700">AI 原始判断</h2><p class="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-700">{{ order.aiFaultCause || '暂无 AI 判断' }}</p></div>
-                <div><h2 class="text-xs font-black text-amber-700">人工判断</h2><p class="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-700">{{ order.manualFaultCause || '尚未人工复核' }}</p></div>
+                <div><h2 class="text-xs font-black text-amber-700">人工判断 / 现场补充说明</h2><p class="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-700">{{ order.manualFaultCause || '尚未人工复核' }}</p></div>
               </div>
             </section>
 

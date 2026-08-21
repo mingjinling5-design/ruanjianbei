@@ -447,13 +447,15 @@ public class WorkOrderService {
         assignCreatorIfMaintenanceUser(workOrder);
         workOrder.setWorkOrderNo(generateWorkOrderNo());
         workOrder.setTitle(text(request, "title", text(request, "deviceModel", workOrder.getDeviceName()) + " \u667a\u80fd\u5904\u7406\u5de5\u5355"));
-        workOrder.setStatus(text(request, "status", "\u5f85\u786e\u8ba4"));
+        // AI 智能新建工单默认进入"待分派"：走正常派单→接单→处理→提交验收→待确认→闭环流程，
+        // 不能直接置"待确认"（否则详情页表单全锁死，维修人员无法补充处置）。
+        workOrder.setStatus(text(request, "status", "\u5f85\u5206\u6d3e"));
         workOrder.setPriority(text(request, "priority", "\u4e2d"));
         workOrder.setSource(text(request, "source", "AI \u751f\u6210"));
         workOrder.setRecord(text(request, "record", text(request, "finalResult", "\u5df2\u751f\u6210\u667a\u80fd\u5de5\u5355")));
         workOrder.setDiagnosisSource(text(request, "diagnosisSource", "\u5927\u6a21\u578b\u77e5\u8bc6\u5e93\u67e5\u8be2"));
         workOrder.setDeleted(0);
-        workOrder.setStatus(WorkOrderStatus.normalize(workOrder.getStatus(), workOrder.getAcceptedAt(), "待确认"));
+        workOrder.setStatus(WorkOrderStatus.normalize(workOrder.getStatus(), workOrder.getAcceptedAt(), "待分派"));
         workOrderMapper.insert(workOrder);
         Map<String, Object> revisionRequest = new LinkedHashMap<>(request);
         revisionRequest.put("reviewAction", "AI_GENERATED");
@@ -1026,32 +1028,31 @@ public class WorkOrderService {
         }
     }
 
-    /** 高风险 SOP 判断（与前端 isHighRiskSopStep 使用同一套结构化风险判断）：risk=高/HIGH 或标题/内容命中高风险关键词。 */
+    /**
+     * 高风险 SOP 判断（与前端 isHighRiskSopStep 同步）：只认显式 risk=高/HIGH/高风险。
+     * 关键词兜底已移除：AI 生成步骤普遍含"停机/断电"安全提示，若按关键词判定会全部进入 LOTO 门禁，
+     * 而单用户无法完成"复核人≠操作人"的审批闭环，导致 SOP 永远无法提交（死锁）。
+     */
     public boolean containsHighRiskStep(Object rawSteps) {
         if (!(rawSteps instanceof List<?> steps)) return false;
         for (Object rawStep : steps) {
             if (rawStep instanceof String stepText) {
-                if (isHighRiskStepText(stepText)) return true;
+                if (isExplicitHighRiskStepText(stepText)) return true;
                 continue;
             }
             if (!(rawStep instanceof Map<?, ?> step)) continue;
             Object risk = step.containsKey("risk") ? step.get("risk") : step.get("riskLevel");
             String normalized = risk == null ? "" : String.valueOf(risk).strip().toUpperCase(Locale.ROOT);
-            if ("高".equals(normalized) || "HIGH".equals(normalized)) return true;
-            // 结构化但未标注风险字段的步骤（如 Chat 采纳回填的简单包装对象）：
-            // 按标题与内容文本做关键词兜底，避免漏掉 LOTO 门禁。
-            String stepText = String.valueOf(step.get("title")) + " "
-                    + String.valueOf(step.get("content"));
-            if (isHighRiskStepText(stepText)) return true;
+            if ("高".equals(normalized) || "HIGH".equals(normalized) || "高风险".equals(normalized)) return true;
         }
         return false;
     }
 
-    /** 文本形式步骤的高风险关键词识别：停机断电、挂牌上锁、高压、登高、受限空间等作业必须走 LOTO 许可门禁。 */
-    private boolean isHighRiskStepText(String text) {
+    /** 文本形式步骤的高风险识别：仅在文本明确标注"高风险"字样时判定（无显式字段的兜底）。 */
+    private boolean isExplicitHighRiskStepText(String text) {
         if (text == null || text.isBlank()) return false;
         String upper = text.toUpperCase(Locale.ROOT);
-        return HIGH_RISK_KEYWORDS.stream().anyMatch(upper::contains);
+        return upper.contains("高风险");
     }
 
     private boolean isAdministratorOrReviewer(AuthPrincipal principal) {
