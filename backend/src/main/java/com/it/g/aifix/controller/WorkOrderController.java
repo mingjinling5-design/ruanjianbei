@@ -113,15 +113,4 @@ public class WorkOrderController {
     public ApiResponse<Map<String, Object>> smartSubmitWorkOrder(@RequestBody Map<String, Object> body) {
         return ApiResponse.success(workOrderService.smartSubmit(body));
     }
-    @PostMapping("/work-orders/{id}/ai-adopt")
-    @Operation(summary = "生成采纳到工单草稿", description = "基于对话检修建议与引用证据生成结构化回填草稿（真实 AgentRun，DRAFT_DISPOSAL 模式，仅预览不落库），字段：draft/runId/workOrderId/conversationId/status/outputSummary。")
-    public ApiResponse<Map<String, Object>> generateAdoptDraft(
-            @PathVariable String id,
-            @RequestBody Map<String, Object> body
-    ) {
-        if (agentOrchestratorService == null) {
-            throw BusinessException.internalError("Agent 服务不可用，请稍后重试");
-        }
-        return ApiResponse.success(agentOrchestratorService.generateAdoptDraft(id, body));
-    }
 }

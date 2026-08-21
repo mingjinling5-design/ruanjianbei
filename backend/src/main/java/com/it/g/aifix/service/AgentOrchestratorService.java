@@ -1493,67 +1493,6 @@ public class AgentOrchestratorService {
      * 生成"采纳到工单"结构化回填草案（真实 AgentRun，DRAFT_DISPOSAL 模式，仅预览不落库）。
      * 返回字段：draft/raw/runId/workOrderId/conversationId/status/outputSummary/errorMessage。
      */
-    public Map<String, Object> generateAdoptDraft(String idOrNo, Map<String, Object> body) {
-        Map<String, Object> request = body == null ? Map.of() : body;
-        String content = text(request, "content", "").strip();
-        if (content.isBlank()) {
-            throw BusinessException.badRequest("回填内容不能为空");
-        }
-        // 权限与存在性校验：无权限访问该工单时直接拒绝。
-        workOrderService.detail(idOrNo);
-        String conversationId = text(request, "conversationId", "");
-        Object sourcesValue = request.get("sources");
-        Map<String, Object> metadata = new LinkedHashMap<>();
-        metadata.put("mode", DRAFT_MODE_DISPOSAL);
-        metadata.put("workOrderId", idOrNo);
-        metadata.put("source", "work-order-adopt");
-        metadata.put("constraintQuery", content);
-        metadata.put("sources", sourcesValue instanceof List<?> list ? list : List.of());
-        AgentRunCreateRequest agentRequest = new AgentRunCreateRequest(
-                blankToNull(conversationId),
-                content,
-                null,
-                null,
-                "A",
-                List.of(),
-                metadata,
-                idOrNo
-        );
-        try {
-            AgentRunStartResponse response = createRun(agentRequest);
-            Map<String, Object> output = readJsonMap(response.outputJson());
-            Object draftValue = output.get("draft");
-            Map<String, Object> draft = draftValue instanceof Map<?, ?> map ? mapValue(map) : null;
-            boolean raw = draft == null;
-            Map<String, Object> result = new LinkedHashMap<>();
-            result.put("draft", raw ? fallbackAdoptDraft(content) : draft);
-            result.put("raw", raw);
-            result.put("runId", response.runId());
-            result.put("draftId", "draft-" + response.runId());
-            result.put("workOrderId", idOrNo);
-            result.put("conversationId", blankToNull(conversationId));
-            result.put("status", response.status());
-            result.put("outputSummary", firstNotBlank(response.outputSummary(), extractOutputSummary(output), ""));
-            result.put("errorMessage", "");
-            return result;
-        } catch (BusinessException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            log.warn("采纳草案 Agent 运行失败: {}", exception.getClass().getSimpleName());
-            Map<String, Object> result = new LinkedHashMap<>();
-            result.put("draft", fallbackAdoptDraft(content));
-            result.put("raw", true);
-            result.put("runId", "");
-            result.put("draftId", "");
-            result.put("workOrderId", idOrNo);
-            result.put("conversationId", blankToNull(conversationId));
-            result.put("status", STATUS_FAILED);
-            result.put("outputSummary", "");
-            result.put("errorMessage", sanitizeError(exception.getMessage()));
-            return result;
-        }
-    }
-
 
     private void markStepRunning(AgentRunStep step) {
         LocalDateTime now = LocalDateTime.now();

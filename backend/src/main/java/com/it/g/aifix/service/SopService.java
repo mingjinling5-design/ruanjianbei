@@ -353,25 +353,57 @@ public class SopService {
             for (JsonNode templateStep : templateSteps) {
                 if (!templateStep.path("required").asBoolean(true)) continue;
                 String requiredId = templateStep.path("id").asText("");
-                JsonNode executed = null;
-                for (JsonNode candidate : executedSteps) {
-                    if (requiredId.equals(candidate.path("id").asText(""))) {
-                        executed = candidate;
-                        break;
-                    }
-                }
+                String requiredTitle = templateStep.path("title").asText("");
+                JsonNode executed = findExecutedStep(executedSteps, requiredId, requiredTitle);
                 if (executed == null || !executed.path("completed").asBoolean(false)) {
-                    throw new BusinessException("必填SOP步骤未完成: " + templateStep.path("title").asText(requiredId));
+                    throw new BusinessException("必填SOP步骤未完成: " + requiredTitle);
                 }
                 JsonNode safetyChecks = templateStep.get("safetyChecks");
                 if (safetyChecks != null && safetyChecks.isArray() && safetyChecks.size() > 0
                         && !executed.path("safetyConfirmed").asBoolean(false)) {
-                    throw new BusinessException("安全确认未完成: " + templateStep.path("title").asText(requiredId));
+                    throw new BusinessException("安全确认未完成: " + requiredTitle);
                 }
             }
         } catch (JsonProcessingException exception) {
             throw new BusinessException("SOP模板步骤JSON格式错误");
         }
+    }
+
+    /**
+     * 模板 required 步骤匹配执行步骤：先按 id 精确匹配；
+     * AI/Chat 生成的步骤 id 是 step-N/llm-step-N（与模板 id 无关），再按标题包含关系双向匹配，
+     * 保证"AI 生成 SOP → 应用 → 提交完成记录"链路不被 id 不匹配卡死。
+     */
+    private JsonNode findExecutedStep(JsonNode executedSteps, String requiredId, String requiredTitle) {
+        if (executedSteps == null || !executedSteps.isArray()) {
+            return null;
+        }
+        for (JsonNode candidate : executedSteps) {
+            if (requiredId.equals(candidate.path("id").asText(""))) {
+                return candidate;
+            }
+        }
+        String normalizedRequired = normalizeStepTitle(requiredTitle);
+        if (normalizedRequired.isEmpty()) {
+            return null;
+        }
+        for (JsonNode candidate : executedSteps) {
+            String candidateTitle = normalizeStepTitle(candidate.path("title").asText(""));
+            if (candidateTitle.isEmpty()) {
+                continue;
+            }
+            if (candidateTitle.contains(normalizedRequired) || normalizedRequired.contains(candidateTitle)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private String normalizeStepTitle(String title) {
+        if (title == null) {
+            return "";
+        }
+        return title.replaceAll("\\s+", "").toLowerCase();
     }
 
     private Integer normalizeRecordStatus(Integer recordStatus) {

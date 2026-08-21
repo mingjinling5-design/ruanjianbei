@@ -1728,8 +1728,20 @@ async function togglePauseResume() {
 
 async function withdrawToProcessing() {
   if (order.value?.status !== '待确认') return
-  await updateStatus('处理中')
-  ElMessage.success('已撤回至处理中状态，可继续补充实测数据与照片。')
+  if (actionBusy.value) return
+  actionBusy.value = true
+  try {
+    // 撤回必须走通用更新接口（状态：待确认→处理中）；不能复用 acceptWorkOrder，
+    // 它按"接单"语义执行：工单已接单时只会 repairAcceptedOrderState 而不改状态。
+    await api.updateWorkOrder(orderId.value, { status: '处理中' } as never)
+    await loadAll()
+    notifyWorkOrderUpdated()
+    ElMessage.success('已撤回至处理中状态，可继续补充实测数据与照片。')
+  } catch (error) {
+    ElMessage.error((error as Error)?.message || '撤回失败')
+  } finally {
+    actionBusy.value = false
+  }
 }
 
 // ---------- 状态流轀----------
@@ -2544,7 +2556,9 @@ async function persistSopSteps() {
 function restoreSopFromWorkOrder() {
   const aiSteps = order.value?.aiSteps
   if (Array.isArray(aiSteps) && aiSteps.length) {
+    sopPersistSkipping = true
     sopSteps.value = aiSteps.map((step) => toSopStep(step as DataRow, '已保存'))
+    sopPersistSkipping = false
     sopHint.value = '已恢复本工单保存的 SOP 检修步骤。'
     const highRisk = sopSteps.value.find((step) => isHighRiskSopStep(step))
     sopComplianceTip.value = highRisk
@@ -3043,6 +3057,21 @@ const knowledgeShowAll = ref(false)
 watch(knowledgeDrawerOpen, (open) => {
   if (open) knowledgeShowAll.value = false
 })
+
+// ---------- SOP 状态自动持久化 ----------
+// 勾选/填空/备注等现场执行状态纯内存修改不会自动落库；每 30 秒自动刷新 loadAll 会用服务端旧 aiSteps
+// 整体覆盖本地状态，导致"打钩/填空一会就消失"。这里对 sopSteps 深度防抖保存（600ms），
+// 恢复/模板加载等程序化赋值通过 sopPersistSkipping 跳过，避免循环写回。
+let sopPersistTimer: number | undefined
+let sopPersistSkipping = false
+watch(sopSteps, () => {
+  if (sopPersistSkipping || formLocked.value || !orderId.value) return
+  if (sopPersistTimer) window.clearTimeout(sopPersistTimer)
+  sopPersistTimer = window.setTimeout(() => {
+    sopPersistTimer = undefined
+    void persistSopSteps()
+  }, 600)
+}, { deep: true })
 
 /** 打开 LOTO 抽屉：用户主动点击 或 高风险步骤标记。 */
 function openLotoDrawer() {

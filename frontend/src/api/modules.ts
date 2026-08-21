@@ -1159,9 +1159,6 @@ export const api = {
   submitSmartWorkOrder: (data: WorkOrderSummary) =>
     request<WorkOrderDetail>(() => mockApi.submitSmartWorkOrder(data), () => http.post('/work-orders/smart-submit', data)),
 
-  generateWorkOrderAdoptDraft: (id: string, data: { content: string; sources?: unknown[]; conversationId?: string }) =>
-    request<WorkOrderAdoptDraftResponse>(() => Promise.reject(new Error('mock unavailable')), () => http.post(`/work-orders/${encodeURIComponent(id)}/ai-adopt`, data)),
-
   multimodalSearch: (data: FormData | Record<string, unknown>) =>
     request<SearchResultItem[]>(() => mockApi.multimodalSearch(data), () => http.post('/search/multimodal', data)),
 

@@ -1357,9 +1357,19 @@ function removeAttachment(localId: string) {
   if (!attachments.value.length) attachmentNotice.value = ''
 }
 
+/** 统一以服务端数字 id 作为工单标识（与工作台 dispatchBindWorkOrder 归一化口径一致），
+ * 避免引用行里 code/workOrderNo 导致草案事件在转发/iframe 校验时静默丢弃。 */
+function normalizeWorkOrderId(order: DataRow): string {
+  const backendId = rowText(order, ['backendId'], '')
+  if (/^\d+$/.test(backendId)) return backendId
+  const id = rowText(order, ['id', 'workOrderId'], '')
+  if (/^\d+$/.test(id)) return id
+  return rowText(order, ['code', 'workOrderNo'], '')
+}
+
 /** 当前设备未结工单（采纳目标候选）。*/
 function adoptOrderKey(order: DataRow) {
-  return rowText(order, ['id', 'workOrderId', 'code'], '')
+  return normalizeWorkOrderId(order)
 }
 
 /** 打开"采纳到工单"：只处理当前对话明确引用的工单。无引用时走智能新建工单 Agent。 */
