@@ -42,11 +42,19 @@ public class KeywordSearchService {
             "(?i)(\\d+(?:\\.\\d+)?\\s*(?:mm|cm|m|n\\s*[\\u00b7.]?\\s*m|nm|v|a|kw|w|mpa|bar|psi|rpm|r/min|%|\\u6beb\\u7c73|\\u5398\\u7c73|\\u4f0f|\\u5b89|\\u5343\\u74e6|\\u725b\\u7c73|\\u8f6c/\\u5206|\\u2103))"
     );
     private static final Pattern CHINESE_SEQUENCE_PATTERN = Pattern.compile("[\\u4E00-\\u9FFF]{2,}");
-    private static final List<String> MOTORCYCLE_ENGINE_TERMS = List.of(
+private static final List<String> MOTORCYCLE_ENGINE_TERMS = List.of(
             "火花塞间隙", "火花塞", "安装扭矩", "拧紧力矩", "扭矩", "进气门", "排气门",
             "气门间隙", "间隙标准值", "标准值", "间隙", "机油加注量", "加注机油", "机油",
             "凸轮轴", "涨紧器", "气缸头", "气缸", "活塞环", "活塞", "曲轴", "平衡轴",
             "离合器", "机油泵", "水泵", "变速鼓", "拨叉"
+    );
+    /** 部件名词典变体（错别字/行业用词不一致）：手册正文与图片 AI 描述可能用词不同（如涨紧器/张紧器），
+     * 检索时双向扩展，避免一字之差互相搜不到。 */
+    private static final Map<String, List<String>> TERM_SYNONYMS = Map.ofEntries(
+            Map.entry("涨紧器", List.of("张紧器", "涨紧轮", "张紧轮")),
+            Map.entry("张紧器", List.of("涨紧器", "张紧轮", "涨紧轮")),
+            Map.entry("涨紧轮", List.of("张紧器", "涨紧器", "张紧轮")),
+            Map.entry("张紧轮", List.of("涨紧器", "涨紧器", "涨紧轮"))
     );
 
     private final KnowledgeDocumentMapper documentMapper;
@@ -543,13 +551,28 @@ public class KeywordSearchService {
         exactTokens.addAll(numericUnitTokens);
         exactTokens.addAll(technicalTokens);
 
+        // 同义词/变体扩展：词表与中文序列命中的部件名若存在变体（涨紧器↔张紧器），
+        // 同步扩展进精确/技术/通用 token，保证正文与图片描述用词不一致时双向可召回。
+        Set<String> expandedExact = new LinkedHashSet<>(exactTokens);
+        Set<String> expandedTechnical = new LinkedHashSet<>(technicalTokens);
+        Set<String> expandedCommon = new LinkedHashSet<>(commonTokens);
+        for (String token : exactTokens) {
+            List<String> synonyms = TERM_SYNONYMS.get(token);
+            if (synonyms == null || synonyms.isEmpty()) {
+                continue;
+            }
+            expandedExact.addAll(synonyms);
+            expandedTechnical.addAll(synonyms);
+            expandedCommon.addAll(synonyms);
+        }
+
         return new KeywordTerms(
                 rawQuery,
                 normalizedRawQuery,
                 List.copyOf(numericUnitTokens),
-                List.copyOf(technicalTokens),
-                List.copyOf(commonTokens),
-                List.copyOf(exactTokens)
+                List.copyOf(expandedTechnical),
+                List.copyOf(expandedCommon),
+                List.copyOf(expandedExact)
         );
     }
 

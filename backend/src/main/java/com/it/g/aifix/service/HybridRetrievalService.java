@@ -60,6 +60,10 @@ public class HybridRetrievalService {
     private static final int PURE_IMAGE_PAGE_MIN_TEXT_CHARS = 40;
     private static final double HOSTED_MIN_RELEVANCE_SCORE = 0.35;
     private static final double LOCAL_MIN_RELEVANCE_SCORE = 0.08;
+    /** 本地 bge-reranker 的 logits 阈值：正分即相关（相关分 0.99+，不相关 -7~-9）。 */
+    private static final double LOCAL_LOGITS_MIN_RELEVANCE_SCORE = 0.0D;
+    /** 文搜图（CLIP 文本塔）图片证据的融合权重：只作补充召回，避免低分图片挤占正文证据。 */
+    private static final double VISUAL_TEXT_EVIDENCE_WEIGHT = 0.35;
     private static final int RRF_K = 60;
     private static final double EXACT_SIGNAL_BOOST = 1.3;
     private static final double PHRASE_FINAL_WEIGHT = 0.3D;
@@ -177,7 +181,11 @@ public class HybridRetrievalService {
         if (query.isBlank()) {
             return empty(query);
         }
-        String technicalConstraintQuery = constraintQuery == null ? query : constraintQuery.strip();
+        // 检索/重排用归一化 query：同义词扩展（涨紧器↔张紧器）+ 去除图片意图词。
+        // bge-reranker 对 query 中的每个字都敏感，"涨紧器图片"会比"涨紧器"打分崩塌数分，
+        // 错别字（张紧器 vs 正文涨紧器）同样直接判负；归一化后真证据才能得到正分。
+        String normalizedQuery = normalizeQueryForRetrieval(query);
+        String technicalConstraintQuery = normalizeQueryForRetrieval(constraintQuery == null ? query : constraintQuery.strip());
         RetrievalSearchOptions recallOptions = options == null || !options.hasAnyRecall()
                 ? RetrievalSearchOptions.hybrid()
                 : options;
@@ -304,12 +312,12 @@ public class HybridRetrievalService {
         boolean lexicalRerankUsed = merged.stream()
                 .anyMatch(evidence -> evidence.metadata() != null
                         && "lexical".equals(evidence.metadata().get("rerankMode")));
-        // 本地 bge-reranker 输出 logits（可为负，如 -0.5~2.5），词法重排分数区间也远小于 hosted 云端，
-        // 二者都不能套用云端 sigmoid 尺度的 0.35 阈值，否则稳定误杀为"无证据"触发保守降级。
-        double minRelevanceScore = (rerankService instanceof LocalLexicalRerankService
-                || rerankService instanceof LocalHttpRerankService
-                || lexicalRerankUsed)
+        // 本地 bge-reranker 输出 logits（实测相关分 0.99~4.46，不相关 -7~-9），阈值取 0：正分即视为相关；
+        // 词法重排分数区间 0-1 用 0.08；hosted 云端 sigmoid 尺度用 0.35。三者语义不同，不可混用。
+        double minRelevanceScore = rerankService instanceof LocalLexicalRerankService || lexicalRerankUsed
                 ? LOCAL_MIN_RELEVANCE_SCORE
+                : rerankService instanceof LocalHttpRerankService
+                ? LOCAL_LOGITS_MIN_RELEVANCE_SCORE
                 : HOSTED_MIN_RELEVANCE_SCORE;
         if (hasGenuineRerank && confidence < minRelevanceScore && !hasDeterministicRecallEvidence(merged)) {
             log.info("Retrieval confidence {} below threshold {}, returning empty evidences", confidence, minRelevanceScore);
@@ -618,7 +626,8 @@ public class HybridRetrievalService {
                 if (evidence == null || existingKeys.contains(evidenceKey(evidence))) {
                     continue;
                 }
-                visuals.add(evidence.withScore(safeScore(evidence.score()) * 0.8D));
+                // 文搜图证据只作补充：权重压低，避免低质图片证据挤占正文证据的候选与重排名额。
+                visuals.add(evidence.withScore(safeScore(evidence.score()) * VISUAL_TEXT_EVIDENCE_WEIGHT));
             }
             return visuals;
         } catch (Exception exception) {
@@ -1479,6 +1488,39 @@ public class HybridRetrievalService {
             }
         }
         return false;
+    }
+
+    /** 部件名变体（错别字/行业用词）：检索 query 双向扩展，正文与图片描述用词不一致时均可召回。 */
+    private static final Map<String, List<String>> QUERY_SYNONYMS = Map.ofEntries(
+            Map.entry("涨紧器", List.of("张紧器", "涨紧轮", "张紧轮")),
+            Map.entry("张紧器", List.of("涨紧器", "张紧轮", "涨紧轮")),
+            Map.entry("涨紧轮", List.of("张紧器", "涨紧器", "张紧轮")),
+            Map.entry("张紧轮", List.of("涨紧器", "涨紧器", "涨紧轮"))
+    );
+    /** 图片意图词：对相关性打分是纯噪音，去除后 bge-reranker 分数不崩塌；图片证据由文搜图通道覆盖。 */
+    private static final List<String> QUERY_IMAGE_INTENT_WORDS = List.of(
+            "图片", "照片", "示意图", "图示", "图纸", "实拍", "现场图", "截图"
+    );
+
+    /** 检索/重排用归一化：同义词双向扩展 + 去除图片意图词。仅影响召回与打分，不改动原始用户问题（仍进模型 prompt）。 */
+    private String normalizeQueryForRetrieval(String query) {
+        if (query == null || query.isBlank()) {
+            return query;
+        }
+        String normalized = query;
+        for (String word : QUERY_IMAGE_INTENT_WORDS) {
+            normalized = normalized.replace(word, "");
+        }
+        for (Map.Entry<String, List<String>> entry : QUERY_SYNONYMS.entrySet()) {
+            if (normalized.contains(entry.getKey())) {
+                for (String synonym : entry.getValue()) {
+                    if (!normalized.contains(synonym)) {
+                        normalized = normalized + " " + synonym;
+                    }
+                }
+            }
+        }
+        return normalized.strip();
     }
 
     private Set<String> technicalConstraintTokens(String query) {
