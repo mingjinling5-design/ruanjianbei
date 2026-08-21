@@ -566,7 +566,7 @@ function installKnowledgeSearchController() {
       chunkId: item.chunkId,
       title: item.title || item.documentTitle || item.source || '知识检索结果',
       snippet: item.snippet || item.summary || item.content || item.text || '后端返回了该知识片段，可打开原文继续查看。',
-      score: Number(item.score ?? item.matchScore ?? item.retrievalScore ?? 0),
+      score: Number(item.displayScore ?? (item.rerankScore != null ? Math.round(100 / (1 + Math.exp(-Number(item.rerankScore)))) : Number(item.score ?? item.matchScore ?? item.retrievalScore ?? 0) * 100)),
       pageNumber: item.pageNumber ?? item.pageNo ?? item.page,
       sourceType: item.sourceType || item.type || 'RAG',
       viewerUrl: item.viewerUrl || item.sourceUrl || ''

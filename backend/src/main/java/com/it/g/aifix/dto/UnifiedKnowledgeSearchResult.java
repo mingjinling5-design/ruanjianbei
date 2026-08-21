@@ -20,6 +20,8 @@ public record UnifiedKnowledgeSearchResult(
         Object bbox,
         String sourceUrl,
         String viewerUrl,
-        List<KnowledgeSearchHighlight> highlights
+        List<KnowledgeSearchHighlight> highlights,
+        /** 0-100 展示用匹配度：rerank logits 走 sigmoid（2.85→94%，0→50%，负→<50%），其余 cosine/词法分 ×100。 */
+        Double displayScore
 ) {
 }

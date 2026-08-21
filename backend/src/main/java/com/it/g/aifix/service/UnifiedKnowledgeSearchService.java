@@ -154,8 +154,29 @@ public class UnifiedKnowledgeSearchService {
                 firstNonNull(location == null ? null : location.bbox(), locator.get("bbox")),
                 sourceUrl,
                 buildViewerUrl(evidence, location, pageNumber, sourceType),
-                highlights
+                highlights,
+                toDisplayScore(evidence)
         );
+    }
+
+    /** 展示匹配度（0-100）：本地 bge-reranker 的 rerankScore 是 logits（实测相关 0.99~4.46、不相关 -7~-9），
+     * 直接 ×100 或当百分比显示都会失真（2.85 显示 3%、0 分显示 0%）；logits 转 sigmoid 后 0 分即"中性"50%。
+     * 词法重排/余弦分（0-1）直接 ×100，keyword 强命中分（2-3.4）封顶 100。 */
+    private double toDisplayScore(RagEvidence evidence) {
+        if (evidence == null) {
+            return 0.0D;
+        }
+        Map<String, Object> metadata = evidence.metadata();
+        Double rerankScore = metadata == null ? null : asDouble(metadata.get("rerankScore"));
+        boolean lexicalMode = metadata != null && "lexical".equals(asString(metadata.get("rerankMode")));
+        if (rerankScore != null && !Double.isNaN(rerankScore) && !lexicalMode) {
+            return round1(100.0D / (1.0D + Math.exp(-rerankScore)));
+        }
+        return round1(Math.max(0.0D, Math.min(1.0D, safeScore(evidence.score()))) * 100.0D);
+    }
+
+    private double round1(double value) {
+        return Math.round(value * 10.0D) / 10.0D;
     }
 
     private String normalizeMode(String mode) {

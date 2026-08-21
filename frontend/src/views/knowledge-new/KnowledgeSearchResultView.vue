@@ -91,7 +91,14 @@ function rowText(row: DataRow | null | undefined, keys: string[], fallback = '')
 function escapeHtml(value: unknown) { return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] as string) }
 function escapeRegExp(value: string) { return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }
 function truncateText(value: string, max = 220) { return value.length > max ? `${value.slice(0, max)}…` : value }
-function scoreOf(row: DataRow) { const raw = Number(row.rerankScore ?? row.score ?? row.retrievalScore ?? row.matchScore ?? 0); const value = raw > 1 ? raw : raw * 100; return Math.max(0, Math.min(99, Math.round(value))) }
+function scoreOf(row: DataRow) {
+  const display = Number(row.displayScore ?? NaN)
+  if (Number.isFinite(display)) return Math.max(0, Math.min(99, Math.round(display)))
+  const rerank = Number(row.rerankScore ?? NaN)
+  if (Number.isFinite(rerank)) return Math.max(0, Math.min(99, Math.round(100 / (1 + Math.exp(-rerank)))))
+  const raw = Number(row.score ?? row.retrievalScore ?? row.matchScore ?? 0)
+  return Math.max(0, Math.min(99, Math.round(raw * 100)))
+}
 function safeImageUrl(row: DataRow) { const value = rowText(row, ['imageUrl', 'url', 'src'], ''); return /^(https?:|data:image\/|blob:)/i.test(value) ? value : '' }
 function iconFor(type: string, title: string) { if (/PDF/i.test(type)) return 'fa-file-pdf'; if (/案例|CASE/i.test(`${type}${title}`)) return 'fa-triangle-exclamation'; if (/SOP|指引|规程|流程/i.test(type)) return 'fa-clipboard-check'; if (/IMAGE/i.test(type)) return 'fa-image'; return 'fa-file-lines' }
 function highlightSnippet(text: string, query: string) {
