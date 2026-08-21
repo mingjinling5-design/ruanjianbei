@@ -1104,6 +1104,9 @@ public class RagOrchestratorService {
 
     private record WorkOrderContext(String orderNo, String problem) {
 
+        /** 工单文本进入召回/重排 query 的截断长度：防止长故障现象撑爆本地 rerank 物理 batch，也避免稀释相关性打分。 */
+        private static final int WORK_ORDER_CONTEXT_MAX_CHARS = 400;
+
         static WorkOrderContext empty() {
             return new WorkOrderContext("", "");
         }
@@ -1115,6 +1118,9 @@ public class RagOrchestratorService {
         String text() {
             String orderText = orderNo == null || orderNo.isBlank() ? "" : orderNo;
             String problemText = problem == null || problem.isBlank() ? "" : problem;
+            if (problemText.length() > WORK_ORDER_CONTEXT_MAX_CHARS) {
+                problemText = problemText.substring(0, WORK_ORDER_CONTEXT_MAX_CHARS);
+            }
             if (orderText.isBlank()) {
                 return problemText;
             }

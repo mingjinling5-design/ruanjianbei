@@ -34,10 +34,10 @@ public class LocalHttpRerankService implements RerankService {
     /** 候选上限：精排只需覆盖 topK 附近；显式命中候选由上层 keepExplicitAndCap 保护，不会因此丢失。 */
     private static final int MAX_CANDIDATES = 10;
     /**
-     * 龙芯 llama.cpp server 物理 batch 上限：默认 n_batch=512，文档建议加 -b 2048（与 --ctx-size 2048 匹配）。
-     * 预算按 2048 设置（约 1~2 批），服务端仍为 512 时由 splitBatches 自动拆成更小批（单文档 1 批），仅变慢不失败。
+     * 龙芯 llama.cpp server 物理批上限：默认 n_batch=512，服务已改为 --batch-size 2048 --ubatch-size 2048。
+     * 预算按 1400 设置（留足与真实 token 数的偏差余量），超预算时由 splitBatches 自动拆成更小批（单文档 1 批），仅变慢不失败。
      */
-    private static final int BATCH_TOKEN_BUDGET = 1800;
+    private static final int BATCH_TOKEN_BUDGET = 1400;
     /** 单个候选文本截断长度：rerank 只需足够文本判断相关性，避免长 chunk 撑爆物理 batch。 */
     private static final int MAX_CANDIDATE_CHARS = 300;
     private static final String DEFAULT_BASE_URL = "https://***REMOVED***:31780";
@@ -122,8 +122,8 @@ public class LocalHttpRerankService implements RerankService {
     }
 
     /**
-     * 估算 token：中文 1 字≈1 token，英文/数字约 4 字符≈1 token（保守取 3）。
-     * 用于把候选按物理 batch 预算分批，避免 llama.cpp 服务端 500。
+     * 估算 token：bge-reranker-v2-m3 的 XLM-R tokenizer 对中文单字约 1~2 token、英文约 2~3 字符 1 token，
+     * 中文按 1.5、英文按 2.5 字符保守估算，避免低估导致单批超物理 batch 被服务端 500 拒绝。
      */
     private int estimateTokens(String text) {
         if (text == null || text.isBlank()) {
@@ -139,7 +139,7 @@ public class LocalHttpRerankService implements RerankService {
                 cjk++;
             }
         }
-        return Math.max(1, cjk + (int) Math.ceil(ascii / 3.0D));
+        return Math.max(1, (int) Math.ceil(cjk * 1.5D + ascii / 2.5D));
     }
 
     /** 单批 rerank 请求；响应 index 为批内索引，由本方法映射回批内候选。 */

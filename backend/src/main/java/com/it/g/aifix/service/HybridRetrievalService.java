@@ -16,6 +16,7 @@ import com.it.g.aifix.mapper.KnowledgeDocumentMapper;
 import com.it.g.aifix.service.ai.rerank.RerankCandidate;
 import com.it.g.aifix.service.ai.rerank.RerankResult;
 import com.it.g.aifix.service.ai.rerank.RerankService;
+import com.it.g.aifix.service.ai.rerank.LocalHttpRerankService;
 import com.it.g.aifix.service.ai.rerank.LocalLexicalRerankService;
 import com.it.g.aifix.service.model.EmbeddingModelService;
 import com.it.g.aifix.service.vector.ImageVectorSearchResult;
@@ -300,7 +301,14 @@ public class HybridRetrievalService {
         merged = filterMergedByTechnicalConstraints(technicalConstraintQuery, merged, fusedTextEvidences);
         double confidence = extractConfidence(merged);
         boolean hasGenuineRerank = hasGenuineRerankScore(merged);
-        double minRelevanceScore = rerankService instanceof LocalLexicalRerankService
+        boolean lexicalRerankUsed = merged.stream()
+                .anyMatch(evidence -> evidence.metadata() != null
+                        && "lexical".equals(evidence.metadata().get("rerankMode")));
+        // 本地 bge-reranker 输出 logits（可为负，如 -0.5~2.5），词法重排分数区间也远小于 hosted 云端，
+        // 二者都不能套用云端 sigmoid 尺度的 0.35 阈值，否则稳定误杀为"无证据"触发保守降级。
+        double minRelevanceScore = (rerankService instanceof LocalLexicalRerankService
+                || rerankService instanceof LocalHttpRerankService
+                || lexicalRerankUsed)
                 ? LOCAL_MIN_RELEVANCE_SCORE
                 : HOSTED_MIN_RELEVANCE_SCORE;
         if (hasGenuineRerank && confidence < minRelevanceScore && !hasDeterministicRecallEvidence(merged)) {
@@ -1613,7 +1621,8 @@ public class HybridRetrievalService {
                                 "candidateId", result.candidate().id(),
                                 "retrievalScore", safeScore(evidence.score()),
                                 "rerankScore", rerankScore,
-                                "rerankRank", result.rank()
+                                "rerankRank", result.rank(),
+                                "rerankMode", "lexical"
                         ));
                     })
                     .filter(Objects::nonNull)
