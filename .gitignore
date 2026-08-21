@@ -21,3 +21,9 @@ e2e-browser-test/screenshots/*
 e2e-browser-test/test-results-audit-*/
 .env.bak-*
 .env.*.bak
+
+# cloud/ssh probe & verification outputs (may contain host/endpoint info)
+tools/out/*cloud-ssh*
+tools/out/*cloud-endpoint-probe*
+tools/verification-screenshots/*.txt
+docs/*.private.md
