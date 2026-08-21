@@ -155,7 +155,12 @@ public class WorkOrderService {
         workOrder.setDeleted(0);
         workOrder.setStatus(normalizeStatus(workOrder.getStatus(), "待处理"));
         workOrderMapper.insert(workOrder);
-        if ("AI 生成".equalsIgnoreCase(workOrder.getSource()) || request.containsKey("aiFaultCause") || request.containsKey("aiSteps")) {
+        // AI_GENERATED 留痕仅当真正存在 AI 产出（来源为 AI 生成、或有 aiFaultCause/aiSteps 实际内容）时记录；
+        // 人工创建表单即使带空 aiFaultCause 字段也不得误标为 AI 生成。
+        boolean hasAiContent = "AI 生成".equalsIgnoreCase(workOrder.getSource())
+                || request.containsKey("aiSteps")
+                || text(request, "aiFaultCause", "").isBlank() == false;
+        if (hasAiContent) {
             Map<String, Object> revisionRequest = new LinkedHashMap<>(request);
             revisionRequest.put("reviewAction", "AI_GENERATED");
             revisionRequest.putIfAbsent("reviewComment", "AI 已生成工单处置草案，等待人工复检。");
@@ -298,9 +303,11 @@ public class WorkOrderService {
             throw BusinessException.badRequest("工单分派或转派必须使用专用分派接口");
         }
         boolean closing = request.containsKey("status")
-                && WorkOrderStatus.CLOSED.equals(WorkOrderStatus.normalize(
+                && (WorkOrderStatus.CLOSED.equals(WorkOrderStatus.normalize(
                 text(request, "status", workOrder.getStatus()), workOrder.getAcceptedAt(), workOrder.getStatus()))
-                && !WorkOrderStatus.CLOSED.equals(WorkOrderStatus.normalize(workOrder.getStatus(), workOrder.getAcceptedAt()));
+                || WorkOrderStatus.COMPLETED.equals(WorkOrderStatus.normalize(
+                text(request, "status", workOrder.getStatus()), workOrder.getAcceptedAt(), workOrder.getStatus())))
+                && !WorkOrderStatus.isClosed(WorkOrderStatus.normalize(workOrder.getStatus(), workOrder.getAcceptedAt()));
         if (closing) validateCloseTransition(workOrder, request);
         boolean submittingForConfirmation = request.containsKey("status")
                 && WorkOrderStatus.CONFIRMING.equals(WorkOrderStatus.normalize(
@@ -328,10 +335,10 @@ public class WorkOrderService {
             String nextStatus = WorkOrderStatus.normalize(
                     text(request, "status", workOrder.getStatus()), workOrder.getAcceptedAt(), workOrder.getStatus());
             workOrder.setStatus(nextStatus);
-            if ("已关闭".equals(nextStatus) && workOrder.getFinishTime() == null) {
+            if (("已关闭".equals(nextStatus) || "已完成".equals(nextStatus)) && workOrder.getFinishTime() == null) {
                 workOrder.setFinishTime(LocalDateTime.now());
             }
-            if (!"已关闭".equals(nextStatus) && !request.containsKey("finishTime")) {
+            if (!"已关闭".equals(nextStatus) && !"已完成".equals(nextStatus) && !request.containsKey("finishTime")) {
                 workOrder.setFinishTime(null);
             }
         }
@@ -484,8 +491,9 @@ public class WorkOrderService {
         workOrder.setDueAt(parseDateTime(request.get("dueAt"), null));
         workOrder.setFaultPath(text(request, "faultPath", workOrder.getDeviceModel()));
         workOrder.setFaultPhenomenon(text(request, "faultPhenomenon", workOrder.getProblemDesc()));
-        workOrder.setAiFaultCause(text(request, "aiFaultCause", text(request, "aiJudgement", "AI \u521d\u6b65\u5224\u65ad\u9700\u7ed3\u5408\u8bbe\u5907\u624b\u518c\u4e0e\u73b0\u573a\u7ee7\u7eed\u5206\u6790\u3002")));
-        workOrder.setManualFaultCause(text(request, "manualFaultCause", text(request, "finalResult", "\u5f85\u4eba\u5de5\u586b\u5199\u3002")));
+        // 默认值为空：不把占位文案写入正式数据（旧版默认"AI 初步判断需结合手册…/待人工填写"会让手工单看起来像 AI 结论）。
+        workOrder.setAiFaultCause(text(request, "aiFaultCause", text(request, "aiJudgement", "")));
+        workOrder.setManualFaultCause(text(request, "manualFaultCause", text(request, "finalResult", "")));
         workOrder.setDiagnosisSource(text(request, "diagnosisSource", "\u4eba\u5de5\u8bca\u65ad"));
         workOrder.setReplaceMaterials(text(request, "replaceMaterials", text(request, "maintenanceAdvice", "\u5f85\u786e\u8ba4\u66f4\u6362\u96f6\u4ef6\u6216\u8017\u6750\u3002")));
         workOrder.setResultImagesJson(writeJson(valueOrDefault(request, "resultImages", List.of())));

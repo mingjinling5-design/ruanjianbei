@@ -466,6 +466,10 @@ public class KnowledgeDocumentService {
     public KnowledgeDocument reject(Long documentId, String reason, String remark) {
         KnowledgeDocument document = getDocument(documentId);
         String fromStatus = document.getReviewStatus();
+        // 状态守卫：已通过文档不能直接驳回（避免审核中心/知识库管理重复审核互相覆盖）；如需纠正走修订或重新编辑。
+        if (ReviewStatus.APPROVED.equals(fromStatus)) {
+            throw new BusinessException("已通过审核的文档不能直接驳回，请先撤回或编辑修正");
+        }
         document.setReviewStatus(ReviewStatus.REJECTED);
         document.setRejectReason(reason);
         document.setVectorStatus(VectorStatus.NOT_INDEXED);

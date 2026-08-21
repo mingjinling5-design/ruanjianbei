@@ -1655,7 +1655,7 @@ function goToTaskCenter() {
 }
 
 // ---------- 状态驱劀UI ----------
-const formLocked = computed(() => ['待确认', '已关闭'].includes(order.value?.status || ''))
+const formLocked = computed(() => ['待确认', '已关闭', '已完成'].includes(order.value?.status || ''))
 
 const statusBanner = computed(() => {
   const status = order.value?.status

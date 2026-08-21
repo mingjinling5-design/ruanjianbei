@@ -110,6 +110,20 @@
             <label class="text-xs font-black text-slate-600 lg:col-span-2">故障现象
               <textarea v-model.trim="editForm.faultPhenomenon" rows="3" class="mt-2 w-full rounded-lg border border-slate-200 bg-white p-3 text-sm leading-6 outline-none focus:border-blue-500"></textarea>
             </label>
+            <label class="text-xs font-black text-slate-600">来源
+              <select v-model="editForm.source" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500">
+                <option v-for="source in sources" :key="source" :value="source">{{ source }}</option>
+              </select>
+            </label>
+            <label class="text-xs font-black text-slate-600">联系电话
+              <input v-model.trim="editForm.contactPhone" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500" />
+            </label>
+            <label class="text-xs font-black text-slate-600">联系邮箱
+              <input v-model.trim="editForm.contactEmail" type="email" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500" />
+            </label>
+            <label class="text-xs font-black text-slate-600">诊断来源
+              <input v-model.trim="editForm.diagnosisSource" class="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500" />
+            </label>
 
             <section class="lg:col-span-2">
               <div class="mb-3 flex items-center gap-2 border-b border-slate-200 pb-2">
@@ -320,11 +334,13 @@ const reviewComment = ref('')
 const editForm = reactive({
   title: '', status: '待处理', priority: '中', problemDesc: '', faultPhenomenon: '',
   aiFaultCause: '', manualFaultCause: '', rootCauseNarrative: '', repairActionNarrative: '',
-  repairResult: '', verificationResult: '', replaceMaterials: '', confirmedBy: '', record: ''
+  repairResult: '', verificationResult: '', replaceMaterials: '', confirmedBy: '', record: '',
+  source: '人工创建', contactPhone: '', contactEmail: '', diagnosisSource: ''
 })
 
 const statuses = [...WORK_ORDER_STATUSES]
 const priorities = ['紧急', '高', '中', '低']
+const sources = ['人工创建', 'AI 生成']
 const orderId = computed(() => String(route.params.id || ''))
 const orderCode = computed(() => String(order.value?.code || order.value?.workOrderNo || order.value?.id || orderId.value))
 const normalizedStatus = computed(() => normalizeWorkOrderStatus(order.value?.status, order.value?.acceptedAt))
@@ -387,6 +403,10 @@ function fillEditForm(current: DataRow) {
   editForm.replaceMaterials = String(current.replaceMaterials || '')
   editForm.confirmedBy = String(current.confirmedBy || '')
   editForm.record = String(current.record || '')
+  editForm.source = String(current.source || '人工创建')
+  editForm.contactPhone = String(current.contactPhone || '')
+  editForm.contactEmail = String(current.contactEmail || '')
+  editForm.diagnosisSource = String(current.diagnosisSource || '')
 }
 
 async function loadOrder(silent = false) {

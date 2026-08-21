@@ -68,8 +68,8 @@ public class FrontendIntegrationController {
     }
 
     @PostMapping("/knowledge/libraries")
-    @RequireRoles({RoleCodes.USER, RoleCodes.ADMINISTRATOR})
-    @Operation(summary = "创建知识库目录")
+    @RequireRoles({RoleCodes.ADMINISTRATOR})
+    @Operation(summary = "创建知识库目录", description = "知识空间是目录管理操作，仅管理员可创建；普通员工通过上传知识条目进入审核流程。")
     public ApiResponse<Map<String, Object>> createKnowledgeLibrary(@RequestBody Map<String, Object> body) {
         return ApiResponse.success(integrationService.createLibrary(body));
     }

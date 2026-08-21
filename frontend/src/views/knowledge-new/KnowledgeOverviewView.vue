@@ -136,8 +136,8 @@
           <aside class="col-span-3 glass-panel p-4 flex flex-col h-[500px]">
             <div class="flex items-center justify-between mb-4">
               <h2 class="font-bold text-gray-800 text-sm">知识空间导航</h2>
-              <button @click="$router.push({ name: 'KnowledgeLibraryCreate' })" class="text-xs text-blue-600 hover:bg-blue-50 px-2 py-1 rounded transition">
-                <i class="fa-solid fa-plus mr-1"></i>新建
+              <button @click="$router.push({ name: 'KnowledgeItemCreate' })" class="text-xs text-blue-600 hover:bg-blue-50 px-2 py-1 rounded transition" title="上传知识文档，提交后由管理员审核">
+                <i class="fa-solid fa-upload mr-1"></i>上传知识
               </button>
             </div>
             <div class="relative mb-3">
