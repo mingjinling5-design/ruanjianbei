@@ -43,7 +43,11 @@ public class RagOrchestratorService {
 
     private static final int DEFAULT_TEXT_TOP_K = 5;
     private static final int DEFAULT_IMAGE_TOP_K = 3;
-    private static final int MAX_TEXT_CHARS = 9000;
+    /** 进 prompt 的证据上限：只精选重排分最高的前 N 条，避免候选全量注入稀释检索信号（超多文档时退化为 context stuffing）。 */
+    private static final int PROMPT_TEXT_EVIDENCE_LIMIT = 8;
+    private static final int PROMPT_IMAGE_EVIDENCE_LIMIT = 3;
+    /** 单条证据正文进 prompt 的截断长度：关键数值/步骤都在 chunk 开头，9000 字符全量注入只会放大模型处理成本。 */
+    private static final int MAX_TEXT_CHARS = 2000;
     private static final int MAX_IMAGE_CHARS = 800;
 
     private static final String FALLBACK_DEFAULT_QUERY = "请给出设备维修建议。";
@@ -850,9 +854,11 @@ public class RagOrchestratorService {
         }
         List<RagEvidence> textMerged = merged.stream()
                 .filter(evidence -> evidence != null && evidence.evidenceType() == RagEvidenceType.TEXT)
+                .limit(PROMPT_TEXT_EVIDENCE_LIMIT)
                 .toList();
         List<RagEvidence> imageMerged = merged.stream()
                 .filter(evidence -> evidence != null && evidence.evidenceType() == RagEvidenceType.IMAGE)
+                .limit(PROMPT_IMAGE_EVIDENCE_LIMIT)
                 .toList();
         String textEvidence = formatNumberedEvidences(textMerged, citableIndex, MAX_TEXT_CHARS);
         String imageEvidence = formatNumberedEvidences(imageMerged, citableIndex, MAX_IMAGE_CHARS);
