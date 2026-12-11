@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -245,6 +246,13 @@ class AgentOrchestratorServiceTest {
         );
         LanguageModelService mockLlm = mock(LanguageModelService.class);
         when(mockLlm.chat(any(), any())).thenThrow(new RuntimeException("LLM unavailable in test"));
+        // 方法引用不能直接作为三元表达式的分支，先赋给 Executor 变量再传入。
+        Executor agentRunExecutor = directExecutor ? Runnable::run : null;
+        // 测试里不加载真实模板：让 renderOrDefault 与生产行为一致地回退到 fallback，
+        // 否则 summary/aiJudgement 等文案会是 null。
+        PromptTemplateService promptTemplateService = mock(PromptTemplateService.class);
+        when(promptTemplateService.renderOrDefault(any(), any(), any()))
+                .thenAnswer(invocation -> invocation.getArgument(2));
         return new AgentOrchestratorService(
                 fixture.runMapper,
                 fixture.stepMapper,
@@ -252,7 +260,8 @@ class AgentOrchestratorServiceTest {
                 confirmationService,
                 mockLlm,
                 objectMapper,
-                directExecutor ? Runnable::run : null
+                agentRunExecutor,
+                promptTemplateService
         );
     }
 
