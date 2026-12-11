@@ -36,6 +36,56 @@ class SseEventStoreServiceTest {
     }
 
     @Test
+    void resumesRunEventsInConsecutivePagesWithoutSkippingUnreadEvents() {
+        FakeRedisTemplate redisTemplate = new FakeRedisTemplate();
+        SseEventStoreService service = newService(redisTemplate);
+        for (int step = 1; step <= 5; step++) {
+            service.append("run-pages", null, "step_finished", Map.of("stepIndex", step));
+        }
+
+        List<SseEventStoreService.StoredSseEvent> firstPage = service.listByRunId("run-pages", "1", 2);
+
+        assertThat(firstPage).extracting(SseEventStoreService.StoredSseEvent::id).containsExactly("2", "3");
+        String nextCursor = firstPage.get(firstPage.size() - 1).id();
+        List<SseEventStoreService.StoredSseEvent> secondPage = service.listByRunId("run-pages", nextCursor, 2);
+        assertThat(secondPage).extracting(SseEventStoreService.StoredSseEvent::id).containsExactly("4", "5");
+        assertThat(service.listByRunId("run-pages", secondPage.get(secondPage.size() - 1).id(), 2)).isEmpty();
+    }
+
+    @Test
+    void resumesConversationEventsWithoutSkippingWhenDefaultLimitIsExceeded() {
+        FakeRedisTemplate redisTemplate = new FakeRedisTemplate();
+        SseEventStoreService service = newService(redisTemplate);
+        for (int step = 1; step <= 150; step++) {
+            service.append(null, "conv-pages", "message", Map.of("stepIndex", step));
+        }
+
+        List<SseEventStoreService.StoredSseEvent> firstPage = service.listByConversationId("conv-pages", "1", null);
+
+        assertThat(firstPage).hasSize(100);
+        assertThat(firstPage.get(0).id()).isEqualTo("2");
+        assertThat(firstPage.get(firstPage.size() - 1).id()).isEqualTo("101");
+        List<SseEventStoreService.StoredSseEvent> secondPage = service.listByConversationId("conv-pages", "101", null);
+        assertThat(secondPage).hasSize(49);
+        assertThat(secondPage.get(0).id()).isEqualTo("102");
+        assertThat(secondPage.get(secondPage.size() - 1).id()).isEqualTo("150");
+    }
+
+    @Test
+    void keepsLatestEventsWhenNoResumeCursorIsProvided() {
+        FakeRedisTemplate redisTemplate = new FakeRedisTemplate();
+        SseEventStoreService service = newService(redisTemplate);
+        for (int step = 1; step <= 5; step++) {
+            service.append("run-latest", null, "step_finished", Map.of("stepIndex", step));
+        }
+
+        assertThat(service.listByRunId("run-latest", null, 2))
+                .extracting(SseEventStoreService.StoredSseEvent::id).containsExactly("4", "5");
+        assertThat(service.listByRunId("run-latest", " ", 2))
+                .extracting(SseEventStoreService.StoredSseEvent::id).containsExactly("4", "5");
+    }
+
+    @Test
     void cachedPayloadScrubsSensitiveTokens() {
         FakeRedisTemplate redisTemplate = new FakeRedisTemplate();
         SseEventStoreService service = newService(redisTemplate);

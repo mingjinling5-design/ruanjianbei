@@ -89,6 +89,10 @@ public class SseEventStoreService {
             if (events.size() <= safeLimit) {
                 return events;
             }
+            if (lastEventId != null && !lastEventId.isBlank()) {
+                // Replay the earliest unread page so advancing the cursor cannot skip cached events.
+                return events.subList(0, safeLimit);
+            }
             return events.subList(events.size() - safeLimit, events.size());
         } catch (Exception exception) {
             log.warn("SSE event Redis cache read degraded; key={}", key, exception);
