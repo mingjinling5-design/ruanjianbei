@@ -4,8 +4,16 @@
 
 本仓库采用前后端分离结构：
 
-- `frontend/`：Vue 3 + Vite 前端
+- `frontend/`：前端，工具链为 Vue 3 + Vite
 - `backend/`：Spring Boot 3 + MyBatis-Plus 后端
+
+> **改前端前请先看这条。** `frontend/index.html` 是一个静态外壳，用 iframe
+> 加载一组手写页面（`工作台.html`、`工单中心.html` 等），页面逻辑在
+> `api-interface.js` / `chart-data.js` / `interactive.js` 里。Vite 只负责把这些
+> 静态文件复制到 `dist/`。`frontend/src/` 下的 Vue 组件、路由和 store 目前
+> **不参与构建**（`index.html` 没有引用 `src/main.ts`，`dist/` 中也没有任何 Vue
+> 产物）。因此修改界面请改根目录的静态页面和上述三个 js；只改 `src/` 不会
+> 影响线上效果。
 
 当前交付目标是让用户从仓库根目录直接启动最小可运行系统，并完成前后端联调验证。
 
