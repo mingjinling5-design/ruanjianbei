@@ -53,6 +53,9 @@ aifix:
   rate-limit:
     enabled: ${AIFIX_RATE_LIMIT_ENABLED:true}
     fail-open: ${AIFIX_RATE_LIMIT_FAIL_OPEN:false}
+    # 是否用 X-Forwarded-For / X-Real-IP 判定客户端 IP。
+    # 默认 false：这两个头客户端可任意伪造，开启前必须确认服务只在可信反向代理之后。
+    trust-forwarded-headers: ${AIFIX_RATE_LIMIT_TRUST_FORWARDED_HEADERS:false}
     key-prefix: ${AIFIX_RATE_LIMIT_KEY_PREFIX:aifix:rate_limit}
     default-rule:
       max-requests: ${AIFIX_RATE_LIMIT_DEFAULT_MAX_REQUESTS:120}

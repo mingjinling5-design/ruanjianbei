@@ -83,6 +83,37 @@ class RateLimitInterceptorTest {
     }
 
     @Test
+    void forgedForwardedForHeaderCannotBypassIpLimitByDefault() throws Exception {
+        // 攻击者每次请求换一个 X-Forwarded-For，如果被采信就能绕开登录限流。
+        properties.setTrustForwardedHeaders(false);
+
+        String firstSubject = captureLoginSubject("203.0.113.1");
+        String secondSubject = captureLoginSubject("203.0.113.2");
+
+        assertEquals("ip:192.0.2.10", firstSubject);
+        assertEquals("ip:192.0.2.10", secondSubject, "forged header must not change the limiter subject");
+    }
+
+    @Test
+    void forwardedHeadersAreHonouredWhenExplicitlyTrusted() throws Exception {
+        properties.setTrustForwardedHeaders(true);
+
+        String subject = captureLoginSubject("203.0.113.1");
+
+        assertEquals("ip:203.0.113.1", subject);
+    }
+
+    private String captureLoginSubject(String forwardedFor) throws Exception {
+        MockHttpServletRequest request = request("POST", "/api/auth/login");
+        request.setRemoteAddr("192.0.2.10");
+        request.addHeader("X-Forwarded-For", forwardedFor);
+        rateLimitService.nextResult = RateLimitCheckResult.allowed("auth", "key", 1, 5, 60);
+
+        assertTrue(interceptor.preHandle(request, new MockHttpServletResponse(), new Object()));
+        return rateLimitService.subject;
+    }
+
+    @Test
     void routesAreGroupedByCostSurface() {
         assertEquals("auth", interceptor.resolveGroup(request("POST", "/api/auth/login")));
         assertEquals("chat", interceptor.resolveGroup(request("POST", "/api/ai/chat/stream")));

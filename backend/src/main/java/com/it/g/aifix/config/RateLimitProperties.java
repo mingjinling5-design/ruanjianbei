@@ -7,6 +7,7 @@ public class RateLimitProperties {
 
     private boolean enabled = true;
     private boolean failOpen = false;
+    private boolean trustForwardedHeaders = false;
     private String keyPrefix = "aifix:rate_limit";
     private Rule defaultRule = new Rule(120, 60);
     private Rule auth = new Rule(5, 60);
@@ -29,6 +30,22 @@ public class RateLimitProperties {
 
     public void setFailOpen(boolean failOpen) {
         this.failOpen = failOpen;
+    }
+
+    /**
+     * 是否信任 X-Forwarded-For / X-Real-IP 来判定客户端 IP。
+     * <p>
+     * 默认关闭：这两个头由客户端任意构造，信任它们等于让攻击者每次请求
+     * 伪造一个新 IP，从而绕过按 IP 计数的限流（尤其是 5 次/分钟的登录限流）。
+     * 只有当服务部署在可信反向代理之后、且代理会覆盖这两个头时才应开启。
+     * </p>
+     */
+    public boolean isTrustForwardedHeaders() {
+        return trustForwardedHeaders;
+    }
+
+    public void setTrustForwardedHeaders(boolean trustForwardedHeaders) {
+        this.trustForwardedHeaders = trustForwardedHeaders;
     }
 
     public String getKeyPrefix() {

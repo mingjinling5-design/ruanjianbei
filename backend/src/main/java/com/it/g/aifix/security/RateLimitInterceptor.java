@@ -181,13 +181,18 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     }
 
     private String clientIp(HttpServletRequest request) {
-        String forwardedFor = request.getHeader("X-Forwarded-For");
-        if (forwardedFor != null && !forwardedFor.isBlank()) {
-            return forwardedFor.split(",")[0].trim();
-        }
-        String realIp = request.getHeader("X-Real-IP");
-        if (realIp != null && !realIp.isBlank()) {
-            return realIp.trim();
+        // X-Forwarded-For / X-Real-IP 由客户端任意构造。直接采信会让攻击者每发一次
+        // 登录请求就换一个"IP"，从而绕开按 IP 计数的限流。只有显式开启
+        // aifix.rate-limit.trust-forwarded-headers（部署在可信反代之后）才使用它们。
+        if (properties.isTrustForwardedHeaders()) {
+            String forwardedFor = request.getHeader("X-Forwarded-For");
+            if (forwardedFor != null && !forwardedFor.isBlank()) {
+                return forwardedFor.split(",")[0].trim();
+            }
+            String realIp = request.getHeader("X-Real-IP");
+            if (realIp != null && !realIp.isBlank()) {
+                return realIp.trim();
+            }
         }
         String remoteAddr = request.getRemoteAddr();
         return remoteAddr == null || remoteAddr.isBlank() ? "unknown" : remoteAddr;
